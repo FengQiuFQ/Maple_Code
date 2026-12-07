@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_action_retry">重试</string>
+    <string name="maple_action_install">安装</string>
+    <string name="maple_action_view_log">日志</string>
+    <string name="maple_action_copy">复制</string>
+    <string name="maple_action_copied">已复制</string>
+    <string name="maple_action_refresh">刷新</string>
+    <string name="maple_action_sign_in">登录</string>
+    <string name="maple_action_sign_out">退出登录</string>
+    <string name="maple_action_open">打开</string>
+    <string name="maple_action_close">关闭</string>
+
+    <string name="maple_state_loading">加载中</string>
+    <string name="maple_state_not_installed">未安装</string>
+    <string name="maple_state_installing">安装中</string>
+    <string name="maple_state_installed">已安装</string>
+    <string name="maple_state_failed">失败</string>
+    <string name="maple_state_signed_out">未登录</string>
+
+    <string name="maple_settings_group_account_models">账户与模型</string>
+    <string name="maple_settings_group_context_extensions">上下文与扩展</string>
+    <string name="maple_settings_group_tools_runtime">工具与运行环境</string>
+    <string name="maple_settings_group_app">应用设置</string>
+
+    <string name="maple_route_account">Maple_AI 账户</string>
+    <string name="maple_route_account_usage">用量明细</string>
+    <string name="maple_route_system_entry">系统入口</string>
+    <string name="maple_route_background_run">后台运行</string>
+    <string name="maple_route_about">关于</string>
+    <string name="maple_route_licenses">开源许可</string>
+    <string name="maple_route_install_log">安装日志</string>
+</resources>

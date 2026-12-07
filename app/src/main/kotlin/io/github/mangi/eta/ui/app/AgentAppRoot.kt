@@ -54,6 +54,13 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
+import io.github.mangi.eta.ui.screens.account.MapleAccountScreen
+import io.github.mangi.eta.ui.screens.account.MapleAccountUsageScreen
+import io.github.mangi.eta.ui.screens.settings.AboutScreen
+import io.github.mangi.eta.ui.screens.settings.BackgroundRunSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.OpenSourceLicensesScreen
+import io.github.mangi.eta.ui.screens.settings.SystemEntrySettingsScreen
+import io.github.mangi.eta.ui.screens.terminal.InstallLogScreen
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -723,6 +730,45 @@ fun AgentAppRoot(
                             context = context,
                             onNavigate = { route -> pushRoute(route) },
                             onBack = ::popRoute
+                        )
+                    }
+                    entry<AppRoute.MapleAccount>(swipeDismiss = activeSwipeDismiss) {
+                        MapleAccountScreen(
+                            onNavigate = { route -> pushRoute(route) },
+                            onBack = ::popRoute,
+                        )
+                    }
+                    entry<AppRoute.MapleAccountUsage>(swipeDismiss = activeSwipeDismiss) {
+                        MapleAccountUsageScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.SystemEntrySettings>(swipeDismiss = activeSwipeDismiss) {
+                        SystemEntrySettingsScreen(
+                            context = context,
+                            onNavigate = { route -> pushRoute(route) },
+                            onBack = ::popRoute,
+                        )
+                    }
+                    entry<AppRoute.BackgroundRunSettings>(swipeDismiss = activeSwipeDismiss) {
+                        BackgroundRunSettingsScreen(
+                            context = context,
+                            onNavigate = { route -> pushRoute(route) },
+                            onBack = ::popRoute,
+                        )
+                    }
+                    entry<AppRoute.About>(swipeDismiss = activeSwipeDismiss) {
+                        AboutScreen(
+                            context = context,
+                            onNavigate = { route -> pushRoute(route) },
+                            onBack = ::popRoute,
+                        )
+                    }
+                    entry<AppRoute.OpenSourceLicenses>(swipeDismiss = activeSwipeDismiss) {
+                        OpenSourceLicensesScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.InstallLog>(swipeDismiss = activeSwipeDismiss) { route ->
+                        InstallLogScreen(
+                            targetId = route.targetId,
+                            onBack = ::popRoute,
                         )
                     }
                     entry<AppRoute.SpeechSettings>(swipeDismiss = activeSwipeDismiss) {

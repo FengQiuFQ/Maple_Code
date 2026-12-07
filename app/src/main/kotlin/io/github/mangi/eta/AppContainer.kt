@@ -1,5 +1,6 @@
 package io.github.mangi.eta
 
+import io.github.mangi.eta.data.account.MapleAccountRepository
 import android.content.Context
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.skill.SkillRuntime
@@ -56,6 +57,7 @@ internal class AppContainer(
 
         agentMemoryRepository.init(appContext)
         providerRepository.init(appContext)
+        MapleAccountRepository.init(appContext)
         mcpServerRepository.init(appContext)
         scheduledTaskRepository.init(appContext)
 

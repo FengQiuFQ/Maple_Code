@@ -128,6 +128,32 @@ sealed interface AppRoute : NavKey {
 
     @Serializable
     data class ModelProviderNew(val providerType: NewProviderType) : AppRoute
+
+    /** Maple_AI 账户：未登录时是登录 / 注册，登录后是账户概览。 */
+    @Serializable
+    data object MapleAccount : AppRoute
+
+    /** Maple_AI 用量与账务明细。 */
+    @Serializable
+    data object MapleAccountUsage : AppRoute
+
+    /** 系统入口：系统助手、悬浮窗、电源键、一圈即搜。 */
+    @Serializable
+    data object SystemEntrySettings : AppRoute
+
+    /** 后台运行：电池优化、前台通知、屏幕常亮。 */
+    @Serializable
+    data object BackgroundRunSettings : AppRoute
+
+    @Serializable
+    data object About : AppRoute
+
+    @Serializable
+    data object OpenSourceLicenses : AppRoute
+
+    /** 依赖安装日志；[targetId] 是安装目标的稳定标识。 */
+    @Serializable
+    data class InstallLog(val targetId: String) : AppRoute
 }
 
 @Serializable

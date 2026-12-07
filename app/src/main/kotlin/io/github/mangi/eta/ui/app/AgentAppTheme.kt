@@ -23,7 +23,10 @@ import io.github.mangi.eta.ui.components.DemandSceneBackdrop
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.maple.LocalMapleDarkTheme
+import io.github.mangi.eta.ui.components.maple.SilentHapticFeedback
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -97,9 +100,14 @@ fun AgentAppTheme(
         }
 
         MiuixTheme(colors = themedColors) {
+            // 关闭触感时整棵界面树（含 MIUIX 组件自带的触感）统一静默，开关只在这一处生效。
+            val platformHaptics = LocalHapticFeedback.current
+            val haptics = if (appearance.hapticFeedbackEnabled) platformHaptics else SilentHapticFeedback
             CompositionLocalProvider(
                 LocalContentColor provides themedColors.onBackground,
                 LocalAppearanceSettings provides appearance,
+                LocalHapticFeedback provides haptics,
+                LocalMapleDarkTheme provides isDark,
             ) {
                 if (provideGlassHost) {
                     val surfaceColor = themedColors.surface

@@ -491,5 +491,12 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.McpServerDetail -> stringResource(R.string.route_mcp_server_detail)
     is AppRoute.ModelProviderDetail -> stringResource(R.string.route_provider_details)
     is AppRoute.ModelProviderNew -> stringResource(R.string.route_new_provider)
+    is AppRoute.MapleAccount -> stringResource(R.string.maple_route_account)
+    is AppRoute.MapleAccountUsage -> stringResource(R.string.maple_route_account_usage)
+    is AppRoute.SystemEntrySettings -> stringResource(R.string.maple_route_system_entry)
+    is AppRoute.BackgroundRunSettings -> stringResource(R.string.maple_route_background_run)
+    is AppRoute.About -> stringResource(R.string.maple_route_about)
+    is AppRoute.OpenSourceLicenses -> stringResource(R.string.maple_route_licenses)
+    is AppRoute.InstallLog -> stringResource(R.string.maple_route_install_log)
     null -> stringResource(R.string.app_name)
 }

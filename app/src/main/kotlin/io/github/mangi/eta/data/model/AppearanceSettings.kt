@@ -12,6 +12,7 @@ data class AppearanceSettings(
     val progressiveBlurEnabled: Boolean = true,
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
 )
 
 @Serializable
