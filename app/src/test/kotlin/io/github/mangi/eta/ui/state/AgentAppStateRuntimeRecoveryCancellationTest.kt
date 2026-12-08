@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.util.ReflectionHelpers
@@ -46,8 +47,9 @@ class AgentAppStateRuntimeRecoveryCancellationTest {
     }
 
     private fun assertCancellationDuringQuery(queryOrdinal: Int) {
-        val context: Context = RuntimeEnvironment.getApplication()
-        configureUnboundRuntimeForStateTest(context)
+        val application = RuntimeEnvironment.getApplication()
+        val context: Context = application
+        val applicationShadow = shadowOf(application)
         EtaDatabase.closeForTests()
         context.deleteDatabase("eta.db")
         Prefs.initLocal(context)
@@ -76,11 +78,20 @@ class AgentAppStateRuntimeRecoveryCancellationTest {
         val connection = ReflectionHelpers.getField<ServiceConnection>(
             AgentRuntimeConnection, "serviceConnection",
         )
-        connection.onServiceConnected(
-            requireNotNull(AgentRuntimeWire.serviceIntent().component), service.binder,
+        val intent = AgentRuntimeWire.serviceIntent()
+        val component = requireNotNull(intent.component)
+        applicationShadow.setComponentNameAndServiceForBindServiceForIntent(
+            intent, component, service.binder,
         )
+        connection.onBindingDied(component)
+        ShadowLooper.idleMainLooper()
+        connection.onBindingDied(component)
 
         try {
+            // Register this connection with Robolectric, including its unbind callback component.
+            assertTrue(context.bindService(intent, connection, Context.BIND_AUTO_CREATE))
+            ShadowLooper.idleMainLooper()
+            assertTrue(applicationShadow.boundServiceConnections.contains(connection))
             AgentAppState(
                 context,
                 scope,
@@ -107,8 +118,14 @@ class AgentAppStateRuntimeRecoveryCancellationTest {
             try {
                 awaitCondition(10) { job.isCompleted }
             } finally {
-                configureUnboundRuntimeForStateTest(context)
-                EtaDatabase.closeForTests()
+                try {
+                    configureUnboundRuntimeForStateTest(context)
+                    assertTrue(job.isCompleted)
+                    assertTrue(applicationShadow.unboundServiceConnections.contains(connection))
+                    assertTrue(!applicationShadow.boundServiceConnections.contains(connection))
+                } finally {
+                    EtaDatabase.closeForTests()
+                }
             }
         }
     }

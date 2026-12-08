@@ -368,7 +368,14 @@ class AgentAppStateConversationTitleTest {
         assertEquals("月见", state.homeState.roleplay?.characterName)
         assertEquals("旧城钟楼探秘", state.currentConversationTitle)
 
+        // UI selection precedes its queued save; only the persisted selection reloads as a full body.
+        awaitCondition {
+            runBlocking {
+                EtaDatabase.get(context).conversationDao().state()?.selectedConversationId == "conv-unloaded-themed"
+            }
+        }
         val reloaded = AgentConversationStore.load(context)
+        assertEquals("conv-unloaded-themed", reloaded.selectedConversationId)
         assertEquals("雨夜书店初遇", reloaded.titles["conv-loaded"])
         assertEquals("月见", reloaded.titles["conv-unloaded-default"])
         assertEquals("旧城钟楼探秘", reloaded.titles["conv-unloaded-themed"])
