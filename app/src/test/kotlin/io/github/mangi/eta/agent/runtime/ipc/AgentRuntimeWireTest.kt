@@ -55,6 +55,25 @@ class AgentRuntimeWireTest {
     }
 
     @Test
+    fun ultraModeCrossesIpcAndDefaultsOffForOlderBundles() {
+        val request = AgentRuntimeWire.RunRequest(
+            runId = "ultra-wire", prompt = "测试", images = emptyList(),
+            config = AgentModelClient.ModelConfig(
+                baseUrl = "https://example.com/v1", apiKey = "fixture",
+                model = "fixture", systemPrompt = "",
+                subagentTools = true, ultraMode = true,
+            ),
+        )
+        val bundle = AgentRuntimeWire.toLegacyBundle(request)
+        val restored = AgentRuntimeWire.runRequestFromBundle(bundle)
+        assertTrue(restored.config.ultraMode)
+        assertTrue(restored.config.subagentTools)
+
+        bundle.remove("ultra_mode")
+        assertFalse(AgentRuntimeWire.runRequestFromBundle(bundle).config.ultraMode)
+    }
+
+    @Test
     fun oauthWireCarriesOnlyAuthenticationModeAndDropsLegacySecrets() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "oauth-wire", prompt = "测试", images = emptyList(),

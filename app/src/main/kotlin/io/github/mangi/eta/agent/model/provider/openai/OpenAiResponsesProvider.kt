@@ -62,7 +62,9 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         ) { response ->
             onEvent(ProviderEvent.ResponseHeaders(response.code))
             if (!response.isSuccessful) {
-                throw AgentModelFailure.http(response.code, response.peekBody(16_384).string())
+                throw AgentModelFailure.http(
+                    response.code, response.peekBody(16_384).string(), retryAfter = response.header("Retry-After"),
+                )
             }
             val assistant = readStreamingResponse(
                 stream = response.body.byteStream(),
@@ -480,6 +482,9 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
             .put("content", finalResult.text)
             .put("reasoning_content", finalResult.reasoning)
             .put("finish_reason", finishReason)
+        if (finishReason == "content_filter" && "cyber" in incompleteReason(finalResponse)) {
+            assistant.put("stop_details", JSONObject().put("type", "refusal").put("category", "cyber"))
+        }
         if (finalResult.toolCalls.isNotEmpty()) {
             assistant.put(
                 "tool_calls",
@@ -619,15 +624,16 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
     private fun finishReason(terminalType: String?, response: JSONObject, hasCalls: Boolean): String {
         if (hasCalls && terminalType == "response.completed") return "tool_calls"
         if (terminalType == "response.completed") return "stop"
-        val reason = response.optJSONObject("incomplete_details")?.optString("reason")
-            .orEmpty()
-            .lowercase()
+        val reason = incompleteReason(response)
         return when {
             "max" in reason || "length" in reason -> "length"
-            "filter" in reason || "content" in reason -> "content_filter"
+            "filter" in reason || "content" in reason || "cyber" in reason -> "content_filter"
             else -> "incomplete"
         }
     }
+
+    private fun incompleteReason(response: JSONObject): String =
+        response.optJSONObject("incomplete_details")?.optString("reason").orEmpty().lowercase()
 
     private fun parseUsage(usage: JSONObject?): AgentTokenUsage? {
         usage ?: return null

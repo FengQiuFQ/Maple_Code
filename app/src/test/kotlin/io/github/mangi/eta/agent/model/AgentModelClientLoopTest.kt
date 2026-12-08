@@ -799,7 +799,7 @@ class AgentModelClientLoopTest {
 
     @Test
     fun refusalEndsRunWithoutReplayingPartialAssistantOrExecutingTools() {
-        listOf("content_filter", "refusal").forEach { finishReason ->
+        listOf("content_filter" to "cyber", "refusal" to "violence").forEach { (finishReason, category) ->
             val provider = ScriptedProvider(
                 assistant(
                     content = "半截回复",
@@ -808,7 +808,7 @@ class AgentModelClientLoopTest {
                     toolCalls = listOf(toolCall("call-1", "tap", "{\"x\":1,\"y\":2}")),
                 ).put(
                     "stop_details",
-                    JSONObject().put("type", "refusal").put("category", "cyber").put("explanation", "服务商说明文本"),
+                    JSONObject().put("type", "refusal").put("category", category).put("explanation", "服务商说明文本"),
                 ),
                 assistant(content = "不应再请求", finishReason = "stop"),
             )
@@ -829,7 +829,12 @@ class AgentModelClientLoopTest {
             assertFalse(executed)
             assertEquals(1, provider.requests.size)
             val cause = failure.cause as AgentModelFailure
-            assertEquals("MODEL_CONTENT_FILTER", cause.code)
+            if (category == "cyber") {
+                assertEquals(AgentModelFailure.CYBER_BLOCKED, cause.code)
+                assertTrue(cause.message.orEmpty().contains("提示词触发服务商 Cyber，当前对话或已被封禁"))
+            } else {
+                assertEquals("MODEL_CONTENT_FILTER", cause.code)
+            }
             assertFalse(cause.retryable)
             assertTrue(cause.message.orEmpty().contains("服务商说明文本"))
             assertTrue(failure.transcript.none { it.role == "assistant" })

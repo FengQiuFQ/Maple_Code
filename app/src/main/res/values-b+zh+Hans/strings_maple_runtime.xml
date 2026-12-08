@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 模型请求失败原因与重试 -->
+    <string name="model_err_with_cause">%1$s（%2$s）</string>
+    <string name="model_err_retries_exhausted">%1$s 已重试 %2$d 次仍未恢复，已保留此前完成的工具结果。</string>
+    <string name="model_err_cause_dns">域名解析失败</string>
+    <string name="model_err_cause_connect">无法连到服务器</string>
+    <string name="model_err_cause_tls">加密连接中断</string>
+    <string name="model_err_cause_stream_cut">响应流中途断开</string>
+    <string name="model_err_cause_reset">连接被重置</string>
+    <string name="model_err_model_unavailable">当前密钥或分组下没有这个模型，请换一个模型或切换分组。</string>
+    <string name="model_err_service_busy">模型服务暂时繁忙。</string>
+    <string name="model_err_service_failed">模型服务这次没有完成请求。</string>
+    <string name="model_err_request_rejected">模型服务拒绝了这次请求。</string>
+    <string name="model_err_cyber_blocked">提示词触发服务商 Cyber，当前对话或已被封禁。</string>
+    <string name="model_err_cyber_blocked_detail">提示词触发服务商 Cyber，当前对话或已被封禁。服务商说明：%1$s</string>
+    <string name="model_retry_scheduled">模型请求暂时中断，%1$d 秒后重试（%2$d/%3$d）；此前工具结果已保留。</string>
+    <string name="model_oauth_unauthorized">订阅登录已失效，请重新登录服务商账户。</string>
+
+    <!-- 上下文压缩 -->
+    <string name="context_compaction_running">正在压缩上下文…</string>
+    <string name="context_compaction_completed">上下文已压缩，用量将在下一次模型响应后更新。</string>
+    <string name="context_compaction_completed_archive">上下文已压缩（%1$s），用量将在下一次模型响应后更新。</string>
+    <string name="context_compaction_failed_kept">上下文压缩失败，原始上下文已保留。</string>
+</resources>

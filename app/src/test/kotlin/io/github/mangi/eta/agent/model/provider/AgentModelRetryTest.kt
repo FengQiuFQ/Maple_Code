@@ -13,7 +13,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
+import java.net.ProtocolException
+import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 
 class AgentModelRetryTest {
@@ -25,9 +30,9 @@ class AgentModelRetryTest {
         val failure = assertThrows(AgentModelFailure::class.java) {
             complete(retry, provider { _, _ -> calls++; throw SocketTimeoutException("timeout") })
         }
-        assertEquals(4, calls)
-        assertEquals(listOf(2_000L, 4_000L, 8_000L), delays)
-        assertTrue(failure.message.orEmpty().contains("已重试 3 次"))
+        assertEquals(5, calls)
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L), delays)
+        assertTrue(failure.message.orEmpty().contains("已重试 4 次"))
         delays.clear()
         calls = 0
         val result = complete(retry, provider { _, _ ->
@@ -87,6 +92,111 @@ class AgentModelRetryTest {
         assertFalse(AgentModelFailure.http(503, "secret request text").message.orEmpty().contains("secret"))
     }
 
+    @Test
+    fun retryAfterStretchesTheBackoffUpToTheCap() {
+        val delays = mutableListOf<Long>()
+        val retry = AgentModelRetry { _, delay -> delays += delay }
+        var calls = 0
+        val result = complete(retry, provider { _, _ ->
+            when (calls++) {
+                0 -> throw AgentModelFailure.http(429, "", retryAfter = "7")
+                1 -> throw AgentModelFailure.http(503, "", retryAfter = "3600")
+                else -> response()
+            }
+        })
+        assertEquals(3, result.round)
+        assertEquals(listOf(7_000L, AgentModelFailure.MAX_RETRY_AFTER_MS), delays)
+
+        assertEquals(30_000L, AgentModelFailure.parseRetryAfter("Wed, 07 Dec 2026 00:00:30 GMT", nowMs = DEC_7_2026_UTC))
+        assertNull(AgentModelFailure.parseRetryAfter("Wed, 07 Dec 2026 00:00:00 GMT", nowMs = DEC_7_2026_UTC + 1))
+        assertNull(AgentModelFailure.parseRetryAfter("soon"))
+        assertNull(AgentModelFailure.parseRetryAfter("0"))
+    }
+
+    @Test
+    fun serviceErrorCodesBecomeSpecificReasonsWithoutEchoingServerText() {
+        fun service(status: Int, code: String) = AgentModelFailure.http(
+            status,
+            JSONObject().put("error", JSONObject().put("code", code).put("message", "private-prompt-fixture")).toString(),
+        )
+        service(503, "get_channel_failed").let {
+            assertEquals("MODEL_SERVICE_BUSY", it.code)
+            assertTrue(it.retryable)
+            assertFalse(it.message.orEmpty().contains("channel"))
+        }
+        service(502, "do_request_failed").let {
+            assertEquals("MODEL_SERVICE_FAILED", it.code)
+            assertTrue(it.retryable)
+        }
+        service(503, "model_not_found").let {
+            assertEquals("MODEL_NOT_AVAILABLE", it.code)
+            assertFalse(it.retryable)
+        }
+        service(403, "insufficient_user_quota").let {
+            assertEquals("HTTP_403", it.code)
+            assertFalse(it.retryable)
+            assertTrue(it.message.orEmpty().contains("额度或计费受限"))
+        }
+        service(400, "sensitive_words_detected").let {
+            assertEquals("MODEL_REQUEST_REJECTED", it.code)
+            assertFalse(it.retryable)
+        }
+        for (code in listOf("get_channel_failed", "do_request_failed", "model_not_found", "insufficient_user_quota")) {
+            service(503, code).message.orEmpty().let { message ->
+                assertFalse(message.contains("private"))
+                assertFalse(message.contains(code))
+            }
+        }
+        assertTrue(AgentModelFailure.stream(JSONObject().put("code", "empty_response"), "空响应").retryable)
+    }
+
+    @Test
+    fun cyberPolicyBlocksAreNamedAndNeverRetried() {
+        val expected = "提示词触发服务商 Cyber，当前对话或已被封禁。"
+        val bodies = listOf(
+            """{"error":{"message":"private-prompt-fixture","type":"invalid_request_error","code":"cyber_policy_violation"}}""",
+            """{"error":{"message":"This request has been flagged for potentially high-risk cyber activity.","type":"invalid_request_error"}}""",
+        )
+        for (status in listOf(400, 403, 503)) {
+            for (body in bodies) {
+                val failure = AgentModelFailure.http(status, body)
+                assertEquals(AgentModelFailure.CYBER_BLOCKED, failure.code)
+                assertFalse(failure.retryable)
+                assertEquals(expected, failure.message)
+            }
+        }
+        val streamed = AgentModelFailure.stream(JSONObject().put("code", "cyber_policy_violation"), "请求失败")
+        assertEquals(AgentModelFailure.CYBER_BLOCKED, streamed.code)
+        assertFalse(streamed.retryable)
+        assertEquals(expected, streamed.message)
+
+        var calls = 0
+        assertThrows(AgentModelFailure::class.java) {
+            complete(AgentModelRetry { _, _ -> fail("不应重试") }, provider { _, _ ->
+                calls++
+                throw AgentModelFailure.http(400, bodies.first())
+            })
+        }
+        assertEquals(1, calls)
+
+        assertFalse(AgentModelFailure.isCyberBlock(JSONObject().put("message", "Rate limit reached for requests").put("code", "rate_limit_exceeded")))
+        assertFalse(AgentModelFailure.isCyberBlock(JSONObject().put("message", "Invalid value for 'cyber_mode'.")))
+    }
+
+    @Test
+    fun midStreamDisconnectsAreRetriedButCertificateFailuresAreNot() {
+        assertEquals("MODEL_CONNECTION_FAILED", AgentModelFailure.transport(ProtocolException("unexpected end of stream"))?.code)
+        assertNull(AgentModelFailure.transport(ProtocolException("Too many follow-up requests: 21")))
+        assertTrue(AgentModelFailure.transport(SSLException("Read error: ssl=0x7b: I/O error during system call, Connection reset by peer"))!!.retryable)
+        assertTrue(AgentModelFailure.transport(SSLHandshakeException("handshake").apply { initCause(SocketException("Connection reset")) })!!.retryable)
+        assertNull(AgentModelFailure.transport(SSLHandshakeException("bad cert").apply { initCause(CertificateException("expired")) }))
+        assertNull(AgentModelFailure.transport(SSLException("trust anchor").apply { initCause(CertificateException("untrusted")) }))
+        val dns = AgentModelFailure.transport(UnknownHostException("api.example.invalid"))!!
+        assertTrue(dns.retryable)
+        assertTrue(dns.message.orEmpty().contains("域名解析失败"))
+        assertFalse(dns.message.orEmpty().contains("example.invalid"))
+    }
+
     private fun complete(
         retry: AgentModelRetry,
         provider: AgentProviderClient,
@@ -106,6 +216,11 @@ class AgentModelRetryTest {
     )
 
     private fun response() = ProviderResponse(JSONObject().put("content", "完成").put("finish_reason", "stop"))
+
+    private companion object {
+        /** 2026-12-07T00:00:00Z */
+        const val DEC_7_2026_UTC = 1_796_601_600_000L
+    }
 
     private fun provider(action: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse) =
         object : AgentProviderClient {

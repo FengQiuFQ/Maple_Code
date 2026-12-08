@@ -386,15 +386,17 @@ internal class AgentLoop(
 
     /**
      * 拒答或过滤会在流中途截断回复，半截正文、思考块和工具调用都不能进入上下文：
-     * 带着被截断的签名块继续请求会被上游判定为改动了 thinking 块，同一会话随后每轮都会 400。
+     * 带着被截断的签名块继续请求会被模型服务判定为改动了 thinking 块，同一会话随后每轮都会 400。
      * 因此不写入 history、不执行工具，直接结束本次运行，由用户改写请求或换模型。
      */
     private fun rejectContentFilter(response: ProviderResponse) {
         if (response.stopReason != AssistantStopReason.CONTENT_FILTER) return
-        val explanation = response.assistantMessage.optJSONObject("stop_details")
+        val stopDetails = response.assistantMessage.optJSONObject("stop_details")
+        val explanation = stopDetails
             ?.let { details -> details.optString("explanation").takeUnless { details.isNull("explanation") } }
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
+        if (AgentModelFailure.isCyberCategory(stopDetails)) throw AgentModelFailure.cyberBlocked(explanation)
         throw AgentModelFailure(
             "MODEL_CONTENT_FILTER",
             false,

@@ -3,37 +3,83 @@ package io.github.mangi.eta.agent.model.provider
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.ProtocolException
+import java.net.SocketException
+import java.net.UnknownHostException
+import java.security.cert.CertificateException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLProtocolException
 
-/** Provider 边界只分类失败；重试预算与上下文由 Loop 持有。 */
+/**
+ * Provider 边界只分类失败；重试预算与上下文由 Loop 持有。
+ *
+ * 失败文案只使用本地文案与白名单内的错误码，不回显服务端自由文本（其中可能带有提示词内容）。
+ */
 internal class AgentModelFailure(
     val code: String,
     val retryable: Boolean,
     message: String,
     cause: Throwable? = null,
+    /** 服务端用 Retry-After 指定的最短等待时间，已截到上限。 */
+    val retryAfterMs: Long? = null,
 ) : IllegalStateException(message, cause) {
     companion object {
         private val transientStatus = setOf(408, 429, 500, 502, 503, 504, 524, 529)
         private val permanentCodes = setOf(
             "insufficient_quota", "quota_exceeded", "billing_error", "usage_limit_reached",
+            // 账户余额或密钥额度不足（Maple_AI 等 OpenAI 兼容服务的错误码）。
+            "insufficient_user_quota", "pre_consume_token_quota_failed",
         )
+
+        /** 模型服务暂时繁忙，稍后即可恢复。 */
+        private val serviceBusyCodes = setOf(
+            "get_channel_failed", "channel:no_available_key",
+        )
+
+        /** 模型服务这次没能完成请求，属于一次性故障。 */
+        private val serviceFailedCodes = setOf(
+            "do_request_failed", "bad_response_status_code", "bad_response", "bad_response_body",
+            "read_response_body_failed", "empty_response", "channel:response_time_exceeded",
+        )
+
+        /** 模型服务按策略拒绝本次请求，重试不会改变结果。 */
+        private val requestRejectedCodes = setOf(
+            "access_denied", "prompt_blocked", "sensitive_words_detected", "request_rejected", "response_rejected",
+        )
+
         private val transientCodes = setOf(
             "rate_limit_exceeded", "rate_limit_error", "overloaded_error", "server_error",
             "api_error", "internal_error", "provider_unavailable", "service_unavailable",
             "RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED",
-        )
+        ) + serviceBusyCodes + serviceFailedCodes
 
         private val invalidApiKeyReasons = setOf("API_KEY_INVALID", "API_KEY_EXPIRED")
 
-        fun http(status: Int, body: String, includeParameterDetails: Boolean = false): AgentModelFailure {
+        /** Retry-After 最多遵守一分钟，避免一次失败把运行挂起过久。 */
+        const val MAX_RETRY_AFTER_MS = 60_000L
+
+        fun http(
+            status: Int,
+            body: String,
+            includeParameterDetails: Boolean = false,
+            retryAfter: String? = null,
+        ): AgentModelFailure {
             val error = try {
                 JSONObject(body).optJSONObject("error")
             } catch (_: org.json.JSONException) {
                 null
             }
+            if (isCyberBlock(error)) return cyberBlocked(null)
             authenticationFailure(error)?.let { return it }
             if (isContextOverflow(error)) return AgentModelFailure(
                 "CONTEXT_OVERFLOW",
@@ -54,6 +100,8 @@ internal class AgentModelFailure(
                     )
                 }
             }
+            val waitMs = parseRetryAfter(retryAfter)
+            if (!permanent) serviceFailure(status, error, waitMs)?.let { return it }
             return AgentModelFailure(
                 code = "HTTP_$status",
                 retryable = status in transientStatus && !permanent,
@@ -71,10 +119,103 @@ internal class AgentModelFailure(
                     429 -> AppStrings.get(R.string.model_err_http_429, "模型接口暂时限流（HTTP 429）。")
                     else -> AppStrings.get(R.string.model_err_http_other, "模型接口返回 HTTP %1\$d", status)
                 },
+                retryAfterMs = waitMs,
             )
         }
 
+        /**
+         * OpenAI 兼容服务（Maple_AI 等）用 `error.code` 标出失败性质。只认固定白名单里的错误码，
+         * 换成本地文案；错误码与服务端原文都不进入文案。
+         */
+        private fun serviceFailure(status: Int, error: JSONObject?, waitMs: Long?): AgentModelFailure? {
+            val code = error?.optString("code").orEmpty()
+            if (code.isEmpty()) return null
+            val serverSide = status >= 500 || status in transientStatus
+            return when (code) {
+                "model_not_found" -> AgentModelFailure(
+                    "MODEL_NOT_AVAILABLE",
+                    false,
+                    AppStrings.get(
+                        R.string.model_err_model_unavailable,
+                        "当前密钥或分组下没有这个模型，请换一个模型或切换分组。",
+                    ),
+                )
+                in serviceBusyCodes -> AgentModelFailure(
+                    "MODEL_SERVICE_BUSY",
+                    serverSide,
+                    AppStrings.get(R.string.model_err_service_busy, "模型服务暂时繁忙。"),
+                    retryAfterMs = waitMs,
+                )
+                in serviceFailedCodes -> AgentModelFailure(
+                    "MODEL_SERVICE_FAILED",
+                    serverSide,
+                    AppStrings.get(R.string.model_err_service_failed, "模型服务这次没有完成请求。"),
+                    retryAfterMs = waitMs,
+                )
+                in requestRejectedCodes -> AgentModelFailure(
+                    "MODEL_REQUEST_REJECTED",
+                    false,
+                    AppStrings.get(R.string.model_err_request_rejected, "模型服务拒绝了这次请求。"),
+                )
+                else -> null
+            }
+        }
+
+        /**
+         * 服务商的网络安全（Cyber）策略拦截了提示词。重试只会重复触发，并可能让服务商封禁当前对话，
+         * 所以一律不重试。
+         */
+        fun cyberBlocked(explanation: String?): AgentModelFailure = AgentModelFailure(
+            CYBER_BLOCKED,
+            false,
+            if (explanation.isNullOrBlank()) {
+                AppStrings.get(R.string.model_err_cyber_blocked, "提示词触发服务商 Cyber，当前对话或已被封禁。")
+            } else {
+                AppStrings.get(
+                    R.string.model_err_cyber_blocked_detail,
+                    "提示词触发服务商 Cyber，当前对话或已被封禁。服务商说明：%1\$s",
+                    explanation.trim(),
+                )
+            },
+        )
+
+        const val CYBER_BLOCKED = "PROVIDER_CYBER_BLOCKED"
+
+        /** 拒答详情（stop_details）里的类别为 cyber。 */
+        fun isCyberCategory(stopDetails: JSONObject?): Boolean =
+            stopDetails?.optString("category").orEmpty().contains("cyber", ignoreCase = true)
+
+        /** 错误体的 code / type / 类别带 cyber，或说明文字明确指向网络安全策略。 */
+        internal fun isCyberBlock(error: JSONObject?): Boolean {
+            if (error == null) return false
+            val ids = listOf(
+                error.optString("code"),
+                error.optString("type"),
+                error.optString("category"),
+                error.optJSONObject("metadata")?.optString("error_type").orEmpty(),
+            )
+            if (ids.any { it.contains("cyber", ignoreCase = true) }) return true
+            return cyberMessage.containsMatchIn(error.optString("message"))
+        }
+
+        private val cyberMessage = Regex(
+            """(?i)\bcyber(security)?\b[^.]{0,80}\b(policy|policies|flagged|high-risk|safeguard|violation)\b|\b(flagged|policy)\b[^.]{0,80}\bcyber""",
+        )
+
+        /** Retry-After 支持秒数与 HTTP 日期两种写法；无法解析或不为正时忽略。 */
+        internal fun parseRetryAfter(value: String?, nowMs: Long = System.currentTimeMillis()): Long? {
+            val text = value?.trim().orEmpty()
+            if (text.isEmpty()) return null
+            val waitMs = text.toLongOrNull()?.let { it * 1_000 } ?: try {
+                ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - nowMs
+            } catch (_: DateTimeParseException) {
+                return null
+            }
+            return waitMs.takeIf { it > 0 }?.coerceAtMost(MAX_RETRY_AFTER_MS)
+        }
+
         fun stream(error: JSONObject, message: String): AgentModelFailure {
+            if (isCyberBlock(error)) return cyberBlocked(null)
             authenticationFailure(error)?.let { return it }
             if (isContextOverflow(error)) return AgentModelFailure(
                 "CONTEXT_OVERFLOW",
@@ -109,18 +250,63 @@ internal class AgentModelFailure(
                 ),
                 failure,
             )
-            is SSLException, is ProtocolException -> null
-            is IOException -> AgentModelFailure(
-                "MODEL_CONNECTION_FAILED",
-                true,
+            // 证书与握手协商失败重试无用；握手或读写途中被断开属于网络抖动，可以重试。
+            is SSLHandshakeException, is SSLPeerUnverifiedException, is SSLProtocolException ->
+                if (isConnectionDrop(failure) && !isCertificateFailure(failure)) connectionFailure(failure) else null
+            is SSLException -> if (isCertificateFailure(failure)) null else connectionFailure(failure)
+            // OkHttp 用 ProtocolException 报告分块响应流中途断开（常见于移动网络与 CDN），其余协议错误不重试。
+            is ProtocolException ->
+                if (failure.message.orEmpty().contains("unexpected end of stream", ignoreCase = true)) {
+                    connectionFailure(failure)
+                } else null
+            is IOException -> connectionFailure(failure)
+            else -> null
+        }
+
+        private fun connectionFailure(failure: Exception) = AgentModelFailure(
+            "MODEL_CONNECTION_FAILED",
+            true,
+            AppStrings.get(
+                R.string.model_err_with_cause,
+                "%1\$s（%2\$s）",
                 AppStrings.get(
                     R.string.model_err_connection_failed,
                     "模型连接中断或暂时无法建立，请检查网络与服务商状态。",
                 ),
-                failure,
-            )
-            else -> null
+                causeLabel(failure),
+            ),
+            failure,
+        )
+
+        /** 只给出异常类别，不带异常原文（原文可能含请求地址以外的内容）。 */
+        private fun causeLabel(failure: Exception): String = when {
+            failure is UnknownHostException -> AppStrings.get(R.string.model_err_cause_dns, "域名解析失败")
+            failure is ConnectException || failure is NoRouteToHostException ->
+                AppStrings.get(R.string.model_err_cause_connect, "无法连到服务器")
+            failure is SSLException -> AppStrings.get(R.string.model_err_cause_tls, "加密连接中断")
+            failure is ProtocolException || failure is EOFException ->
+                AppStrings.get(R.string.model_err_cause_stream_cut, "响应流中途断开")
+            failure is SocketException || failure.javaClass.simpleName == "StreamResetException" ->
+                AppStrings.get(R.string.model_err_cause_reset, "连接被重置")
+            else -> failure.javaClass.simpleName
         }
+
+        private fun causes(failure: Throwable): Sequence<Throwable> =
+            generateSequence(failure) { it.cause?.takeIf { cause -> cause !== it } }.take(8)
+
+        private fun isCertificateFailure(failure: Throwable): Boolean =
+            causes(failure).any { it is CertificateException || it is SSLPeerUnverifiedException }
+
+        private fun isConnectionDrop(failure: Throwable): Boolean = causes(failure).drop(1).any {
+            it is SocketException || it is EOFException || it is InterruptedIOException
+        } || failure.message.orEmpty().let { message ->
+            connectionDropHints.any { message.contains(it, ignoreCase = true) }
+        }
+
+        private val connectionDropHints = listOf(
+            "connection reset", "broken pipe", "connection closed", "connection abort",
+            "handshake aborted", "read error", "write error", "remote host terminated",
+        )
 
         private fun isContextOverflow(error: JSONObject?): Boolean {
             if (error == null) return false

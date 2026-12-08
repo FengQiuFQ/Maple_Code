@@ -130,6 +130,12 @@ internal object AgentModelClient {
         onEvent: (AgentEvent) -> Unit = {}
     ): ModelResponse.Text {
         config.validate()
+        // 记忆自动更新开启时，提示 Agent 在结束前把值得长期保留的信息写入记忆。
+        val runExtraContext = MemoryAutoUpdatePrompt.extend(
+            extraSystemContext,
+            enabled = memoryContext.enabled && roleplayContext == null && !compactOnly && !rewriteReply &&
+                io.github.mangi.eta.config.Prefs.memoryAutoUpdateEnabled(),
+        )
         val initialCapabilities = capabilitiesProvider()
         val messages = AgentPromptBuilder.buildInitialMessages(
             config,
@@ -141,7 +147,7 @@ internal object AgentModelClient {
             rootAvailable = initialCapabilities.rootAvailable,
             roleplayContext = roleplayContext,
             executionContext = executionContext,
-            extraSystemContext = extraSystemContext,
+            extraSystemContext = runExtraContext,
         )
         if (rewriteReply) {
             messages.put(messages.length() - 1, AgentConversationCodec.userTextMessage(
@@ -166,7 +172,7 @@ internal object AgentModelClient {
             initialCapabilities.rootAvailable,
             roleplayContext,
             executionContext,
-            extraSystemContext,
+            runExtraContext,
         ).length()
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (rewriteReply) return JSONArray()
@@ -212,7 +218,7 @@ internal object AgentModelClient {
                     capabilities.rootAvailable,
                     roleplayContext,
                     executionContext,
-                    extraSystemContext,
+                    runExtraContext,
                 )
                 for (index in 0 until systemMessages.length()) {
                     messages.put(index, systemMessages.getJSONObject(index))
@@ -393,6 +399,8 @@ internal object AgentModelClient {
         val autoCompactionEnabled: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
         val authMode: String = ProviderAuthModes.API_KEY,
+        /** 本轮按 Ultra 编排：最高思考强度、开放子代理委派，并在系统上下文追加编排指引。 */
+        val ultraMode: Boolean = false,
     ) {
         val usesHostedWebSearch: Boolean
             get() = hostedWebSearchEnabled && when (providerType) {

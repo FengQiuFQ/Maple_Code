@@ -51,6 +51,96 @@ internal object AgentTextSystemToolCatalog {
             )
             .put(
                 AgentToolSchema.function(
+                    name = "input_text",
+                    description = "在当前输入焦点的光标处追加 text，不替换已有内容，结果会读回校验。最多 1000 个字符；" +
+                        "更长的文本用 paste_text。密码框和未提供可靠光标的输入框会被拒绝，此时改用 replace_text 提供完整值。",
+                    parameters = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put("text", JSONObject().put("type", "string").put("maxLength", 1_000)),
+                        )
+                        .put("required", JSONArray().put("text")),
+                ),
+            )
+            .put(
+                AgentToolSchema.function(
+                    name = "replace_text",
+                    description = "把输入框整体替换为 text，结果会读回校验。指定 index 时写入该 editable 节点（必须同时传入同一次观察的 observation_id），" +
+                        "不指定时写入当前输入焦点。最多 4000 个字符。",
+                    parameters = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put("text", JSONObject().put("type", "string").put("maxLength", 4_000))
+                                .put(
+                                    "index",
+                                    JSONObject()
+                                        .put("type", "integer")
+                                        .put("description", "可选，editable 节点 index；必须同时传入同一次观察的 observation_id。"),
+                                )
+                                .put(
+                                    "observation_id",
+                                    JSONObject()
+                                        .put("type", "string")
+                                        .put("description", "指定 index 时必传，与 index 来自同一次最近的观察。"),
+                                ),
+                        )
+                        .put("required", JSONArray().put("text")),
+                ),
+            )
+            .put(
+                AgentToolSchema.function(
+                    name = "clear_text",
+                    description = "清空输入框。指定 index 时清空该 editable 节点（必须同时传入同一次观察的 observation_id），不指定时清空当前输入焦点。",
+                    parameters = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    "index",
+                                    JSONObject()
+                                        .put("type", "integer")
+                                        .put("description", "可选，editable 节点 index；必须同时传入同一次观察的 observation_id。"),
+                                )
+                                .put(
+                                    "observation_id",
+                                    JSONObject()
+                                        .put("type", "string")
+                                        .put("description", "指定 index 时必传，与 index 来自同一次最近的观察。"),
+                                ),
+                        ),
+                ),
+            )
+            .put(
+                AgentToolSchema.function(
+                    name = "paste_text",
+                    description = "把长文本写入当前输入焦点的光标处，最多 20000 个字符，结果会读回校验。" +
+                        "method=auto（默认）先按选区直接写入，输入框拒绝时回退系统粘贴；" +
+                        "method=clipboard 强制走剪贴板：临时写入剪贴板、执行粘贴、再还原原剪贴板，用于拒绝或截断直接写入的输入框。" +
+                        "结果 clipboard_written=true 表示动过剪贴板；code=ACTION_OUTCOME_UNKNOWN 时先重新观察，不要重复粘贴。",
+                    parameters = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put("text", JSONObject().put("type", "string").put("maxLength", 20_000))
+                                .put(
+                                    "method",
+                                    JSONObject()
+                                        .put("type", "string")
+                                        .put("enum", JSONArray().put("auto").put("clipboard"))
+                                        .put("description", "auto 直接写入、失败回退粘贴（默认）；clipboard 强制剪贴板粘贴并还原。"),
+                                ),
+                        )
+                        .put("required", JSONArray().put("text")),
+                ),
+            )
+            .put(
+                AgentToolSchema.function(
                     name = "set_clipboard",
                     description = "把文本写入系统剪贴板。适合准备粘贴长文本、中文、emoji 或特殊字符。",
                     parameters = JSONObject()

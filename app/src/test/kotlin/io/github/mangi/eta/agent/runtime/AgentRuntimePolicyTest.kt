@@ -108,6 +108,45 @@ class AgentRuntimePolicyTest {
     }
 
     @Test
+    fun ultraRunOpensDelegationButKeepsOtherToolsConstrained() {
+        val constrained = AgentRuntimePolicy.constrain(
+            config = modelConfig(
+                terminalTools = true,
+                browserTools = true,
+                thinking = true,
+            ).copy(subagentTools = true, ultraMode = true),
+            permissions = AgentRuntimePolicy.Permissions(
+                terminalTools = false,
+                browserTools = true,
+                subagentTools = false,
+            ),
+        )
+
+        assertTrue(constrained.subagentTools)
+        assertTrue(constrained.ultraMode)
+        assertFalse(constrained.terminalTools)
+        assertTrue(constrained.browserTools)
+    }
+
+    @Test
+    fun ultraFlagAloneDoesNotEnableDelegationTheCallerDidNotRequest() {
+        val constrained = AgentRuntimePolicy.constrain(
+            config = modelConfig(
+                terminalTools = false,
+                browserTools = false,
+                thinking = true,
+            ).copy(subagentTools = false, ultraMode = true),
+            permissions = AgentRuntimePolicy.Permissions(
+                terminalTools = false,
+                browserTools = false,
+                subagentTools = true,
+            ),
+        )
+
+        assertFalse(constrained.subagentTools)
+    }
+
+    @Test
     fun explicitReasoningInRequestIsNotSuppressedWhenDefaultThinkingPreferenceIsOff() {
         val preferences = booleanPreferences { key, default ->
             if (key == Prefs.Keys.AGENT_THINKING_ENABLED) false else default

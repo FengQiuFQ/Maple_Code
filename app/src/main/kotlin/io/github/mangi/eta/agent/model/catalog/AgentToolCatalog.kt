@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
 import org.json.JSONArray
@@ -59,5 +60,18 @@ internal object AgentToolCatalog {
                     }
                 }
             }
+        }.also { visible ->
+            // 自定义 Linux 工具不在静态需求表里，投影之后追加；只在 terminal 本身可见时出现，执行同样走 terminal。
+            if (terminalTools && visible.containsTool("terminal")) {
+                CustomLinuxTools.appendModelTools(
+                    destination = visible,
+                    isEnabled = { name -> Prefs.isToolEnabledInSet(name, disabledTools) },
+                )
+            }
+        }
+
+    private fun JSONArray.containsTool(name: String): Boolean =
+        (0 until length()).any { index ->
+            optJSONObject(index)?.optJSONObject("function")?.optString("name") == name
         }
 }

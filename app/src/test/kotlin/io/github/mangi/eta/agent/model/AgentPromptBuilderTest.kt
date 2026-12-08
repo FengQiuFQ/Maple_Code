@@ -50,7 +50,7 @@ class AgentPromptBuilderTest {
             rootAvailable = false,
             executionContext = TerminalExecutionContext(TerminalEnvironment.DEBIAN, null, "/eta/custom workspace"),
         )
-        val terminal = messages.systemContents().single { it.contains("Eta 内置文件与终端工具") }
+        val terminal = messages.systemContents().single { it.contains("Maple_Code 内置文件与终端工具") }
         assertTrue(terminal.contains("/eta/custom workspace"))
         assertTrue(terminal.contains("debian"))
         assertTrue(terminal.contains("identity=user"))
@@ -80,7 +80,7 @@ class AgentPromptBuilderTest {
                 )
 
                 val identity = messages.systemContents().single { it.contains("当前配置的模型：") }
-                assertFalse(messages.systemContents().any { it.contains("你是 Eta") })
+                assertFalse(messages.systemContents().any { it.contains("你是 Maple_Code") })
                 assertTrue(identity.contains("当前配置的模型：\"$modelId\""))
                 assertFalse(identity.contains(config.modelDisplayName))
                 if (modelId != config.model) assertFalse(identity.contains(config.model))
