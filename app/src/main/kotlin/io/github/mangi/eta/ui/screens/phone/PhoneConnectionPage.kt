@@ -5,12 +5,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.runtime.Composable
@@ -20,9 +27,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
@@ -41,6 +50,8 @@ import io.github.mangi.eta.agent.tool.device.AndroidShellTool
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
@@ -48,11 +59,13 @@ import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -76,6 +89,8 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
     val approval by ApprovalSettingsStore.settings.collectAsStateWithLifecycle()
     val apps by produceState<List<InstalledApp>?>(null) { value = withContext(Dispatchers.IO) { launcherApps(context) } }
     var picker by remember { mutableStateOf<PickerMode?>(null) }
+    var pageQuery by rememberSaveable { mutableStateOf("") }
+    var pickerQuery by remember { mutableStateOf("") }
     val ruleLabels = listOf(
         stringResource(R.string.maple_phone_ui_rule_dont_touch),
         stringResource(R.string.maple_phone_ui_rule_every_step),
@@ -89,11 +104,24 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
             item(key = "rules_loading") { MapleLoadingState(text = stringResource(R.string.maple_phone_ui_apps_loading)) }
             return@ScaffoldPage
         }
-        // 显示所有规则不是“正常”的已安装应用：默认名单里的与用户改过的。
-        val ruled = installed.filter { ApprovalPolicy.effectiveRule(it.packageName, approval) != AppRule.NORMAL || it.packageName in approval.appRules }
+        item(key = "rules_search") {
+            AppSearchField(
+                query = pageQuery,
+                onQueryChange = { pageQuery = it },
+                modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal).padding(bottom = 4.dp),
+            )
+        }
+        // 显示所有规则不是“正常”的已安装应用：默认名单里的与用户改过的；搜索同时匹配名称与包名。
+        val ruled = installed
+            .filter { ApprovalPolicy.effectiveRule(it.packageName, approval) != AppRule.NORMAL || it.packageName in approval.appRules }
+            .filter { it.matches(pageQuery) }
         settingsGroup(key = "rules_list", titleRes = R.string.maple_phone_ui_group_rules) {
             if (ruled.isEmpty()) {
-                ListEmptyState(title = stringResource(R.string.maple_phone_ui_rules_empty))
+                ListEmptyState(
+                    title = stringResource(
+                        if (pageQuery.isBlank()) R.string.maple_phone_ui_rules_empty else R.string.data_app_picker_no_match,
+                    ),
+                )
             }
             ruled.forEach { app ->
                 GlassDropdownPreference(
@@ -108,7 +136,10 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
             BasicComponent(
                 title = stringResource(R.string.maple_phone_ui_rules_add),
                 startAction = { SettingsIcon(Icons.Rounded.Add) },
-                onClick = { picker = PickerMode.RULE },
+                onClick = {
+                    pickerQuery = pageQuery
+                    picker = PickerMode.RULE
+                },
             )
         }
         settingsGroup(key = "always_allow", titleRes = R.string.maple_phone_ui_group_always_allow) {
@@ -120,22 +151,27 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
             )
             MapleExpand(visible = approval.alwaysAllowEnabled) {
                 Column {
-                    approval.alwaysAllow.sorted().forEach { pkg ->
-                        BasicComponent(
-                            title = PhoneApps.label(context, pkg),
-                            summary = pkg,
-                            endActions = {
-                                MapleInlineButton(
-                                    text = stringResource(R.string.maple_phone_ui_remove),
-                                    onClick = { ApprovalSettingsStore.removeAlwaysAllow(context, pkg) },
-                                )
-                            },
-                        )
-                    }
+                    approval.alwaysAllow.sorted()
+                        .filter { pkg -> pageQuery.isBlank() || InstalledApp(pkg, PhoneApps.label(context, pkg)).matches(pageQuery) }
+                        .forEach { pkg ->
+                            BasicComponent(
+                                title = PhoneApps.label(context, pkg),
+                                summary = pkg,
+                                endActions = {
+                                    MapleInlineButton(
+                                        text = stringResource(R.string.maple_phone_ui_remove),
+                                        onClick = { ApprovalSettingsStore.removeAlwaysAllow(context, pkg) },
+                                    )
+                                },
+                            )
+                        }
                     BasicComponent(
                         title = stringResource(R.string.maple_phone_ui_always_allow_add),
                         startAction = { SettingsIcon(Icons.Rounded.Add) },
-                        onClick = { picker = PickerMode.ALLOW },
+                        onClick = {
+                            pickerQuery = pageQuery
+                            picker = PickerMode.ALLOW
+                        },
                     )
                 }
             }
@@ -149,31 +185,73 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
             if (picker == PickerMode.ALLOW) R.string.maple_phone_ui_always_allow_add else R.string.maple_phone_ui_rules_add,
         ),
         onDismissRequest = { picker = null },
-    ) { _ ->
-        LazyColumn(modifier = Modifier.heightIn(max = 520.dp)) {
-            items(apps.orEmpty(), key = { it.packageName }) { app ->
-                if (picker == PickerMode.ALLOW) {
-                    BasicComponent(
-                        title = app.label,
-                        summary = app.packageName,
-                        onClick = {
-                            ApprovalSettingsStore.addAlwaysAllow(context, app.packageName)
-                            picker = null
-                        },
-                    )
-                } else {
-                    GlassDropdownPreference(
-                        title = app.label,
-                        summary = app.packageName,
-                        items = ruleLabels,
-                        selectedIndex = ApprovalPolicy.effectiveRule(app.packageName, approval).ordinal,
-                        onSelectedIndexChange = { index -> ApprovalSettingsStore.setAppRule(context, app.packageName, AppRule.entries[index]) },
-                        backdrop = backdrop,
-                    )
+        onDismissFinished = { pickerQuery = "" },
+        insideMargin = DpSize(0.dp, 0.dp),
+    ) { innerPadding ->
+        // 面板标题浮在内容之上；内容必须让出 innerPadding，否则第一行会被标题压住。
+        val filtered = remember(apps, pickerQuery) { apps.orEmpty().filter { it.matches(pickerQuery) } }
+        Column(modifier = Modifier.fillMaxWidth().padding(top = innerPadding.calculateTopPadding())) {
+            AppSearchField(
+                query = pickerQuery,
+                onQueryChange = { pickerQuery = it },
+                modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal, vertical = 8.dp),
+            )
+            if (filtered.isEmpty()) {
+                ListEmptyState(title = stringResource(R.string.data_app_picker_no_match))
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 16.dp),
+            ) {
+                items(filtered, key = { it.packageName }) { app ->
+                    if (picker == PickerMode.ALLOW) {
+                        BasicComponent(
+                            modifier = mapleAnimateItem(),
+                            title = app.label,
+                            summary = app.packageName,
+                            onClick = {
+                                ApprovalSettingsStore.addAlwaysAllow(context, app.packageName)
+                                picker = null
+                            },
+                        )
+                    } else {
+                        GlassDropdownPreference(
+                            modifier = mapleAnimateItem(),
+                            title = app.label,
+                            summary = app.packageName,
+                            items = ruleLabels,
+                            selectedIndex = ApprovalPolicy.effectiveRule(app.packageName, approval).ordinal,
+                            onSelectedIndexChange = { index -> ApprovalSettingsStore.setAppRule(context, app.packageName, AppRule.entries[index]) },
+                            backdrop = backdrop,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun InstalledApp.matches(query: String): Boolean {
+    val needle = query.trim()
+    return needle.isEmpty() || label.contains(needle, ignoreCase = true) || packageName.contains(needle, ignoreCase = true)
+}
+
+/** 与应用附件选择器同一个 MIUIX 搜索框：名称、包名都能搜。 */
+@Composable
+private fun AppSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    InputField(
+        query = query,
+        onQueryChange = onQueryChange,
+        onSearch = {},
+        expanded = false,
+        onExpandedChange = {},
+        label = stringResource(R.string.data_app_picker_search),
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 private enum class PickerMode { RULE, ALLOW }
@@ -216,45 +294,63 @@ internal fun PhoneConnectionPage(context: Context, onBack: () -> Unit) {
                 summary = summary,
                 startAction = { SettingsIcon(Icons.Rounded.Usb) },
                 endActions = {
-                    when (state.shizuku) {
-                        ShizukuStatus.NOT_INSTALLED -> MapleInlineButton(
-                            text = stringResource(R.string.maple_phone_ui_shizuku_get),
-                            primary = true,
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${ShizukuPrivilegedBackend.SHIZUKU_PACKAGE}"))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
-                                }.onFailure { PrivilegedConnections.reportError(it.message) }
+                    StatusText(
+                        text = stringResource(
+                            when (state.shizuku) {
+                                ShizukuStatus.READY -> R.string.maple_phone_ui_connected
+                                else -> R.string.maple_phone_ui_not_connected
                             },
-                        )
-                        ShizukuStatus.NOT_RUNNING -> MapleInlineButton(
-                            text = stringResource(R.string.maple_phone_ui_shizuku_open),
-                            primary = true,
-                            onClick = {
-                                val intent = context.packageManager.getLaunchIntentForPackage(ShizukuPrivilegedBackend.SHIZUKU_PACKAGE)
-                                if (intent != null) context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                else PrivilegedConnections.reportError("Shizuku")
-                            },
-                        )
-                        ShizukuStatus.PERMISSION_NEEDED, ShizukuStatus.PERMISSION_DENIED -> MapleInlineButton(
-                            text = stringResource(R.string.maple_phone_ui_shizuku_grant),
-                            primary = true,
-                            onClick = {
-                                PrivilegedConnections.shizuku(context).requestPermission { granted ->
-                                    PrivilegedConnections.reportError(
-                                        if (granted) null else context.getString(R.string.maple_phone_ui_shizuku_denied),
-                                    )
-                                    refresh()
-                                }
-                            },
-                        )
-                        ShizukuStatus.READY -> StatusText(text = stringResource(R.string.maple_phone_ui_connected), tone = tone)
-                    }
+                        ),
+                        tone = tone,
+                    )
                 },
             )
-            MapleInlineButton(text = stringResource(R.string.maple_phone_ui_refresh), onClick = { refresh() })
+            // 下一步动作单独成行（获取 / 打开 / 授权），与 Root 页同样的排版；已连接时只留“重新检查”。
+            when (state.shizuku) {
+                ShizukuStatus.NOT_INSTALLED -> MapleActionRow(
+                    text = stringResource(R.string.maple_phone_ui_shizuku_get),
+                    icon = Icons.Rounded.Download,
+                    primary = true,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${ShizukuPrivilegedBackend.SHIZUKU_PACKAGE}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.onFailure { PrivilegedConnections.reportError(it.message) }
+                    },
+                )
+                ShizukuStatus.NOT_RUNNING -> MapleActionRow(
+                    text = stringResource(R.string.maple_phone_ui_shizuku_open),
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    primary = true,
+                    onClick = {
+                        val intent = context.packageManager.getLaunchIntentForPackage(ShizukuPrivilegedBackend.SHIZUKU_PACKAGE)
+                        if (intent != null) context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        else PrivilegedConnections.reportError("Shizuku")
+                    },
+                )
+                ShizukuStatus.PERMISSION_NEEDED, ShizukuStatus.PERMISSION_DENIED -> MapleActionRow(
+                    text = stringResource(R.string.maple_phone_ui_shizuku_grant),
+                    icon = Icons.Rounded.Key,
+                    primary = true,
+                    onClick = {
+                        PrivilegedConnections.shizuku(context).requestPermission { granted ->
+                            PrivilegedConnections.reportError(
+                                if (granted) null else context.getString(R.string.maple_phone_ui_shizuku_denied),
+                            )
+                            refresh()
+                        }
+                    },
+                )
+                ShizukuStatus.READY -> Unit
+            }
+            // 重新检查是一行动作，与其他设置行同样的图标与点按区，不再贴着卡片边缘悬空。
+            MapleActionRow(
+                text = stringResource(R.string.maple_phone_ui_refresh),
+                icon = Icons.Rounded.Refresh,
+                onClick = { refresh() },
+            )
         }
         settingsGroup(key = "connection_root", titleRes = R.string.maple_phone_conn_root) {
             BasicComponent(

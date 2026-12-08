@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,12 +16,14 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.automirrored.rounded.Rule
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.runtime.Composable
@@ -57,7 +60,9 @@ import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
 import io.github.mangi.eta.ui.components.maple.MapleExpand
@@ -192,23 +197,18 @@ private fun PhoneControlMainPage(
                     endActions = { StatusText(text = item.status.label(), tone = item.status.tone()) },
                 )
             }
-            BasicComponent(
-                title = stringResource(R.string.maple_phone_ui_read_test),
+            // 标题本身就是动作：整行点按读取一次，结果写在摘要里，不再在行尾挤一个“读取”小按钮。
+            MapleActionRow(
+                text = stringResource(R.string.maple_phone_ui_read_test),
                 summary = readSummary(reading, readResult),
-                startAction = { SettingsIcon(Icons.Rounded.Visibility) },
-                endActions = {
-                    MapleInlineButton(
-                        text = stringResource(R.string.maple_phone_ui_read_test_run),
-                        enabled = !reading,
-                        primary = true,
-                        onClick = {
-                            reading = true
-                            scope.launch {
-                                readResult = withContext(Dispatchers.IO) { PhoneScreenReader.readOnce(context) }
-                                reading = false
-                            }
-                        },
-                    )
+                icon = Icons.Rounded.Visibility,
+                loading = reading,
+                onClick = {
+                    reading = true
+                    scope.launch {
+                        readResult = withContext(Dispatchers.IO) { PhoneScreenReader.readOnce(context) }
+                        reading = false
+                    }
                 },
             )
         }
@@ -391,20 +391,23 @@ private fun PhoneTaskCard(current: io.github.mangi.eta.agent.phone.PhoneTaskStat
             summary = (end?.let { stringResource(PhoneTexts.endLabel(it)) + "\n" } ?: "") +
                 stringResource(R.string.maple_phone_ui_task_progress, app, current.stepCount),
             startAction = { SettingsIcon(Icons.Rounded.PhoneAndroid, tint = MiuixTheme.colorScheme.primary) },
-            endActions = {
-                if (end == null) {
-                    MapleInlineButton(
-                        text = stringResource(R.string.maple_phone_live_stop),
-                        onClick = { PhoneTaskMonitor.stop(current.runId, PhoneTaskEnd.USER_STOPPED) },
-                    )
-                } else {
-                    MapleInlineButton(
-                        text = stringResource(R.string.maple_phone_ui_task_clear),
-                        onClick = { PhoneTaskMonitor.clearEnded() },
-                    )
-                }
-            },
         )
+        // 停止 / 关闭单独成行，与 Root、Shizuku 卡片一样的动作行排版。
+        MapleCrossfade(state = end == null, modifier = Modifier.fillMaxWidth()) { running ->
+            if (running) {
+                MapleActionRow(
+                    text = stringResource(R.string.maple_phone_live_stop),
+                    icon = Icons.Rounded.Stop,
+                    onClick = { PhoneTaskMonitor.stop(current.runId, PhoneTaskEnd.USER_STOPPED) },
+                )
+            } else {
+                MapleActionRow(
+                    text = stringResource(R.string.maple_phone_ui_task_clear),
+                    icon = Icons.Rounded.Close,
+                    onClick = { PhoneTaskMonitor.clearEnded() },
+                )
+            }
+        }
     }
 }
 

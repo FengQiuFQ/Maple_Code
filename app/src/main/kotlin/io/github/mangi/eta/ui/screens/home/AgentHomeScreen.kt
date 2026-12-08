@@ -2,13 +2,18 @@ package io.github.mangi.eta.ui.screens.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.components.chat.AgentChatBody
 import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
+import io.github.mangi.eta.ui.components.chat.HomeStartContext
+import io.github.mangi.eta.ui.components.chat.LocalHomeStartContext
+import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
@@ -39,6 +44,7 @@ internal fun AgentHomeScreen(
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
     onOpenPhoneSkills: () -> Unit = {},
+    recentConversations: List<ConversationSummaryUi> = emptyList(),
 ) {
     // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
     key(chatConversationCompositionKey(conversationKey)) {
@@ -53,9 +59,20 @@ internal fun AgentHomeScreen(
             val browser = remember(conversationKey) {
                 BrowserSessionRegistry.get(conversationKey ?: BrowserSessionRegistry.MANUAL_SESSION_KEY)
             }
+            val currentOnAction by rememberUpdatedState(onAction)
+            val homeStart = remember(recentConversations, conversationKey, modelPickerState.pendingKeyProvider) {
+                HomeStartContext(
+                    recentConversations = recentConversations,
+                    currentConversationId = conversationKey,
+                    pendingKeyProvider = modelPickerState.pendingKeyProvider,
+                    onOpenConversation = { id -> currentOnAction(AgentHomeAction.OpenRecentConversation(id)) },
+                    onOpenProvider = { id -> currentOnAction(AgentHomeAction.OpenModelProvider(id)) },
+                )
+            }
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
+                LocalHomeStartContext provides homeStart,
             ) {
                 AgentChatBody(
                     messages = state.messages,

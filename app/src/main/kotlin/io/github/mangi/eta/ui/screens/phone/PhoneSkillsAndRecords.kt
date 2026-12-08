@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +55,7 @@ import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.MapleRowIconButton
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
@@ -241,8 +244,10 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
                             }
                         },
                         endActions = {
-                            MapleInlineButton(
-                                text = stringResource(R.string.maple_phone_ui_skill_edit),
+                            // 编辑 / 移除用行尾图标，开关旁不再挤两个文字按钮，标题与摘要保持一两行。
+                            MapleRowIconButton(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.maple_phone_ui_skill_edit),
                                 onClick = {
                                     scope.launch {
                                         val text = runCatching { withContext(Dispatchers.IO) { PhoneSkillLearning.readMarkdown(entry) } }
@@ -251,8 +256,9 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
                                     }
                                 },
                             )
-                            MapleInlineButton(
-                                text = stringResource(R.string.maple_phone_ui_remove),
+                            MapleRowIconButton(
+                                icon = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.maple_phone_ui_remove),
                                 onClick = {
                                     scope.launch {
                                         val deleted = withContext(Dispatchers.IO) { runCatching { PhoneSkillLearning.delete(context, entry.id) }.getOrDefault(false) }
@@ -276,8 +282,13 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
         backdrop = backdrop,
         title = stringResource(R.string.maple_phone_ui_skill_edit),
         onDismissRequest = { if (!working) editing = null },
-    ) { _ ->
-        Column(modifier = Modifier.padding(bottom = MapleDimens.GroupSpacing)) {
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier.padding(
+                top = innerPadding.calculateTopPadding(),
+                bottom = MapleDimens.GroupSpacing,
+            ),
+        ) {
             TextField(state = editorState, modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 460.dp))
             Spacer(Modifier.width(0.dp).padding(top = MapleDimens.GroupSpacing))
             MaplePrimaryButton(

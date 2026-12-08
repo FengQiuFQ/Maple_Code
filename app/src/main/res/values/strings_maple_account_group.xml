@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_group_choice_title">Choose a group</string>
+    <string name="maple_group_choice_connecting">Connecting with the “%1$s” group and syncing its models. Groups differ in available models and price; choosing another one syncs again.</string>
+    <string name="maple_group_choice_connected">Connected with the “%1$s” group and synced its models. Groups differ in available models and price; choosing another one syncs again.</string>
+    <string name="maple_group_choice_done">Use “%1$s”</string>
+</resources>

@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -223,7 +224,8 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
     ) {
         repeat(3) { index ->
             val delay = index * 150
-            val alpha by infiniteTransition.animateFloat(
+            // 只在绘制阶段读取：三个点的明暗变化不使所在行重组。
+            val dotAlpha = infiniteTransition.animateFloat(
                 initialValue = 0.3f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -235,7 +237,7 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .graphicsLayer(alpha = alpha)
+                    .graphicsLayer { alpha = dotAlpha.value }
                     .background(MiuixTheme.colorScheme.onSurfaceVariantSummary, CircleShape)
             )
         }
@@ -245,15 +247,16 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
 /**
  * 只有正在执行的状态才持有无限动画。历史思考和工具条目保持静态，避免长会话里
  * 每个已完成节点都持续产生帧时钟与状态更新。
+ * 返回 State 由调用方在 graphicsLayer 里读取：呼吸只使这一层重绘，所在卡片（含流式 Markdown）不随帧重组。
  */
 @Composable
 internal fun rememberActivePulse(
     active: Boolean,
     label: String,
-): Float {
-    if (!active) return 1f
+): State<Float>? {
+    if (!active) return null
     val transition = rememberInfiniteTransition(label = label)
-    val alpha by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0.58f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -262,7 +265,6 @@ internal fun rememberActivePulse(
         ),
         label = "${label}_alpha",
     )
-    return alpha
 }
 
 @Composable
@@ -316,6 +318,13 @@ internal fun ChatMessageItem(
         )
         is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
             ContextCompactionMarker(message = message, modifier = modifier)
+        } else if (message.rendersAsNoticeBox()) {
+            ChatNoticeBox(
+                message = message,
+                actionsEnabled = messageActionsEnabled,
+                onRetry = { onRegenerateMessage(message.id) },
+                modifier = modifier,
+            )
         } else {
             AgentMessageBlock(
                 message = AgentMessageUi(
@@ -410,6 +419,7 @@ private fun UserMessageBubble(
     }
     // 附加的应用信息以尾部块写在请求里；气泡只显示用户写的请求，应用以卡片显示。
     val appPrompt = remember(visiblePrompt.request) { AppContextPromptCodec.parse(visiblePrompt.request) }
+    val displayRequest = rememberDisplayText(appPrompt.request, assistant = false)
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
@@ -433,7 +443,7 @@ private fun UserMessageBubble(
         if (appPrompt.request.isNotBlank()) {
             SelectionContainer {
                 Text(
-                    text = appPrompt.request,
+                    text = displayRequest,
                     style = MiuixTheme.textStyles.body1.copy(
                         lineHeight = 23.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
@@ -826,7 +836,7 @@ private fun ContextCompactionMarker(
                 contentDescription = null,
                 modifier = Modifier
                     .size(12.dp)
-                    .graphicsLayer(alpha = if (message.running) pulseAlpha else 1f),
+                    .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
                 tint = if (message.running) {
                     MiuixTheme.colorScheme.primary
                 } else {
@@ -891,6 +901,9 @@ private fun AgentMessageBlock(
     LaunchedEffect(retainedStreamingState, revealComplete, message.content) {
         retainedStreamingState?.revealedContent = message.content.takeIf { revealComplete }
     }
+    // 只改显示的正则规则：输出结束后才替换；替换过的内容走静态渲染，不复用按原文解析的文档。
+    val displayContent = rememberDisplayText(message.content, assistant = true, streaming = message.isStreaming)
+    val displayTransformed = displayContent != message.content
     LaunchedEffect(copied) {
         if (copied) {
             kotlinx.coroutines.delay(1_400)
@@ -914,7 +927,7 @@ private fun AgentMessageBlock(
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
-            streamingState != null && !revealComplete -> {
+            streamingState != null && !revealComplete && !displayTransformed -> {
                 StreamingMarkdown(
                     state = streamingState,
                     content = message.content,
@@ -927,17 +940,17 @@ private fun AgentMessageBlock(
             message.renderMarkdown -> {
                 SelectionContainer {
                     StaticMarkdown(
-                        content = message.content,
+                        content = displayContent,
                         tone = MarkdownTone.Answer,
-                        parsed = completedDocument,
+                        parsed = completedDocument.takeIf { !displayTransformed },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
-            message.content.isNotBlank() -> {
+            displayContent.isNotBlank() -> {
                 SelectionContainer {
                     Text(
-                        text = message.content,
+                        text = displayContent,
                         style = MiuixTheme.textStyles.body1.copy(
                             lineHeight = 25.sp,
                             lineHeightStyle = EditorialLineHeightStyle,
@@ -1231,7 +1244,7 @@ internal fun ThinkingRow(
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
-                        .graphicsLayer(alpha = if (message.isStreaming) pulseAlpha else 1f),
+                        .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
                     tint = if (message.isStreaming) {
                         MiuixTheme.colorScheme.primary
                     } else {

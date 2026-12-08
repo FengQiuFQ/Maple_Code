@@ -51,6 +51,7 @@ import io.github.mangi.eta.data.repository.AgentMemoryRepository
 import io.github.mangi.eta.data.repository.AgentMemoryWriteResult
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
 import io.github.mangi.eta.data.repository.WebToolsSettingsRepository
+import io.github.mangi.eta.data.workspace.WorkspaceSelectionStore
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
@@ -134,6 +135,8 @@ internal class AgentLocalTools(
             linuxEnvironment = environment,
             linuxRootfsPath = LinuxEnvironmentPaths.rootfsDir(context, checkNotNull(environment.linuxDistribution)).absolutePath,
             sharedMounts = SharedFolderMounts.current(),
+            // 运行开始时读取一次；运行中切换工作区从下一次运行生效。
+            projectWorkspacePath = WorkspaceSelectionStore.activeCustomPath(),
         )
     }
     private val terminalController = RootShellTerminalController(

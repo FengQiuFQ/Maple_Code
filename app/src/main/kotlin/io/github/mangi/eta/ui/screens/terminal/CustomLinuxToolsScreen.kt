@@ -2,7 +2,6 @@ package io.github.mangi.eta.ui.screens.terminal
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -18,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -39,10 +37,10 @@ import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
-import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
@@ -397,22 +395,13 @@ private fun LazyListScope.customToolEditor(
                         checked = parameter.required,
                         onCheckedChange = { update(parameter.copy(required = it)) },
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = MapleDimens.CardContentPadding,
-                                end = MapleDimens.CardContentPadding,
-                                bottom = MapleDimens.CardContentPadding,
-                            ),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MapleInlineButton(
-                            text = stringResource(R.string.action_remove),
-                            onClick = { onChange(draft.copy(parameters = draft.parameters.filterNot { it.key == parameter.key })) },
-                        )
-                    }
+                    // 移除是参数卡片的最后一行，与上面的开关行左缘对齐，不再是右下角的孤立小按钮。
+                    MapleActionRow(
+                        text = stringResource(R.string.action_remove),
+                        icon = null,
+                        destructive = true,
+                        onClick = { onChange(draft.copy(parameters = draft.parameters.filterNot { it.key == parameter.key })) },
+                    )
                 }
             }
         }

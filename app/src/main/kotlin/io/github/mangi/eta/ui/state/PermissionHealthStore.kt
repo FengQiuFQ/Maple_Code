@@ -15,6 +15,7 @@ import io.github.mangi.eta.ui.screens.permissions.BackgroundRunAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,7 +44,17 @@ internal class PermissionHealthStore(
         permissionRefreshJob = scope.launch(Dispatchers.IO) {
             val refreshed = buildPermissionHealthState(appContext)
             withContext(Dispatchers.Main) { permissionHealthState = refreshed }
+            // 刚在系统里打开无障碍时服务需要片刻才连上；稍后再查一次，避免停在“未连上”。
+            if (BackgroundRunAccess.accessibilityState(appContext) == BackgroundRunAccess.AccessibilityState.ENABLED_NOT_CONNECTED) {
+                delay(ACCESSIBILITY_RECHECK_MS)
+                val rechecked = buildPermissionHealthState(appContext)
+                withContext(Dispatchers.Main) { permissionHealthState = rechecked }
+            }
         }
+    }
+
+    private companion object {
+        const val ACCESSIBILITY_RECHECK_MS = 1_500L
     }
 }
 
@@ -52,7 +63,7 @@ private fun buildPermissionHealthState(context: Context): PermissionHealthUiStat
     val backgroundRunningEnabled = BackgroundRunAccess.isIgnoringBatteryOptimizations(context)
     val overlayEnabled = Settings.canDrawOverlays(context)
     val appListEnabled = hasAppListAccess(context)
-    val accessibilityEnabled = BackgroundRunAccess.isAccessibilityServiceEnabled(context)
+    val accessibilityState = BackgroundRunAccess.accessibilityState(context)
     val rootEnabled = RootAccess.isGranted
     val notificationsEnabled = BackgroundRunAccess.areExecutionNotificationsAllowed(context)
     val locationAccess = DeviceLocationProvider.accessState(context)
@@ -140,9 +151,28 @@ private fun buildPermissionHealthState(context: Context): PermissionHealthUiStat
             PermissionHealthItemUi(
                 id = "accessibility",
                 title = context.getString(R.string.state_accessibility_permissions_f80103),
-                summary = "",
-                status = if (accessibilityEnabled) PermissionStatusUi.Available else PermissionStatusUi.Missing,
-                primaryActionLabel = if (accessibilityEnabled) null else context.getString(R.string.state_ui_to_open_13ec17),
+                summary = when (accessibilityState) {
+                    BackgroundRunAccess.AccessibilityState.CONNECTED,
+                    BackgroundRunAccess.AccessibilityState.OFF -> ""
+                    BackgroundRunAccess.AccessibilityState.ENABLED_NOT_CONNECTED ->
+                        context.getString(R.string.maple_permission_accessibility_not_connected)
+                    BackgroundRunAccess.AccessibilityState.RESTRICTED ->
+                        context.getString(R.string.maple_permission_accessibility_restricted)
+                },
+                status = when (accessibilityState) {
+                    BackgroundRunAccess.AccessibilityState.CONNECTED -> PermissionStatusUi.Available
+                    BackgroundRunAccess.AccessibilityState.ENABLED_NOT_CONNECTED,
+                    BackgroundRunAccess.AccessibilityState.RESTRICTED -> PermissionStatusUi.Warning
+                    BackgroundRunAccess.AccessibilityState.OFF -> PermissionStatusUi.Missing
+                },
+                primaryActionLabel = when (accessibilityState) {
+                    BackgroundRunAccess.AccessibilityState.CONNECTED -> null
+                    BackgroundRunAccess.AccessibilityState.RESTRICTED ->
+                        context.getString(R.string.maple_permission_accessibility_allow_restricted)
+                    BackgroundRunAccess.AccessibilityState.ENABLED_NOT_CONNECTED ->
+                        context.getString(R.string.state_ui_go_to_settings_1f2998)
+                    BackgroundRunAccess.AccessibilityState.OFF -> context.getString(R.string.state_ui_to_open_13ec17)
+                },
             ),
             PermissionHealthItemUi(
                 id = "notifications",

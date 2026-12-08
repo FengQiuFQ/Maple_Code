@@ -17,6 +17,7 @@ import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.rememberUnsavedChangesBack
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
@@ -114,6 +115,19 @@ internal fun SpeechResultHaptics(store: SpeechSettingsStore) {
         if (isError) haptics.reject() else haptics.confirm()
     }
 }
+
+/** 语音子页共用的返回拦截：有未保存修改时先问，“保存并返回”走与保存按钮相同的校验。 */
+@Composable
+internal fun rememberSpeechGuardedBack(
+    store: SpeechSettingsStore,
+    onBack: () -> Unit,
+    validate: () -> Unit,
+): () -> Unit = rememberUnsavedChangesBack(
+    dirty = store.dirty,
+    onBack = onBack,
+    onSave = { onSaved -> store.save(validate, onSaved) },
+    saving = store.saving,
+)
 
 @Composable
 internal fun SpeechSaveBlock(store: SpeechSettingsStore, validate: () -> Unit) {

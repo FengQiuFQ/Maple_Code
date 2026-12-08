@@ -16,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -31,6 +30,7 @@ import io.github.mangi.eta.agent.mcp.McpStdioProcessPool
 import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.McpStdioConfig
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
@@ -228,93 +228,95 @@ internal fun McpConnectionRow(
                         modifier = Modifier.padding(top = MapleDimens.IconEndPadding),
                     )
                 }
-                if (server.isStdio) {
-                    Row(
-                        modifier = Modifier.padding(top = MapleDimens.IconEndPadding),
-                        horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MapleInlineButton(
-                            text = stringResource(R.string.maple_mcp_restart),
-                            primary = true,
-                            enabled = !working,
-                            onClick = {
-                                working = true
-                                actionError = null
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching { McpStdioProcessPool.restart(server) }
-                                    }
-                                    working = false
-                                    result.onSuccess {
-                                        haptics.confirm()
-                                        onRestarted()
-                                    }.onFailure { failure ->
-                                        haptics.reject()
-                                        actionError = failure.message
-                                    }
-                                }
-                            },
-                        )
-                        if (status is McpConnectionStatus.Connected || status == McpConnectionStatus.Connecting) {
-                            MapleInlineButton(
-                                text = stringResource(R.string.action_stop),
-                                enabled = !working,
-                                onClick = {
-                                    scope.launch { withContext(Dispatchers.IO) { McpStdioProcessPool.stop(server.id) } }
-                                },
-                            )
-                        }
-                        MapleInlineButton(
-                            text = stringResource(R.string.maple_action_view_log),
-                            onClick = { showLog = !showLog },
-                        )
-                    }
-                    MapleExpand(visible = showLog) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = MapleDimens.IconEndPadding),
-                            verticalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
-                        ) {
-                            val text = logText
-                            SelectionContainer {
-                                Text(
-                                    text = when {
-                                        text == null -> stringResource(R.string.maple_state_loading)
-                                        text.isBlank() -> stringResource(R.string.maple_mcp_log_empty)
-                                        else -> text.lines().takeLast(LOG_VISIBLE_LINES).joinToString("\n")
-                                    },
-                                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = EtaMonospace),
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding)) {
-                                MapleInlineButton(
-                                    text = stringResource(R.string.maple_action_copy),
-                                    enabled = !text.isNullOrBlank(),
-                                    onClick = {
-                                        val content = text.orEmpty()
-                                        scope.launch {
-                                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(server.name, content)))
-                                            haptics.confirm()
-                                        }
-                                    },
-                                )
-                                MapleInlineButton(
-                                    text = stringResource(R.string.maple_mcp_log_clear),
-                                    enabled = !text.isNullOrBlank(),
-                                    onClick = {
-                                        scope.launch { withContext(Dispatchers.IO) { McpStdioProcessPool.clearLog(server.id) } }
-                                    },
-                                )
-                            }
-                        }
-                    }
+            }
+        },
+    )
+    if (!server.isStdio) return
+    // 重启 / 停止 / 日志是卡片里完整的动作行，与同卡片的其他行左缘对齐，不再是挤在文字下方的小按钮。
+    MapleActionRow(
+        text = stringResource(R.string.maple_mcp_restart),
+        icon = null,
+        primary = true,
+        loading = working,
+        onClick = {
+            working = true
+            actionError = null
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { McpStdioProcessPool.restart(server) }
+                }
+                working = false
+                result.onSuccess {
+                    haptics.confirm()
+                    onRestarted()
+                }.onFailure { failure ->
+                    haptics.reject()
+                    actionError = failure.message
                 }
             }
         },
     )
+    MapleExpand(visible = status is McpConnectionStatus.Connected || status == McpConnectionStatus.Connecting) {
+        MapleActionRow(
+            text = stringResource(R.string.action_stop),
+            icon = null,
+            enabled = !working,
+            onClick = {
+                scope.launch { withContext(Dispatchers.IO) { McpStdioProcessPool.stop(server.id) } }
+            },
+        )
+    }
+    MapleActionRow(
+        text = stringResource(R.string.maple_action_view_log),
+        icon = null,
+        onClick = { showLog = !showLog },
+    )
+    MapleExpand(visible = showLog) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = MapleDimens.CardContentPadding,
+                    end = MapleDimens.CardContentPadding,
+                    bottom = MapleDimens.CardContentPadding,
+                ),
+            verticalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
+        ) {
+            val text = logText
+            SelectionContainer {
+                Text(
+                    text = when {
+                        text == null -> stringResource(R.string.maple_state_loading)
+                        text.isBlank() -> stringResource(R.string.maple_mcp_log_empty)
+                        else -> text.lines().takeLast(LOG_VISIBLE_LINES).joinToString("\n")
+                    },
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = EtaMonospace),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            // 日志面板自带的工具条：复制 / 清空跟在日志正文下面，与安装日志面板一致。
+            Row(horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding)) {
+                MapleInlineButton(
+                    text = stringResource(R.string.maple_action_copy),
+                    enabled = !text.isNullOrBlank(),
+                    onClick = {
+                        val content = text.orEmpty()
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(server.name, content)))
+                            haptics.confirm()
+                        }
+                    },
+                )
+                MapleInlineButton(
+                    text = stringResource(R.string.maple_mcp_log_clear),
+                    enabled = !text.isNullOrBlank(),
+                    onClick = {
+                        scope.launch { withContext(Dispatchers.IO) { McpStdioProcessPool.clearLog(server.id) } }
+                    },
+                )
+            }
+        }
+    }
 }
 
 private const val LOG_VISIBLE_LINES = 400

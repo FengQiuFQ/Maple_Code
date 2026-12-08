@@ -37,10 +37,13 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.StatusWarning
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -186,6 +189,81 @@ fun MapleArrowPreference(
         onClick = rememberHapticClick(onClick),
         enabled = enabled,
     )
+}
+
+/**
+ * 卡片里的动作行：行首图标 + 动词标题，整行都是点按区。用来替代挤在状态文字旁、
+ * 或孤零零贴在卡片左下角的小按钮，让“重新检测”“授权”这类动作与其他设置行同样的排版。
+ * [primary] 用主色标出这一组里推荐先做的那一步；[destructive] 用错误色标出删除、移除这类动作；
+ * [loading] 时行尾转圈并暂停点按。
+ * 所在卡片的其他行没有行首图标时 [icon] 传 null，保持同一张卡片里左缘对齐。
+ */
+@Composable
+fun MapleActionRow(
+    text: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    loading: Boolean = false,
+    destructive: Boolean = false,
+) {
+    val accent = when {
+        destructive -> MiuixTheme.colorScheme.error
+        primary -> MiuixTheme.colorScheme.primary
+        else -> Color.Unspecified
+    }
+    BasicComponent(
+        modifier = modifier,
+        title = text,
+        titleColor = if (accent != Color.Unspecified) BasicComponentDefaults.titleColor(color = accent) else BasicComponentDefaults.titleColor(),
+        summary = summary,
+        startAction = icon?.let {
+            {
+                SettingsIcon(icon = it, enabled = enabled && !loading, tint = accent)
+            }
+        },
+        endActions = {
+            MapleExpand(visible = loading) {
+                InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onSurfaceVariantSummary, size = 18.dp)
+            }
+        },
+        onClick = rememberHapticClick(onClick),
+        enabled = enabled && !loading,
+    )
+}
+
+/**
+ * 列表行尾的图标动作（编辑、移除、复制…）。一行里已有开关或状态时用它代替文字小按钮，
+ * 不再把标题和摘要挤成好几行；[contentDescription] 必填，读屏与长按提示都靠它。
+ */
+@Composable
+fun MapleRowIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = Color.Unspecified,
+) {
+    IconButton(
+        onClick = rememberHapticClick(onClick),
+        modifier = modifier,
+        enabled = enabled,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(MapleDimens.ButtonIconSize),
+            tint = when {
+                !enabled -> MiuixTheme.colorScheme.disabledOnSecondaryVariant
+                tint != Color.Unspecified -> tint
+                else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+            },
+        )
+    }
 }
 
 /** 整行主按钮：主色填充，带触感；[loading] 时显示转圈并禁止重复点击。 */

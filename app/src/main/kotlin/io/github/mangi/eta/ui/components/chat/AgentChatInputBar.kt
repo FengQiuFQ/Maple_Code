@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,8 +75,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
@@ -172,6 +176,9 @@ internal fun AgentChatInputBar(
     var pendingApps by remember { mutableStateOf(AppContextPromptCodec.parse(input).apps) }
     val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val recognitionEnabled = speechSettings?.recognitionEnabled == true
+    val quickMessages by remember {
+        ContextExtensionsRepository.state.map { it.quickMessages }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = ContextExtensionsRepository.snapshot().quickMessages)
     val dictation = rememberSpeechInput(
         onHoldResult = { recognized ->
             val spoken = recognized.trim()
@@ -210,7 +217,10 @@ internal fun AgentChatInputBar(
     LaunchedEffect(isEditingMessage, recognitionEnabled) { dictation.cancel() }
     var wasEditingMessage by remember { mutableStateOf(isEditingMessage) }
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
-    val canSend = textFieldState.text.isNotBlank() ||
+    // 输入框“空 / 空白”只在真正变化时通知重组：逐字输入不再让整个输入器（模型、附件、按钮）每个字符重组一次。
+    val inputBlank by remember(textFieldState) { derivedStateOf { textFieldState.text.isBlank() } }
+    val inputEmpty by remember(textFieldState) { derivedStateOf { textFieldState.text.isEmpty() } }
+    val canSend = !inputBlank ||
         pendingImages.isNotEmpty() ||
         pendingFileReferences.isNotEmpty() ||
         pendingApps.isNotEmpty()
@@ -286,6 +296,23 @@ internal fun AgentChatInputBar(
             PendingImageStrip(
                 images = pendingImages,
                 onRemoveImage = onRemoveImage,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        // 快捷消息只在输入框为空、且不在编辑旧消息时出现；点按只填入输入框，不直接发送。
+        AnimatedVisibility(
+            visible = quickMessages.isNotEmpty() && !isEditingMessage && inputEmpty,
+            enter = InputStripEnter,
+            exit = InputStripExit,
+        ) {
+            QuickMessageStrip(
+                messages = quickMessages,
+                onPick = { message ->
+                    textFieldState.setTextAndPlaceCursorAtEnd(message.content)
+                    focusRequester.requestFocus()
+                    keyboard?.show()
+                },
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
@@ -388,7 +415,7 @@ internal fun AgentChatInputBar(
                         lineHeightStyle = EditorialLineHeightStyle,
                     )
                     val character = LocalRoleplayChat.current
-                    if (textFieldState.text.isBlank()) {
+                    if (inputBlank) {
                         val hintColor by animateColorAsState(
                             targetValue = when {
                                 isHoldingSpeech && holdCancelling -> StatusError

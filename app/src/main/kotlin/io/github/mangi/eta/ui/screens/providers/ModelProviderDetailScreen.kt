@@ -20,6 +20,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,6 +69,7 @@ import io.github.mangi.eta.ui.components.maple.color
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.providerBrandDisplayName
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
+import io.github.mangi.eta.ui.components.rememberUnsavedChangesBack
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.navigation.NewProviderType
 import kotlinx.coroutines.CancellationException
@@ -179,6 +182,49 @@ internal fun ModelProviderDetailScreen(
         providerBrandDisplayName(initial.id, providerDisplayName)
     }
     val haptics = rememberMapleHaptics()
+    val context = LocalContext.current
+    val saveChannel = remember { ProviderSaveChannel() }
+    val baselineDraft = remember(initial, providerDisplayName, isNew) {
+        ProviderConfigDraft.from(initial).let { base -> if (isNew) base else base.copy(name = providerDisplayName) }
+    }
+    val guardedBack = rememberUnsavedChangesBack(
+        dirty = !configDraft.sameContentAs(baselineDraft),
+        onBack = onBack,
+        onSave = { onSaved -> saveChannel.save?.invoke(onSaved) },
+        saving = saveChannel.saving,
+    )
+    val searchLabel = stringResource(R.string.maple_deepseek_companion_search)
+    val speechLabel = stringResource(R.string.maple_deepseek_companion_speech)
+    DeepSeekCompanionDialog(
+        offer = saveChannel.companionOffer,
+        working = saveChannel.companionWorking,
+        onDismiss = { saveChannel.companionOffer = null },
+        onConfirm = { search, speech ->
+            scope.launch {
+                saveChannel.companionWorking = true
+                try {
+                    DeepSeekCompanionSetup.apply(search = search, speech = speech)
+                    haptics.confirm()
+                    val applied = listOfNotNull(searchLabel.takeIf { search }, speechLabel.takeIf { speech })
+                    saveChannel.companionStatus = context.getString(
+                        R.string.maple_deepseek_companion_done,
+                        applied.joinToString(context.getString(R.string.maple_list_separator)),
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (throwable: Throwable) {
+                    haptics.reject()
+                    saveChannel.companionStatus = context.getString(
+                        R.string.provider_error,
+                        throwable.message ?: context.getString(R.string.provider_save_failed),
+                    )
+                } finally {
+                    saveChannel.companionWorking = false
+                    saveChannel.companionOffer = null
+                }
+            }
+        },
+    )
     val tabs = listOf(
         stringResource(R.string.page_configuration_d7d7ce),
         stringResource(R.string.page_model_98fd0c),
@@ -205,7 +251,7 @@ internal fun ModelProviderDetailScreen(
     }
     PageScaffold(
         title = title,
-        onBack = onBack,
+        onBack = guardedBack,
         scrollBehavior = scrollBehavior,
         isContentScrolled = isContentScrolled,
         topBarBottomContent = { backdrop ->
@@ -246,6 +292,7 @@ internal fun ModelProviderDetailScreen(
                     contentSidePadding = sidePadding,
                     contentTopPadding = topPadding,
                     listState = configListState,
+                    saveChannel = saveChannel,
                     onCreated = { id -> createdId = id },
                     onDeleted = onBack,
                 )
@@ -268,6 +315,7 @@ internal fun ModelProviderDetailScreen(
                             contentSidePadding = sidePadding,
                             contentTopPadding = topPadding,
                             listState = configListState,
+                            saveChannel = saveChannel,
                             onCreated = { id -> createdId = id },
                             onDeleted = onBack,
                         )
@@ -297,6 +345,7 @@ private fun ProviderConfigTab(
     contentSidePadding: Dp,
     contentTopPadding: Dp = 0.dp,
     listState: LazyListState = rememberLazyListState(),
+    saveChannel: ProviderSaveChannel,
     onCreated: (String) -> Unit,
     onDeleted: () -> Unit,
 ) {
@@ -356,7 +405,8 @@ private fun ProviderConfigTab(
             }
         }
     }
-    val onSaveOrCreate: () -> Unit = {
+    // 页面级的返回拦截通过 saveChannel 触发同一条保存路径；onSaved 非空表示“保存后返回”。
+    val performSave: ((() -> Unit)?) -> Unit = { onSaved ->
         val validationError = validateProviderDraft(context, draft)
         if (validationError != null) {
             haptics.reject()
@@ -387,6 +437,7 @@ private fun ProviderConfigTab(
                         status = context.getString(R.string.capability_provider_created)
                         haptics.confirm()
                         creationCommitted = true
+                        saveChannel.companionOffer = DeepSeekCompanionSetup.offerFor(before = null, saved = added)
                         onCreated(added.id)
                     } else {
                         ProviderRepository.updateProvider(built)
@@ -401,7 +452,12 @@ private fun ProviderConfigTab(
                             else -> context.getString(R.string.capability_provider_saved)
                         }
                         haptics.confirm()
+                        // 离开前保存时不再弹配套服务询问，直接返回。
+                        if (onSaved == null) {
+                            saveChannel.companionOffer = DeepSeekCompanionSetup.offerFor(before = provider, saved = built)
+                        }
                     }
+                    onSaved?.invoke()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (throwable: Throwable) {
@@ -414,6 +470,17 @@ private fun ProviderConfigTab(
                     isWorking = false
                 }
             }
+        }
+    }
+    val onSaveOrCreate: () -> Unit = { performSave(null) }
+    SideEffect {
+        saveChannel.save = performSave
+        saveChannel.saving = isWorking
+    }
+    LaunchedEffect(saveChannel.companionStatus) {
+        saveChannel.companionStatus?.let {
+            status = it
+            saveChannel.companionStatus = null
         }
     }
 
@@ -660,6 +727,36 @@ private fun ProviderConfigTab(
             onConfirm = onConfirmReset,
         )
     }
+}
+
+/**
+ * 详情页与配置页之间的保存通道：返回拦截从这里触发同一条保存路径；DeepSeek 配套服务询问放在这里，
+ * 新建保存后页面从“新建”切到“详情”时不会丢失。
+ */
+@Stable
+internal class ProviderSaveChannel {
+    var save: (((() -> Unit)?) -> Unit)? = null
+    var saving by mutableStateOf(false)
+    var companionOffer by mutableStateOf<DeepSeekCompanionOffer?>(null)
+    var companionWorking by mutableStateOf(false)
+    var companionStatus by mutableStateOf<String?>(null)
+}
+
+/** 比较草稿与已保存配置；忽略首尾空白与请求头的本地行 id，保存时这两者都会被规整。 */
+internal fun ProviderConfigDraft.sameContentAs(other: ProviderConfigDraft): Boolean {
+    fun ProviderConfigDraft.normalized() = copy(
+        name = name.trim(),
+        baseUrl = baseUrl.trim(),
+        apiKey = apiKey.trim(),
+        systemPrompt = systemPrompt.trim(),
+        vertexProject = vertexProject.trim(),
+        vertexLocation = vertexLocation.trim(),
+        headers = emptyList(),
+    )
+    fun ProviderConfigDraft.headerValues() = headers
+        .map { it.header }
+        .filterNot { it.name.isBlank() && it.value.isBlank() }
+    return normalized() == other.normalized() && headerValues() == other.headerValues()
 }
 
 internal suspend fun testConnection(

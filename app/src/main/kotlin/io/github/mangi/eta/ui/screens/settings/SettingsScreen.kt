@@ -18,8 +18,11 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.FindReplace
+import androidx.compose.material.icons.rounded.Quickreply
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Dashboard
@@ -248,9 +251,11 @@ private fun SettingsPageContent(
     // 默认模型：复用聊天页的模型选择面板，写入路径与聊天内切换默认模型一致。
     var showModelSheet by remember { mutableStateOf(false) }
     var modelSheetSession by remember { mutableIntStateOf(0) }
-    val hasSelectableModels = pickerState.providerGroups.isNotEmpty()
-    val defaultModelSummary = pickerState.selectedModel?.displayName
-        ?: stringResource(R.string.settings_model_not_selected)
+    val hasSelectableModels = pickerState.providerGroups.isNotEmpty() || pickerState.selectedKeyMissing != null
+    val defaultModelSummary = pickerState.selectedModel?.displayName?.let { name ->
+        pickerState.selectedKeyMissing?.let { stringResource(R.string.maple_model_key_missing_summary, name, it.providerName) }
+            ?: name
+    } ?: stringResource(R.string.settings_model_not_selected)
     val onDefaultModelSelect: (String?) -> Unit = { modelId ->
         showModelSheet = false
         if (modelId != null && modelId != pickerState.selectedModel?.id) {
@@ -350,6 +355,10 @@ private fun SettingsPageContent(
                         selectedModelId = pickerState.selectedModel?.id,
                         followOption = null,
                         onSelectModel = onDefaultModelSelect,
+                        onFixKey = { providerId ->
+                            showModelSheet = false
+                            onNavigate(AppRoute.ModelProviderDetail(providerId))
+                        },
                     )
                 }
             }
@@ -478,6 +487,21 @@ private fun SettingsPageContent(
                 title = stringResource(R.string.conversation_dock_characters),
                 icon = Icons.Rounded.SportsBar,
                 onClick = { onNavigate(AppRoute.Characters) },
+            )
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_lore_title),
+                icon = Icons.Rounded.AutoStories,
+                onClick = { onNavigate(AppRoute.LoreBooks) },
+            )
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_regex_title),
+                icon = Icons.Rounded.FindReplace,
+                onClick = { onNavigate(AppRoute.RegexRules) },
+            )
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_quick_title),
+                icon = Icons.Rounded.Quickreply,
+                onClick = { onNavigate(AppRoute.QuickMessages) },
             )
             MapleArrowPreference(
                 title = stringResource(R.string.ui_misc_route_subagents),

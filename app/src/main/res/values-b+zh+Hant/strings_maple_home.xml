@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_home_section_try">試試這些</string>
+    <string name="maple_home_section_recent">最近對話</string>
+    <string name="maple_home_workspace_default">應用工作區</string>
+    <string name="maple_home_workspace_label">工作區 · %1$s</string>
+    <string name="maple_chat_setup_missing_key">%1$s 還沒有填寫 API Key，填寫後即可使用 %2$s。</string>
+    <string name="maple_chat_setup_missing_key_no_model">%1$s 還沒有填寫 API Key，填寫後即可使用它的模型。</string>
+    <string name="maple_chat_setup_fill_key">填寫 API Key</string>
+    <string name="maple_model_key_missing_row">%1$s 還沒有填寫 API Key · 點一下去填寫</string>
+    <string name="maple_model_key_missing_summary">%1$s · %2$s 還沒有填寫 API Key</string>
+    <string name="maple_provider_key_missing">未填寫 API Key</string>
+</resources>

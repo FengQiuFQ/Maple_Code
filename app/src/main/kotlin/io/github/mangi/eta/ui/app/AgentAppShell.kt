@@ -123,6 +123,7 @@ internal fun AgentAppShell(
     hasPermissionAttention: Boolean = false,
     onHomeModelSelected: (String) -> Unit = {},
     onOpenCharacter: () -> Unit = {},
+    onOpenModelProvider: (String) -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val pageContent: @Composable () -> Unit = {
@@ -152,6 +153,12 @@ internal fun AgentAppShell(
                         isHomeStreaming = isHomeStreaming,
                         onHomeModelSelected = onHomeModelSelected,
                         onOpenCharacter = onOpenCharacter,
+                        // 没有可用模型、或选中模型的服务商没填 Key 时：直接打开那个服务商，否则去服务商列表。
+                        onSetupModels = {
+                            val pending = homeModelPickerState?.pendingKeyProvider
+                                ?: homeModelPickerState?.selectedKeyMissing
+                            if (pending != null) onOpenModelProvider(pending.providerId) else onOpenModelProviders()
+                        },
                     )
                 }
             },
@@ -232,6 +239,7 @@ private fun AgentTopBar(
     isHomeStreaming: Boolean,
     onHomeModelSelected: (String) -> Unit,
     onOpenCharacter: () -> Unit,
+    onSetupModels: () -> Unit,
 ) {
     val isHome = route is AppRoute.Home
     if (isHome && homeModelPickerState != null) {
@@ -250,6 +258,7 @@ private fun AgentTopBar(
                 isStreaming = isHomeStreaming,
                 onModelSelected = onHomeModelSelected,
                 onOpenCharacter = onOpenCharacter,
+                onSetupModels = onSetupModels,
             )
         }
         return
@@ -510,5 +519,12 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.ConversationShare -> stringResource(R.string.data_share_route_title)
     is AppRoute.LocalChatServer -> stringResource(R.string.data_local_server_title)
     is AppRoute.CloudSync -> stringResource(R.string.data_sync_title)
+    is AppRoute.LoreBooks -> stringResource(R.string.maple_lore_title)
+    is AppRoute.LoreBookDetail -> stringResource(R.string.maple_lore_title)
+    is AppRoute.LoreEntryEditor -> stringResource(
+        if (route.entryId == null) R.string.maple_lore_entry_create else R.string.maple_lore_entry_edit,
+    )
+    is AppRoute.RegexRules -> stringResource(R.string.maple_regex_title)
+    is AppRoute.QuickMessages -> stringResource(R.string.maple_quick_title)
     null -> stringResource(R.string.app_name)
 }

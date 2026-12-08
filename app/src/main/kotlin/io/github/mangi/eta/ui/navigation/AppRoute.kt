@@ -195,6 +195,26 @@ sealed interface AppRoute : NavKey {
     /** Maple_AI 云同步。 */
     @Serializable
     data object CloudSync : AppRoute
+
+    /** 独立世界书列表。 */
+    @Serializable
+    data object LoreBooks : AppRoute
+
+    /** 一本世界书的设置与条目。 */
+    @Serializable
+    data class LoreBookDetail(val bookId: String) : AppRoute
+
+    /** 世界书条目编辑；[entryId] 为空表示新建。 */
+    @Serializable
+    data class LoreEntryEditor(val bookId: String, val entryId: String? = null) : AppRoute
+
+    /** 正则替换规则。 */
+    @Serializable
+    data object RegexRules : AppRoute
+
+    /** 输入框上方的快捷消息。 */
+    @Serializable
+    data object QuickMessages : AppRoute
 }
 
 @Serializable

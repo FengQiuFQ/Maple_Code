@@ -40,7 +40,16 @@ internal fun SpeechSynthesisScreen(onBack: () -> Unit) {
 
     ScaffoldPage(
         title = stringResource(R.string.speech_synthesis_title),
-        onBack = onBack,
+        onBack = rememberSpeechGuardedBack(store, onBack) {
+            if (store.settings.tts != TtsProvider.NONE) {
+                validateSpeechSettings(
+                    store.settings,
+                    store.credentials,
+                    synthesis = true,
+                    hasProviderDeepSeekKey = store.hasProviderDeepSeekKey,
+                )
+            }
+        },
         modifier = Modifier.imePadding(),
     ) {
         if (!store.loaded) {

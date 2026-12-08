@@ -24,7 +24,7 @@ internal fun SpeechOssScreen(onBack: () -> Unit) {
 
     ScaffoldPage(
         title = stringResource(R.string.speech_oss_title),
-        onBack = onBack,
+        onBack = rememberSpeechGuardedBack(store, onBack) {},
         modifier = Modifier.imePadding(),
     ) {
         if (!store.loaded) {

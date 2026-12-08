@@ -37,14 +37,21 @@ internal class WebToolsSettingsStore(
         private set
     var messageIsError by mutableStateOf(false)
         private set
+    private var savedSettings by mutableStateOf(WebToolsSettings())
+    private var savedCredentials by mutableStateOf(WebToolsCredentials())
+
+    /** 草稿与最近一次加载 / 保存的内容不同。 */
+    val dirty: Boolean get() = loaded && (settings != savedSettings || credentials != savedCredentials)
 
     init {
         scope.launch {
             try {
                 settings = WebToolsSettingsRepository.settings()
+                savedSettings = settings
                 hasProviderDeepSeekKey = WebToolsSettingsRepository.deepSeekProviderCredentials() != null
                 try {
                     credentials = WebToolsSettingsRepository.credentials(context)
+                    savedCredentials = credentials
                 } catch (_: WebToolsCredentialsUnavailable) {
                     message = context.getString(R.string.web_tools_credentials_lost)
                     messageIsError = true
@@ -68,7 +75,8 @@ internal class WebToolsSettingsStore(
         message = null
     }
 
-    fun save() {
+    /** [onSaved] 只在落盘成功后调用，供“保存并返回”离开页面。 */
+    fun save(onSaved: () -> Unit = {}) {
         if (!loaded || saving) return
         val config = settings
         val secrets = credentials
@@ -80,6 +88,8 @@ internal class WebToolsSettingsStore(
                 validateWebToolsSettings(config, secrets, latestProviderDeepSeek)
                 WebToolsSettingsRepository.saveCredentials(context, secrets)
                 WebToolsSettingsRepository.save(config)
+                savedSettings = config
+                savedCredentials = secrets
                 message = context.getString(
                     if (settings === config && credentials === secrets) {
                         R.string.speech_saved
@@ -88,6 +98,7 @@ internal class WebToolsSettingsStore(
                     },
                 )
                 messageIsError = false
+                onSaved()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 val reason = (error as? WebToolsValidationFailure)?.userMessage

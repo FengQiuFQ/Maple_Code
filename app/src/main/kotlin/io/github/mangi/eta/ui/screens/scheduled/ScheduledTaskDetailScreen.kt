@@ -43,9 +43,9 @@ import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
-import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
@@ -253,25 +253,25 @@ internal fun ScheduledTaskDetailScreen(
             }
             if (currentTask.memo.isNotBlank()) {
                 settingsGroup(key = "memo_card", titleRes = R.string.scheduled_detail_memo_title) {
-                    Column(
+                    Text(
+                        text = currentTask.memo,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 8,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = MapleDimens.CardContentPadding, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = currentTask.memo,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 8,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        MapleInlineButton(
-                            text = stringResource(R.string.scheduled_action_clear_memo),
-                            onClick = { showClearMemoConfirm = true },
-                        )
-                    }
+                            .padding(horizontal = MapleDimens.CardContentPadding)
+                            .padding(top = 14.dp, bottom = 4.dp),
+                    )
+                    // 清除是卡片里的一整行，不再是备忘正文下面左对齐的小按钮。
+                    MapleActionRow(
+                        text = stringResource(R.string.scheduled_action_clear_memo),
+                        icon = null,
+                        destructive = true,
+                        onClick = { showClearMemoConfirm = true },
+                    )
                 }
             }
             item(key = "history_section") {

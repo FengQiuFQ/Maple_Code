@@ -73,6 +73,21 @@ class AgentModelPickerProjectorTest {
         assertEquals(listOf("configured"), result.providerGroups.map { it.providerId })
         assertEquals(selected.id, result.selectedModel?.id)
         assertEquals("missing-key", result.selectedModel?.providerId)
+        // 选中的模型不在可选分组里时，选择器要能单独列出它并指向填写 Key。
+        assertEquals("missing-key", result.selectedKeyMissing?.providerId)
+        assertEquals("Selected", result.selectedKeyMissing?.modelName)
+        assertNull(result.pendingKeyProvider)
+    }
+
+    @Test
+    fun project_reportsNoMissingKeyWhenSelectedProviderIsConfigured() {
+        val result = AgentModelPickerProjector.project(
+            providers = listOf(provider(id = "configured", models = listOf(model(id = "available")))),
+            selectedProviderId = "configured",
+            selectedModelId = "available",
+        )
+
+        assertNull(result.selectedKeyMissing)
     }
 
     @Test

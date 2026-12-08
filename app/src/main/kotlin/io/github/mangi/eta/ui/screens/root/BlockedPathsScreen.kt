@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,9 +36,9 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleDimens
-import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.MapleRowIconButton
 import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
@@ -134,8 +135,10 @@ internal fun BlockedPathsScreen(onBack: () -> Unit) {
                             ),
                             startAction = { SettingsIcon(Icons.Rounded.Block) },
                             endActions = {
-                                MapleInlineButton(
-                                    text = stringResource(R.string.action_remove),
+                                // 路径往往很长，行尾用图标动作，给路径留出整行宽度。
+                                MapleRowIconButton(
+                                    icon = Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(R.string.action_remove),
                                     onClick = { persist(current - rule) },
                                 )
                             },

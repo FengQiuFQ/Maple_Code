@@ -9,6 +9,7 @@ import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
 import io.github.mangi.eta.data.db.EtaDatabase
+import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
@@ -18,6 +19,7 @@ import io.github.mangi.eta.agent.imagegen.ImageGenToolExecutor
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.memory.AgentMemoryContextBuilder
 import io.github.mangi.eta.agent.memory.ConversationMemoryPins
+import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
@@ -141,6 +143,15 @@ internal class AgentRuntimeRunExecutor(
             memoryConversationId = conversationId
             val roleplayContext = conversationId?.let { id ->
                 runBlocking { RoleplayRunContext.resolve(appContext, id, contextWindow, memoryEnabled) }
+            }
+            // 世界书与正则规则在 run 开始时冻结；读取失败只跳过这部分投影，不影响本次运行。
+            val extensionContext = runCatching {
+                ContextExtensionsRunContext.capture(ContextExtensionsRepository.snapshotBlocking(appContext), contextWindow)
+            }.getOrElse { throwable ->
+                AndroidAgentLogger.warnThrottled("context_extensions_unavailable") {
+                    "Context extensions unavailable: type=${throwable.safeLogType()}"
+                }
+                null
             }
             if (request.operation == AgentRuntimeWire.OP_REWRITE_REPLY) {
                 require(roleplayContext != null) {
@@ -462,6 +473,7 @@ internal class AgentRuntimeRunExecutor(
                 initialUserMessageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
                 initialSupplementIndex = uiPayload?.lastSupplementIndex ?: 0,
                 roleplayContext = roleplayContext,
+                extensionContext = extensionContext,
                 rewriteReply = request.operation == AgentRuntimeWire.OP_REWRITE_REPLY,
                 compactOnly = request.operation == AgentRuntimeWire.OP_COMPACT,
                 onContextSnapshot = { snapshot ->

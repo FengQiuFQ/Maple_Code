@@ -4,6 +4,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.core.AppStrings
@@ -54,6 +55,7 @@ internal class AgentLoop(
     private val onTranscript: (List<AgentModelClient.ConversationMessage>) -> Unit = {},
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
+    private val extensionContext: ContextExtensionsRunContext? = null,
     initialSupplementIndex: Int = 0,
 ) {
     data class Result(
@@ -84,10 +86,16 @@ internal class AgentLoop(
         roleplay = roleplayContext != null,
         mainToolsProvider = { precedingTools ?: tools },
         mainSessionId = sessionId,
-        messageProjector = { source -> roleplayContext?.projectMessages(source) ?: source },
+        messageProjector = ::projectRequestMessages,
         enableCacheReuse = true,
     )
     private var supplementIndex = initialSupplementIndex
+
+    /** 角色设定与世界书 / 正则只投影到请求；主请求与压缩摘要请求用同一投影，保持相同前缀。 */
+    private fun projectRequestMessages(source: JSONArray): JSONArray {
+        val roleplayProjected = roleplayContext?.projectMessages(source) ?: source
+        return extensionContext?.project(roleplayProjected) ?: roleplayProjected
+    }
 
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
 
@@ -160,7 +168,7 @@ internal class AgentLoop(
             publishTranscript()
             if (purpose.allowsTools) context.compact()
             val requestMessages = AssistantScreenContextProjection.project(
-                roleplayContext?.projectMessages(messages) ?: messages,
+                projectRequestMessages(messages),
             )
             var roundInputTokens: Int? = null
             var roundUsage: AgentTokenUsage? = null

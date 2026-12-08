@@ -9,15 +9,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -49,6 +56,7 @@ import io.github.mangi.eta.agent.root.SystemizerTarget
 import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
@@ -164,22 +172,14 @@ internal fun ColumnScope.SystemizerTargetBlock(
     MapleInlineError(message = state.reason.takeIf { state.phase == SystemizerPhase.FAILED })
     MapleInlineError(message = rebootError)
 
+    // 每个动作是卡片里完整的一行（图标 + 动词），与上面的状态行对齐，不再是左下角悬空的小按钮。
     val actions = systemizerActions(state)
     MapleExpand(visible = actions.isNotEmpty() || state.log.isNotBlank()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = MapleDimens.CardContentPadding,
-                    end = MapleDimens.CardContentPadding,
-                    bottom = MapleDimens.CardContentPadding,
-                )
-                .mapleAnimateContentSize(),
-            horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().mapleAnimateContentSize()) {
             actions.forEach { action ->
-                MapleInlineButton(
+                MapleActionRow(
                     text = stringResource(action.label),
+                    icon = action.icon,
                     primary = action.primary,
                     enabled = !state.busy,
                     onClick = {
@@ -197,8 +197,9 @@ internal fun ColumnScope.SystemizerTargetBlock(
                 )
             }
             if (state.log.isNotBlank()) {
-                MapleInlineButton(
+                MapleActionRow(
                     text = stringResource(R.string.maple_system_systemizer_action_view_output),
+                    icon = Icons.AutoMirrored.Rounded.Article,
                     onClick = { showLog = true },
                 )
             }
@@ -266,14 +267,14 @@ internal fun ColumnScope.SystemizerTargetBlock(
     )
 }
 
-private enum class SystemizerAction(val label: Int, val primary: Boolean) {
-    INSTALL(R.string.maple_system_systemizer_action_install, true),
-    INSTALL_ANYWAY(R.string.maple_system_systemizer_action_install_anyway, false),
-    REINSTALL(R.string.maple_system_systemizer_action_reinstall, false),
-    REMOVE(R.string.maple_system_systemizer_action_remove, false),
-    REBOOT(R.string.maple_system_systemizer_action_reboot, true),
-    AUTHORIZE(R.string.capability_root_request, true),
-    CHECK(R.string.capability_root_refresh, false),
+private enum class SystemizerAction(val label: Int, val primary: Boolean, val icon: ImageVector) {
+    INSTALL(R.string.maple_system_systemizer_action_install, true, Icons.Rounded.Download),
+    INSTALL_ANYWAY(R.string.maple_system_systemizer_action_install_anyway, false, Icons.Rounded.Download),
+    REINSTALL(R.string.maple_system_systemizer_action_reinstall, false, Icons.Rounded.Autorenew),
+    REMOVE(R.string.maple_system_systemizer_action_remove, false, Icons.Rounded.DeleteOutline),
+    REBOOT(R.string.maple_system_systemizer_action_reboot, true, Icons.Rounded.RestartAlt),
+    AUTHORIZE(R.string.capability_root_request, true, Icons.Rounded.Key),
+    CHECK(R.string.capability_root_refresh, false, Icons.Rounded.Refresh),
 }
 
 private fun systemizerActions(state: SystemizerState): List<SystemizerAction> = buildList {

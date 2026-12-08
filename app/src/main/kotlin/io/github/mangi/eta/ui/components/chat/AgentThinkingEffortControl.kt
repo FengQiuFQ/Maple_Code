@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -51,6 +56,7 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.state.AgentUltraMode
 import io.github.mangi.eta.ui.state.ThinkingStop
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
@@ -96,30 +102,26 @@ internal fun ThinkingEffortControl(
     val isDark = colors.surface.luminance() < 0.5f
     val ink = colors.onSurface.copy(alpha = 1f)
     val active = ultraMode || effort != ReasoningEffort.OFF
-    // Ultra 用主色实底，与普通“已开启”的浅底区分开；颜色变化走短缓动。
+    // 胶囊在 Ultra 下与其他已开启档位同一样式，只换文字；Ultra 的像素表现只在选择面板的拉条上。
     val contentColor by animateColorAsState(
-        targetValue = when {
-            ultraMode -> colors.onPrimary
-            active -> colors.primary
-            else -> ink.copy(alpha = if (isDark) 0.58f else 0.54f)
-        },
+        targetValue = if (active) colors.primary else ink.copy(alpha = if (isDark) 0.58f else 0.54f),
         animationSpec = MapleMotion.fast(),
         label = "thinking_content",
     )
     val bgColor by animateColorAsState(
-        targetValue = when {
-            ultraMode -> colors.primary
-            active -> colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
-            else -> ink.copy(alpha = if (isDark) 0.06f else 0.038f)
+        targetValue = if (active) {
+            colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+        } else {
+            ink.copy(alpha = if (isDark) 0.06f else 0.038f)
         },
         animationSpec = MapleMotion.fast(),
         label = "thinking_bg",
     )
     val borderColor by animateColorAsState(
-        targetValue = when {
-            ultraMode -> colors.primary
-            active -> colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
-            else -> ink.copy(alpha = if (isDark) 0.10f else 0.065f)
+        targetValue = if (active) {
+            colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
+        } else {
+            ink.copy(alpha = if (isDark) 0.10f else 0.065f)
         },
         animationSpec = MapleMotion.fast(),
         label = "thinking_border",
@@ -192,8 +194,8 @@ internal fun ThinkingEffortControl(
                 contentPadding = innerPadding,
                 onStopSelected = { stop ->
                     if (stop.ultra) {
-                        // 进入 Ultra 是越过一道门槛，单独给出阈值触感；拉条自带的步进触感照常。
-                        haptics.threshold()
+                        // 进入 Ultra 是全应用唯一的重震：上扬 + 重击 + 收尾点按，拉条同时换成像素轨道。
+                        haptics.ultra()
                         onUltraModeChange(true)
                     } else {
                         onEffortChange(stop.effort)
@@ -222,6 +224,28 @@ private fun ThinkingEffortSheetContent(
     val shownValue = if (dragging) dragValue else safeIndex.toFloat()
     val shownIndex = shownValue.roundToInt().coerceIn(0, stops.lastIndex.coerceAtLeast(0))
     val shownStop = stops.getOrNull(shownIndex) ?: return
+    val ultraShown = shownStop.ultra
+    val palette = ultraPalette()
+    val presence = animateUltraPresence(ultraShown)
+    val clock = rememberUltraClock(ultraShown)
+    val trackField = rememberUltraTrackField(palette)
+    val ambientField = rememberUltraAmbientField(palette)
+    val jolt = remember { Animatable(1f) }
+    var wasUltra by remember { mutableStateOf(ultraShown) }
+    LaunchedEffect(ultraShown) {
+        // 只在“刚跨进 Ultra”时回弹一下；打开面板时已在 Ultra 只播像素扫描，不再弹。
+        if (ultraShown && !wasUltra) jolt.ultraJolt()
+        wasUltra = ultraShown
+    }
+    // Ultra 下轨道换成像素点阵：MIUIX 的轨道与填充淡出，滑块保持原样（白色圆钮），刻度换成品牌紫。
+    val sliderColors = SliderDefaults.sliderColors(
+        foregroundColor = lerp(MiuixTheme.colorScheme.primary, Color.Transparent, presence),
+        backgroundColor = lerp(MiuixTheme.colorScheme.sliderBackground, Color.Transparent, presence),
+        keyPointColor = lerp(MiuixTheme.colorScheme.sliderKeyPoint, palette.thumbRing.copy(alpha = 0.55f), presence),
+        keyPointForegroundColor = lerp(MiuixTheme.colorScheme.sliderKeyPointForeground, palette.thumb, presence),
+    )
+    val cardColor = lerp(MiuixTheme.colorScheme.surfaceContainer, palette.base, presence)
+    val summaryColor = lerp(MiuixTheme.colorScheme.onSurfaceVariantSummary, palette.wordStart, presence * 0.55f)
 
     Column(
         modifier = Modifier
@@ -231,51 +255,87 @@ private fun ThinkingEffortSheetContent(
             .padding(top = 4.dp, bottom = 24.dp),
     ) {
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(MapleDimens.CardContentPadding),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = jolt.value
+                    scaleY = jolt.value
+                },
+            insideMargin = PaddingValues(0.dp),
+            colors = CardDefaults.defaultColors(color = cardColor),
         ) {
-            MapleCrossfade(state = shownStop) { stop ->
-                Text(
-                    text = thinkingStopName(stop),
-                    style = MiuixTheme.textStyles.title2,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (stop.ultra) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            MapleCrossfade(state = shownStop) { stop ->
-                Text(
-                    text = thinkingStopDescription(stop),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            if (stops.size > 1) {
-                Slider(
-                    value = shownValue,
-                    onValueChange = { raw ->
-                        dragging = true
-                        dragValue = raw
-                        val index = raw.roundToInt().coerceIn(0, stops.lastIndex)
-                        val baseline = if (committedIndex >= 0) committedIndex else safeIndex
-                        if (index != baseline) {
-                            committedIndex = index
-                            currentOnStopSelected(stops[index])
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    valueRange = 0f..lastIndex.toFloat(),
-                    steps = (lastIndex - 1).coerceAtLeast(0),
-                    onValueChangeFinished = {
-                        dragging = false
-                        committedIndex = -1
-                    },
-                    hapticEffect = SliderDefaults.SliderHapticEffect.Step,
-                    showKeyPoints = true,
-                    keyPoints = List(lastIndex + 1) { it.toFloat() },
-                )
+            // 点阵画在卡片表面之内，由卡片的圆角裁切；整张调整卡片在 Ultra 下都铺满像素。
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ultraPixelBackdrop(field = ambientField, clock = clock, presence = presence)
+                    .padding(MapleDimens.CardContentPadding),
+            ) {
+                MapleCrossfade(state = shownStop) { stop ->
+                    if (stop.ultra) {
+                        // MIUIX Text 会把颜色合并进样式并盖掉渐变，品牌字样直接用 BasicText 画渐变。
+                        BasicText(
+                            text = thinkingStopName(stop),
+                            style = MiuixTheme.textStyles.title2.copy(
+                                brush = palette.wordBrush,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.5.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                    } else {
+                        Text(
+                            text = thinkingStopName(stop),
+                            style = MiuixTheme.textStyles.title2,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                MapleCrossfade(state = shownStop) { stop ->
+                    Text(
+                        text = thinkingStopDescription(stop),
+                        style = MiuixTheme.textStyles.body2,
+                        color = summaryColor,
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                if (stops.size > 1) {
+                    Slider(
+                        value = shownValue,
+                        onValueChange = { raw ->
+                            dragging = true
+                            dragValue = raw
+                            val index = raw.roundToInt().coerceIn(0, stops.lastIndex)
+                            val baseline = if (committedIndex >= 0) committedIndex else safeIndex
+                            if (index != baseline) {
+                                committedIndex = index
+                                currentOnStopSelected(stops[index])
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .ultraPixelTrack(
+                                field = trackField,
+                                clock = clock,
+                                fraction = shownValue / lastIndex.toFloat(),
+                                presence = presence,
+                                trackHeight = SliderDefaults.MinHeight,
+                            ),
+                        valueRange = 0f..lastIndex.toFloat(),
+                        steps = (lastIndex - 1).coerceAtLeast(0),
+                        onValueChangeFinished = {
+                            dragging = false
+                            committedIndex = -1
+                        },
+                        colors = sliderColors,
+                        hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                        showKeyPoints = true,
+                        keyPoints = List(lastIndex + 1) { it.toFloat() },
+                    )
+                }
             }
         }
     }

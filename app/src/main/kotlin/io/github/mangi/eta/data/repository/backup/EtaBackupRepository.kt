@@ -11,6 +11,8 @@ import io.github.mangi.eta.data.db.ProviderEntity
 import io.github.mangi.eta.data.db.ProviderModelEntity
 import io.github.mangi.eta.data.db.ProviderWithModelsSeed
 import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.lore.ContextExtensionsData
+import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -51,6 +53,8 @@ internal data class EtaBackupDocument(
     val conversationState: ConversationStateEntity? = null,
     val memoryMd: String = "",
     val roleplay: CharacterBackupData? = null,
+    /** 世界书、正则规则与快捷消息；旧备份没有此字段，恢复时保留本机现有内容。 */
+    val contextExtensions: ContextExtensionsData? = null,
 ) {
     companion object {
         const val FORMAT = "eta-backup"
@@ -134,6 +138,12 @@ internal object EtaBackupRepository {
                     phase = "export_roleplay"
                     val roleplay = CharacterBackupTransfer.snapshot(appContext, boundAvatars)
                     writer.value("roleplay", CharacterBackupData.serializer().nullable, roleplay)
+                    phase = "export_context_extensions"
+                    writer.value(
+                        "contextExtensions",
+                        ContextExtensionsData.serializer().nullable,
+                        ContextExtensionsRepository.snapshotBlocking(appContext),
+                    )
                     EtaBackupSummary(providers.size, providers.sumOf { it.models.size }, conversationCount,
                         messageCount, memory.toByteArray(Charsets.UTF_8).size, roleplay.characters.size)
                 }
@@ -159,6 +169,9 @@ internal object EtaBackupRepository {
                 val document = staged.header
                 val database = EtaDatabase.get(appContext)
                 val previousMemory = AgentMemoryRepository.snapshot().content
+                val previousExtensions = document.contextExtensions?.let {
+                    ContextExtensionsRepository.snapshotBlocking(appContext)
+                }
                 val previousRoleMemories = document.roleplay?.assets.orEmpty().associate {
                     it.characterId to CharacterMemoryRepository.snapshot(appContext, it.characterId).content
                 }
@@ -212,12 +225,17 @@ internal object EtaBackupRepository {
                             memoryWriteStarted = true
                             AgentMemoryRepository.replaceAll(document.memoryMd)
                             document.roleplay?.let { CharacterBackupTransfer.restoreMemories(appContext, it) }
+                            phase = "restore_context_extensions"
+                            document.contextExtensions?.let { ContextExtensionsRepository.replaceAll(it).getOrThrow() }
                             cancellation.ensureActive()
                         }
                     } catch (failure: Throwable) {
                         if (memoryWriteStarted) {
                             try { AgentMemoryRepository.replaceAll(previousMemory) } catch (restoreFailure: Throwable) {
                                 failure.addSuppressed(restoreFailure)
+                            }
+                            previousExtensions?.let { previous ->
+                                ContextExtensionsRepository.replaceAll(previous).exceptionOrNull()?.let(failure::addSuppressed)
                             }
                             previousRoleMemories.forEach { (id, content) ->
                                 try { CharacterMemoryRepository.replaceAll(appContext, id, content) } catch (restoreFailure: Throwable) {

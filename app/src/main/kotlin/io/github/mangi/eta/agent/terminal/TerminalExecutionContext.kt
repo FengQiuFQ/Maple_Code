@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.terminal
 
 import java.io.File
 import org.json.JSONObject
+import io.github.mangi.eta.agent.terminal.files.BlockedPaths
 import io.github.mangi.eta.agent.terminal.linux.AlpineEnvironmentPaths
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfiles
@@ -10,19 +11,23 @@ import io.github.mangi.eta.agent.terminal.linux.SharedFolderMounts
 import io.github.mangi.eta.agent.terminal.linux.linuxApkAnalysisReady
 import io.github.mangi.eta.agent.terminal.linux.linuxPackageProfileReady
 
-/** 同一次运行固定目录和 Linux 环境；Android 默认身份根据已确认的授权选择。 */
+/**
+ * 同一次运行固定目录和 Linux 环境；Android 默认身份根据已确认的授权选择。
+ * [projectWorkspacePath] 是用户在工作区面板里选的文件夹（运行开始时读取一次），为空时用私有工作区。
+ */
 internal data class TerminalExecutionContext(
     val linuxEnvironment: TerminalEnvironment,
     val linuxRootfsPath: String?,
     val userWorkspacePath: String = TerminalRuntime.userWorkspacePath,
     val sharedMounts: List<SharedFolderMount> = emptyList(),
+    val projectWorkspacePath: String? = null,
 ) {
     init {
         require(linuxEnvironment.isLinux)
     }
 
     val androidWorkspacePath: String
-        get() = userWorkspacePath
+        get() = projectWorkspacePath ?: userWorkspacePath
 
     val linuxBackend: LinuxExecutionBackend
         get() = LinuxEnvironmentPaths.backendOf(linuxRootfsPath)
@@ -63,6 +68,24 @@ internal data class TerminalExecutionContext(
         append("，工作区=")
         append(JSONObject.quote(androidWorkspacePath))
         append("。已授权 Root 时直接使用 Root，未确认授权时使用 App 身份。identity=user 可显式选择普通身份；工作目录不因身份变化而移动。\n")
+        if (projectWorkspacePath != null) {
+            append("这个工作区是用户选择的文件夹，相对路径与省略 cwd 都以它为准；App 私有目录 ")
+            append(JSONObject.quote(userWorkspacePath))
+            append(" 仍是 HOME、自定义子代理与 Linux /workspace 的宿主目录。")
+            if (BlockedPaths.isSharedStorage(projectWorkspacePath)) {
+                append("它位于共享存储，environment=linux 时用同一绝对路径访问（")
+                append(
+                    if (linuxBackend == LinuxExecutionBackend.CHROOT) {
+                        "chroot 已默认挂载共享存储"
+                    } else {
+                        "PRoot 在已授予所有文件访问权限时挂载共享存储"
+                    },
+                )
+                append("）。\n")
+            } else {
+                append("environment=linux 默认看不到这个文件夹，需要处理其中的文件时用 environment=android。\n")
+            }
+        }
         append("environment=linux 使用已选择的 ")
         append(linuxEnvironment.wireName)
         append("，backend=")

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderShared
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.runtime.Composable
@@ -56,7 +57,7 @@ import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MapleRowIconButton
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
@@ -503,9 +504,11 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
                             )
                         },
                         endActions = {
+                            // 文件名与大小占满整行，导出用行尾图标，不再挤一个文字按钮。
                             if (!entry.directory) {
-                                MapleInlineButton(
-                                    text = stringResource(R.string.action_export),
+                                MapleRowIconButton(
+                                    icon = Icons.Rounded.IosShare,
+                                    contentDescription = stringResource(R.string.action_export),
                                     onClick = { startExport(entry) },
                                     enabled = !busy,
                                 )

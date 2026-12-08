@@ -230,8 +230,12 @@ internal fun AppPickerSheet(
         onDismissRequest = onDismiss,
         onDismissFinished = { query = "" },
         insideMargin = DpSize(0.dp, 0.dp),
-    ) { _ ->
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = innerPadding.calculateTopPadding(), bottom = 16.dp),
+        ) {
             InputField(
                 query = query,
                 onQueryChange = { query = it },

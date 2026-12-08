@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_workspace_title">Workspace</string>
+    <string name="maple_workspace_current">Current workspace</string>
+    <string name="maple_workspace_in_use">In use</string>
+    <string name="maple_workspace_unavailable">Unavailable</string>
+    <string name="maple_workspace_switch">Switch</string>
+    <string name="maple_workspace_pick_folder">Choose a folder</string>
+    <string name="maple_workspace_pick_folder_summary">Pick any folder on this device as the workspace</string>
+    <string name="maple_workspace_use_default">Use the app workspace</string>
+    <string name="maple_workspace_use_default_summary">Go back to Maple_Code\'s private folder</string>
+    <string name="maple_workspace_forget">Remove from recent</string>
+    <string name="maple_workspace_grant_access">Grant all files access</string>
+    <string name="maple_workspace_footer">File and terminal tools start in the workspace by default. A switch takes effect from the next run; a run already in progress keeps its folder. The terminal home, custom subagents and Linux /workspace stay in the app workspace.</string>
+    <string name="maple_workspace_error_not_local">This location isn\'t a regular folder on the device, so it has no file path. Choose a folder from internal storage or an SD card.</string>
+    <string name="maple_workspace_error_needs_access">This folder is in shared storage. Grant Maple_Code all files access, then choose it again.</string>
+    <string name="maple_workspace_error_not_accessible">%1$s doesn\'t exist or can\'t be read and written.</string>
+    <string name="maple_workspace_error_blocked">%1$s is on the AI blocked paths list. Remove that rule in Tools and environment to use it.</string>
+</resources>

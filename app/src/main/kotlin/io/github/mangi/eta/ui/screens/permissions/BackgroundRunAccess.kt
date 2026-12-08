@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.permissions
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -85,15 +86,55 @@ internal object BackgroundRunAccess {
      * 无障碍服务是否启用：系统设置里已启用的服务列表含本应用，或服务已经连上（列表尚未同步时）。
      * 权限页、权限健康检查与“后台运行”页都只读这一处。
      */
-    fun isAccessibilityServiceEnabled(context: Context): Boolean {
-        val expected = ComponentName(context, AgentAccessibilityService::class.java).flattenToString()
+    fun isAccessibilityServiceEnabled(context: Context): Boolean =
+        isAccessibilityServiceListed(context) || AgentAccessibilityService.isAvailable()
+
+    /** 无障碍的细分状态：区分“系统设置被限制”“已开启但服务没连上”，给出对应的修复入口。 */
+    enum class AccessibilityState { CONNECTED, ENABLED_NOT_CONNECTED, RESTRICTED, OFF }
+
+    fun accessibilityState(context: Context): AccessibilityState = when {
+        AgentAccessibilityService.isAvailable() -> AccessibilityState.CONNECTED
+        isAccessibilityServiceListed(context) -> AccessibilityState.ENABLED_NOT_CONNECTED
+        isRestrictedSettingsBlocked(context) -> AccessibilityState.RESTRICTED
+        else -> AccessibilityState.OFF
+    }
+
+    /** 系统设置里已启用的无障碍服务列表是否含本应用；按组件比较，兼容长短两种写法。 */
+    fun isAccessibilityServiceListed(context: Context): Boolean {
+        val expected = ComponentName(context, AgentAccessibilityService::class.java)
         val enabled = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
         ).orEmpty()
-        return enabled.split(':').any { it.equals(expected, ignoreCase = true) } ||
-            AgentAccessibilityService.isAvailable()
+        return enabled.split(':').any { entry ->
+            val component = ComponentName.unflattenFromString(entry.trim()) ?: return@any false
+            component.packageName.equals(expected.packageName, ignoreCase = true) &&
+                component.className.equals(expected.className, ignoreCase = true)
+        }
     }
+
+    /**
+     * Android 13 起，从安装包文件安装的应用默认不能打开无障碍等“受限设置”，系统开关是灰的；
+     * 用户在应用信息右上角菜单里选“允许受限设置”后解除。读不到时按未受限处理。
+     */
+    fun isRestrictedSettingsBlocked(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
+        return runCatching {
+            appOps.unsafeCheckOpNoThrow(
+                OPSTR_ACCESS_RESTRICTED_SETTINGS,
+                context.applicationInfo.uid,
+                context.packageName,
+            ) == AppOpsManager.MODE_ERRORED
+        }.getOrDefault(false)
+    }
+
+    /** “允许受限设置”所在的应用信息页。 */
+    fun appDetailsSettingsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    private const val OPSTR_ACCESS_RESTRICTED_SETTINGS = "android:access_restricted_settings"
 
     /** 已授予 Root 且是支持的厂商时，才提供直达系统耗电管理页的入口。 */
     fun isVendorPowerControlAvailable(rootGranted: Boolean = RootAccess.isGranted): Boolean =

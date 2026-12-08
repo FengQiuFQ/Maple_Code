@@ -191,4 +191,7 @@
         <item quantity="one">Imported %1$d file</item>
         <item quantity="other">Imported %1$d files</item>
     </plurals>
+    <string name="maple_permission_accessibility_not_connected">Turned on in system settings, but the service hasn\'t connected. Turn it off and on again in Accessibility settings; on Xiaomi and similar phones, also allow Maple_Code to autostart.</string>
+    <string name="maple_permission_accessibility_restricted">The system restricts this setting for apps installed from a package file, so the switch is greyed out. In App info, open the top-right menu and choose “Allow restricted settings”, then come back and turn it on.</string>
+    <string name="maple_permission_accessibility_allow_restricted">Allow</string>
 </resources>

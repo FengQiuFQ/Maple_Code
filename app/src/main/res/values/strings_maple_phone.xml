@@ -152,9 +152,9 @@
   <string name="maple_phone_ui_shizuku_permission">Running. Next: allow Maple_Code in Shizuku.</string>
   <string name="maple_phone_ui_shizuku_denied">Maple_Code was denied in Shizuku. Allow it in the Shizuku app or tap Allow again.</string>
   <string name="maple_phone_ui_shizuku_ready">Connected</string>
-  <string name="maple_phone_ui_shizuku_get">Install</string>
-  <string name="maple_phone_ui_shizuku_open">Open</string>
-  <string name="maple_phone_ui_shizuku_grant">Allow</string>
+  <string name="maple_phone_ui_shizuku_get">Install Shizuku</string>
+  <string name="maple_phone_ui_shizuku_open">Open Shizuku to start the service</string>
+  <string name="maple_phone_ui_shizuku_grant">Allow Maple_Code to use Shizuku</string>
   <string name="maple_phone_ui_connected">Connected</string>
   <string name="maple_phone_ui_not_connected">Not connected</string>
   <string name="maple_phone_ui_refresh">Check again</string>

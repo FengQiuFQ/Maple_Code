@@ -27,6 +27,7 @@ import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleAccountState
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.typeLabel
@@ -333,6 +334,10 @@ private fun ProviderListItem(
         pluralStringResource(R.plurals.provider_models_count, provider.models.size, provider.models.size),
         stringResource(R.string.ui_built_in_09ceea).takeIf { provider.isBuiltIn },
         stringResource(R.string.ui_disabled_0fe5a9).takeIf { !provider.isEnabled },
+        // 已启用但没填 Key 的服务商可以被勾选为默认，但发不出请求；在这里直接写明。
+        stringResource(R.string.maple_provider_key_missing).takeIf {
+            provider.isEnabled && provider.authMode == ProviderAuthModes.API_KEY && provider.apiKey.isBlank()
+        },
     ).joinToString(" · ")
     val haptics = rememberMapleHaptics()
 

@@ -23,6 +23,7 @@ import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
 import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.color
+import io.github.mangi.eta.ui.model.AgentModelSetupTarget
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -33,6 +34,7 @@ private sealed interface ModelSetupPhase {
     data object Connecting : ModelSetupPhase
     data class ConnectionFailed(val reason: String) : ModelSetupPhase
     data object NoModelEnabled : ModelSetupPhase
+    data class MissingKey(val target: AgentModelSetupTarget) : ModelSetupPhase
 }
 
 /** 正在读取本机会话时没有可说的结论，返回 null，卡片只保留标题与添加服务商入口。 */
@@ -58,9 +60,16 @@ internal fun AgentModelSetupCard(
     onOpenMapleAccount: () -> Unit,
     onOpenModelProviders: () -> Unit,
     modifier: Modifier = Modifier,
+    pendingKeyProvider: AgentModelSetupTarget? = null,
+    onOpenProvider: (String) -> Unit = {},
 ) {
     val account by MapleAccountRepository.state.collectAsStateWithLifecycle()
-    val phase = account.setupPhase()
+    // 已选模型的服务商只差 API Key 时，比账户阶段更具体：直接说缺什么、点哪里补。
+    val phase = if (pendingKeyProvider != null && account !is MapleAccountState.SignedIn) {
+        ModelSetupPhase.MissingKey(pendingKeyProvider)
+    } else {
+        account.setupPhase()
+    }
     val service = stringResource(R.string.maple_brand_service_name)
 
     Card(
@@ -81,6 +90,12 @@ internal fun AgentModelSetupCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (current) {
+                    is ModelSetupPhase.MissingKey -> PendingKeySetup(
+                        target = current.target,
+                        onOpenProvider = onOpenProvider,
+                        onOpenMapleAccount = onOpenMapleAccount,
+                        service = service,
+                    )
                     ModelSetupPhase.SignedOut -> {
                         SetupBody(stringResource(R.string.maple_chat_setup_signed_out, service))
                         MaplePrimaryButton(

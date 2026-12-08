@@ -53,7 +53,9 @@ internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) 
 
     ScaffoldPage(
         title = stringResource(R.string.speech_recognition_title),
-        onBack = onBack,
+        onBack = rememberSpeechGuardedBack(store, onBack) {
+            validateSpeechSettings(store.settings, store.credentials, synthesis = false)
+        },
         modifier = Modifier.imePadding(),
     ) {
         if (!store.loaded) {

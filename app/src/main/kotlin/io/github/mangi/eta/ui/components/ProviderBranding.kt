@@ -48,8 +48,19 @@ internal fun providerBrandLogoRes(sourceType: String): Int? =
 internal fun modelBrandLogoRes(modelId: String): Int? {
     val normalized = modelId.trim().lowercase()
     if (normalized.isEmpty()) return null
-    return MODEL_BRAND_RULES.firstOrNull { it.pattern.containsMatchIn(normalized) }?.logo
+    // 模型列表滚动时每行都会取图标；同一个模型 ID 只跑一遍规则，0 表示没有对应品牌（资源 ID 不会是 0）。
+    val cached = brandLogoCache[normalized] ?: run {
+        val logo = MODEL_BRAND_RULES.firstOrNull { it.pattern.containsMatchIn(normalized) }?.logo ?: NO_BRAND_LOGO
+        if (brandLogoCache.size >= MAX_BRAND_CACHE) brandLogoCache.clear()
+        brandLogoCache[normalized] = logo
+        logo
+    }
+    return cached.takeIf { it != NO_BRAND_LOGO }
 }
+
+private const val NO_BRAND_LOGO = 0
+private const val MAX_BRAND_CACHE = 2_048
+private val brandLogoCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
 @DrawableRes
 internal fun modelOrProviderBrandLogoRes(modelId: String?, sourceType: String?): Int? =

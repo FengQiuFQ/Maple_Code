@@ -130,15 +130,18 @@ internal fun AgentTopBarChatHeader(
     onModelSelected: (String) -> Unit,
     onOpenCharacter: () -> Unit,
     modifier: Modifier = Modifier,
+    onSetupModels: () -> Unit = {},
 ) {
     var showPopup by remember { mutableStateOf(false) }
     var showSheet by remember { mutableStateOf(false) }
     var sheetSession by remember { mutableIntStateOf(0) }
     val selected = state.selectedModel
-    val enabled = !isStreaming && state.providerGroups.isNotEmpty()
+    // 没有可用模型时顶栏照样能点：点了去补齐配置（填 Key、登录或添加服务商），而不是毫无反应。
+    val hasModels = state.hasUsableModels
+    val enabled = !isStreaming
     val canTriggerPicker = enabled && !state.isChanging
-    LaunchedEffect(enabled) {
-        if (!enabled) {
+    LaunchedEffect(enabled, hasModels) {
+        if (!enabled || !hasModels) {
             showPopup = false
             showSheet = false
         }
@@ -156,11 +159,13 @@ internal fun AgentTopBarChatHeader(
 
     val triggerModelPicker: () -> Unit = {
         if (canTriggerPicker) {
-            if (state.modelCount <= ModelPopupLimit) {
-                showPopup = true
-            } else {
-                sheetSession += 1
-                showSheet = true
+            when {
+                !hasModels -> onSetupModels()
+                state.modelCount <= ModelPopupLimit -> showPopup = true
+                else -> {
+                    sheetSession += 1
+                    showSheet = true
+                }
             }
         }
     }
@@ -462,6 +467,29 @@ internal fun AgentTopBarChatHeader(
                 },
             ) {
                 MapleGroupSwitcher(providerGroups = state.providerGroups)
+                // 选中的模型所在服务商没填 Key：它不在可选分组里，单独列在最前，点按去填写。
+                val keyMissing = state.selectedKeyMissing
+                val keyMissingModel = state.selectedModel?.takeIf { keyMissing != null }
+                if (keyMissing != null && keyMissingModel != null) {
+                    GlassModelPopupItem(
+                        model = keyMissingModel,
+                        summary = stringResource(R.string.maple_model_key_missing_row, keyMissing.providerName),
+                        selected = true,
+                        onClick = {
+                            showPopup = false
+                            onSetupModels()
+                        },
+                    )
+                    if (state.providerGroups.isNotEmpty()) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(
+                                horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
+                                vertical = GlassPopupDefaults.DividerPaddingVertical,
+                            ),
+                            thickness = GlassPopupDefaults.DividerThickness,
+                        )
+                    }
+                }
                 state.providerGroups.forEachIndexed { groupIndex, group ->
                     if (showGroupLabels && groupIndex > 0) {
                         HorizontalDivider(
@@ -498,6 +526,10 @@ internal fun AgentTopBarChatHeader(
                     onModelSelected = { modelId ->
                         showSheet = false
                         onModelSelected(modelId)
+                    },
+                    onFixKey = {
+                        showSheet = false
+                        onSetupModels()
                     },
                 )
             }
@@ -645,12 +677,18 @@ private sealed interface ModelSheetEntry {
     data class Option(val model: AgentModelOptionUi) : ModelSheetEntry {
         override val key: String get() = "model:${model.providerId}:${model.id}"
     }
+
+    /** 选中模型所在服务商没填 Key：列在最前，点按去填写。 */
+    data class KeyMissing(val model: AgentModelOptionUi, val providerId: String, val providerName: String) : ModelSheetEntry {
+        override val key: String get() = "key_missing:$providerId:${model.id}"
+    }
 }
 
 @Composable
 private fun ModelSheetContent(
     state: AgentModelPickerUiState,
     onModelSelected: (String) -> Unit,
+    onFixKey: () -> Unit,
 ) {
     ModelPickerSheetContent(
         pickerState = state,
@@ -660,6 +698,7 @@ private fun ModelSheetContent(
             if (modelId != null) onModelSelected(modelId)
         },
         header = { MapleGroupSwitcher(providerGroups = state.providerGroups) },
+        onFixKey = { onFixKey() },
     )
 }
 
@@ -671,12 +710,35 @@ internal fun ModelPickerSheetContent(
     onSelectModel: (String?) -> Unit,
     /** 搜索框下方的附加内容（对话页用来放 Maple_AI 分组切换）；其他入口不传。 */
     header: (@Composable () -> Unit)? = null,
+    /**
+     * 默认模型所在服务商没填 Key 时，把它列在最前并在点按时打开该服务商。
+     * 只有选择的就是默认模型的入口（对话顶栏、设置里的默认模型）才传；其余入口不显示这一行。
+     */
+    onFixKey: ((providerId: String) -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var providerFilter by remember { mutableStateOf<String?>(null) }
-    val entries = remember(pickerState.providerGroups, query, providerFilter, followOption) {
+    val showKeyMissing = onFixKey != null
+    val entries = remember(
+        pickerState.providerGroups,
+        pickerState.selectedKeyMissing,
+        pickerState.selectedModel,
+        query,
+        providerFilter,
+        followOption,
+        showKeyMissing,
+    ) {
         val followEntries = if (followOption != null && query.isBlank() && providerFilter == null) {
             listOf(ModelSheetEntry.Follow(followOption))
+        } else {
+            emptyList()
+        }
+        val keyMissing = pickerState.selectedKeyMissing
+        val keyMissingModel = pickerState.selectedModel
+        val keyMissingEntries = if (showKeyMissing && keyMissing != null && keyMissingModel != null &&
+            query.isBlank() && providerFilter == null
+        ) {
+            listOf(ModelSheetEntry.KeyMissing(keyMissingModel, keyMissing.providerId, keyMissing.providerName))
         } else {
             emptyList()
         }
@@ -691,12 +753,13 @@ internal fun ModelPickerSheetContent(
                 }
                 header + group.models.map(ModelSheetEntry::Option)
             }
-        followEntries + groupEntries
+        followEntries + keyMissingEntries + groupEntries
     }
     val selectedIndex = entries.indexOfFirst { entry ->
         when (entry) {
             is ModelSheetEntry.Follow -> selectedModelId == null
             is ModelSheetEntry.Option -> entry.model.id == selectedModelId
+            is ModelSheetEntry.KeyMissing -> true
             is ModelSheetEntry.Header -> false
         }
     }
@@ -789,6 +852,14 @@ internal fun ModelPickerSheetContent(
                         onClick = { select(null) },
                     )
                     is ModelSheetEntry.Header -> ModelProviderLabel(entry.name)
+                    is ModelSheetEntry.KeyMissing -> ModelPickerOptionRow(
+                        title = entry.model.displayName,
+                        subtitle = stringResource(R.string.maple_model_key_missing_row, entry.providerName),
+                        modelId = entry.model.modelId,
+                        sourceType = entry.model.providerSourceType,
+                        selected = select.pending == null,
+                        onClick = { onFixKey?.invoke(entry.providerId) },
+                    )
                     is ModelSheetEntry.Option -> ModelPickerOptionRow(
                         title = entry.model.displayName,
                         subtitle = entry.model.modelId.takeIf {

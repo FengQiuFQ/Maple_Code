@@ -39,6 +39,8 @@ sealed interface AgentHomeAction {
     data object OpenMapleAccount : AgentHomeAction
     /** 首页接入引导：前往模型服务商列表自行添加。 */
     data object OpenModelProviders : AgentHomeAction
+    data class OpenModelProvider(val providerId: String) : AgentHomeAction
+    data class OpenRecentConversation(val conversationId: String) : AgentHomeAction
 }
 
 sealed interface PermissionHealthAction {

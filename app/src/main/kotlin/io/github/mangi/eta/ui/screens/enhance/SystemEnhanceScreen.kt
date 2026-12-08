@@ -1,14 +1,15 @@
 package io.github.mangi.eta.ui.screens.enhance
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Terminal
@@ -31,9 +32,8 @@ import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
-import io.github.mangi.eta.ui.components.maple.MapleDimens
-import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
@@ -99,20 +99,21 @@ fun SystemEnhanceScreen(
                         text = stringResource(rootStatusLabel(rootStatus)),
                         tone = rootStatusTone(rootStatus),
                     )
-                    // 授权检查进行中时按钮不可点，结果回来后摘要随之更新。
-                    MapleInlineButton(
-                        text = stringResource(
-                            if (canRequestRoot) R.string.capability_root_request else R.string.capability_root_refresh,
-                        ),
-                        primary = canRequestRoot,
-                        enabled = !root.isChecking,
-                        modifier = Modifier.padding(start = MapleDimens.IconEndPadding),
-                        onClick = {
-                            onAction(
-                                if (canRequestRoot) AgentSystemEnhanceAction.RequestRoot
-                                else AgentSystemEnhanceAction.RefreshRoot,
-                            )
-                        },
+                },
+            )
+            // 授权 / 重新检测单独成行：不再和状态文字挤在一行，摘要也不被压成三行。
+            // 授权检查进行中时这一行转圈并暂停点按，结果回来后摘要随之更新。
+            MapleActionRow(
+                text = stringResource(
+                    if (canRequestRoot) R.string.capability_root_request else R.string.capability_root_refresh,
+                ),
+                icon = if (canRequestRoot) Icons.Rounded.Key else Icons.Rounded.Refresh,
+                primary = canRequestRoot,
+                loading = root.isChecking,
+                onClick = {
+                    onAction(
+                        if (canRequestRoot) AgentSystemEnhanceAction.RequestRoot
+                        else AgentSystemEnhanceAction.RefreshRoot,
                     )
                 },
             )

@@ -16,6 +16,8 @@ import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
 import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
+import io.github.mangi.eta.data.lore.ContextExtensionsRepository
+import io.github.mangi.eta.data.workspace.WorkspaceSelectionStore
 import io.github.mangi.eta.ui.app.PredictiveBackController
 import io.github.mangi.eta.ui.state.DependencyInstallStore
 import kotlinx.coroutines.CancellationException
@@ -51,6 +53,8 @@ internal class AppContainer(
         TerminalRuntime.initialize(appContext)
         RootAccess.initialize(appContext)
         SettingsDataStore.init(appContext)
+        WorkspaceSelectionStore.init(appContext)
+        ContextExtensionsRepository.init(appContext)
 
         val predictiveBackEnabled = runBlocking(Dispatchers.IO) {
             appearanceSettingsRepository.settings().predictiveBackEnabled

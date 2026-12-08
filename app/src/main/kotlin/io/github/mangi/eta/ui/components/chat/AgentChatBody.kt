@@ -870,7 +870,8 @@ internal fun AgentConversationMessages(
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
     val messagesBackdrop = if (assistantOverlay) null else rememberGlassBackdrop()
-    CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
+    val displayRegex = rememberDisplayRegexEngine()
+    CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem, LocalDisplayRegex provides displayRegex) {
         Box(modifier = modifier.clipToBounds()) {
             LazyColumn(
                 state = scrollState,
@@ -1332,27 +1333,40 @@ private fun EmptyChatState(
     val character = LocalRoleplayChat.current
     val isCharacterConversation = character != null
     val suggestions = listOf(
-        SuggestionItem(
+        HomeSuggestion(
             title = stringResource(R.string.ui_analyze_current_screen_ebf08f),
             icon = Icons.Rounded.DocumentScanner,
             prompt = stringResource(R.string.suggestion_analyze_screen_prompt),
         ),
-        SuggestionItem(
+        HomeSuggestion(
             title = stringResource(R.string.ui_open_wechat_6b2c28),
             icon = Icons.Rounded.RocketLaunch,
             prompt = stringResource(R.string.suggestion_open_wechat_prompt),
         ),
-        SuggestionItem(
+        HomeSuggestion(
             title = stringResource(R.string.ui_browse_the_web_da7afb),
             icon = Icons.Rounded.Language,
             prompt = stringResource(R.string.suggestion_browse_web_prompt),
         ),
-        SuggestionItem(
+        HomeSuggestion(
             title = stringResource(R.string.ui_check_memory_pressure_2d9600),
             icon = Icons.Rounded.Terminal,
             prompt = stringResource(R.string.suggestion_memory_pressure_prompt),
         ),
     )
+
+    if (!isCharacterConversation) {
+        HomeStartPanel(
+            suggestions = suggestions,
+            showSuggestions = showSuggestions,
+            showModelSetup = showModelSetup,
+            onSuggestionClick = onSuggestionClick,
+            onOpenMapleAccount = onOpenMapleAccount,
+            onOpenModelProviders = onOpenModelProviders,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -1391,112 +1405,7 @@ private fun EmptyChatState(
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-            } else {
-                Text(
-                    text = stringResource(R.string.ui_how_can_i_help_you_e75391),
-                    style = MiuixTheme.textStyles.title2.copy(
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.2).sp,
-                    ),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(26.dp))
-            }
-
-            // 没有可用模型时，示例提问发出去只会失败；这里换成接入引导。
-            val setupVisible = showModelSetup && !isCharacterConversation
-            MapleExpand(visible = setupVisible) {
-                AgentModelSetupCard(
-                    onOpenMapleAccount = onOpenMapleAccount,
-                    onOpenModelProviders = onOpenModelProviders,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = showSuggestions && !isCharacterConversation && !setupVisible,
-                enter = fadeIn(
-                    animationSpec = MapleMotion.standard(),
-                ) + slideInVertically(
-                    animationSpec = MapleMotion.spatial(),
-                    initialOffsetY = { it / 3 },
-                ),
-                exit = fadeOut(
-                    animationSpec = MapleMotion.exit(),
-                ) + slideOutVertically(
-                    animationSpec = MapleMotion.spatial(),
-                    targetOffsetY = { it / 4 },
-                ),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    suggestions.chunked(2).forEach { rowItems ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            rowItems.forEach { item ->
-                                SuggestionCard(
-                                    item = item,
-                                    onClick = { onSuggestionClick(item.prompt) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
     }
 }
-
-@Composable
-private fun SuggestionCard(
-    item: SuggestionItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    // MIUIX 卡片自带下沉按压反馈；点按触感走统一的 click 语义。
-    Card(
-        modifier = modifier,
-        cornerRadius = 15.dp,
-        insideMargin = PaddingValues(12.dp),
-        pressFeedbackType = PressFeedbackType.Sink,
-        onClick = rememberHapticClick(onClick),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = MiuixTheme.colorScheme.primary,
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = item.title,
-                style = MiuixTheme.textStyles.body2.copy(
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-private data class SuggestionItem(
-    val title: String,
-    val icon: ImageVector,
-    val prompt: String,
-)

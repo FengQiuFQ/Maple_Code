@@ -52,6 +52,7 @@ import io.github.mangi.eta.ui.components.OptionalModelPickerContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.TopBarActionButton
+import io.github.mangi.eta.ui.components.UnsavedChangesDialog
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
@@ -90,6 +91,14 @@ private class CustomSubagentDraft(
     val whenToUse = TextFieldState(whenToUse)
     val toolsText = TextFieldState(toolsText)
     val prompt = TextFieldState(prompt)
+
+    // 构造参数在初始化器里优先于同名属性，这里记下的是打开编辑器时的原文。
+    private val initialTexts = listOf(name, description, whenToUse, toolsText, prompt)
+
+    /** 任一字段与打开时不同即视为有未保存修改；读取 TextFieldState，输入时自动重组。 */
+    val isDirty: Boolean
+        get() = listOf(this.name, this.description, this.whenToUse, this.toolsText, this.prompt)
+            .map { it.text.toString() } != initialTexts
 }
 
 @Composable
@@ -178,6 +187,11 @@ internal fun SubagentSettingsScreen(
     var retainedDraft by remember { mutableStateOf<CustomSubagentDraft?>(null) }
     if (editorDraft != null) retainedDraft = editorDraft
     var editorError by remember { mutableStateOf<String?>(null) }
+    var confirmDiscardDraft by remember { mutableStateOf(false) }
+    // 编辑器有改动时，点弹窗外、返回或取消都先问是否保存。
+    val requestCloseEditor: () -> Unit = {
+        if (editorDraft?.isDirty == true) confirmDiscardDraft = true else editorDraft = null
+    }
     var deleteTargetProfile by remember { mutableStateOf<SubagentProfile?>(null) }
     var retainedDeleteTarget by remember { mutableStateOf<SubagentProfile?>(null) }
     if (deleteTargetProfile != null) retainedDeleteTarget = deleteTargetProfile
@@ -380,7 +394,7 @@ internal fun SubagentSettingsScreen(
                         R.string.subagent_settings_create
                     },
                 ),
-                onDismissRequest = { editorDraft = null },
+                onDismissRequest = requestCloseEditor,
                 onDismissFinished = { if (editorDraft == null) retainedDraft = null },
             ) {
                 if (activeDraft != null) {
@@ -433,12 +447,24 @@ internal fun SubagentSettingsScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         DialogActions(
                             confirmText = stringResource(R.string.action_save),
-                            onCancel = { editorDraft = null },
+                            onCancel = requestCloseEditor,
                             onConfirm = { editorDraft?.let(onSaveDraft) },
                         )
                     }
                 }
             }
+            UnsavedChangesDialog(
+                show = confirmDiscardDraft && editorDraft != null,
+                onStay = { confirmDiscardDraft = false },
+                onDiscard = {
+                    confirmDiscardDraft = false
+                    editorDraft = null
+                },
+                onSave = {
+                    confirmDiscardDraft = false
+                    editorDraft?.let(onSaveDraft)
+                },
+            )
 
             val pendingDelete = deleteTargetProfile ?: retainedDeleteTarget
             GlassDialog(

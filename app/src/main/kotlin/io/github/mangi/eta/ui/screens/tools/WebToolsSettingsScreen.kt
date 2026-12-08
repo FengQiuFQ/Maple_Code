@@ -34,6 +34,7 @@ import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.rememberUnsavedChangesBack
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
@@ -64,10 +65,16 @@ internal fun WebToolsSettingsScreen(onBack: () -> Unit) {
         settings.fetchBackend != WebToolBackend.BUILTIN
     val searchBackendLabels = WebToolBackend.entries.map { it.searchLabel() }
     val fetchBackendLabels = WebToolBackend.entries.map { it.fetchLabel() }
+    val guardedBack = rememberUnsavedChangesBack(
+        dirty = store.dirty,
+        onBack = onBack,
+        onSave = { onSaved -> store.save(onSaved) },
+        saving = store.saving,
+    )
 
     ScaffoldPage(
         title = stringResource(R.string.web_tools_settings_title),
-        onBack = onBack,
+        onBack = guardedBack,
         modifier = Modifier.imePadding(),
     ) {
         if (!store.loaded) {

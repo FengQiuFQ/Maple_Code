@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_group_choice_title">選擇分組</string>
+    <string name="maple_group_choice_connecting">正在按「%1$s」分組接入並同步模型。不同分組的可用模型和價格不同，選擇其他分組會重新同步。</string>
+    <string name="maple_group_choice_connected">已按「%1$s」分組接入並同步模型。不同分組的可用模型和價格不同，選擇其他分組會重新同步。</string>
+    <string name="maple_group_choice_done">使用「%1$s」</string>
+</resources>

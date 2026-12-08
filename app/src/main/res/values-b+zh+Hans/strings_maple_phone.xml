@@ -152,9 +152,9 @@
   <string name="maple_phone_ui_shizuku_permission">正在运行。下一步：在 Shizuku 中允许 Maple_Code。</string>
   <string name="maple_phone_ui_shizuku_denied">Shizuku 拒绝了 Maple_Code。请在 Shizuku 里允许，或再点一次允许。</string>
   <string name="maple_phone_ui_shizuku_ready">已连接</string>
-  <string name="maple_phone_ui_shizuku_get">安装</string>
-  <string name="maple_phone_ui_shizuku_open">打开</string>
-  <string name="maple_phone_ui_shizuku_grant">允许</string>
+  <string name="maple_phone_ui_shizuku_get">安装 Shizuku</string>
+  <string name="maple_phone_ui_shizuku_open">打开 Shizuku 启动服务</string>
+  <string name="maple_phone_ui_shizuku_grant">允许 Maple_Code 使用 Shizuku</string>
   <string name="maple_phone_ui_connected">已连接</string>
   <string name="maple_phone_ui_not_connected">未连接</string>
   <string name="maple_phone_ui_refresh">重新检查</string>

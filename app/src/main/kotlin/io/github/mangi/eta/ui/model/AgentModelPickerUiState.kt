@@ -16,6 +16,26 @@ internal data class AgentModelPickerUiState(
     val isChanging: Boolean = false,
     /** 服务商列表已至少投影过一次；此前的空列表不代表“没有可用模型”，首页不据此显示接入引导。 */
     val isLoaded: Boolean = false,
+    /**
+     * 没有任何可用模型、但已选模型所在的服务商（或第一个带已启用模型的服务商）只差 API Key 时，
+     * 首页与顶栏直接指向它，而不是笼统地说“没有模型”。
+     */
+    val pendingKeyProvider: AgentModelSetupTarget? = null,
+    /**
+     * 当前选中的模型所在服务商还没填 API Key：顶栏照常显示这个模型，但它不在可选分组里，
+     * 选择器要把它单独列出来并指向填写 Key，而不是只列其他服务商的模型。
+     */
+    val selectedKeyMissing: AgentModelSetupTarget? = null,
+) {
+    /** 顶栏显示的模型能否真正发送；false 时顶栏点按去补齐配置而不是弹空列表。 */
+    val hasUsableModels: Boolean get() = providerGroups.isNotEmpty()
+}
+
+@Immutable
+internal data class AgentModelSetupTarget(
+    val providerId: String,
+    val providerName: String,
+    val modelName: String,
 )
 
 @Immutable
@@ -146,10 +166,45 @@ internal object AgentModelPickerProjector {
                 }
             }
             .toList()
+        val pendingKeyProvider = if (groups.isEmpty()) {
+            pendingKeyTarget(enabledProviders, selectedProvider, selectedModel)
+        } else {
+            null
+        }
+        val selectedKeyMissing = selectedModel
+            ?.takeIf { model -> groups.none { it.providerId == model.providerId } }
+            ?.let { model ->
+                enabledProviders.firstOrNull { it.id == model.providerId }
+                    ?.takeIf { it.authMode == ProviderAuthModes.API_KEY && it.apiKey.isBlank() }
+                    ?.let { AgentModelSetupTarget(it.id, it.name, model.displayName) }
+            }
         return AgentModelPickerUiState(
             providerGroups = groups,
             selectedModel = selectedModel,
+            pendingKeyProvider = pendingKeyProvider,
+            selectedKeyMissing = selectedKeyMissing,
         )
+    }
+
+    /** 选中的服务商优先；它不缺 Key（例如被停用）时，退到第一个有已启用模型、只缺 Key 的服务商。 */
+    private fun pendingKeyTarget(
+        enabledProviders: List<ProviderSetting>,
+        selectedProvider: ProviderSetting?,
+        selectedModel: AgentModelOptionUi?,
+    ): AgentModelSetupTarget? {
+        fun ProviderSetting.missingKey(): Boolean =
+            authMode == ProviderAuthModes.API_KEY && apiKey.isBlank() && models.any { it.isEnabled }
+        val provider = selectedProvider?.takeIf { it.missingKey() }
+            ?: enabledProviders.firstOrNull { it.missingKey() }
+            ?: return null
+        val modelName = selectedModel?.takeIf { it.providerId == provider.id }?.displayName
+            ?: provider.models.asSequence()
+                .filter { it.isEnabled }
+                .sortedBy { it.sortOrder }
+                .firstOrNull()
+                ?.let { it.displayName.ifBlank { it.modelId } }
+            ?: ""
+        return AgentModelSetupTarget(provider.id, provider.name, modelName)
     }
 
     private fun ProviderSetting.toOption(model: Model): AgentModelOptionUi =

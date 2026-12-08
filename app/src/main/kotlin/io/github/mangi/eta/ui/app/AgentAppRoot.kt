@@ -355,9 +355,15 @@ fun AgentAppRoot(
             "calendar" -> locationPermissionLauncher.launch(io.github.mangi.eta.agent.device.CalendarPermissions.requested)
             "notification_policy" -> context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
             "accessibility" -> {
-                runCatching {
-                    context.startActivity(BackgroundRunAccess.accessibilitySettingsIntent())
+                // 受限设置下系统开关是灰的，直接去应用信息页“允许受限设置”；其余情况去无障碍设置。
+                val intent = if (BackgroundRunAccess.isRestrictedSettingsBlocked(context) &&
+                    !BackgroundRunAccess.isAccessibilityServiceListed(context)
+                ) {
+                    BackgroundRunAccess.appDetailsSettingsIntent(context)
+                } else {
+                    BackgroundRunAccess.accessibilitySettingsIntent()
                 }
+                runCatching { context.startActivity(intent) }
             }
             "overlay" -> {
                 runCatching {
@@ -508,6 +514,7 @@ fun AgentAppRoot(
             isHomeStreaming = isHome && agentState.homeState.isStreaming,
             hasPermissionAttention = isHome && hasPermissionAttention,
             onHomeModelSelected = agentState::selectModel,
+            onOpenModelProvider = { providerId -> pushRoute(AppRoute.ModelProviderDetail(providerId)) },
             onOpenCharacter = {
                 agentState.homeState.roleplay?.let { pushRoute(AppRoute.CharacterDetail(it.characterId)) }
             },
@@ -607,6 +614,9 @@ fun AgentAppRoot(
                                         AgentHomeAction.ExpandRunTrace -> Unit
                                         AgentHomeAction.OpenMapleAccount -> pushRoute(AppRoute.MapleAccount)
                                         AgentHomeAction.OpenModelProviders -> pushRoute(AppRoute.ModelProviders)
+                                        is AgentHomeAction.OpenModelProvider ->
+                                            pushRoute(AppRoute.ModelProviderDetail(action.providerId))
+                                        is AgentHomeAction.OpenRecentConversation -> selectConversation(action.conversationId)
                                     }
                                 },
                                 isLoadingConversation = agentState.isLoadingConversation,
@@ -614,6 +624,7 @@ fun AgentAppRoot(
                                 historyLoadState = agentState.historyLoadState,
                                 isDrawerOpen = conversationPaneOpen,
                                 onOpenPhoneSkills = { pushRoute(AppRoute.PhoneControl(PhonePages.SKILLS)) },
+                                recentConversations = agentState.conversationPaneState.conversations,
                             )
                         }
                     }
@@ -944,6 +955,32 @@ fun AgentAppRoot(
                             onOpenAccount = { pushRoute(AppRoute.MapleAccount) },
                         )
                     }
+                    entry<AppRoute.LoreBooks>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.lore.LoreBooksScreen(
+                            onBack = ::popRoute,
+                            onOpenBook = { bookId -> pushRoute(AppRoute.LoreBookDetail(bookId)) },
+                        )
+                    }
+                    entry<AppRoute.LoreBookDetail>(swipeDismiss = activeSwipeDismiss) { route ->
+                        io.github.mangi.eta.ui.screens.lore.LoreBookDetailScreen(
+                            bookId = route.bookId,
+                            onBack = ::popRoute,
+                            onEditEntry = { entryId -> pushRoute(AppRoute.LoreEntryEditor(route.bookId, entryId)) },
+                        )
+                    }
+                    entry<AppRoute.LoreEntryEditor>(swipeDismiss = activeSwipeDismiss) { route ->
+                        io.github.mangi.eta.ui.screens.lore.LoreEntryEditorScreen(
+                            bookId = route.bookId,
+                            entryId = route.entryId,
+                            onBack = ::popRoute,
+                        )
+                    }
+                    entry<AppRoute.RegexRules>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.lore.RegexRulesScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.QuickMessages>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.lore.QuickMessagesScreen(onBack = ::popRoute)
+                    }
                     entry<AppRoute.ModelProviders>(swipeDismiss = activeSwipeDismiss) {
                         ModelProviderListScreen(
                             onNavigate = { route -> pushRoute(route) },
@@ -1076,6 +1113,9 @@ fun AgentAppRoot(
         store = updateStore,
         onDismiss = updateStore::dismissLaunchPrompt,
     )
+
+    // 刚登录 Maple_AI 且账户有多个分组时，让用户确认或换一个分组（接入本身已自动进行）。
+    io.github.mangi.eta.ui.screens.account.MapleGroupChoicePrompt()
 
     var retainedRename by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     conversationRenameTarget?.let { retainedRename = it }

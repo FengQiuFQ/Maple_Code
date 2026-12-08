@@ -190,4 +190,7 @@
     <plurals name="maple_system_workspace_imported_all">
         <item quantity="other">已导入 %1$d 个文件</item>
     </plurals>
+    <string name="maple_permission_accessibility_not_connected">系统里已开启，但服务没有连上。在无障碍设置里关掉再打开一次；小米等机型还需要允许 Maple_Code 自启动。</string>
+    <string name="maple_permission_accessibility_restricted">系统限制了从安装包安装的应用打开这项设置，开关是灰的。到应用信息右上角菜单里选“允许受限设置”，再回来开启。</string>
+    <string name="maple_permission_accessibility_allow_restricted">去允许</string>
 </resources>

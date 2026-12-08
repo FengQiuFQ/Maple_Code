@@ -306,8 +306,12 @@ internal fun ChatShareSheet(
             onDismissFinished()
         },
         insideMargin = DpSize(0.dp, 0.dp),
-    ) { _ ->
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = innerPadding.calculateTopPadding(), bottom = 16.dp),
+        ) {
             // 预览即长图的绘制源：消息按当前主题渲染，截图记录整段内容而不只是可见部分。
             Card(
                 modifier = Modifier
