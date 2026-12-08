@@ -37,6 +37,9 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.TerminalEnvironment
 import io.github.mangi.eta.ui.state.displayName
 import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -112,6 +115,7 @@ private fun EnvironmentSegments(
     onSelect: (TerminalEnvironment) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val haptics = rememberMapleHaptics()
     Row(
         modifier = Modifier
             .squircleBackground(colors.surfaceContainer, 12.dp)
@@ -122,6 +126,7 @@ private fun EnvironmentSegments(
             val isSelected = option == selected
             val background by animateColorAsState(
                 targetValue = if (isSelected) colors.surface else Color.Transparent,
+                animationSpec = MapleMotion.fast(),
                 label = "segmentBackground",
             )
             Box(
@@ -134,7 +139,10 @@ private fun EnvironmentSegments(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { onSelect(option) },
+                        onClick = {
+                            if (!isSelected) haptics.step()
+                            onSelect(option)
+                        },
                     )
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
@@ -158,7 +166,7 @@ private fun ToolbarIcon(
     badge: String? = null,
     dot: Boolean = false,
 ) {
-    IconButton(onClick = onClick, minWidth = 40.dp, minHeight = 40.dp) {
+    IconButton(onClick = rememberHapticClick(onClick), minWidth = 40.dp, minHeight = 40.dp) {
         Box {
             Icon(
                 imageVector = icon,
@@ -212,7 +220,7 @@ internal fun RowIconAction(
     onClick: () -> Unit,
     tint: Color = MiuixTheme.colorScheme.onSurfaceVariantActions,
 ) {
-    IconButton(onClick = onClick, minWidth = 36.dp, minHeight = 36.dp) {
+    IconButton(onClick = rememberHapticClick(onClick), minWidth = 36.dp, minHeight = 36.dp) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,

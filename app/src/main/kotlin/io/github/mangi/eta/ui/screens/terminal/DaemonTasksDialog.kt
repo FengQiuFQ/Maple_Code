@@ -22,17 +22,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.state.DaemonTaskUi
 import io.github.mangi.eta.ui.state.displayName
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -53,19 +56,13 @@ internal fun DaemonTasksDialog(
         onDismissRequest = onDismiss,
     ) {
         if (tasks.isEmpty()) {
-            Text(
-                text = stringResource(R.string.terminal_daemon_empty),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp),
-            )
+            ListEmptyState(title = stringResource(R.string.terminal_daemon_empty))
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                 items(items = tasks, key = { it.id }) { task ->
-                    DaemonTaskRow(task = task, onStop = onStop, onLoadLogs = onLoadLogs)
+                    Box(modifier = mapleAnimateItem()) {
+                        DaemonTaskRow(task = task, onStop = onStop, onLoadLogs = onLoadLogs)
+                    }
                 }
             }
         }
@@ -132,7 +129,7 @@ private fun DaemonTaskRow(
                 )
             }
         }
-        if (logsExpanded) {
+        MapleExpand(visible = logsExpanded) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,14 +139,16 @@ private fun DaemonTaskRow(
                     .verticalScroll(rememberScrollState())
                     .padding(10.dp),
             ) {
-                if (logs == null) {
-                    InfiniteProgressIndicator(size = 14.dp)
-                } else {
-                    Text(
-                        text = logs.orEmpty(),
-                        style = MiuixTheme.textStyles.footnote2.copy(fontFamily = EtaMonospace),
-                        color = colors.onSurface.copy(alpha = 0.86f),
-                    )
+                MapleCrossfade(state = logs) { loaded ->
+                    if (loaded == null) {
+                        MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                    } else {
+                        Text(
+                            text = loaded,
+                            style = MiuixTheme.textStyles.footnote2.copy(fontFamily = EtaMonospace),
+                            color = colors.onSurface.copy(alpha = 0.86f),
+                        )
+                    }
                 }
             }
         }

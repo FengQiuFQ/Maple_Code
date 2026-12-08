@@ -2,7 +2,7 @@ package io.github.mangi.eta.agent.terminal
 
 /**
  * 原生 PTY 组件的 stdin 帧格式：1 字节类型 + 2 字节大端长度 + 载荷。
- * stdin 是唯一能同时送达 Root 与普通身份进程的通道，终端字节与窗口尺寸因此共用它，
+ * stdin 是唯一能同时送达 Root 与普通身份进程的途径，终端字节与窗口尺寸因此共用它，
  * 由帧类型区分，避免在终端字节流里夹带可被用户输入伪造的控制序列。
  */
 internal object PtyInputFrames {

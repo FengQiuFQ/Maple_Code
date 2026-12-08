@@ -28,8 +28,13 @@ internal sealed interface PackageProfileInstallResult {
 
     /** 依赖的 profile 尚未安装，按依赖链先装它。 */
     data class DependencyMissing(val profileId: String) : PackageProfileInstallResult
+
+    /** 当前发行版的仓库里没有这组软件包。 */
+    data object Unsupported : PackageProfileInstallResult
     data object Installed : PackageProfileInstallResult
-    data class Failed(val stage: PackageProfileInstallStage) : PackageProfileInstallResult
+
+    /** [cause] 是真实原因（HTTP 状态、退出码与输出尾部），由界面层组织成文案。 */
+    data class Failed(val stage: PackageProfileInstallStage, val cause: InstallFailure? = null) : PackageProfileInstallResult
 }
 
 internal data class LinuxPackageSpec(
@@ -45,7 +50,11 @@ internal data class LinuxPackageProfile(
     val specs: Map<LinuxDistribution, LinuxPackageSpec>,
     /** 安装前必须就绪的前置 profile。 */
     val dependsOn: LinuxPackageProfile? = null,
+    /** 包管理器与设置脚本各自的超时；体积大的工具组（编译器、FFmpeg）放宽。 */
+    val timeoutSeconds: Long = 600L,
 ) {
+    fun supports(distribution: LinuxDistribution): Boolean = distribution in specs
+
     fun spec(distribution: LinuxDistribution): LinuxPackageSpec = requireNotNull(specs[distribution])
 }
 
@@ -99,7 +108,119 @@ internal object LinuxPackageProfiles {
             ),
         ),
     )
-    val ALL = listOf(PYTHON, NODE, SSH)
+    val ALL: List<LinuxPackageProfile> get() = listOf(PYTHON, NODE, SSH) + TOOL_GROUPS + KIMI_CLI
+
+    /*
+     * 工具组只从发行版仓库安装（Alpine 3.24 main/community、Debian 13 main），不另下载预编译文件。
+     * 包名已对照两个发行版的仓库索引核实；仓库里没有的组（Alpine 的 Android 构建工具）不提供该发行版的规格。
+     * 设置脚本在写完成标记前逐个确认命令可用，缺任何一个都以退出码 78 失败并写出缺的是哪个命令。
+     */
+    val DEVELOPMENT = LinuxPackageProfile(
+        id = "development",
+        markerName = AlpineEnvironmentPaths.DEVELOPMENT_TOOLS_MARKER,
+        revision = AlpineEnvironmentPaths.DEVELOPMENT_TOOLS_REVISION,
+        specs = mapOf(
+            LinuxDistribution.ALPINE to LinuxPackageSpec(
+                packages = listOf("build-base", "make", "cmake", "pkgconf"),
+                setupScript = verifyCommands("cc", "c++", "make", "cmake", "pkg-config"),
+            ),
+            LinuxDistribution.DEBIAN to LinuxPackageSpec(
+                packages = listOf("build-essential", "make", "cmake", "pkg-config"),
+                setupScript = verifyCommands("cc", "c++", "make", "cmake", "pkg-config"),
+            ),
+        ),
+        timeoutSeconds = HEAVY_TIMEOUT_SECONDS,
+    )
+    val GIT = LinuxPackageProfile(
+        id = "git",
+        markerName = AlpineEnvironmentPaths.GIT_TOOLS_MARKER,
+        revision = AlpineEnvironmentPaths.GIT_TOOLS_REVISION,
+        specs = LinuxDistribution.entries.associateWith {
+            LinuxPackageSpec(
+                packages = listOf("git", "git-lfs"),
+                setupScript = verifyCommands("git", "git-lfs") + "\ngit lfs install --system --skip-repo",
+            )
+        },
+    )
+    val MEDIA = LinuxPackageProfile(
+        id = "media",
+        markerName = AlpineEnvironmentPaths.MEDIA_TOOLS_MARKER,
+        revision = AlpineEnvironmentPaths.MEDIA_TOOLS_REVISION,
+        specs = LinuxDistribution.entries.associateWith {
+            LinuxPackageSpec(
+                packages = listOf("ffmpeg", "imagemagick"),
+                // ImageMagick 7 的入口是 magick，部分打包只保留兼容名 convert，任一存在即可。
+                setupScript = verifyCommands("ffmpeg", "ffprobe") +
+                    "\ncommand -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1 || " +
+                    "{ echo 'missing command: magick' >&2; exit $MISSING_COMMAND_EXIT; }",
+            )
+        },
+        timeoutSeconds = HEAVY_TIMEOUT_SECONDS,
+    )
+    val NETWORK = LinuxPackageProfile(
+        id = "network",
+        markerName = AlpineEnvironmentPaths.NETWORK_TOOLS_MARKER,
+        revision = AlpineEnvironmentPaths.NETWORK_TOOLS_REVISION,
+        specs = mapOf(
+            LinuxDistribution.ALPINE to LinuxPackageSpec(
+                packages = listOf("curl", "wget", "bind-tools", "iputils-ping", "traceroute", "netcat-openbsd", "net-tools"),
+                setupScript = verifyCommands("curl", "wget", "dig", "nslookup", "ping", "traceroute", "nc", "netstat", "ifconfig"),
+            ),
+            LinuxDistribution.DEBIAN to LinuxPackageSpec(
+                packages = listOf("curl", "wget", "bind9-dnsutils", "iputils-ping", "traceroute", "netcat-openbsd", "net-tools"),
+                setupScript = verifyCommands("curl", "wget", "dig", "nslookup", "ping", "traceroute", "nc", "netstat", "ifconfig"),
+            ),
+        ),
+    )
+    val NATIVE_TOOLS = LinuxPackageProfile(
+        id = "native-tools",
+        markerName = AlpineEnvironmentPaths.NATIVE_TOOLS_MARKER,
+        revision = AlpineEnvironmentPaths.NATIVE_TOOLS_REVISION,
+        specs = LinuxDistribution.entries.associateWith {
+            // Alpine 的 clang、lld 由当前默认版本（clang22、lld22）提供同名虚拟包，llvm 是默认版本的元包。
+            LinuxPackageSpec(
+                packages = listOf("clang", "lld", "llvm", "binutils", "file", "patchelf"),
+                setupScript = verifyCommands("clang", "ld.lld", "readelf", "objdump", "nm", "file", "patchelf"),
+            )
+        },
+        timeoutSeconds = HEAVY_TIMEOUT_SECONDS,
+    )
+    val ANDROID_BUILD = LinuxPackageProfile(
+        id = "android-build",
+        markerName = AlpineEnvironmentPaths.ANDROID_BUILD_TOOLS_MARKER,
+        revision = AlpineEnvironmentPaths.ANDROID_BUILD_TOOLS_REVISION,
+        // Debian 13 main 提供 aapt、apksigner、zipalign、apktool、dexdump，smali/baksmali 在 libsmali-java 里；
+        // aapt2 没有打包。Alpine 3.24 的 main/community 都没有这些包。
+        specs = mapOf(
+            LinuxDistribution.DEBIAN to LinuxPackageSpec(
+                packages = listOf("aapt", "apksigner", "zipalign", "apktool", "libsmali-java", "dexdump"),
+                setupScript = verifyCommands("aapt", "apksigner", "zipalign", "apktool", "smali", "baksmali", "dexdump"),
+            ),
+        ),
+        timeoutSeconds = HEAVY_TIMEOUT_SECONDS,
+    )
+    val KIMI_CLI = LinuxPackageProfile(
+        id = "kimi-cli",
+        markerName = AlpineEnvironmentPaths.KIMI_CLI_MARKER,
+        revision = AlpineEnvironmentPaths.KIMI_CLI_REVISION,
+        // 用 Python 组件装好的受管 uv 安装；uv 包装脚本把工具目录设为 /opt/eta/uv-tools、命令链接到 /usr/local/bin。
+        specs = LinuxDistribution.entries.associateWith {
+            LinuxPackageSpec(
+                setupScript = "uv tool install kimi-cli\n" + verifyCommands("kimi"),
+            )
+        },
+        dependsOn = PYTHON,
+        timeoutSeconds = HEAVY_TIMEOUT_SECONDS,
+    )
+    val TOOL_GROUPS: List<LinuxPackageProfile> get() = listOf(DEVELOPMENT, GIT, MEDIA, NETWORK, NATIVE_TOOLS, ANDROID_BUILD)
+
+    const val MISSING_COMMAND_EXIT = 78
+    private const val HEAVY_TIMEOUT_SECONDS = 1_800L
+
+    private fun verifyCommands(vararg commands: String): String =
+        "for maple_command in ${commands.joinToString(" ")}; do " +
+            "command -v \"${'$'}maple_command\" >/dev/null 2>&1 || " +
+            "{ echo \"missing command: ${'$'}maple_command\" >&2; exit $MISSING_COMMAND_EXIT; }; done"
 }
 
 internal fun linuxPackageProfileReady(rootfs: File, profile: LinuxPackageProfile): Boolean {
@@ -122,20 +243,23 @@ internal class LinuxPackageProfileInstaller(
     fun isReady(): Boolean = linuxPackageProfileReady(rootfs, profile)
 
     suspend fun install(
+        log: InstallLogSink = InstallLogSink.None,
         onProgress: suspend (PackageProfileInstallProgress) -> Unit = {},
     ): PackageProfileInstallResult {
         installMutex.lock()
         return try {
-            installLocked(onProgress)
+            installLocked(log, onProgress)
         } finally {
             installMutex.unlock()
         }
     }
 
     private suspend fun installLocked(
+        log: InstallLogSink,
         onProgress: suspend (PackageProfileInstallProgress) -> Unit,
     ): PackageProfileInstallResult = withContext(Dispatchers.IO) {
         if (isReady()) return@withContext PackageProfileInstallResult.AlreadyReady
+        if (!profile.supports(distribution)) return@withContext PackageProfileInstallResult.Unsupported
         onProgress(PackageProfileInstallProgress(PackageProfileInstallStage.CHECKING))
         if (!LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath) ||
             !File(rootfs, AlpineEnvironmentPaths.COMMON_TOOLS_MARKER).isFile
@@ -150,10 +274,11 @@ internal class LinuxPackageProfileInstaller(
 
         val spec = profile.spec(distribution)
         spec.managedTool?.let { tool ->
-            val installed = managedToolInstaller.install(
+            val failure = managedToolInstaller.install(
                 tool = tool,
                 distribution = distribution,
                 rootfs = rootfs,
+                log = log,
             ) { downloadedBytes, totalBytes ->
                 onProgress(
                     PackageProfileInstallProgress(
@@ -163,9 +288,10 @@ internal class LinuxPackageProfileInstaller(
                     ),
                 )
             }
-            if (!installed) {
+            if (failure != null) {
                 return@withContext PackageProfileInstallResult.Failed(
                     PackageProfileInstallStage.DOWNLOADING,
+                    failure,
                 )
             }
         }
@@ -176,15 +302,19 @@ internal class LinuxPackageProfileInstaller(
         }
         onProgress(PackageProfileInstallProgress(PackageProfileInstallStage.INSTALLING))
         if (spec.packages.isNotEmpty()) {
+            val packageCommand = "$packageHelper install ${spec.packages.joinToString(" ")}"
             val installResult = InstallerShellRunner.run(
-                command = "$packageHelper install ${spec.packages.joinToString(" ")}",
-                timeoutSeconds = INSTALL_TIMEOUT_SECONDS,
+                command = packageCommand,
+                timeoutSeconds = profile.timeoutSeconds,
                 environment = distribution.terminalEnvironment,
                 linuxRootfsPath = rootfs.absolutePath,
+                log = log,
+                logLabel = packageCommand.removePrefix("/usr/local/bin/"),
             )
             if (installResult.exitCode != 0) {
                 return@withContext PackageProfileInstallResult.Failed(
                     PackageProfileInstallStage.INSTALLING,
+                    installResult.failure(profile.timeoutSeconds),
                 )
             }
         }
@@ -199,9 +329,12 @@ internal class LinuxPackageProfileInstaller(
         }
         val result = InstallerShellRunner.run(
             command = activateCommand,
-            timeoutSeconds = INSTALL_TIMEOUT_SECONDS,
+            timeoutSeconds = profile.timeoutSeconds,
             environment = distribution.terminalEnvironment,
             linuxRootfsPath = rootfs.absolutePath,
+            log = log,
+            logLabel = spec.setupScript?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+                ?: "write /${profile.markerName}",
         )
         AndroidAgentLogger.info(
             "Package profile action=activate distribution=${distribution.wireName} profile=${profile.id} " +
@@ -209,7 +342,10 @@ internal class LinuxPackageProfileInstaller(
                 "exitCode=${result.exitCode} outputChars=${result.output.length}",
         )
         if (result.exitCode != 0) {
-            return@withContext PackageProfileInstallResult.Failed(PackageProfileInstallStage.INSTALLING)
+            return@withContext PackageProfileInstallResult.Failed(
+                PackageProfileInstallStage.INSTALLING,
+                result.failure(profile.timeoutSeconds),
+            )
         }
 
         onProgress(PackageProfileInstallProgress(PackageProfileInstallStage.COMPLETE))
@@ -217,7 +353,6 @@ internal class LinuxPackageProfileInstaller(
     }
 
     companion object {
-        private const val INSTALL_TIMEOUT_SECONDS = 600L
         private val installMutex = Mutex()
     }
 }

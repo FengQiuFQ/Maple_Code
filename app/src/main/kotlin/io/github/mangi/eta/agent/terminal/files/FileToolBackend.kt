@@ -50,4 +50,7 @@ internal interface FileToolBackend {
         expectedRevision: String? = null,
         expectedSha256: String? = null,
     ): FileToolWriteResult
+
+    /** 命中用户“禁止访问的路径”时返回该规则；列目录与搜索据此跳过条目。默认不限制。 */
+    fun blockedRule(path: String): String? = null
 }

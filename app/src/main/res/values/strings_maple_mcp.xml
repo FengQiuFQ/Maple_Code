@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- MCP：传输方式、连接状态与失败原因 -->
+    <string name="maple_mcp_transport_http">HTTP</string>
+    <string name="maple_mcp_transport_stdio">Local (stdio)</string>
+    <string name="maple_mcp_connection">Connection</string>
+    <string name="maple_mcp_restart">Restart</string>
+    <string name="maple_mcp_log_clear">Clear</string>
+    <string name="maple_mcp_log_empty">No output from the server process yet.</string>
+    <string name="maple_mcp_status_idle">Not connected</string>
+    <string name="maple_mcp_status_idle_summary">Connects when tools are refreshed or called</string>
+    <string name="maple_mcp_status_idle_stdio_summary">Starts in the Linux environment when tools are refreshed or called</string>
+    <string name="maple_mcp_status_connecting">Connecting</string>
+    <string name="maple_mcp_status_connecting_summary">Connecting to the server</string>
+    <string name="maple_mcp_status_connecting_stdio_summary">Starting the server process in the Linux environment</string>
+    <string name="maple_mcp_status_retrying">Retrying %1$d of %2$d</string>
+    <string name="maple_mcp_status_connected">Connected</string>
+    <string name="maple_mcp_status_connected_summary">The last request succeeded</string>
+    <string name="maple_mcp_status_connected_tools">The server offers %1$d tools</string>
+    <string name="maple_mcp_status_stopped">Stopped</string>
+    <string name="maple_mcp_status_stopped_summary">Stopped. Starts again on the next refresh or call.</string>
+    <string name="maple_mcp_status_stopped_idle_summary">Stopped after 5 minutes without use. Starts again on the next refresh or call.</string>
+    <string name="maple_mcp_stdio_command">Command</string>
+    <string name="maple_mcp_stdio_args">Arguments (one per line)</string>
+    <string name="maple_mcp_stdio_env">Environment variables (KEY=VALUE per line)</string>
+    <string name="maple_mcp_stdio_directory">Working directory (default /workspace)</string>
+    <string name="maple_mcp_stdio_fields_hint">Runs in the selected Linux environment and exchanges MCP messages over standard input and output. Install the command there first, for example with npm or uv.</string>
+    <string name="maple_mcp_stdio_launch_settings">Launch settings</string>
+    <string name="maple_mcp_stdio_launch_settings_summary">Command, arguments, environment variables and working directory</string>
+    <string name="maple_mcp_stdio_issue_command_missing">Enter the command that starts the server.</string>
+    <string name="maple_mcp_stdio_issue_command_invalid">The command must be one line of up to 512 characters and cannot start with -.</string>
+    <string name="maple_mcp_stdio_issue_too_many_args">Use at most %1$d arguments.</string>
+    <string name="maple_mcp_stdio_issue_arg_invalid">An argument is too long or contains invalid characters.</string>
+    <string name="maple_mcp_stdio_issue_env_line">Not a valid KEY=VALUE line: %1$s</string>
+    <string name="maple_mcp_stdio_issue_too_many_env">Use at most %1$d environment variables.</string>
+    <string name="maple_mcp_stdio_issue_directory">The working directory must be an absolute path.</string>
+    <string name="maple_mcp_stdio_config_invalid">The launch settings are incomplete. Check the command and try again.</string>
+    <string name="maple_mcp_stdio_linux_missing">The Linux environment is not installed. Install it in Linux environment settings first.</string>
+    <string name="maple_mcp_stdio_start_failed">The server process could not be started.</string>
+    <string name="maple_mcp_stdio_exited">The server process exited.</string>
+    <string name="maple_mcp_stdio_timeout">The server process did not answer within %1$d seconds.</string>
+    <string name="maple_mcp_stdio_write_failed">Could not send the request to the server process.</string>
+    <string name="maple_mcp_stdio_line_too_large">A message from the server process exceeded the size limit and was dropped.</string>
+    <string name="maple_mcp_reason_connect">Could not connect to the server.</string>
+    <string name="maple_mcp_reason_generic">The connection failed.</string>
+    <string name="maple_mcp_reason_network">The connection to the server was interrupted.</string>
+    <string name="maple_mcp_reason_not_found">The server has no MCP service at this address.</string>
+    <string name="maple_mcp_reason_rate_limited">The server is limiting requests right now.</string>
+    <string name="maple_mcp_reason_rejected">The server rejected the request.</string>
+    <string name="maple_mcp_reason_server_error">The server returned an error.</string>
+    <string name="maple_mcp_reason_server_error_detail">The server returned an error: %1$s</string>
+    <string name="maple_mcp_reason_session_expired">The server ended the session during this call. The call was not sent again; run it again to reconnect.</string>
+    <string name="maple_mcp_reason_timeout">The server did not respond in time.</string>
+    <string name="maple_mcp_reason_tls">The secure connection to the server failed.</string>
+    <string name="maple_mcp_reason_too_large">The request was too large for the server.</string>
+    <string name="maple_mcp_reason_unauthorized">The server rejected the credentials. Update the token and try again.</string>
+    <string name="maple_mcp_reason_unavailable">The server is temporarily unavailable.</string>
+    <string name="maple_mcp_reason_unknown_host">The server address could not be resolved.</string>
+</resources>

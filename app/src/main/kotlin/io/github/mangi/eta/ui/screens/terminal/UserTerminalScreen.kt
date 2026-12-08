@@ -70,13 +70,15 @@ import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.ansiPlainText
 import io.github.mangi.eta.ui.components.ansiToAnnotatedString
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -154,13 +156,21 @@ internal fun UserTerminalScreen(
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            when {
-                showLinuxGuide -> LinuxGuide(onOpenEnvironment = onOpenEnvironment)
-                state.blocks.isEmpty() -> EmptyHint(state.failMessage)
-                else -> BlockList(
-                    blocks = state.blocks,
-                    onReinput = { input.setTextAndPlaceCursorAtEnd(it) },
-                )
+            // 引导、空态与输出列表三种主体之间淡入淡出，避免环境就绪或首条输出到达时硬切。
+            val body = when {
+                showLinuxGuide -> TerminalBody.LinuxGuide
+                state.blocks.isEmpty() -> TerminalBody.Empty
+                else -> TerminalBody.Blocks
+            }
+            MapleCrossfade(state = body, modifier = Modifier.fillMaxSize()) { target ->
+                when (target) {
+                    TerminalBody.LinuxGuide -> LinuxGuide(onOpenEnvironment = onOpenEnvironment)
+                    TerminalBody.Empty -> EmptyHint(state.failMessage)
+                    TerminalBody.Blocks -> BlockList(
+                        blocks = state.blocks,
+                        onReinput = { input.setTextAndPlaceCursorAtEnd(it) },
+                    )
+                }
             }
         }
         if (!showLinuxGuide) {
@@ -202,6 +212,8 @@ internal fun UserTerminalScreen(
     )
 }
 
+private enum class TerminalBody { LinuxGuide, Empty, Blocks }
+
 @Composable
 private fun BlockList(
     blocks: List<TerminalBlockUi>,
@@ -228,10 +240,12 @@ private fun BlockList(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         items(items = blocks, key = { it.id }) { block ->
-            if (block.isSystem) {
-                SystemBlock(block)
-            } else {
-                CommandBlock(block = block, onReinput = onReinput)
+            Box(modifier = mapleAnimateItem()) {
+                if (block.isSystem) {
+                    SystemBlock(block)
+                } else {
+                    CommandBlock(block = block, onReinput = onReinput)
+                }
             }
         }
     }
@@ -250,6 +264,7 @@ private fun CommandBlock(
     val colors = MiuixTheme.colorScheme
     val exitCode = block.exitCode
     val failed = exitCode != null && exitCode != 0
+    val haptics = rememberMapleHaptics()
     Box {
         Column(
             modifier = Modifier
@@ -259,7 +274,10 @@ private fun CommandBlock(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
-                    onLongClick = { showMenu = true },
+                    onLongClick = {
+                        haptics.longPress()
+                        showMenu = true
+                    },
                 ),
         ) {
             if (block.cwdAtStart.isNotEmpty()) {
@@ -354,6 +372,7 @@ private fun BlockMenu(
     val copyOutputText = stringResource(R.string.terminal_copy_output)
     val reinputText = stringResource(R.string.terminal_reinput)
     val overlayBackdrop = currentGlassOverlayBackdrop()
+    val haptics = rememberMapleHaptics()
     TopLayer {
         GlassPopup(
             show = show,
@@ -365,6 +384,7 @@ private fun BlockMenu(
                 text = copyCommandText,
                 icon = MiuixIcons.Glass.Copy,
                 onClick = {
+                    haptics.click()
                     onDismiss()
                     onCopyCommand()
                 },
@@ -374,6 +394,7 @@ private fun BlockMenu(
                 icon = MiuixIcons.Glass.Copy,
                 enabled = hasOutput,
                 onClick = {
+                    haptics.click()
                     onDismiss()
                     onCopyOutput()
                 },
@@ -382,6 +403,7 @@ private fun BlockMenu(
                 text = reinputText,
                 icon = MiuixIcons.Glass.Reply,
                 onClick = {
+                    haptics.click()
                     onDismiss()
                     onReinput()
                 },
@@ -415,6 +437,7 @@ private fun InputPanel(
 ) {
     val colors = MiuixTheme.colorScheme
     val canSend = input.text.isNotBlank()
+    val haptics = rememberMapleHaptics()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -447,7 +470,10 @@ private fun InputPanel(
             trailingIcon = {
                 val stopMode = running && !canSend
                 IconButton(
-                    onClick = if (stopMode) onStop else onSubmit,
+                    onClick = {
+                        haptics.click()
+                        if (stopMode) onStop() else onSubmit()
+                    },
                     enabled = stopMode || canSend,
                     minWidth = 36.dp,
                     minHeight = 36.dp,
@@ -535,15 +561,15 @@ internal fun TerminalPlaceholder(
             modifier = Modifier.padding(top = 14.dp),
         )
         if (actionText != null && onAction != null) {
-            TextButton(
+            MapleInlineButton(
                 text = actionText,
                 onClick = onAction,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.padding(top = 18.dp),
             )
         }
         if (secondaryActionText != null && onSecondaryAction != null) {
-            TextButton(
+            MapleInlineButton(
                 text = secondaryActionText,
                 onClick = onSecondaryAction,
                 modifier = Modifier.padding(top = 12.dp),

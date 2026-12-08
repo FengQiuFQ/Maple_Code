@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 安装目标 -->
+    <string name="maple_dependencies_group_environment">Environment components</string>
+    <string name="maple_dependencies_target_base">Base environment</string>
+    <string name="maple_dependencies_target_base_summary">Root filesystem of the selected distribution</string>
+    <string name="maple_dependencies_target_base_tools">Base tools</string>
+    <string name="maple_dependencies_target_base_tools_summary">rg, fd, Git, curl, jq, SQLite and other command-line tools</string>
+
+    <!-- 状态与阶段 -->
+    <string name="maple_dependencies_state_queued">Waiting</string>
+    <string name="maple_dependencies_summary_tools_missing">Base tools not installed</string>
+    <string name="maple_dependencies_stage_waiting">Waiting for the current installation to finish</string>
+    <string name="maple_dependencies_stage_checking">Checking prerequisites</string>
+    <string name="maple_dependencies_stage_downloading">Downloading</string>
+    <string name="maple_dependencies_stage_downloading_item">Downloading %1$s</string>
+    <string name="maple_dependencies_stage_extracting">Extracting files</string>
+    <string name="maple_dependencies_stage_installing_packages">Installing packages</string>
+    <string name="maple_dependencies_stage_activating">Activating</string>
+    <string name="maple_dependencies_stage_verifying">Verifying commands</string>
+    <string name="maple_dependencies_progress_bytes">%1$s / %2$s</string>
+
+    <!-- 失败原因 -->
+    <string name="maple_dependencies_reason_http">Server returned HTTP %1$d (%2$s)</string>
+    <string name="maple_dependencies_reason_network">Could not reach %1$s: %2$s</string>
+    <string name="maple_dependencies_reason_size">Downloaded size does not match: received %1$s, expected %2$s</string>
+    <string name="maple_dependencies_reason_checksum">The file downloaded from %1$s failed SHA-256 verification</string>
+    <string name="maple_dependencies_reason_all_sources">All %1$d download sources failed. Last: %2$s</string>
+    <string name="maple_dependencies_reason_exit">Command exited with code %1$d</string>
+    <string name="maple_dependencies_reason_timeout">Command did not finish within %1$d seconds</string>
+    <string name="maple_dependencies_reason_start">The installer process could not start</string>
+    <string name="maple_dependencies_reason_stopped">Installation stopped</string>
+    <string name="maple_dependencies_reason_unexpected">Unexpected error: %1$s</string>
+    <string name="maple_dependencies_reason_stage_failed">%1$s failed</string>
+    <string name="maple_dependencies_reason_proot_missing">PRoot runtime files are missing from this installation of Maple_Code</string>
+    <string name="maple_dependencies_reason_proot_start">PRoot could not start the new environment</string>
+    <string name="maple_dependencies_reason_directory">Cannot create the environment directory</string>
+    <string name="maple_dependencies_reason_staging">An unfinished installation could not be cleaned up. Restart Maple_Code and retry</string>
+    <string name="maple_dependencies_reason_exists">An environment directory already exists and was kept unchanged</string>
+    <string name="maple_dependencies_reason_activation">The new environment could not be moved into place</string>
+    <string name="maple_dependencies_reason_io">Installation files could not be read or written</string>
+    <string name="maple_dependencies_reason_archive">The environment archive is invalid or contains unsafe paths</string>
+
+    <!-- 安装日志 -->
+    <string name="maple_dependencies_log_start">Install · %1$s</string>
+    <string name="maple_dependencies_log_retry">Retry · %1$s</string>
+    <string name="maple_dependencies_log_stage">Stage: %1$s</string>
+    <string name="maple_dependencies_log_done">Finished: %1$s</string>
+    <string name="maple_dependencies_log_failed">Failed during %1$s: %2$s</string>
+    <string name="maple_dependencies_log_loading">Reading the log</string>
+    <string name="maple_dependencies_log_load_failed">Could not read the log: %1$s</string>
+    <string name="maple_dependencies_log_empty_title">No install log yet</string>
+    <string name="maple_dependencies_log_empty_summary">The log is recorded when this component is installed</string>
+    <string name="maple_dependencies_log_unknown_target">Unknown install target: %1$s</string>
+    <!-- 工具组、全部安装与安装进度 -->
+    <string name="maple_dependencies_install_all">Install all</string>
+    <string name="maple_dependencies_install_all_summary">%1$d components not installed. Installs them in dependency order.</string>
+    <string name="maple_dependencies_install_all_busy">Installing · %1$d in the queue</string>
+    <string name="maple_dependencies_install_all_done">Every component available on %1$s is installed</string>
+    <string name="maple_dependencies_kimi_open">Open</string>
+    <string name="maple_dependencies_kimi_console_unavailable">This device cannot open a terminal session. Kimi CLI is installed; run kimi from a shell in the Linux environment.</string>
+    <string name="maple_dependencies_progress_elapsed">Elapsed %1$s</string>
+    <string name="maple_dependencies_progress_entries">%1$d files extracted</string>
+    <string name="maple_dependencies_progress_fetched">Downloaded %1$s</string>
+    <string name="maple_dependencies_progress_package">Package %1$s</string>
+    <string name="maple_dependencies_progress_package_count">Package %1$s (%2$d of %3$d)</string>
+    <string name="maple_dependencies_reason_requires_failed">%1$s failed to install, so this component was not installed. Retry %1$s first.</string>
+    <string name="maple_dependencies_state_unavailable">Unavailable</string>
+    <string name="maple_dependencies_target_development">Development tools</string>
+    <string name="maple_dependencies_target_development_summary">C/C++ compiler, make, cmake, pkg-config</string>
+    <string name="maple_dependencies_target_git">Git</string>
+    <string name="maple_dependencies_target_git_summary">git and git-lfs</string>
+    <string name="maple_dependencies_target_media">Media tools</string>
+    <string name="maple_dependencies_target_media_summary">ffmpeg, ffprobe and ImageMagick</string>
+    <string name="maple_dependencies_target_network">Network tools</string>
+    <string name="maple_dependencies_target_network_summary_alpine">curl, wget, dig and nslookup (bind-tools), ping, traceroute, nc, netstat, ifconfig</string>
+    <string name="maple_dependencies_target_network_summary_debian">curl, wget, dig and nslookup (bind9-dnsutils), ping, traceroute, nc, netstat, ifconfig</string>
+    <string name="maple_dependencies_target_native">Native and ELF tools</string>
+    <string name="maple_dependencies_target_native_summary">clang, lld, LLVM, binutils (readelf, objdump, nm), file, patchelf</string>
+    <string name="maple_dependencies_target_android_build">Android build tools</string>
+    <string name="maple_dependencies_target_android_build_summary">aapt, apksigner, zipalign, apktool, smali and baksmali, dexdump</string>
+    <string name="maple_dependencies_target_kimi">Kimi CLI</string>
+    <string name="maple_dependencies_target_kimi_summary">Installed with uv tool install kimi-cli; needs the Python / uv environment</string>
+    <string name="maple_dependencies_unavailable_android_build_alpine">Alpine has no packages for these tools. Switch to Debian to install them.</string>
+    <string name="maple_dependencies_unavailable_generic">This distribution has no packages for this group.</string>
+    <!-- 自定义 Linux 工具 -->
+    <string name="maple_custom_tools_title">Custom Linux tools</string>
+    <string name="maple_custom_tools_new_title">New tool</string>
+    <string name="maple_custom_tools_edit_title">Edit tool</string>
+    <string name="maple_custom_tools_add">Add tool</string>
+    <string name="maple_custom_tools_delete_title">Delete tool</string>
+    <string name="maple_custom_tools_delete_message">%1$s will be deleted and the Agent can no longer call it.</string>
+    <string name="maple_custom_tools_save_failed">Could not save the tools. Try again.</string>
+    <string name="maple_custom_tools_storage_unavailable">Settings storage is not ready yet.</string>
+    <string name="maple_custom_tools_empty_title">No custom tools</string>
+    <string name="maple_custom_tools_empty_summary">Turn a shell command into a tool the Agent can call. It runs in the Linux environment like a terminal command.</string>
+    <string name="maple_custom_tools_state_invalid">Needs changes</string>
+    <string name="maple_custom_tools_state_disabled">Off</string>
+    <string name="maple_custom_tools_footer">Enabled tools are offered to the Agent under the name shown. Each call runs in the Linux environment through the terminal, with the same output limits and the timeout set here. Parameter values are shell-quoted before they replace their placeholders.</string>
+    <string name="maple_custom_tools_section_tool">Tool</string>
+    <string name="maple_custom_tools_field_name">Name (lowercase letters, digits, _)</string>
+    <string name="maple_custom_tools_model_name">The Agent sees it as %1$s</string>
+    <string name="maple_custom_tools_field_description">Description for the Agent</string>
+    <string name="maple_custom_tools_field_command">Shell command</string>
+    <string name="maple_custom_tools_command_hint">Write {{name}} where a parameter value goes; name is the parameter name.</string>
+    <string name="maple_custom_tools_command_placeholders">Placeholders: %1$s</string>
+    <string name="maple_custom_tools_field_timeout">Timeout in seconds (1–%1$d)</string>
+    <string name="maple_custom_tools_field_enabled">Offer to the Agent</string>
+    <string name="maple_custom_tools_field_enabled_summary">When off, the tool stays saved but the Agent cannot call it</string>
+    <string name="maple_custom_tools_section_parameters">Parameters</string>
+    <string name="maple_custom_tools_parameters_empty">No parameters. The command runs exactly as written.</string>
+    <string name="maple_custom_tools_parameter_name">Parameter name</string>
+    <string name="maple_custom_tools_parameter_description">Parameter description</string>
+    <string name="maple_custom_tools_parameter_required">Required</string>
+    <string name="maple_custom_tools_parameter_required_on">The Agent must provide a value</string>
+    <string name="maple_custom_tools_parameter_required_off">If the Agent leaves it out, the placeholder is removed from the command</string>
+    <string name="maple_custom_tools_add_parameter">Add parameter</string>
+    <string name="maple_custom_tools_issue_name_invalid">The name must start with a lowercase letter and use only lowercase letters, digits and _ (up to %1$d characters).</string>
+    <string name="maple_custom_tools_issue_name_duplicate">Another tool already uses this name.</string>
+    <string name="maple_custom_tools_issue_description_missing">Add a description so the Agent knows when to use the tool.</string>
+    <string name="maple_custom_tools_issue_description_too_long">The description is longer than %1$d characters.</string>
+    <string name="maple_custom_tools_issue_command_missing">Enter the shell command.</string>
+    <string name="maple_custom_tools_issue_command_too_long">The command is longer than %1$d characters.</string>
+    <string name="maple_custom_tools_issue_too_many_parameters">A tool can have at most %1$d parameters.</string>
+    <string name="maple_custom_tools_issue_parameter_invalid">Parameter name %1$s must start with a lowercase letter and use only lowercase letters, digits and _.</string>
+    <string name="maple_custom_tools_issue_parameter_duplicate">Parameter %1$s is declared twice.</string>
+    <string name="maple_custom_tools_issue_parameter_unused">Parameter %1$s is not used in the command. Add its placeholder or remove the parameter.</string>
+    <string name="maple_custom_tools_issue_placeholder_undeclared">%1$s in the command has no matching parameter.</string>
+    <string name="maple_custom_tools_issue_timeout">The timeout must be between 1 and %1$d seconds.</string>
+    <string name="maple_custom_tools_issue_too_many_tools">You can save at most %1$d tools.</string>
+    <string name="maple_custom_tools_entry_summary_empty">Turn shell commands into tools the Agent can call</string>
+    <string name="maple_custom_tools_entry_summary_count">%1$d tools</string>
+</resources>

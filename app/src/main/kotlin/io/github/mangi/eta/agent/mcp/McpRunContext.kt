@@ -103,7 +103,7 @@ internal class McpToolExecutor(
     private val snapshot: McpRunSnapshot,
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
     private val lifecycleLock = Any()
-    private val clients = mutableMapOf<String, McpHttpClient>()
+    private val clients = mutableMapOf<String, McpClient>()
     private var closed = false
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
@@ -116,14 +116,15 @@ internal class McpToolExecutor(
         return runCatching {
             val client = synchronized(lifecycleLock) {
                 if (closed) return failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
-                clients[tool.server.id] ?: McpHttpClient(
+                clients[tool.server.id] ?: openMcpClient(
                     server = tool.server,
                     bearerToken = tool.bearerToken,
                 ).also { clients[tool.server.id] = it }
             }
             adaptResult(tool, client.callTool(tool.definition, arguments))
-        }.getOrElse {
-            failure("MCP_CALL_FAILED", "MCP 工具调用失败")
+        }.getOrElse { error ->
+            // 会话过期、进程退出等原因如实交给模型；调用不会被自动重发。
+            failure("MCP_CALL_FAILED", McpFailureText.describe(error))
         }
     }
 

@@ -46,6 +46,7 @@ import io.github.mangi.eta.ui.state.ConsoleStore
 import io.github.mangi.eta.ui.state.ConsoleUiState
 import io.github.mangi.eta.ui.state.UserTerminalStore
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -219,6 +220,8 @@ internal fun ConsoleScreen(
 
 private val GRID_HORIZONTAL_PADDING = 8.dp
 
+private data class ConsolePlaceholder(val message: String, val failed: Boolean)
+
 /** 软键盘动画期间网格高度逐帧变化；停稳后再同步尺寸，避免程序被连续的 SIGWINCH 反复重绘。 */
 private const val RESIZE_SETTLE_MS = 120L
 
@@ -294,16 +297,28 @@ private fun ConsoleGrid(
             }
         }
 
-        if (state.exited || state.failMessage != null) {
-            TerminalPlaceholder(
-                icon = Icons.Rounded.Terminal,
-                message = state.failMessage ?: stringResource(R.string.terminal_session_closed),
-                actionText = stringResource(R.string.terminal_reconnect),
-                onAction = onReconnect,
-                secondaryActionText = state.failMessage?.let { stringResource(R.string.terminal_open_environment) },
-                onSecondaryAction = onOpenEnvironment,
-                modifier = Modifier.background(colors.surface),
+        // 会话断开或失败的遮罩淡入淡出；过渡期间按进入时的文案渲染，不随新状态跳字。
+        val closedMessage = stringResource(R.string.terminal_session_closed)
+        val placeholder = if (state.exited || state.failMessage != null) {
+            ConsolePlaceholder(
+                message = state.failMessage ?: closedMessage,
+                failed = state.failMessage != null,
             )
+        } else {
+            null
+        }
+        MapleCrossfade(state = placeholder, modifier = Modifier.fillMaxSize()) { target ->
+            if (target != null) {
+                TerminalPlaceholder(
+                    icon = Icons.Rounded.Terminal,
+                    message = target.message,
+                    actionText = stringResource(R.string.terminal_reconnect),
+                    onAction = onReconnect,
+                    secondaryActionText = if (target.failed) stringResource(R.string.terminal_open_environment) else null,
+                    onSecondaryAction = onOpenEnvironment,
+                    modifier = Modifier.background(colors.surface),
+                )
+            }
         }
     }
 }

@@ -65,6 +65,7 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_28_29,
                 EtaDatabase.MIGRATION_29_30,
                 EtaDatabase.MIGRATION_30_31,
+                EtaDatabase.MIGRATION_31_32,
             )
             .build()
         try {
@@ -138,6 +139,9 @@ class EtaDatabaseMigrationTest {
             assertEquals(listOf("mcp-1"), mcpServers.map { it.id })
             assertEquals(null, mcpServers.single().toolsExpireAt)
             assertEquals(null, mcpServers.single().toolsTruncationReason)
+            // 31 → 32：已有服务器保持 HTTP 传输，stdio 配置为空。
+            assertEquals("http", mcpServers.single().transport)
+            assertEquals(null, mcpServers.single().stdioConfigJson)
 
             // 验证超大 MCP 工具目录通过分块表存储与恢复，且删除服务器后触发器自动清理分块。
             val hugeToolsJson = "[\"${"x".repeat(40_000)}\"]"

@@ -46,6 +46,8 @@ internal data class DebianInstallProgress(
     val stage: DebianInstallStage,
     val downloadedBytes: Long = 0,
     val totalBytes: Long = 0,
+    /** 免 Root 解包时已处理的归档条目数；Root 方式由 busybox tar 一次解完，不上报。 */
+    val extractedEntries: Long = 0,
 )
 
 internal sealed interface DebianInstallResult {
@@ -57,10 +59,16 @@ internal sealed interface DebianInstallResult {
     data object RootUnavailable : DebianInstallResult
     data object BusyBoxUnavailable : DebianInstallResult
     data object EnvironmentUnavailable : DebianInstallResult
-    data class Failed(val stage: DebianInstallStage, val code: String? = null, val message: String? = null) : DebianInstallResult
+    data class Failed(
+        val stage: DebianInstallStage,
+        val code: String? = null,
+        val message: String? = null,
+        /** 真实原因（HTTP 状态、退出码与输出尾部、空间数字），由界面层组织成文案。 */
+        val cause: InstallFailure? = null,
+    ) : DebianInstallResult
 }
 
-/** 下载固定版本的 Debian glibc rootfs；Android 内核、挂载和会话仍由 Eta 复用。 */
+/** 下载固定版本的 Debian glibc rootfs；Android 内核、挂载和会话仍由 Maple_Code 复用。 */
 internal class DebianEnvironmentInstaller(
     private val context: Context,
     httpClient: OkHttpClient = VerifiedArtifactDownloader.defaultHttpClient(),
@@ -79,28 +87,31 @@ internal class DebianEnvironmentInstaller(
     }
 
     suspend fun installBase(
+        log: InstallLogSink = InstallLogSink.None,
         onProgress: suspend (DebianInstallProgress) -> Unit = {},
     ): DebianInstallResult {
         installMutex.lock()
         return try {
-            installBaseLocked(onProgress)
+            installBaseLocked(log, onProgress)
         } finally {
             installMutex.unlock()
         }
     }
 
     suspend fun installTools(
+        log: InstallLogSink = InstallLogSink.None,
         onProgress: suspend (DebianInstallProgress) -> Unit = {},
     ): DebianInstallResult {
         installMutex.lock()
         return try {
-            installToolsLocked(onProgress)
+            installToolsLocked(log, onProgress)
         } finally {
             installMutex.unlock()
         }
     }
 
     private suspend fun installBaseLocked(
+        log: InstallLogSink,
         onProgress: suspend (DebianInstallProgress) -> Unit,
     ): DebianInstallResult = withContext(Dispatchers.IO) {
         val rootfs = rootfsDir()
@@ -116,26 +127,33 @@ internal class DebianEnvironmentInstaller(
             )
 
         onProgress(DebianInstallProgress(DebianInstallStage.CHECKING))
-        preflightFailure()?.let { return@withContext it }
+        preflightFailure(log)?.let { return@withContext it }
 
         val archive = File(context.cacheDir, artifact.fileName + ".download")
         try {
-            onProgress(DebianInstallProgress(DebianInstallStage.DOWNLOADING))
-            val downloaded = artifactDownloader.download(artifact, archive) { downloadedBytes, totalBytes ->
+            onProgress(DebianInstallProgress(DebianInstallStage.DOWNLOADING, totalBytes = artifact.sizeBytes))
+            val downloaded = artifactDownloader.fetch(artifact, archive, log) { downloadedBytes, totalBytes ->
                 onProgress(DebianInstallProgress(DebianInstallStage.DOWNLOADING, downloadedBytes, totalBytes))
             }
-            if (!downloaded) return@withContext DebianInstallResult.Failed(DebianInstallStage.DOWNLOADING)
+            if (downloaded is ArtifactDownloadResult.Failed) {
+                return@withContext DebianInstallResult.Failed(DebianInstallStage.DOWNLOADING, cause = downloaded.failure)
+            }
             coroutineContext.ensureActive()
             onProgress(DebianInstallProgress(DebianInstallStage.EXTRACTING))
-            if (!installRootfs(artifact, archive, rootfs)) {
-                return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING)
+            installRootfs(artifact, archive, rootfs, log) { entries ->
+                onProgress(DebianInstallProgress(DebianInstallStage.EXTRACTING, extractedEntries = entries.toLong()))
+            }?.let { failure ->
+                return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, cause = failure)
             }
         } catch (failure: RootlessInstallFailure) {
-            return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, failure.code, failure.message)
-        } catch (_: java.io.IOException) {
-            return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, "INSTALL_IO_FAILED", "安装文件无法读写，请检查内部存储空间并重试")
-        } catch (_: IllegalArgumentException) {
-            return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, "INVALID_ARCHIVE", "环境归档无效或包含不安全路径，请重新下载后重试")
+            log.line("${failure.code}: ${failure.failure?.logText() ?: failure.message}")
+            return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, failure.code, failure.message, failure.failure)
+        } catch (failure: java.io.IOException) {
+            log.line(failure.asInstallFailure().message)
+            return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, "INSTALL_IO_FAILED", "安装文件无法读写，请检查内部存储空间并重试", failure.asInstallFailure())
+        } catch (failure: IllegalArgumentException) {
+            log.line(failure.asInstallFailure().message)
+            return@withContext DebianInstallResult.Failed(DebianInstallStage.EXTRACTING, "INVALID_ARCHIVE", "环境归档无效或包含不安全路径，请重新下载后重试", failure.asInstallFailure())
         } finally {
             archive.delete()
         }
@@ -145,15 +163,16 @@ internal class DebianEnvironmentInstaller(
     }
 
     private suspend fun installToolsLocked(
+        log: InstallLogSink,
         onProgress: suspend (DebianInstallProgress) -> Unit,
     ): DebianInstallResult = withContext(Dispatchers.IO) {
         val rootfs = rootfsDir()
         if (!baseRootfsReady(rootfs)) return@withContext DebianInstallResult.BaseNotInstalled
         if (commonToolsReady(rootfs)) return@withContext DebianInstallResult.AlreadyReady
         onProgress(DebianInstallProgress(DebianInstallStage.CHECKING))
-        preflightFailure()?.let { return@withContext it }
+        preflightFailure(log)?.let { return@withContext it }
         onProgress(DebianInstallProgress(DebianInstallStage.INSTALLING_TOOLS))
-        val result = installCommonTools(rootfs)
+        val result = installCommonTools(rootfs, log)
         if (result.exitCode != 0) {
             val (code, messageRes) = when (result.exitCode) {
                 APT_REPAIR_FAILED_EXIT_CODE -> "APT_REPAIR_FAILED" to R.string.linux_debian_repair_failed
@@ -162,26 +181,35 @@ internal class DebianEnvironmentInstaller(
             }
             return@withContext DebianInstallResult.Failed(
                 DebianInstallStage.INSTALLING_TOOLS, code, context.getString(messageRes),
+                result.failure(COMMON_TOOLS_TIMEOUT_SECONDS),
             )
         }
         onProgress(DebianInstallProgress(DebianInstallStage.COMPLETE))
         DebianInstallResult.ToolsInstalled(readInstalledVersion(rootfs) ?: DEBIAN_VERSION)
     }
 
-    private suspend fun preflightFailure(): DebianInstallResult? = when (runPreflight().exitCode) {
-        0 -> null
-        PREFLIGHT_ROOT_UNAVAILABLE -> DebianInstallResult.RootUnavailable
-        PREFLIGHT_BUSYBOX_UNAVAILABLE, PREFLIGHT_BUSYBOX_INCOMPLETE ->
-            DebianInstallResult.BusyBoxUnavailable
-        PREFLIGHT_ENVIRONMENT_UNAVAILABLE -> DebianInstallResult.EnvironmentUnavailable
-        else -> DebianInstallResult.Failed(DebianInstallStage.CHECKING)
+    private suspend fun preflightFailure(log: InstallLogSink): DebianInstallResult? {
+        val result = runPreflight(log)
+        return when (result.exitCode) {
+            0 -> null
+            PREFLIGHT_ROOT_UNAVAILABLE -> DebianInstallResult.RootUnavailable
+            PREFLIGHT_BUSYBOX_UNAVAILABLE, PREFLIGHT_BUSYBOX_INCOMPLETE ->
+                DebianInstallResult.BusyBoxUnavailable
+            PREFLIGHT_ENVIRONMENT_UNAVAILABLE -> DebianInstallResult.EnvironmentUnavailable
+            else -> DebianInstallResult.Failed(DebianInstallStage.CHECKING, cause = result.failure(PREFLIGHT_TIMEOUT_SECONDS))
+        }
     }
 
-    private suspend fun runPreflight(): InstallerCommandResult {
+    private suspend fun runPreflight(log: InstallLogSink): InstallerCommandResult {
         if (LinuxEnvironmentPaths.backendOf(rootfsDir().absolutePath) == LinuxExecutionBackend.PROOT) {
-            return InstallerCommandResult(if (ProotCommandBuilder.available()) 0 else PREFLIGHT_ENVIRONMENT_UNAVAILABLE, "")
+            val available = ProotCommandBuilder.available()
+            log.line(if (available) "proot runtime present" else "proot runtime missing (libproot_exec.so / libproot_loader.so)")
+            return InstallerCommandResult(if (available) 0 else PREFLIGHT_ENVIRONMENT_UNAVAILABLE, "")
         }
-        if (!TerminalRuntime.rootAvailable) return InstallerCommandResult(PREFLIGHT_ROOT_UNAVAILABLE, "")
+        if (!TerminalRuntime.rootAvailable) {
+            log.line("root not available")
+            return InstallerCommandResult(PREFLIGHT_ROOT_UNAVAILABLE, "")
+        }
         val requiredApplets = listOf(
             "ash", "chroot", "grep", "gzip", "mount", "sha256sum", "tar", "unshare", "xz",
         ).joinToString(" ")
@@ -195,14 +223,25 @@ internal class DebianEnvironmentInstaller(
             "${'$'}eta_busybox" unshare -m --propagation private \
               "${'$'}eta_busybox" chroot / /system/bin/sh -c ':' || exit $PREFLIGHT_ENVIRONMENT_UNAVAILABLE
         """.trimIndent()
-        return InstallerShellRunner.run(command, 15, TerminalEnvironment.ANDROID)
+        return InstallerShellRunner.run(
+            command, PREFLIGHT_TIMEOUT_SECONDS, TerminalEnvironment.ANDROID,
+            log = log, logLabel = "preflight: root, busybox ($requiredApplets), unshare + chroot",
+        )
     }
 
-    private suspend fun installRootfs(artifact: VerifiedArtifact, archive: File, rootfs: File): Boolean {
+    /** 成功返回 null；失败返回真实原因（校验不符、解包退出码与输出尾部）。 */
+    private suspend fun installRootfs(
+        artifact: VerifiedArtifact,
+        archive: File,
+        rootfs: File,
+        log: InstallLogSink,
+        onEntries: suspend (Int) -> Unit = {},
+    ): InstallFailure? {
         if (LinuxEnvironmentPaths.backendOf(rootfs.absolutePath) == LinuxExecutionBackend.PROOT) {
-            return RootlessLinuxInstaller.installBase(artifact, archive, rootfs, LinuxDistribution.DEBIAN)
+            RootlessLinuxInstaller.installBase(artifact, archive, rootfs, LinuxDistribution.DEBIAN, log, onEntries)
+            return null
         }
-        val parent = rootfs.parentFile ?: return false
+        val parent = rootfs.parentFile ?: return InstallFailure.Error("rootfs has no parent directory")
         val temporaryRootfs = File(parent, "rootfs.installing")
         val markerBody = "version=${artifact.version}\\ndistribution=debian\\nsha256=${artifact.sha256}\\n"
         val command = """
@@ -251,15 +290,18 @@ internal class DebianEnvironmentInstaller(
             "${'$'}eta_busybox" rm -rf "${'$'}eta_rootfs"
             "${'$'}eta_busybox" mv "${'$'}eta_temporary" "${'$'}eta_rootfs" || exit 69
         """.trimIndent()
-        val result = InstallerShellRunner.run(command, 180, TerminalEnvironment.ANDROID)
+        val result = InstallerShellRunner.run(
+            command, EXTRACT_TIMEOUT_SECONDS, TerminalEnvironment.ANDROID,
+            log = log, logLabel = "verify sha256 and extract ${artifact.fileName} (busybox tar, root)",
+        )
         AndroidAgentLogger.info(
             "Debian environment action=extract outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
                 "exitCode=${result.exitCode} outputChars=${result.output.length}",
         )
-        return result.exitCode == 0
+        return if (result.exitCode == 0) null else result.failure(EXTRACT_TIMEOUT_SECONDS)
     }
 
-    private suspend fun installCommonTools(rootfs: File): InstallerCommandResult {
+    private suspend fun installCommonTools(rootfs: File, log: InstallLogSink): InstallerCommandResult {
         val packages = AGENT_PACKAGES.joinToString(" ")
         val command = """
             export DEBIAN_FRONTEND=noninteractive
@@ -280,6 +322,8 @@ internal class DebianEnvironmentInstaller(
             COMMON_TOOLS_TIMEOUT_SECONDS,
             TerminalEnvironment.DEBIAN,
             rootfs.absolutePath,
+            log = log,
+            logLabel = "eta-apt install $packages",
         )
         AndroidAgentLogger.info(
             "Debian environment action=install_tools outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
@@ -290,13 +334,7 @@ internal class DebianEnvironmentInstaller(
 
     private fun rootfsDir(): File = LinuxEnvironmentPaths.rootfsDir(context, LinuxDistribution.DEBIAN)
 
-    private fun commonToolsReady(rootfs: File): Boolean {
-        val marker = File(rootfs, COMMON_TOOLS_MARKER)
-        if (!baseRootfsReady(rootfs) || !marker.isFile) return false
-        return runCatching {
-            marker.useLines { lines -> lines.any { it.trim() == "toolset=$TOOLSET_REVISION" } }
-        }.getOrDefault(false)
-    }
+    private fun commonToolsReady(rootfs: File): Boolean = commonToolsReadyAt(rootfs)
 
     private fun readInstalledVersion(rootfs: File): String? = runCatching {
         File(rootfs, LinuxEnvironmentPaths.READY_MARKER).readLines()
@@ -310,6 +348,8 @@ internal class DebianEnvironmentInstaller(
         private const val COMMON_TOOLS_MARKER = ".eta-common-tools-ready"
         private const val TOOLSET_REVISION = 1
         private const val COMMON_TOOLS_TIMEOUT_SECONDS = 900L
+        private const val PREFLIGHT_TIMEOUT_SECONDS = 15L
+        private const val EXTRACT_TIMEOUT_SECONDS = 180L
         internal const val APT_REPAIR_FAILED_EXIT_CODE = 72
         private const val PREFLIGHT_ROOT_UNAVAILABLE = 40
         private const val PREFLIGHT_BUSYBOX_UNAVAILABLE = 41
@@ -319,6 +359,15 @@ internal class DebianEnvironmentInstaller(
 
         internal fun baseRootfsReady(rootfs: File): Boolean =
             LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath)
+
+        /** 只读完成标记，不构造安装器；依赖安装状态的就绪探测用它。 */
+        internal fun commonToolsReadyAt(rootfs: File): Boolean {
+            val marker = File(rootfs, COMMON_TOOLS_MARKER)
+            if (!baseRootfsReady(rootfs) || !marker.isFile) return false
+            return runCatching {
+                marker.useLines { lines -> lines.any { it.trim() == "toolset=$TOOLSET_REVISION" } }
+            }.getOrDefault(false)
+        }
 
         internal val AGENT_PACKAGES = listOf(
             "bash", "ca-certificates", "coreutils", "curl", "diffutils", "file", "findutils",
@@ -387,7 +436,9 @@ internal class DebianEnvironmentInstaller(
                 esac
                 for eta_apt_mirror in ${APT_MIRRORS.joinToString(" ") { it.id }}; do
                   eta_apt_write_sources "${'$'}eta_apt_mirror" || exit 65
-                  eta_apt --error-on=any update || continue
+                  # 不加 --error-on=any：两个镜像共用 security.debian.org，它在部分网络里不可达，
+                  # 加了会让每个镜像的 update 都判失败，主仓库明明可用也装不上。索引缺失时下面的 install 会失败并换下一个镜像。
+                  eta_apt update || continue
                   [ "${'$'}eta_action" != update ] || exit 0
                   eta_apt_repair || exit $APT_REPAIR_FAILED_EXIT_CODE
                   if eta_apt install -y --no-install-recommends "${'$'}@"; then
@@ -433,12 +484,8 @@ internal class DebianEnvironmentInstaller(
                 url = officialUrl,
                 sha256 = sha256,
                 sizeBytes = sizeBytes,
-                preferredUrls = GITHUB_PROXY_PREFIXES.map { prefix -> prefix + officialUrl },
+                preferredUrls = GithubReleaseMirrors.candidates(officialUrl),
             )
         }
-
-        private val GITHUB_PROXY_PREFIXES = listOf(
-            "https://gh-proxy.com/",
-        )
     }
 }

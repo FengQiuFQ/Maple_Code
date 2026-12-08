@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- MCP：传输方式、连接状态与失败原因 -->
+    <string name="maple_mcp_transport_http">HTTP</string>
+    <string name="maple_mcp_transport_stdio">本機（stdio）</string>
+    <string name="maple_mcp_connection">連線</string>
+    <string name="maple_mcp_restart">重新啟動</string>
+    <string name="maple_mcp_log_clear">清除</string>
+    <string name="maple_mcp_log_empty">伺服器處理程序尚無輸出</string>
+    <string name="maple_mcp_status_idle">未連線</string>
+    <string name="maple_mcp_status_idle_summary">重新整理或呼叫工具時連線</string>
+    <string name="maple_mcp_status_idle_stdio_summary">重新整理或呼叫工具時在 Linux 環境中啟動</string>
+    <string name="maple_mcp_status_connecting">正在連線</string>
+    <string name="maple_mcp_status_connecting_summary">正在連線伺服器</string>
+    <string name="maple_mcp_status_connecting_stdio_summary">正在 Linux 環境中啟動伺服器處理程序</string>
+    <string name="maple_mcp_status_retrying">正在重試 %1$d/%2$d</string>
+    <string name="maple_mcp_status_connected">已連線</string>
+    <string name="maple_mcp_status_connected_summary">最近一次請求成功</string>
+    <string name="maple_mcp_status_connected_tools">伺服器提供 %1$d 個工具</string>
+    <string name="maple_mcp_status_stopped">已停止</string>
+    <string name="maple_mcp_status_stopped_summary">已停止，下次重新整理或呼叫時重新啟動</string>
+    <string name="maple_mcp_status_stopped_idle_summary">閒置 5 分鐘後已停止，下次重新整理或呼叫時重新啟動</string>
+    <string name="maple_mcp_stdio_command">指令</string>
+    <string name="maple_mcp_stdio_args">參數（每行一個）</string>
+    <string name="maple_mcp_stdio_env">環境變數（每行 KEY=VALUE）</string>
+    <string name="maple_mcp_stdio_directory">工作目錄（預設 /workspace）</string>
+    <string name="maple_mcp_stdio_fields_hint">在所選 Linux 環境中執行，透過標準輸入輸出交換 MCP 訊息。請先在該環境中安裝指令，例如用 npm 或 uv。</string>
+    <string name="maple_mcp_stdio_launch_settings">啟動設定</string>
+    <string name="maple_mcp_stdio_launch_settings_summary">指令、參數、環境變數與工作目錄</string>
+    <string name="maple_mcp_stdio_issue_command_missing">請輸入啟動伺服器的指令</string>
+    <string name="maple_mcp_stdio_issue_command_invalid">指令須為單行、不超過 512 個字元，且不能以 - 開頭</string>
+    <string name="maple_mcp_stdio_issue_too_many_args">參數最多 %1$d 個</string>
+    <string name="maple_mcp_stdio_issue_arg_invalid">有參數過長或包含無效字元</string>
+    <string name="maple_mcp_stdio_issue_env_line">不是有效的 KEY=VALUE 行：%1$s</string>
+    <string name="maple_mcp_stdio_issue_too_many_env">環境變數最多 %1$d 個</string>
+    <string name="maple_mcp_stdio_issue_directory">工作目錄須為絕對路徑</string>
+    <string name="maple_mcp_stdio_config_invalid">啟動設定不完整，請檢查指令後重試</string>
+    <string name="maple_mcp_stdio_linux_missing">Linux 環境未安裝，請先在 Linux 環境設定中安裝</string>
+    <string name="maple_mcp_stdio_start_failed">無法啟動伺服器處理程序</string>
+    <string name="maple_mcp_stdio_exited">伺服器處理程序已結束</string>
+    <string name="maple_mcp_stdio_timeout">伺服器處理程序在 %1$d 秒內沒有回應</string>
+    <string name="maple_mcp_stdio_write_failed">無法向伺服器處理程序傳送請求</string>
+    <string name="maple_mcp_stdio_line_too_large">伺服器處理程序傳來的一則訊息超出大小上限，已捨棄</string>
+    <string name="maple_mcp_reason_connect">無法連線到伺服器</string>
+    <string name="maple_mcp_reason_generic">連線失敗</string>
+    <string name="maple_mcp_reason_network">與伺服器的連線中斷了</string>
+    <string name="maple_mcp_reason_not_found">這個位址上沒有 MCP 服務</string>
+    <string name="maple_mcp_reason_rate_limited">伺服器正在限制請求頻率</string>
+    <string name="maple_mcp_reason_rejected">伺服器拒絕了請求</string>
+    <string name="maple_mcp_reason_server_error">伺服器傳回了錯誤</string>
+    <string name="maple_mcp_reason_server_error_detail">伺服器傳回了錯誤：%1$s</string>
+    <string name="maple_mcp_reason_session_expired">伺服器在這次呼叫期間結束了工作階段，呼叫沒有重送；再次執行會重新連線</string>
+    <string name="maple_mcp_reason_timeout">伺服器未及時回應</string>
+    <string name="maple_mcp_reason_tls">與伺服器的安全連線失敗</string>
+    <string name="maple_mcp_reason_too_large">請求超出伺服器允許的大小</string>
+    <string name="maple_mcp_reason_unauthorized">伺服器拒絕了憑證，請更新權杖後重試</string>
+    <string name="maple_mcp_reason_unavailable">伺服器暫時無法使用</string>
+    <string name="maple_mcp_reason_unknown_host">無法解析伺服器位址</string>
+</resources>

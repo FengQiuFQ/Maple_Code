@@ -18,6 +18,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -252,7 +253,7 @@ data: "id":1,"result":{"resultType":"complete","ttlMs":1000,"tools":[]}}
     }
 
     @Test
-    fun legacyToolCallReinitializesOnceAfterSession404() {
+    fun legacyToolCallIsNotReplayedAfterSession404AndNextCallReinitializes() {
         val initializeCount = AtomicInteger()
         val toolCallCount = AtomicInteger()
         val server = localServer { exchange ->
@@ -293,8 +294,14 @@ data: "id":1,"result":{"resultType":"complete","ttlMs":1000,"tools":[]}}
             val configured = McpServerSetting(id = "test", name = "Test", url = server.url())
             McpHttpClient(configured, bearerToken = null).use { client ->
                 val tool = client.discoverTools().tools.single()
-                val result = client.callTool(tool, JSONObject())
+                // tools/call 可能已经产生副作用：会话过期时不自动重发，只报告失败。
+                val expired = runCatching { client.callTool(tool, JSONObject()) }.exceptionOrNull()
+                assertTrue(expired is McpSessionExpiredException)
+                assertEquals(1, toolCallCount.get())
+                assertEquals(1, initializeCount.get())
 
+                // 下一次调用重新握手后正常执行。
+                val result = client.callTool(tool, JSONObject())
                 assertEquals("ok", result.getJSONArray("content").getJSONObject(0).getString("text"))
             }
             assertEquals(2, initializeCount.get())

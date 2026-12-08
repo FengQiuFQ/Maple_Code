@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,16 +59,22 @@ import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.SettingsIcon
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassTextField
@@ -103,6 +108,7 @@ internal fun SharedFoldersScreen(
     var retainedRemoveTarget by remember { mutableStateOf<SharedFolderMount?>(null) }
     if (removeTarget != null) retainedRemoveTarget = removeTarget
     var notice by remember { mutableStateOf<String?>(null) }
+    val haptics = rememberMapleHaptics()
     val publicAccessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Environment.isExternalStorageManager()) {
             pickerSession += 1
@@ -144,10 +150,12 @@ internal fun SharedFoldersScreen(
     val onConfirmPicker: (String, String) -> Unit = { source, name ->
         val updated = mounts + SharedFolderMount(name = name, sourcePath = source)
         if (SharedFolderMounts.save(updated)) {
+            haptics.confirm()
             mounts = updated
             refreshSources(updated)
             showPicker = false
         } else {
+            haptics.reject()
             notice = context.getString(R.string.shared_folders_error_save)
         }
     }
@@ -209,19 +217,21 @@ internal fun SharedFoldersScreen(
         },
     ) {
         item(key = "mounts-card") {
-            Card(
+            // 增删挂载时卡片高度平滑过渡。
+            SettingsGroupCard(
                 modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .padding(top = 8.dp)
+                    .mapleAnimateContentSize(),
             ) {
-                if (mounts.isEmpty()) {
+                MapleExpand(visible = mounts.isEmpty()) {
                     BasicComponent(
                         title = stringResource(R.string.shared_folders_empty),
                         summary = stringResource(R.string.shared_folders_entry_summary),
                     )
                 }
                 mounts.forEach { mount ->
-                    val missing = sourceExists[mount.sourcePath] == false
+                    // probeSources 按挂载名回报结果（挂载名经过校验，不含空白）。
+                    val missing = sourceExists[mount.name] == false
                     BasicComponent(
                         title = mount.name,
                         summary = buildString {
@@ -242,7 +252,12 @@ internal fun SharedFoldersScreen(
                             color = if (missing) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         ),
                         endActions = {
-                            IconButton(onClick = { removeTarget = mount }) {
+                            IconButton(
+                                onClick = {
+                                    haptics.click()
+                                    removeTarget = mount
+                                },
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = stringResource(R.string.action_delete),
@@ -257,30 +272,28 @@ internal fun SharedFoldersScreen(
                     title = stringResource(R.string.shared_folders_add),
                     titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
                     startAction = {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
+                        SettingsIcon(icon = Icons.Rounded.Add, tint = MiuixTheme.colorScheme.primary)
                     },
-                    onClick = onAddMountClick,
+                    onClick = {
+                        haptics.click()
+                        onAddMountClick()
+                    },
                 )
             }
         }
         notice?.let { message ->
             item(key = "notice-card") {
-                Card(
-                    modifier = Modifier
-                        .animateItem()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
+                SettingsGroupCard(modifier = mapleAnimateItem()) {
                     BasicComponent(
                         title = message,
                         titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
                         endActions = {
-                            IconButton(onClick = { notice = null }) {
+                            IconButton(
+                                onClick = {
+                                    haptics.click()
+                                    notice = null
+                                },
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = stringResource(R.string.action_close),
@@ -298,7 +311,8 @@ internal fun SharedFoldersScreen(
                 text = stringResource(R.string.shared_folders_footer),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.animateItem().padding(horizontal = 28.dp),
+                modifier = mapleAnimateItem()
+                    .padding(horizontal = MapleDimens.PageHorizontal + MapleDimens.CardContentPadding),
             )
         }
     }
@@ -352,6 +366,7 @@ private fun SharedFolderPickerBody(
     var nameInput by remember { mutableStateOf("sdcard") }
     var nameTouched by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
+    val haptics = rememberMapleHaptics()
 
     val nameState = rememberDraftTextFieldState(nameInput) {
         nameInput = it
@@ -432,7 +447,7 @@ private fun SharedFolderPickerBody(
             onKeyboardAction = { navigateTo(pathInputState.text.toString()) },
             modifier = Modifier.fillMaxWidth(),
         )
-        if (browseError != null) {
+        MapleExpand(visible = browseError != null) {
             Text(
                 text = browseError.orEmpty(),
                 style = MiuixTheme.textStyles.footnote1,
@@ -451,32 +466,36 @@ private fun SharedFolderPickerBody(
                     PickerRow(
                         label = "../",
                         onClick = {
+                            haptics.click()
                             navigateTo(path.trimEnd('/').substringBeforeLast('/').ifBlank { "/" })
                         },
+                        modifier = mapleAnimateItem(),
                     )
                 }
             }
             when {
                 entries == null -> item(key = "loading") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        InfiniteProgressIndicator(size = 20.dp)
-                    }
+                    MapleLoadingState(
+                        text = stringResource(R.string.maple_state_loading),
+                        modifier = mapleAnimateItem(),
+                    )
                 }
                 entries.orEmpty().isEmpty() && browseError == null -> item(key = "empty") {
                     Text(
                         text = stringResource(R.string.shared_folders_picker_no_subfolders),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                        modifier = mapleAnimateItem().padding(horizontal = 4.dp, vertical = 12.dp),
                     )
                 }
                 else -> items(entries.orEmpty(), key = { it }) { entry ->
                     PickerRow(
                         label = entry,
-                        onClick = { navigateTo(path.trimEnd('/') + "/" + entry) },
+                        onClick = {
+                            haptics.click()
+                            navigateTo(path.trimEnd('/') + "/" + entry)
+                        },
+                        modifier = mapleAnimateItem(),
                     )
                 }
             }
@@ -495,9 +514,9 @@ private fun SharedFolderPickerBody(
                 .fillMaxWidth()
                 .padding(top = 8.dp),
         )
-        formError?.let { error ->
+        MapleExpand(visible = formError != null) {
             Text(
-                text = error,
+                text = formError.orEmpty(),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 4.dp),
@@ -533,11 +552,11 @@ private fun probeSources(
 }
 
 @Composable
-private fun PickerRow(label: String, onClick: () -> Unit) {
+private fun PickerRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)

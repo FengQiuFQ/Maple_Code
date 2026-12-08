@@ -53,6 +53,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.TerminalKey
 import io.github.mangi.eta.agent.terminal.TerminalModifiers
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -256,6 +257,7 @@ private fun KeyCap(
             pressed -> colors.surfaceContainerHighest
             else -> idle
         },
+        animationSpec = MapleMotion.fast(),
         label = "keyBackground",
     )
     val content = when (sticky) {

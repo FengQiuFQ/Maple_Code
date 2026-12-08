@@ -11,8 +11,11 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
-/** MCP 凭据只以 Android Keystore 密文保存在 App 私有偏好中。 */
+/** MCP 凭据（Bearer 令牌、stdio 环境变量）只以 Android Keystore 密文保存在 App 私有偏好中。 */
 internal class McpSecretStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(
         PREFERENCES_NAME,
@@ -20,8 +23,54 @@ internal class McpSecretStore(context: Context) {
     )
 
     @Synchronized
-    fun bearerToken(serverId: String): String? {
-        val encoded = preferences.getString(tokenKey(serverId), null) ?: return null
+    fun bearerToken(serverId: String): String? = decrypt(tokenKey(serverId))?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    fun setBearerToken(serverId: String, token: String) {
+        val normalized = token.trim()
+        if (normalized.isBlank()) {
+            clear(serverId)
+            return
+        }
+        encrypt(tokenKey(serverId), normalized)
+    }
+
+    /** 只清除 Bearer 凭据；stdio 环境变量用 [clearStdioEnv]。 */
+    @Synchronized
+    fun clear(serverId: String) {
+        remove(tokenKey(serverId))
+    }
+
+    /** stdio 服务器的环境变量；解不开（密钥失效、格式变化）时返回 null。 */
+    @Synchronized
+    fun stdioEnv(serverId: String): Map<String, String>? {
+        val json = decrypt(envKey(serverId)) ?: return null
+        return runCatching { envJson.decodeFromString(EnvSerializer, json) }.getOrNull()
+    }
+
+    @Synchronized
+    fun setStdioEnv(serverId: String, env: Map<String, String>) {
+        if (env.isEmpty()) {
+            clearStdioEnv(serverId)
+            return
+        }
+        encrypt(envKey(serverId), envJson.encodeToString(EnvSerializer, env))
+    }
+
+    @Synchronized
+    fun clearStdioEnv(serverId: String) {
+        remove(envKey(serverId))
+    }
+
+    /** 供 [McpStdioEnvSecrets] 使用的环境变量读写视图。 */
+    fun stdioEnvVault(): McpStdioEnvVault = object : McpStdioEnvVault {
+        override fun read(serverId: String): Map<String, String>? = stdioEnv(serverId)
+        override fun write(serverId: String, env: Map<String, String>) = setStdioEnv(serverId, env)
+        override fun clear(serverId: String) = clearStdioEnv(serverId)
+    }
+
+    private fun decrypt(slot: String): String? {
+        val encoded = preferences.getString(slot, null) ?: return null
         return runCatching {
             val payload = Base64.decode(encoded, Base64.NO_WRAP)
             require(payload.size > GCM_IV_BYTES)
@@ -33,30 +82,23 @@ internal class McpSecretStore(context: Context) {
             )
             cipher.doFinal(payload, GCM_IV_BYTES, payload.size - GCM_IV_BYTES)
                 .toString(Charsets.UTF_8)
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
-    @Synchronized
-    fun setBearerToken(serverId: String, token: String) {
-        val normalized = token.trim()
-        if (normalized.isBlank()) {
-            clear(serverId)
-            return
-        }
+    private fun encrypt(slot: String, plain: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(normalized.toByteArray(Charsets.UTF_8))
+        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         val payload = cipher.iv + encrypted
         check(
             preferences.edit()
-            .putString(tokenKey(serverId), Base64.encodeToString(payload, Base64.NO_WRAP))
-            .commit()
+                .putString(slot, Base64.encodeToString(payload, Base64.NO_WRAP))
+                .commit()
         ) { AppStrings.get(R.string.repo_err_mcp_secret_save_failed, "MCP 凭据保存失败") }
     }
 
-    @Synchronized
-    fun clear(serverId: String) {
-        check(preferences.edit().remove(tokenKey(serverId)).commit()) {
+    private fun remove(slot: String) {
+        check(preferences.edit().remove(slot).commit()) {
             AppStrings.get(R.string.repo_err_mcp_secret_delete_failed, "MCP 凭据删除失败")
         }
     }
@@ -81,6 +123,8 @@ internal class McpSecretStore(context: Context) {
 
     private fun tokenKey(serverId: String): String = "bearer_$serverId"
 
+    private fun envKey(serverId: String): String = "stdio_env_$serverId"
+
     private companion object {
         const val PREFERENCES_NAME = "eta_mcp_secrets"
         const val KEYSTORE_PROVIDER = "AndroidKeyStore"
@@ -88,5 +132,7 @@ internal class McpSecretStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_IV_BYTES = 12
         const val GCM_TAG_BITS = 128
+        val EnvSerializer = MapSerializer(String.serializer(), String.serializer())
+        val envJson = Json { ignoreUnknownKeys = true }
     }
 }

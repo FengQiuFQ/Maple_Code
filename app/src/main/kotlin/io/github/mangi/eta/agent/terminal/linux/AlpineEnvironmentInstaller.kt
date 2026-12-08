@@ -3,7 +3,6 @@ package io.github.mangi.eta.agent.terminal.linux
 import android.content.Context
 import android.os.Build
 import io.github.mangi.eta.core.AndroidAgentLogger
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -44,6 +43,8 @@ internal data class AlpineInstallProgress(
     val stage: AlpineInstallStage,
     val downloadedBytes: Long = 0,
     val totalBytes: Long = 0,
+    /** 免 Root 解包时已处理的归档条目数；Root 方式由 busybox tar 一次解完，不上报。 */
+    val extractedEntries: Long = 0,
 )
 
 internal sealed interface AlpineInstallResult {
@@ -55,7 +56,13 @@ internal sealed interface AlpineInstallResult {
     data object RootUnavailable : AlpineInstallResult
     data object BusyBoxUnavailable : AlpineInstallResult
     data object EnvironmentUnavailable : AlpineInstallResult
-    data class Failed(val stage: AlpineInstallStage, val code: String? = null, val message: String? = null) : AlpineInstallResult
+    data class Failed(
+        val stage: AlpineInstallStage,
+        val code: String? = null,
+        val message: String? = null,
+        /** 真实原因（HTTP 状态、退出码与输出尾部、空间数字），由界面层组织成文案。 */
+        val cause: InstallFailure? = null,
+    ) : AlpineInstallResult
 }
 
 /**
@@ -79,28 +86,31 @@ internal class AlpineEnvironmentInstaller(
     }
 
     suspend fun installBase(
+        log: InstallLogSink = InstallLogSink.None,
         onProgress: suspend (AlpineInstallProgress) -> Unit = {},
     ): AlpineInstallResult {
         installMutex.lock()
         return try {
-            installBaseLocked(onProgress)
+            installBaseLocked(log, onProgress)
         } finally {
             installMutex.unlock()
         }
     }
 
     suspend fun installTools(
+        log: InstallLogSink = InstallLogSink.None,
         onProgress: suspend (AlpineInstallProgress) -> Unit = {},
     ): AlpineInstallResult {
         installMutex.lock()
         return try {
-            installToolsLocked(onProgress)
+            installToolsLocked(log, onProgress)
         } finally {
             installMutex.unlock()
         }
     }
 
     private suspend fun installBaseLocked(
+        log: InstallLogSink,
         onProgress: suspend (AlpineInstallProgress) -> Unit,
     ): AlpineInstallResult = withContext(Dispatchers.IO) {
         val rootfs = AlpineEnvironmentPaths.rootfsDir(context)
@@ -116,12 +126,12 @@ internal class AlpineEnvironmentInstaller(
             )
 
         onProgress(AlpineInstallProgress(AlpineInstallStage.CHECKING))
-        preflightFailure()?.let { return@withContext it }
+        preflightFailure(log)?.let { return@withContext it }
 
         val archive = File(context.cacheDir, artifact.fileName + ".download")
         try {
-            onProgress(AlpineInstallProgress(AlpineInstallStage.DOWNLOADING))
-            val downloaded = artifactDownloader.download(artifact, archive) { downloadedBytes, totalBytes ->
+            onProgress(AlpineInstallProgress(AlpineInstallStage.DOWNLOADING, totalBytes = artifact.sizeBytes))
+            val downloaded = artifactDownloader.fetch(artifact, archive, log) { downloadedBytes, totalBytes ->
                 onProgress(
                     AlpineInstallProgress(
                         stage = AlpineInstallStage.DOWNLOADING,
@@ -130,18 +140,25 @@ internal class AlpineEnvironmentInstaller(
                     ),
                 )
             }
-            if (!downloaded) return@withContext AlpineInstallResult.Failed(AlpineInstallStage.DOWNLOADING)
+            if (downloaded is ArtifactDownloadResult.Failed) {
+                return@withContext AlpineInstallResult.Failed(AlpineInstallStage.DOWNLOADING, cause = downloaded.failure)
+            }
             coroutineContext.ensureActive()
             onProgress(AlpineInstallProgress(AlpineInstallStage.EXTRACTING))
-            if (!installRootfs(artifact, archive, rootfs)) {
-                return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING)
+            installRootfs(artifact, archive, rootfs, log) { entries ->
+                onProgress(AlpineInstallProgress(AlpineInstallStage.EXTRACTING, extractedEntries = entries.toLong()))
+            }?.let { failure ->
+                return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING, cause = failure)
             }
         } catch (failure: RootlessInstallFailure) {
-            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING, failure.code, failure.message)
-        } catch (_: java.io.IOException) {
-            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING, "INSTALL_IO_FAILED", "安装文件无法读写，请检查内部存储空间并重试")
-        } catch (_: IllegalArgumentException) {
-            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING, "INVALID_ARCHIVE", "环境归档无效或包含不安全路径，请重新下载后重试")
+            log.line("${failure.code}: ${failure.failure?.logText() ?: failure.message}")
+            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING, failure.code, failure.message, failure.failure)
+        } catch (failure: java.io.IOException) {
+            log.line(failure.asInstallFailure().message)
+            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING, "INSTALL_IO_FAILED", "安装文件无法读写，请检查内部存储空间并重试", failure.asInstallFailure())
+        } catch (failure: IllegalArgumentException) {
+            log.line(failure.asInstallFailure().message)
+            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.EXTRACTING, "INVALID_ARCHIVE", "环境归档无效或包含不安全路径，请重新下载后重试", failure.asInstallFailure())
         } finally {
             archive.delete()
         }
@@ -151,6 +168,7 @@ internal class AlpineEnvironmentInstaller(
     }
 
     private suspend fun installToolsLocked(
+        log: InstallLogSink,
         onProgress: suspend (AlpineInstallProgress) -> Unit,
     ): AlpineInstallResult = withContext(Dispatchers.IO) {
         val rootfs = AlpineEnvironmentPaths.rootfsDir(context)
@@ -161,29 +179,37 @@ internal class AlpineEnvironmentInstaller(
             return@withContext AlpineInstallResult.AlreadyReady
         }
         onProgress(AlpineInstallProgress(AlpineInstallStage.CHECKING))
-        preflightFailure()?.let { return@withContext it }
+        preflightFailure(log)?.let { return@withContext it }
         onProgress(AlpineInstallProgress(AlpineInstallStage.INSTALLING_TOOLS))
-        if (!installCommonTools(rootfs)) {
-            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.INSTALLING_TOOLS)
+        installCommonTools(rootfs, log)?.let { failure ->
+            return@withContext AlpineInstallResult.Failed(AlpineInstallStage.INSTALLING_TOOLS, cause = failure)
         }
         onProgress(AlpineInstallProgress(AlpineInstallStage.COMPLETE))
         AlpineInstallResult.ToolsInstalled(readInstalledVersion(rootfs) ?: ALPINE_VERSION)
     }
 
-    private suspend fun preflightFailure(): AlpineInstallResult? = when (runPreflight().exitCode) {
-        0 -> null
-        PREFLIGHT_ROOT_UNAVAILABLE -> AlpineInstallResult.RootUnavailable
-        PREFLIGHT_BUSYBOX_UNAVAILABLE, PREFLIGHT_BUSYBOX_INCOMPLETE ->
-            AlpineInstallResult.BusyBoxUnavailable
-        PREFLIGHT_ENVIRONMENT_UNAVAILABLE -> AlpineInstallResult.EnvironmentUnavailable
-        else -> AlpineInstallResult.Failed(AlpineInstallStage.CHECKING)
+    private suspend fun preflightFailure(log: InstallLogSink): AlpineInstallResult? {
+        val result = runPreflight(log)
+        return when (result.exitCode) {
+            0 -> null
+            PREFLIGHT_ROOT_UNAVAILABLE -> AlpineInstallResult.RootUnavailable
+            PREFLIGHT_BUSYBOX_UNAVAILABLE, PREFLIGHT_BUSYBOX_INCOMPLETE ->
+                AlpineInstallResult.BusyBoxUnavailable
+            PREFLIGHT_ENVIRONMENT_UNAVAILABLE -> AlpineInstallResult.EnvironmentUnavailable
+            else -> AlpineInstallResult.Failed(AlpineInstallStage.CHECKING, cause = result.failure(PREFLIGHT_TIMEOUT_SECONDS))
+        }
     }
 
-    private suspend fun runPreflight(): InstallerCommandResult {
+    private suspend fun runPreflight(log: InstallLogSink): InstallerCommandResult {
         if (LinuxEnvironmentPaths.backendOf(AlpineEnvironmentPaths.rootfsDir(context).absolutePath) == LinuxExecutionBackend.PROOT) {
-            return InstallerCommandResult(if (ProotCommandBuilder.available()) 0 else PREFLIGHT_ENVIRONMENT_UNAVAILABLE, "")
+            val available = ProotCommandBuilder.available()
+            log.line(if (available) "proot runtime present" else "proot runtime missing (libproot_exec.so / libproot_loader.so)")
+            return InstallerCommandResult(if (available) 0 else PREFLIGHT_ENVIRONMENT_UNAVAILABLE, "")
         }
-        if (!TerminalRuntime.rootAvailable) return InstallerCommandResult(PREFLIGHT_ROOT_UNAVAILABLE, "")
+        if (!TerminalRuntime.rootAvailable) {
+            log.line("root not available")
+            return InstallerCommandResult(PREFLIGHT_ROOT_UNAVAILABLE, "")
+        }
         val requiredApplets = listOf(
             "ash",
             "chroot",
@@ -205,20 +231,26 @@ internal class AlpineEnvironmentInstaller(
         """.trimIndent()
         return InstallerShellRunner.run(
             command = command,
-            timeoutSeconds = 15,
+            timeoutSeconds = PREFLIGHT_TIMEOUT_SECONDS,
             environment = TerminalEnvironment.ANDROID,
+            log = log,
+            logLabel = "preflight: root, busybox ($requiredApplets), unshare + chroot",
         )
     }
 
+    /** 成功返回 null；失败返回真实原因（校验不符、解包退出码与输出尾部）。 */
     private suspend fun installRootfs(
         artifact: VerifiedArtifact,
         archive: File,
         rootfs: File,
-    ): Boolean {
+        log: InstallLogSink,
+        onEntries: suspend (Int) -> Unit = {},
+    ): InstallFailure? {
         if (LinuxEnvironmentPaths.backendOf(rootfs.absolutePath) == LinuxExecutionBackend.PROOT) {
-            return RootlessLinuxInstaller.installBase(artifact, archive, rootfs, LinuxDistribution.ALPINE)
+            RootlessLinuxInstaller.installBase(artifact, archive, rootfs, LinuxDistribution.ALPINE, log, onEntries)
+            return null
         }
-        val parent = rootfs.parentFile ?: return false
+        val parent = rootfs.parentFile ?: return InstallFailure.Error("rootfs has no parent directory")
         val temporaryRootfs = File(parent, "rootfs.installing")
         val markerBody = "version=${artifact.version}\\nsha256=${artifact.sha256}\\n"
         val command = """
@@ -264,17 +296,19 @@ internal class AlpineEnvironmentInstaller(
         """.trimIndent()
         val result = InstallerShellRunner.run(
             command = command,
-            timeoutSeconds = 120,
+            timeoutSeconds = EXTRACT_TIMEOUT_SECONDS,
             environment = TerminalEnvironment.ANDROID,
+            log = log,
+            logLabel = "verify sha256 and extract ${artifact.fileName} (busybox tar, root)",
         )
         AndroidAgentLogger.info(
             "Alpine environment action=extract outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
                 "exitCode=${result.exitCode} outputChars=${result.output.length}",
         )
-        return result.exitCode == 0
+        return if (result.exitCode == 0) null else result.failure(EXTRACT_TIMEOUT_SECONDS)
     }
 
-    private suspend fun installCommonTools(rootfs: File): Boolean {
+    private suspend fun installCommonTools(rootfs: File, log: InstallLogSink): InstallFailure? {
         val packages = AGENT_PACKAGES.joinToString(" ")
         val command = """
             mkdir -p /usr/local/bin
@@ -294,13 +328,15 @@ internal class AlpineEnvironmentInstaller(
             timeoutSeconds = COMMON_TOOLS_TIMEOUT_SECONDS,
             environment = TerminalEnvironment.ALPINE,
             linuxRootfsPath = rootfs.absolutePath,
+            log = log,
+            logLabel = "eta-apk install $packages",
         )
         AndroidAgentLogger.info(
             "Alpine environment action=install_tools " +
                 "outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
                 "exitCode=${result.exitCode} outputChars=${result.output.length}",
         )
-        return result.exitCode == 0
+        return if (result.exitCode == 0) null else result.failure(COMMON_TOOLS_TIMEOUT_SECONDS)
     }
 
     private fun readInstalledVersion(rootfs: File): String? =
@@ -316,6 +352,8 @@ internal class AlpineEnvironmentInstaller(
     companion object {
         private const val ALPINE_VERSION = "3.24.1"
         private const val COMMON_TOOLS_TIMEOUT_SECONDS = 600L
+        private const val PREFLIGHT_TIMEOUT_SECONDS = 15L
+        private const val EXTRACT_TIMEOUT_SECONDS = 120L
         private const val PREFLIGHT_ROOT_UNAVAILABLE = 40
         private const val PREFLIGHT_BUSYBOX_UNAVAILABLE = 41
         private const val PREFLIGHT_BUSYBOX_INCOMPLETE = 42
@@ -420,15 +458,24 @@ internal data class InstallerCommandResult(
 )
 
 internal object InstallerShellRunner {
-    private const val MAX_OUTPUT_BYTES = 64 * 1024
+    private const val MAX_OUTPUT_CHARS = 64 * 1024
+    private const val MAX_RAW_LINE_CHARS = 4 * 1024
+    private const val MAX_LABEL_CHARS = 200
 
+    /**
+     * [log] 收到命令摘要、按行切分并清洗过的每一行输出，以及退出码或超时；
+     * [InstallerCommandResult.output] 保留的是输出的末尾而不是开头，失败原因要看最后几行。
+     */
     suspend fun run(
         command: String,
         timeoutSeconds: Long,
         environment: TerminalEnvironment,
         linuxRootfsPath: String? = null,
         identity: String? = null,
+        log: InstallLogSink? = null,
+        logLabel: String? = null,
     ): InstallerCommandResult = runInterruptible(Dispatchers.IO) {
+        log?.line("$ " + (logLabel ?: summarize(command)))
         val supervisor = ShellProcessSupervisor()
         val process = supervisor.startShellProcess(
             identity = identity ?: TerminalRuntime.defaultIdentity(environment, linuxRootfsPath),
@@ -436,20 +483,39 @@ internal object InstallerShellRunner {
             mergeStderr = true,
             environment = environment,
             linuxRootfsPath = linuxRootfsPath,
-        ) ?: return@runInterruptible InstallerCommandResult(exitCode = -1, output = "")
-        val output = ByteArrayOutputStream()
-        val reader = thread(name = "eta-alpine-installer-output", isDaemon = true) {
+        ) ?: run {
+            log?.line("command could not start")
+            return@runInterruptible InstallerCommandResult(exitCode = -1, output = "")
+        }
+        val output = OutputTail(MAX_OUTPUT_CHARS)
+        val reader = thread(name = "maple-installer-output", isDaemon = true) {
             runCatching {
-                process.inputStream.use { input ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                process.inputStream.reader(Charsets.UTF_8).use { input ->
+                    val pending = StringBuilder()
+                    fun emit() {
+                        if (pending.isEmpty()) return
+                        val line = InstallOutputText.sanitize(pending.toString())
+                        pending.setLength(0)
+                        if (line.isBlank()) return
+                        output.append(line)
+                        log?.line(line)
+                    }
+                    val buffer = CharArray(DEFAULT_BUFFER_SIZE)
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        synchronized(output) {
-                            val remaining = (MAX_OUTPUT_BYTES - output.size()).coerceAtLeast(0)
-                            if (remaining > 0) output.write(buffer, 0, count.coerceAtMost(remaining))
+                        for (index in 0 until count) {
+                            val char = buffer[index]
+                            // \r 也作为行尾：apt、curl 用它原地刷新进度，按行切开后日志里能看到每次刷新的真实内容。
+                            if (char == '\n' || char == '\r') {
+                                emit()
+                            } else {
+                                pending.append(char)
+                                if (pending.length >= MAX_RAW_LINE_CHARS) emit()
+                            }
                         }
                     }
+                    emit()
                 }
             }
         }
@@ -459,10 +525,13 @@ internal object InstallerShellRunner {
             if (!finished) {
                 supervisor.terminateProcessTree(process)
                 reader.join(1_000)
+                log?.line("timed out after ${timeoutSeconds}s")
                 InstallerCommandResult(exitCode = -2, output = output.text())
             } else {
                 reader.join(1_000)
-                InstallerCommandResult(exitCode = process.exitValue(), output = output.text())
+                val exitCode = process.exitValue()
+                log?.line("exit $exitCode")
+                InstallerCommandResult(exitCode = exitCode, output = output.text())
             }
         } finally {
             if (process.isAlive) {
@@ -474,6 +543,28 @@ internal object InstallerShellRunner {
         }
     }
 
-    private fun ByteArrayOutputStream.text(): String =
-        synchronized(this) { toByteArray().decodeToString().trimEnd() }
+    /** 多行脚本只记第一条有效命令，脚本全文对排错帮助不大，还会淹没真实输出。 */
+    private fun summarize(command: String): String {
+        val lines = command.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+        val first = lines.firstOrNull().orEmpty().take(MAX_LABEL_CHARS)
+        return if (lines.size > 1) "$first … (+${lines.size - 1} lines)" else first
+    }
+
+    /** 只保留最近的输出：按行追加，总长度超限时从头丢弃。 */
+    private class OutputTail(private val maxChars: Int) {
+        private val lines = ArrayDeque<String>()
+        private var chars = 0
+
+        @Synchronized
+        fun append(line: String) {
+            lines.addLast(line)
+            chars += line.length + 1
+            while (chars > maxChars && lines.size > 1) {
+                chars -= lines.removeFirst().length + 1
+            }
+        }
+
+        @Synchronized
+        fun text(): String = lines.joinToString("\n")
+    }
 }

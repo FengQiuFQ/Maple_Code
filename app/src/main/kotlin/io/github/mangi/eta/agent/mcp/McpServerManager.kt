@@ -10,7 +10,7 @@ internal object McpServerManager {
     fun discover(
         server: McpServerSetting,
         bearerToken: String?,
-    ): McpServerSetting = McpHttpClient(server, bearerToken).use { client ->
+    ): McpServerSetting = openMcpClient(server, bearerToken).use { client ->
         val discovery = client.discoverTools()
         discovery.truncation?.let { reason ->
             AndroidAgentLogger.warn(

@@ -26,10 +26,14 @@ class LinuxApkAnalysisInstallerTest {
 
         assertEquals(listOf("jadx", "apktool", "smali", "baksmali"), artifacts.map { it.id })
         assertTrue(artifacts.all { artifact -> artifact.url.startsWith("https://github.com/") })
-        assertTrue(artifacts.all { artifact -> artifact.preferredUrls.size == 1 })
         assertTrue(
             artifacts.all { artifact ->
-                artifact.preferredUrls.single().startsWith("https://gh-proxy.com/")
+                artifact.preferredUrls == GithubReleaseMirrors.candidates(artifact.url)
+            },
+        )
+        assertTrue(
+            artifacts.all { artifact ->
+                artifact.preferredUrls.first().startsWith("https://gh-proxy.com/")
             },
         )
         assertTrue(

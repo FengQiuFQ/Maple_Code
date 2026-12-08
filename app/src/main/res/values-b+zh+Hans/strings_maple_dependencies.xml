@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 安装目标 -->
+    <string name="maple_dependencies_group_environment">环境组件</string>
+    <string name="maple_dependencies_target_base">基础环境</string>
+    <string name="maple_dependencies_target_base_summary">所选发行版的根文件系统</string>
+    <string name="maple_dependencies_target_base_tools">基础工具</string>
+    <string name="maple_dependencies_target_base_tools_summary">rg、fd、Git、curl、jq、SQLite 等命令行工具</string>
+
+    <!-- 状态与阶段 -->
+    <string name="maple_dependencies_state_queued">等待中</string>
+    <string name="maple_dependencies_summary_tools_missing">基础工具未安装</string>
+    <string name="maple_dependencies_stage_waiting">等待当前安装结束</string>
+    <string name="maple_dependencies_stage_checking">正在检查前置条件</string>
+    <string name="maple_dependencies_stage_downloading">正在下载</string>
+    <string name="maple_dependencies_stage_downloading_item">正在下载 %1$s</string>
+    <string name="maple_dependencies_stage_extracting">正在解压文件</string>
+    <string name="maple_dependencies_stage_installing_packages">正在安装软件包</string>
+    <string name="maple_dependencies_stage_activating">正在启用</string>
+    <string name="maple_dependencies_stage_verifying">正在验证命令</string>
+    <string name="maple_dependencies_progress_bytes">%1$s / %2$s</string>
+
+    <!-- 失败原因 -->
+    <string name="maple_dependencies_reason_http">服务器返回 HTTP %1$d（%2$s）</string>
+    <string name="maple_dependencies_reason_network">无法连接 %1$s：%2$s</string>
+    <string name="maple_dependencies_reason_size">下载大小不符：收到 %1$s，应为 %2$s</string>
+    <string name="maple_dependencies_reason_checksum">从 %1$s 下载的文件未通过 SHA-256 校验</string>
+    <string name="maple_dependencies_reason_all_sources">全部 %1$d 个下载源均失败。最后一个：%2$s</string>
+    <string name="maple_dependencies_reason_exit">命令退出码 %1$d</string>
+    <string name="maple_dependencies_reason_timeout">命令在 %1$d 秒内未完成</string>
+    <string name="maple_dependencies_reason_start">安装进程无法启动</string>
+    <string name="maple_dependencies_reason_stopped">安装已停止</string>
+    <string name="maple_dependencies_reason_unexpected">意外错误：%1$s</string>
+    <string name="maple_dependencies_reason_stage_failed">%1$s失败</string>
+    <string name="maple_dependencies_reason_proot_missing">当前安装的 Maple_Code 缺少 PRoot 运行文件</string>
+    <string name="maple_dependencies_reason_proot_start">PRoot 无法启动新环境</string>
+    <string name="maple_dependencies_reason_directory">无法创建环境目录</string>
+    <string name="maple_dependencies_reason_staging">未完成的安装无法清理，重启 Maple_Code 后重试</string>
+    <string name="maple_dependencies_reason_exists">环境目录已存在，已原样保留</string>
+    <string name="maple_dependencies_reason_activation">新环境无法移动到位</string>
+    <string name="maple_dependencies_reason_io">安装文件无法读写</string>
+    <string name="maple_dependencies_reason_archive">环境归档无效或包含不安全路径</string>
+
+    <!-- 安装日志 -->
+    <string name="maple_dependencies_log_start">安装 · %1$s</string>
+    <string name="maple_dependencies_log_retry">重试 · %1$s</string>
+    <string name="maple_dependencies_log_stage">阶段：%1$s</string>
+    <string name="maple_dependencies_log_done">完成：%1$s</string>
+    <string name="maple_dependencies_log_failed">%1$s时失败：%2$s</string>
+    <string name="maple_dependencies_log_loading">正在读取日志</string>
+    <string name="maple_dependencies_log_load_failed">无法读取日志：%1$s</string>
+    <string name="maple_dependencies_log_empty_title">还没有安装日志</string>
+    <string name="maple_dependencies_log_empty_summary">安装这个组件时会记录日志</string>
+    <string name="maple_dependencies_log_unknown_target">未知的安装目标：%1$s</string>
+    <!-- 工具组、全部安装与安装进度 -->
+    <string name="maple_dependencies_install_all">全部安装</string>
+    <string name="maple_dependencies_install_all_summary">还有 %1$d 个组件未安装，按依赖顺序依次安装</string>
+    <string name="maple_dependencies_install_all_busy">正在安装 · 队列中 %1$d 个</string>
+    <string name="maple_dependencies_install_all_done">%1$s 可用的组件已全部安装</string>
+    <string name="maple_dependencies_kimi_open">打开</string>
+    <string name="maple_dependencies_kimi_console_unavailable">此设备无法打开终端会话。Kimi CLI 已安装，可在 Linux 环境的 Shell 中运行 kimi</string>
+    <string name="maple_dependencies_progress_elapsed">已用时 %1$s</string>
+    <string name="maple_dependencies_progress_entries">已解压 %1$d 个文件</string>
+    <string name="maple_dependencies_progress_fetched">已下载 %1$s</string>
+    <string name="maple_dependencies_progress_package">软件包 %1$s</string>
+    <string name="maple_dependencies_progress_package_count">软件包 %1$s（%2$d/%3$d）</string>
+    <string name="maple_dependencies_reason_requires_failed">%1$s 安装失败，这个组件未安装。请先重试 %1$s</string>
+    <string name="maple_dependencies_state_unavailable">不可用</string>
+    <string name="maple_dependencies_target_development">开发工具</string>
+    <string name="maple_dependencies_target_development_summary">C/C++ 编译器、make、cmake、pkg-config</string>
+    <string name="maple_dependencies_target_git">Git</string>
+    <string name="maple_dependencies_target_git_summary">git 与 git-lfs</string>
+    <string name="maple_dependencies_target_media">媒体工具</string>
+    <string name="maple_dependencies_target_media_summary">ffmpeg、ffprobe 与 ImageMagick</string>
+    <string name="maple_dependencies_target_network">网络工具</string>
+    <string name="maple_dependencies_target_network_summary_alpine">curl、wget、dig 与 nslookup（bind-tools）、ping、traceroute、nc、netstat、ifconfig</string>
+    <string name="maple_dependencies_target_network_summary_debian">curl、wget、dig 与 nslookup（bind9-dnsutils）、ping、traceroute、nc、netstat、ifconfig</string>
+    <string name="maple_dependencies_target_native">原生与 ELF 工具</string>
+    <string name="maple_dependencies_target_native_summary">clang、lld、LLVM、binutils（readelf、objdump、nm）、file、patchelf</string>
+    <string name="maple_dependencies_target_android_build">Android 构建工具</string>
+    <string name="maple_dependencies_target_android_build_summary">aapt、apksigner、zipalign、apktool、smali 与 baksmali、dexdump</string>
+    <string name="maple_dependencies_target_kimi">Kimi CLI</string>
+    <string name="maple_dependencies_target_kimi_summary">通过 uv tool install kimi-cli 安装，需要 Python / uv 环境</string>
+    <string name="maple_dependencies_unavailable_android_build_alpine">Alpine 软件仓库没有这些工具，切换到 Debian 后可安装</string>
+    <string name="maple_dependencies_unavailable_generic">当前发行版没有这一组的软件包</string>
+    <!-- 自定义 Linux 工具 -->
+    <string name="maple_custom_tools_title">自定义 Linux 工具</string>
+    <string name="maple_custom_tools_new_title">新建工具</string>
+    <string name="maple_custom_tools_edit_title">编辑工具</string>
+    <string name="maple_custom_tools_add">添加工具</string>
+    <string name="maple_custom_tools_delete_title">删除工具</string>
+    <string name="maple_custom_tools_delete_message">将删除 %1$s，Agent 之后不能再调用它</string>
+    <string name="maple_custom_tools_save_failed">无法保存工具，请重试</string>
+    <string name="maple_custom_tools_storage_unavailable">设置存储尚未就绪</string>
+    <string name="maple_custom_tools_empty_title">还没有自定义工具</string>
+    <string name="maple_custom_tools_empty_summary">把 Shell 命令变成 Agent 可调用的工具，它像终端命令一样在 Linux 环境中执行</string>
+    <string name="maple_custom_tools_state_invalid">需要修改</string>
+    <string name="maple_custom_tools_state_disabled">已关闭</string>
+    <string name="maple_custom_tools_footer">已开启的工具以所示名称提供给 Agent。每次调用都通过终端在 Linux 环境中执行，输出上限与终端相同，超时按这里的设置。参数值先按 Shell 规则加引号，再替换占位符。</string>
+    <string name="maple_custom_tools_section_tool">工具</string>
+    <string name="maple_custom_tools_field_name">名称（小写字母、数字、_）</string>
+    <string name="maple_custom_tools_model_name">Agent 看到的名称：%1$s</string>
+    <string name="maple_custom_tools_field_description">给 Agent 的说明</string>
+    <string name="maple_custom_tools_field_command">Shell 命令</string>
+    <string name="maple_custom_tools_command_hint">在需要参数值的位置写 {{name}}，name 为参数名</string>
+    <string name="maple_custom_tools_command_placeholders">占位符：%1$s</string>
+    <string name="maple_custom_tools_field_timeout">超时秒数（1–%1$d）</string>
+    <string name="maple_custom_tools_field_enabled">提供给 Agent</string>
+    <string name="maple_custom_tools_field_enabled_summary">关闭后工具仍保留，但 Agent 无法调用</string>
+    <string name="maple_custom_tools_section_parameters">参数</string>
+    <string name="maple_custom_tools_parameters_empty">没有参数，命令按原样执行</string>
+    <string name="maple_custom_tools_parameter_name">参数名</string>
+    <string name="maple_custom_tools_parameter_description">参数说明</string>
+    <string name="maple_custom_tools_parameter_required">必填</string>
+    <string name="maple_custom_tools_parameter_required_on">Agent 必须提供值</string>
+    <string name="maple_custom_tools_parameter_required_off">Agent 未提供时，占位符从命令中去掉</string>
+    <string name="maple_custom_tools_add_parameter">添加参数</string>
+    <string name="maple_custom_tools_issue_name_invalid">名称须以小写字母开头，只含小写字母、数字和 _（最多 %1$d 个字符）</string>
+    <string name="maple_custom_tools_issue_name_duplicate">已有工具使用这个名称</string>
+    <string name="maple_custom_tools_issue_description_missing">请填写说明，Agent 据此判断何时使用这个工具</string>
+    <string name="maple_custom_tools_issue_description_too_long">说明超过 %1$d 个字符</string>
+    <string name="maple_custom_tools_issue_command_missing">请输入 Shell 命令</string>
+    <string name="maple_custom_tools_issue_command_too_long">命令超过 %1$d 个字符</string>
+    <string name="maple_custom_tools_issue_too_many_parameters">每个工具最多 %1$d 个参数</string>
+    <string name="maple_custom_tools_issue_parameter_invalid">参数名 %1$s 须以小写字母开头，只含小写字母、数字和 _</string>
+    <string name="maple_custom_tools_issue_parameter_duplicate">参数 %1$s 重复声明</string>
+    <string name="maple_custom_tools_issue_parameter_unused">命令中没有用到参数 %1$s，请加入它的占位符或删除这个参数</string>
+    <string name="maple_custom_tools_issue_placeholder_undeclared">命令中的 %1$s 没有对应的参数</string>
+    <string name="maple_custom_tools_issue_timeout">超时须在 1 到 %1$d 秒之间</string>
+    <string name="maple_custom_tools_issue_too_many_tools">最多可保存 %1$d 个工具</string>
+    <string name="maple_custom_tools_entry_summary_empty">把 Shell 命令变成 Agent 可调用的工具</string>
+    <string name="maple_custom_tools_entry_summary_count">%1$d 个工具</string>
+</resources>

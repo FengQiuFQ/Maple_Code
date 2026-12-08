@@ -95,9 +95,12 @@ internal class AgentFileOperations(
         if (outputChars > MAX_DIRECTORY_JSON_CHARS) throw FileToolException("FILE_OUTPUT_LIMIT", "目录路径和元数据超过输出预算")
         var consumed = 0
         var outputLimited = false
+        var blockedOmitted = 0
         for (entry in page.entries) {
             backend.checkActive()
             if (!showHidden && entry.name.startsWith('.')) { consumed++; continue }
+            // 用户禁止访问的条目不出现在列表里，只给出省略数量。
+            if (backend.blockedRule(entry.path) != null) { blockedOmitted++; consumed++; continue }
             val item = entry.toJson()
             val cost = item.toString().length + if (entries.length() == 0) 0 else 1
             if (outputChars + cost > MAX_DIRECTORY_JSON_CHARS) {
@@ -113,6 +116,8 @@ internal class AgentFileOperations(
         val nextOffset = if (consumed == page.entries.size) page.nextOffset else offset + consumed
         result.put("next_offset", nextOffset).put("truncated", hasMore).put("has_more", hasMore)
             .put("stop_reason", when { !hasMore -> "eof"; outputLimited -> "output_limit"; else -> "entry_limit" })
+        if (blockedOmitted > 0) result.put("blocked_omitted", blockedOmitted)
+        result
     }
 
     fun writeFile(path: String, content: String, append: Boolean = false, expectedRevision: String? = null): String =

@@ -13,6 +13,21 @@ internal object McpAuthorizationType {
     const val BEARER = "bearer"
 }
 
+/** 传输方式：http 是远程 Streamable HTTP；stdio 在 Linux 环境里启动本地进程，经标准输入输出交换 JSON-RPC。 */
+internal object McpTransport {
+    const val HTTP = "http"
+    const val STDIO = "stdio"
+}
+
+/** stdio 服务器的启动配置：在所选 Linux 环境的 [workingDirectory]（空为 /workspace）里执行 [command] [args]。 */
+@Serializable
+internal data class McpStdioConfig(
+    val command: String,
+    val args: List<String> = emptyList(),
+    val env: Map<String, String> = emptyMap(),
+    val workingDirectory: String = "",
+)
+
 internal enum class McpDiscoveryTruncation(val wireValue: String) {
     TOOL_LIMIT("tool_limit"),
     PAGE_LIMIT("page_limit"),
@@ -54,7 +69,12 @@ internal data class McpServerSetting(
     val lastProtocolVersion: String? = null,
     val toolsExpireAt: Long? = null,
     val toolsTruncationReason: McpDiscoveryTruncation? = null,
+    val transport: String = McpTransport.HTTP,
+    val stdio: McpStdioConfig? = null,
 ) {
+    val isStdio: Boolean
+        get() = transport == McpTransport.STDIO
+
     val activeTools: List<McpToolDefinition>
         get() = if (!enabled) {
             emptyList()

@@ -1,103 +1,77 @@
 package io.github.mangi.eta.ui.screens.terminal
 
 import android.content.Context
-import android.text.format.Formatter
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.terminal.linux.AlpineEnvironmentInstaller
-import io.github.mangi.eta.agent.terminal.linux.AlpineEnvironmentState
-import io.github.mangi.eta.agent.terminal.linux.AlpineInstallProgress
-import io.github.mangi.eta.agent.terminal.linux.AlpineInstallResult
-import io.github.mangi.eta.agent.terminal.linux.AlpineInstallStage
-import io.github.mangi.eta.agent.terminal.linux.ApkAnalysisInstallProgress
-import io.github.mangi.eta.agent.terminal.linux.ApkAnalysisInstallResult
-import io.github.mangi.eta.agent.terminal.linux.ApkAnalysisInstallStage
-import io.github.mangi.eta.agent.terminal.linux.DebianEnvironmentInstaller
-import io.github.mangi.eta.agent.terminal.linux.DebianEnvironmentState
-import io.github.mangi.eta.agent.terminal.linux.DebianInstallProgress
-import io.github.mangi.eta.agent.terminal.linux.DebianInstallResult
-import io.github.mangi.eta.agent.terminal.linux.DebianInstallStage
-import io.github.mangi.eta.agent.terminal.linux.LinuxApkAnalysisInstaller
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
-import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfile
-import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfileInstaller
-import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfiles
-import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallProgress
-import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallResult
-import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallStage
+import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
-import io.github.mangi.eta.ui.app.launchForegroundExecution
-import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.app.rememberExecutionNotificationRequest
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
+import io.github.mangi.eta.ui.state.DependencyInstallState
+import io.github.mangi.eta.ui.state.DependencyInstallStore
+import io.github.mangi.eta.ui.state.DependencyTarget
+import io.github.mangi.eta.ui.state.DependencyTargetId
+import io.github.mangi.eta.ui.state.isPending
+import io.github.mangi.eta.ui.state.labelRes
+import io.github.mangi.eta.ui.state.packageSummaryRes
+import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
+import io.github.mangi.eta.ui.state.titleRes
+import io.github.mangi.eta.ui.state.unavailableReasonRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-private enum class InstallTarget {
-    BASE,
-    TOOLS,
-    APK_ANALYSIS,
-    PYTHON,
-    NODE,
-    SSH,
-}
-
-private data class PackageProfileUi(
-    val target: InstallTarget,
-    val profile: LinuxPackageProfile,
-    @param:StringRes val titleRes: Int,
+/** 可选工具行的说明文案；已安装时换成“已就绪”的说明。 */
+private data class OptionalToolUi(
+    val target: DependencyTarget,
     @param:StringRes val summaryRes: Int,
     @param:StringRes val readyRes: Int,
     @param:StringRes val debianSummaryRes: Int = summaryRes,
     @param:StringRes val debianReadyRes: Int = readyRes,
 )
 
-private val packageProfileUis = listOf(
-    PackageProfileUi(
-        target = InstallTarget.PYTHON,
-        profile = LinuxPackageProfiles.PYTHON,
-        titleRes = R.string.linux_python_tools,
+private val optionalToolUis = listOf(
+    OptionalToolUi(
+        target = DependencyTarget.PYTHON,
         summaryRes = R.string.linux_python_tools_summary,
         readyRes = R.string.linux_python_tools_ready,
         debianSummaryRes = R.string.linux_python_tools_summary_debian,
         debianReadyRes = R.string.linux_python_tools_ready_debian,
     ),
-    PackageProfileUi(
-        target = InstallTarget.NODE,
-        profile = LinuxPackageProfiles.NODE,
-        titleRes = R.string.linux_node_tools,
-        summaryRes = R.string.linux_node_tools_summary,
-        readyRes = R.string.linux_node_tools_ready,
-    ),
-    PackageProfileUi(
-        target = InstallTarget.SSH,
-        profile = LinuxPackageProfiles.SSH,
-        titleRes = R.string.linux_ssh_tools,
-        summaryRes = R.string.linux_ssh_tools_summary,
-        readyRes = R.string.linux_ssh_tools_ready,
-    ),
+    OptionalToolUi(DependencyTarget.NODE, R.string.linux_node_tools_summary, R.string.linux_node_tools_ready),
+    OptionalToolUi(DependencyTarget.SSH, R.string.linux_ssh_tools_summary, R.string.linux_ssh_tools_ready),
+    OptionalToolUi(DependencyTarget.APK_ANALYSIS, R.string.linux_apk_tools_summary, R.string.linux_apk_tools_ready),
 )
 
+private sealed interface StatusAction {
+    data object Enhancements : StatusAction
+    data object Busy : StatusAction
+    data class Install(val target: DependencyTarget) : StatusAction
+    data class Retry(val target: DependencyTarget) : StatusAction
+}
+
+/**
+ * Linux 环境与依赖。安装状态、进度与日志全部来自 [DependencyInstallStore]，
+ * 页面只负责展示和发起动作；离开页面后安装继续，回来时看到的是同一份状态。
+ */
 @Composable
 internal fun LinuxEnvironmentScreen(
     context: Context,
@@ -105,128 +79,138 @@ internal fun LinuxEnvironmentScreen(
     onBack: () -> Unit,
 ) {
     val appContext = context.applicationContext
+    val store = remember(appContext) { DependencyInstallStore.get(appContext) }
     val capabilities = rememberDeviceCapabilities()
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
     val coroutineScope = rememberCoroutineScope()
     val selectionFlow = remember(appContext) {
         LinuxEnvironmentSettingsRepository.selectedFlow(appContext)
     }
-    val selectedDistribution by selectionFlow.collectAsStateWithLifecycle(initialValue = LinuxEnvironmentSettingsRepository.current(appContext),
+    val selectedDistribution by selectionFlow.collectAsStateWithLifecycle(
+        initialValue = LinuxEnvironmentSettingsRepository.current(appContext),
     )
     val backendFlow = remember(appContext, selectedDistribution, capabilities.root.isGranted) {
         LinuxEnvironmentSettingsRepository.backendFlow(appContext, selectedDistribution)
     }
-    val backend by backendFlow.collectAsStateWithLifecycle(initialValue = LinuxEnvironmentSettingsRepository.backend(appContext, selectedDistribution),
+    val backend by backendFlow.collectAsStateWithLifecycle(
+        initialValue = LinuxEnvironmentSettingsRepository.backend(appContext, selectedDistribution),
     )
+    val states by store.states.collectAsStateWithLifecycle()
+    val logsAvailable by store.logsAvailable.collectAsStateWithLifecycle()
     val requiresRoot = backend == LinuxExecutionBackend.CHROOT && !capabilities.root.isGranted
-    val installer = remember(appContext, backend) { AlpineEnvironmentInstaller(appContext) }
-    val debianInstaller = remember(appContext, backend) { DebianEnvironmentInstaller(appContext) }
-    val apkAnalysisInstaller = remember(appContext, selectedDistribution, backend) {
-        LinuxApkAnalysisInstaller(appContext, selectedDistribution)
-    }
-    val profileInstallers = remember(appContext, selectedDistribution, backend) {
-        packageProfileUis.associate { profileUi ->
-            profileUi.target to LinuxPackageProfileInstaller(
-                context = appContext,
-                distribution = selectedDistribution,
-                profile = profileUi.profile,
-            )
-        }
-    }
-    var status by remember(installer) { mutableStateOf(installer.status()) }
-    var debianStatus by remember(debianInstaller) { mutableStateOf(debianInstaller.status()) }
-    var busyTarget by remember { mutableStateOf<InstallTarget?>(null) }
-    var progress by remember { mutableStateOf<AlpineInstallProgress?>(null) }
-    var debianProgress by remember { mutableStateOf<DebianInstallProgress?>(null) }
-    var profileProgressSummary by remember { mutableStateOf<String?>(null) }
-    var resultMessage by remember { mutableStateOf<String?>(null) }
-    var profileReady by remember(selectedDistribution, backend) {
-        mutableStateOf(packageProfileUis.associate { it.target to profileInstallers.getValue(it.target).isReady() })
-    }
-    var apkAnalysisReady by remember(selectedDistribution, backend) {
-        mutableStateOf(apkAnalysisInstaller.isReady())
-    }
-    var apkAnalysisProgress by remember { mutableStateOf<ApkAnalysisInstallProgress?>(null) }
-    val selectedBaseReady = when (selectedDistribution) {
-        LinuxDistribution.ALPINE -> status.state != AlpineEnvironmentState.NOT_INSTALLED
-        LinuxDistribution.DEBIAN -> debianStatus.state != DebianEnvironmentState.NOT_INSTALLED
-    }
-    val selectedToolsReady = when (selectedDistribution) {
-        LinuxDistribution.ALPINE -> status.state == AlpineEnvironmentState.READY
-        LinuxDistribution.DEBIAN -> debianStatus.state == DebianEnvironmentState.READY
+
+    // 进入页面、切换发行版或执行方式时重新探测完成标记；探测完成前状态卡显示“加载中”而不是猜测。
+    var probed by remember(selectedDistribution, backend) { mutableStateOf(false) }
+    LaunchedEffect(store, selectedDistribution, backend) {
+        store.refreshNow(DependencyTarget.entries.map { DependencyTargetId(selectedDistribution, it) })
+        probed = true
     }
 
-    fun launchInstallation(block: suspend () -> Unit) {
-        val operation: suspend () -> Unit = {
-            try {
-                block()
-            } finally {
-                progress = null
-                debianProgress = null
-                profileProgressSummary = null
-                apkAnalysisProgress = null
-                busyTarget = null
+    fun idOf(target: DependencyTarget) = DependencyTargetId(selectedDistribution, target)
+    fun stateOf(target: DependencyTarget): DependencyInstallState =
+        states[idOf(target).value] ?: DependencyInstallState.NotInstalled
+    fun hasLog(target: DependencyTarget): Boolean = idOf(target).value in logsAvailable
+
+    val baseState = stateOf(DependencyTarget.BASE)
+    val toolsState = stateOf(DependencyTarget.BASE_TOOLS)
+    val baseReady = baseState is DependencyInstallState.Installed
+    val toolsReady = toolsState is DependencyInstallState.Installed
+    val anyPending = states.values.any { it.isPending }
+
+    fun startInstall(target: DependencyTarget, retry: Boolean) {
+        if (requiresRoot) return
+        // 通知权限只能在界面里申请；前台执行资格由 Store 在开始安装时取得。
+        if (backend == LinuxExecutionBackend.PROOT) requestExecutionNotifications()
+        // 前置目标没装时先按依赖顺序把它们排进队列（例如 Kimi CLI 需要 Python 组件里的 uv）。
+        generateSequence(target.requires) { it.requires }.toList().asReversed().forEach { requirement ->
+            val requirementState = stateOf(requirement)
+            if (requirementState !is DependencyInstallState.Installed && !requirementState.isPending) {
+                store.install(idOf(requirement))
             }
         }
-        if (backend == LinuxExecutionBackend.PROOT) {
-            requestExecutionNotifications()
-            coroutineScope.launchForegroundExecution(
-                context = appContext,
-                onUnavailable = {
-                    busyTarget = null
-                    resultMessage = context.getString(R.string.capability_background_failed)
-                },
-                block = operation,
-            )
-        } else {
-            coroutineScope.launch { operation() }
-        }
+        val id = idOf(target)
+        if (retry) store.retry(id) else store.install(id)
     }
 
-    fun installBase() {
-        if (busyTarget != null || requiresRoot) return
-        busyTarget = InstallTarget.BASE
-        resultMessage = null
-        launchInstallation {
-            resultMessage = when (selectedDistribution) {
-                LinuxDistribution.ALPINE -> installer.installBase { update ->
-                    withContext(Dispatchers.Main.immediate) { progress = update }
-                }.toMessage(context)
-                LinuxDistribution.DEBIAN -> debianInstaller.installBase { update ->
-                    withContext(Dispatchers.Main.immediate) { debianProgress = update }
-                }.toMessage(context)
-            }
-            status = installer.status()
-            debianStatus = debianInstaller.status()
-            progress = null
-            debianProgress = null
-            busyTarget = null
-        }
+    fun installAll() {
+        if (requiresRoot) return
+        if (backend == LinuxExecutionBackend.PROOT) requestExecutionNotifications()
+        store.installAll(selectedDistribution)
     }
 
-    fun installTools() {
-        if (busyTarget != null || requiresRoot) return
-        busyTarget = InstallTarget.TOOLS
-        resultMessage = null
-        launchInstallation {
-            resultMessage = when (selectedDistribution) {
-                LinuxDistribution.ALPINE -> installer.installTools { update ->
-                    withContext(Dispatchers.Main.immediate) { progress = update }
-                }.toMessage(context)
-                LinuxDistribution.DEBIAN -> debianInstaller.installTools { update ->
-                    withContext(Dispatchers.Main.immediate) { debianProgress = update }
-                }.toMessage(context)
+    val applicableTargets = DependencyTarget.installOrder(selectedDistribution)
+    val missingCount = applicableTargets.count { stateOf(it) !is DependencyInstallState.Installed }
+    val pendingCount = applicableTargets.count { stateOf(it).isPending }
+    var kimiLaunchFailed by remember { mutableStateOf(false) }
+    val customTools by CustomLinuxTools.tools.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { CustomLinuxTools.current() } }
+
+    val statusAction: StatusAction? = when {
+        !probed -> null
+        requiresRoot -> StatusAction.Enhancements
+        baseState.isPending || toolsState.isPending -> StatusAction.Busy
+        baseState is DependencyInstallState.Failed -> StatusAction.Retry(DependencyTarget.BASE)
+        !baseReady -> StatusAction.Install(DependencyTarget.BASE)
+        toolsState is DependencyInstallState.Failed -> StatusAction.Retry(DependencyTarget.BASE_TOOLS)
+        !toolsReady -> StatusAction.Install(DependencyTarget.BASE_TOOLS)
+        else -> null
+    }
+    val activeEnvironment = when {
+        baseState.isPending -> DependencyTarget.BASE to baseState
+        toolsState.isPending -> DependencyTarget.BASE_TOOLS to toolsState
+        else -> null
+    }
+    val statusSummary = when {
+        !probed -> stringResource(R.string.maple_state_loading)
+        requiresRoot -> stringResource(R.string.capability_linux_root_lost)
+        activeEnvironment != null -> {
+            val (target, state) = activeEnvironment
+            val phase = when (state) {
+                is DependencyInstallState.Installing -> stringResource(state.stage.labelRes())
+                else -> stringResource(R.string.maple_dependencies_state_queued)
             }
-            status = installer.status()
-            debianStatus = debianInstaller.status()
-            profileReady = packageProfileUis.associate {
-                it.target to profileInstallers.getValue(it.target).isReady()
-            }
-            apkAnalysisReady = apkAnalysisInstaller.isReady()
-            progress = null
-            debianProgress = null
-            busyTarget = null
+            stringResource(target.titleRes) + " · " + phase
         }
+        baseState is DependencyInstallState.Failed ->
+            stringResource(DependencyTarget.BASE.titleRes) + " · " + stringResource(R.string.maple_state_failed)
+        toolsReady -> stringResource(R.string.linux_environment_tools_ready)
+        toolsState is DependencyInstallState.Failed ->
+            stringResource(DependencyTarget.BASE_TOOLS.titleRes) + " · " + stringResource(R.string.maple_state_failed)
+        baseReady -> stringResource(R.string.linux_environment_base_ready)
+        else -> stringResource(R.string.linux_not_installed) + "\n" + stringResource(
+            when {
+                backend == LinuxExecutionBackend.PROOT -> R.string.capability_linux_proot_requirements
+                selectedDistribution == LinuxDistribution.ALPINE -> R.string.linux_requirements
+                else -> R.string.linux_debian_requirements
+            },
+        )
+    }
+    val statusTitle = listOfNotNull(
+        selectedDistribution.displayName(),
+        (baseState as? DependencyInstallState.Installed)?.version?.takeIf { it.isNotBlank() },
+    ).joinToString(" ")
+    val statusActionText = when (statusAction) {
+        StatusAction.Enhancements -> stringResource(R.string.capability_enhancements)
+        StatusAction.Busy -> stringResource(R.string.linux_installing)
+        is StatusAction.Retry -> stringResource(R.string.maple_action_retry)
+        is StatusAction.Install -> stringResource(
+            if (statusAction.target == DependencyTarget.BASE) R.string.linux_install_base else R.string.linux_install_base_tools,
+        )
+        null -> null
+    }
+    val backendName = backend.displayName()
+
+    val componentRow: @Composable (DependencyTarget, String, Boolean) -> Unit = { target, description, enabled ->
+        DependencyInstallRow(
+            title = stringResource(target.titleRes),
+            description = description,
+            state = stateOf(target),
+            hasLog = hasLog(target),
+            enabled = enabled,
+            onInstall = { startInstall(target, retry = false) },
+            onRetry = { startInstall(target, retry = true) },
+            onOpenLog = { onNavigate(AppRoute.InstallLog(idOf(target).value)) },
+        )
     }
 
     ScaffoldPage(
@@ -234,99 +218,101 @@ internal fun LinuxEnvironmentScreen(
         onBack = onBack,
     ) {
         item(key = "status-card") {
-            val version = when (selectedDistribution) {
-                LinuxDistribution.ALPINE -> status.version
-                LinuxDistribution.DEBIAN -> debianStatus.version
-            }
-            val activeProgress = when (busyTarget) {
-                InstallTarget.BASE, InstallTarget.TOOLS -> when (selectedDistribution) {
-                    LinuxDistribution.ALPINE -> progress?.summary(context)
-                    LinuxDistribution.DEBIAN -> debianProgress?.summary(context)
-                }
-                InstallTarget.APK_ANALYSIS -> apkAnalysisProgress?.summary(context)
-                else -> profileProgressSummary
-            }
             LinuxEnvironmentStatusCard(
-                title = listOfNotNull(selectedDistribution.displayName(), version?.takeIf { it.isNotBlank() })
-                    .joinToString(" "),
-                mode = backend.displayName(),
-                summary = when {
-                    requiresRoot -> stringResource(R.string.capability_linux_root_lost)
-                    busyTarget != null -> activeProgress ?: stringResource(R.string.linux_installing)
-                    selectedToolsReady -> stringResource(R.string.linux_environment_tools_ready)
-                    selectedBaseReady -> stringResource(R.string.linux_environment_base_ready)
-                    else -> stringResource(R.string.linux_not_installed) + "\n" + stringResource(
-                        when {
-                            backend == LinuxExecutionBackend.PROOT -> R.string.capability_linux_proot_requirements
-                            selectedDistribution == LinuxDistribution.ALPINE -> R.string.linux_requirements
-                            else -> R.string.linux_debian_requirements
-                        },
-                    )
-                },
-                busy = busyTarget != null,
-                message = resultMessage,
-                actionText = when {
-                    requiresRoot -> stringResource(R.string.capability_enhancements)
-                    selectedToolsReady -> null
-                    busyTarget != null -> stringResource(R.string.linux_installing)
-                    selectedBaseReady -> stringResource(R.string.linux_install_base_tools)
-                    else -> stringResource(R.string.linux_install_base)
-                },
-                actionEnabled = busyTarget == null,
+                title = statusTitle,
+                mode = backendName,
+                summary = statusSummary,
+                busy = statusAction == StatusAction.Busy,
+                actionText = statusActionText,
                 onAction = {
-                    if (requiresRoot) onNavigate(AppRoute.SystemEnhance)
-                    else if (selectedBaseReady) installTools() else installBase()
+                    when (val action = statusAction) {
+                        StatusAction.Enhancements -> onNavigate(AppRoute.SystemEnhance)
+                        is StatusAction.Install -> startInstall(action.target, retry = false)
+                        is StatusAction.Retry -> startInstall(action.target, retry = true)
+                        StatusAction.Busy, null -> Unit
+                    }
                 },
+                modifier = mapleAnimateItem(),
             )
         }
-        item(key = "configuration-title") {
-            SmallTitle(stringResource(R.string.linux_environment_configuration))
-        }
-        item(key = "configuration-card") {
-            LinuxEnvironmentConfiguration(
+        settingsGroup(key = "configuration", titleRes = R.string.linux_environment_configuration) {
+            LinuxEnvironmentConfigurationRows(
                 distribution = selectedDistribution,
                 backend = backend,
                 rootGranted = capabilities.root.isGranted,
-                enabled = busyTarget == null,
+                // 安装或排队期间锁定：队列里的目标按当时的发行版与执行方式定位 rootfs。
+                enabled = !anyPending,
                 onDistributionSelected = { distribution ->
-                    if (busyTarget == null && distribution != selectedDistribution) {
-                        resultMessage = null
+                    if (!anyPending && distribution != selectedDistribution) {
                         coroutineScope.launch { LinuxEnvironmentSettingsRepository.select(distribution) }
                     }
                 },
                 onBackendSelected = { selectedBackend ->
-                    if (busyTarget == null && selectedBackend != backend &&
+                    if (!anyPending && selectedBackend != backend &&
                         (selectedBackend == LinuxExecutionBackend.PROOT || capabilities.root.isGranted)
                     ) {
-                        resultMessage = null
                         coroutineScope.launch {
                             LinuxEnvironmentSettingsRepository.selectBackend(selectedDistribution, selectedBackend)
                         }
                     }
                 },
             )
-        }
-        item(key = "files-title") {
-            SmallTitle(stringResource(R.string.linux_environment_files))
-        }
-        item(key = "files-card") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = stringResource(R.string.capability_workspace),
-                    summary = stringResource(R.string.capability_workspace_summary),
-                    onClick = { onNavigate(AppRoute.Workspace) },
+            // 自定义工具在 Linux 环境里执行，基础环境装好后才出现。
+            MapleExpand(visible = baseReady) {
+                MapleArrowPreference(
+                    title = stringResource(R.string.maple_custom_tools_title),
+                    summary = when (val tools = customTools) {
+                        null -> stringResource(R.string.maple_state_loading)
+                        else -> if (tools.isEmpty()) {
+                            stringResource(R.string.maple_custom_tools_entry_summary_empty)
+                        } else {
+                            stringResource(R.string.maple_custom_tools_entry_summary_count, tools.size)
+                        }
+                    },
+                    onClick = { onNavigate(AppRoute.CustomLinuxTools) },
                 )
-                if (selectedBaseReady) {
-                    ArrowPreference(
+            }
+        }
+        settingsGroup(key = "components", titleRes = R.string.maple_dependencies_group_environment) {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_dependencies_install_all),
+                summary = when {
+                    !probed -> stringResource(R.string.maple_state_loading)
+                    pendingCount > 0 -> stringResource(R.string.maple_dependencies_install_all_busy, pendingCount)
+                    missingCount == 0 -> stringResource(
+                        R.string.maple_dependencies_install_all_done,
+                        selectedDistribution.displayName(),
+                    )
+                    else -> stringResource(R.string.maple_dependencies_install_all_summary, missingCount)
+                },
+                onClick = { installAll() },
+                enabled = probed && !requiresRoot && missingCount > pendingCount,
+            )
+            componentRow(
+                DependencyTarget.BASE,
+                stringResource(R.string.maple_dependencies_target_base_summary),
+                !requiresRoot,
+            )
+            componentRow(
+                DependencyTarget.BASE_TOOLS,
+                stringResource(R.string.maple_dependencies_target_base_tools_summary),
+                !requiresRoot && baseReady,
+            )
+        }
+        settingsGroup(key = "files", titleRes = R.string.linux_environment_files) {
+            MapleArrowPreference(
+                title = stringResource(R.string.capability_workspace),
+                summary = stringResource(R.string.capability_workspace_summary),
+                onClick = { onNavigate(AppRoute.Workspace) },
+            )
+            MapleExpand(visible = baseReady) {
+                Column {
+                    MapleArrowPreference(
                         title = stringResource(R.string.shared_folders_entry_title),
                         summary = stringResource(R.string.linux_environment_shared_folders_summary),
                         onClick = { onNavigate(AppRoute.SharedFolders) },
                     )
-                    ArrowPreference(
+                    MapleArrowPreference(
                         title = stringResource(R.string.linux_files_entry_title),
                         summary = stringResource(R.string.linux_files_entry_summary),
                         onClick = { onNavigate(AppRoute.LinuxFiles(selectedDistribution.wireName)) },
@@ -334,266 +320,57 @@ internal fun LinuxEnvironmentScreen(
                 }
             }
         }
-
-        if (selectedToolsReady) {
-            item(key = "optional-tools-title") {
-                SmallTitle(stringResource(R.string.ui_optional_tools_3097d6), modifier = Modifier.animateItem())
-            }
-            item(key = "optional-tools-card") {
-                Card(
-                    modifier = Modifier
-                        .animateItem()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    packageProfileUis.forEach { profileUi ->
-                        val ready = profileReady[profileUi.target] == true
-                        val summaryRes = if (selectedDistribution == LinuxDistribution.DEBIAN) {
-                            profileUi.debianSummaryRes
+        if (toolsReady) {
+            settingsGroup(key = "optional-tools", titleRes = R.string.ui_optional_tools_3097d6) {
+                optionalToolUis.forEach { tool ->
+                    val ready = stateOf(tool.target) is DependencyInstallState.Installed
+                    val debian = selectedDistribution == LinuxDistribution.DEBIAN
+                    val descriptionRes = when {
+                        ready && debian -> tool.debianReadyRes
+                        ready -> tool.readyRes
+                        debian -> tool.debianSummaryRes
+                        else -> tool.summaryRes
+                    }
+                    componentRow(tool.target, stringResource(descriptionRes), !requiresRoot)
+                }
+                // 工具组与上面的可选工具同一种行：发行版缺包时写明原因，不可安装。
+                DependencyTarget.TOOL_GROUPS.forEach { target ->
+                    val available = target.availableOn(selectedDistribution)
+                    DependencyInstallRow(
+                        title = stringResource(target.titleRes),
+                        description = target.packageSummaryRes(selectedDistribution)?.let { stringResource(it) }.orEmpty(),
+                        state = stateOf(target),
+                        hasLog = hasLog(target),
+                        enabled = !requiresRoot && available,
+                        onInstall = { startInstall(target, retry = false) },
+                        onRetry = { startInstall(target, retry = true) },
+                        onOpenLog = { onNavigate(AppRoute.InstallLog(idOf(target).value)) },
+                        unavailableReason = if (available) {
+                            null
                         } else {
-                            profileUi.summaryRes
-                        }
-                        val readyRes = if (selectedDistribution == LinuxDistribution.DEBIAN) {
-                            profileUi.debianReadyRes
-                        } else {
-                            profileUi.readyRes
-                        }
-                        val rowTitle = stringResource(profileUi.titleRes)
-                        val rowSummary = if (busyTarget == profileUi.target) {
-                            profileProgressSummary ?: stringResource(summaryRes)
-                        } else if (ready) {
-                            stringResource(readyRes)
-                        } else {
-                            stringResource(summaryRes)
-                        }
-                        val primaryText = when {
-                            ready -> stringResource(R.string.linux_installed)
-                            busyTarget == profileUi.target -> stringResource(R.string.linux_installing)
-                            else -> stringResource(R.string.linux_install)
-                        }
-                        val primaryEnabled = !requiresRoot && busyTarget == null && !ready
-                        val onPrimaryClick: () -> Unit = {
-                            if (busyTarget == null && !ready) {
-                                busyTarget = profileUi.target
-                                resultMessage = null
-                                val profileTitle = context.getString(profileUi.titleRes)
-                                launchInstallation {
-                                    val profileInstaller = profileInstallers.getValue(profileUi.target)
-                                    val result = profileInstaller.install { update ->
-                                        withContext(Dispatchers.Main.immediate) {
-                                            profileProgressSummary = update.summary(context, profileTitle)
-                                        }
-                                    }
-                                    profileReady = profileReady +
-                                        (profileUi.target to profileInstaller.isReady())
-                                    profileProgressSummary = null
-                                    busyTarget = null
-                                    resultMessage = result.toMessage(context, profileTitle)
-                                }
-                            }
-                        }
-                        BasicComponent(
-                            title = rowTitle,
-                            summary = rowSummary,
-                            endActions = {
-                                TextButton(
-                                    text = primaryText,
-                                    enabled = primaryEnabled,
-                                    minWidth = 0.dp,
-                                    minHeight = 32.dp,
-                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    onClick = onPrimaryClick,
-                                )
-                            },
-                        )
-                    }
-
-                    val apkSummary = apkAnalysisProgress?.summary(context) ?: if (apkAnalysisReady) {
-                        context.getString(R.string.linux_apk_tools_ready)
-                    } else {
-                        context.getString(R.string.linux_apk_tools_summary)
-                    }
-                    val apkButtonText = when {
-                        apkAnalysisReady -> context.getString(R.string.linux_installed)
-                        busyTarget == InstallTarget.APK_ANALYSIS -> context.getString(R.string.linux_installing)
-                        else -> context.getString(R.string.linux_install)
-                    }
-                    val apkEnabled = busyTarget == null && !requiresRoot && !apkAnalysisReady
-                    val onApkInstall: () -> Unit = {
-                        if (busyTarget == null && !apkAnalysisReady) {
-                            busyTarget = InstallTarget.APK_ANALYSIS
-                            resultMessage = null
-                            launchInstallation {
-                                val result = apkAnalysisInstaller.install { update ->
-                                    withContext(Dispatchers.Main.immediate) {
-                                        apkAnalysisProgress = update
-                                    }
-                                }
-                                apkAnalysisReady = apkAnalysisInstaller.isReady()
-                                apkAnalysisProgress = null
-                                busyTarget = null
-                                resultMessage = result.toMessage(context)
-                            }
-                        }
-                    }
-                    BasicComponent(
-                        title = stringResource(R.string.ui_apk_analysis_95ad17),
-                        summary = apkSummary,
-                        endActions = {
-                            TextButton(
-                                text = apkButtonText,
-                                enabled = apkEnabled,
-                                minWidth = 0.dp,
-                                minHeight = 32.dp,
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                onClick = onApkInstall,
-                            )
+                            stringResource(target.unavailableReasonRes(selectedDistribution))
                         },
                     )
                 }
+                DependencyInstallRow(
+                    title = stringResource(DependencyTarget.KIMI_CLI.titleRes),
+                    description = stringResource(R.string.maple_dependencies_target_kimi_summary),
+                    state = stateOf(DependencyTarget.KIMI_CLI),
+                    hasLog = hasLog(DependencyTarget.KIMI_CLI),
+                    enabled = !requiresRoot,
+                    onInstall = { startInstall(DependencyTarget.KIMI_CLI, retry = false) },
+                    onRetry = { startInstall(DependencyTarget.KIMI_CLI, retry = true) },
+                    onOpenLog = { onNavigate(AppRoute.InstallLog(idOf(DependencyTarget.KIMI_CLI).value)) },
+                    extraActionText = stringResource(R.string.maple_dependencies_kimi_open),
+                    onExtraAction = {
+                        kimiLaunchFailed = !KimiCliLauncher.launch(appContext, selectedDistribution)
+                        if (!kimiLaunchFailed) onNavigate(AppRoute.Terminal)
+                    },
+                )
+                MapleInlineError(
+                    message = if (kimiLaunchFailed) stringResource(R.string.maple_dependencies_kimi_console_unavailable) else null,
+                )
             }
         }
     }
 }
-
-private fun Long.toReadableSize(context: Context): String = Formatter.formatShortFileSize(context, this)
-
-private fun AlpineInstallProgress.summary(context: Context): String {
-    val stageName = stage.displayName(context)
-    if (stage != AlpineInstallStage.DOWNLOADING || totalBytes <= 0L) {
-        return stageName
-    }
-    val percent = (downloadedBytes * 100L / totalBytes).coerceIn(0L, 100L)
-    return context.getString(R.string.linux_progress_percent, stageName, percent)
-}
-
-private fun DebianInstallProgress.summary(context: Context): String {
-    val stageName = stage.displayName(context)
-    if (stage != DebianInstallStage.DOWNLOADING || totalBytes <= 0L) return stageName
-    val percent = (downloadedBytes * 100L / totalBytes).coerceIn(0L, 100L)
-    return context.getString(R.string.linux_progress_percent, stageName, percent)
-}
-
-private fun PackageProfileInstallProgress.summary(context: Context, profileTitle: String): String =
-    when (stage) {
-        PackageProfileInstallStage.CHECKING -> context.getString(R.string.linux_profile_stage_checking)
-        PackageProfileInstallStage.DOWNLOADING -> if (totalBytes > 0L) {
-            context.getString(
-                R.string.linux_profile_stage_downloading_percent,
-                profileTitle,
-                (downloadedBytes * 100L / totalBytes).coerceIn(0L, 100L),
-            )
-        } else {
-            context.getString(R.string.linux_profile_stage_downloading, profileTitle)
-        }
-        PackageProfileInstallStage.INSTALLING ->
-            context.getString(R.string.linux_profile_stage_installing, profileTitle)
-        PackageProfileInstallStage.COMPLETE -> context.getString(R.string.linux_profile_stage_complete)
-    }
-
-private fun ApkAnalysisInstallProgress.summary(context: Context): String {
-    val stageName = stage.displayName(context)
-    if (stage != ApkAnalysisInstallStage.DOWNLOADING || totalBytes <= 0L) {
-        return stageName
-    }
-    val percent = (downloadedBytes * 100L / totalBytes).coerceIn(0L, 100L)
-    val name = when (artifactName) {
-        "jadx" -> "JADX"
-        "apktool" -> "Apktool"
-        "smali" -> "smali"
-        "baksmali" -> "baksmali"
-        else -> context.getString(R.string.linux_tool)
-    }
-    return context.getString(R.string.linux_tool_progress_percent, stageName, name, percent)
-}
-
-private fun AlpineInstallResult.toMessage(context: Context): String = when (this) {
-    AlpineInstallResult.AlreadyReady -> context.getString(R.string.linux_already_ready)
-    is AlpineInstallResult.BaseInstalled -> context.getString(R.string.linux_base_install_complete, version)
-    is AlpineInstallResult.ToolsInstalled -> context.getString(R.string.linux_install_complete, version)
-    AlpineInstallResult.BaseNotInstalled -> context.getString(R.string.linux_base_required)
-    is AlpineInstallResult.UnsupportedAbi -> context.getString(R.string.linux_unsupported_abi, abi)
-    AlpineInstallResult.RootUnavailable -> context.getString(R.string.linux_root_unavailable)
-    AlpineInstallResult.BusyBoxUnavailable -> context.getString(R.string.linux_busybox_unavailable)
-    AlpineInstallResult.EnvironmentUnavailable -> context.getString(R.string.linux_environment_unavailable)
-    is AlpineInstallResult.Failed -> message ?: context.getString(R.string.linux_stage_failed, stage.displayName(context))
-}
-
-private fun DebianInstallResult.toMessage(context: Context): String = when (this) {
-    DebianInstallResult.AlreadyReady -> context.getString(R.string.linux_debian_already_ready)
-    is DebianInstallResult.BaseInstalled -> context.getString(R.string.linux_debian_base_install_complete, version)
-    is DebianInstallResult.ToolsInstalled -> context.getString(R.string.linux_debian_install_complete, version)
-    DebianInstallResult.BaseNotInstalled -> context.getString(R.string.linux_base_required)
-    is DebianInstallResult.UnsupportedAbi -> context.getString(R.string.linux_unsupported_abi, abi)
-    DebianInstallResult.RootUnavailable -> context.getString(R.string.linux_root_unavailable)
-    DebianInstallResult.BusyBoxUnavailable -> context.getString(R.string.linux_busybox_unavailable)
-    DebianInstallResult.EnvironmentUnavailable -> context.getString(R.string.linux_environment_unavailable)
-    is DebianInstallResult.Failed -> message ?: context.getString(R.string.linux_stage_failed, stage.displayName(context))
-}
-
-private fun PackageProfileInstallResult.toMessage(
-    context: Context,
-    profileTitle: String,
-): String = when (this) {
-    PackageProfileInstallResult.AlreadyReady ->
-        context.getString(R.string.linux_profile_already_ready, profileTitle)
-    PackageProfileInstallResult.EnvironmentNotReady -> context.getString(R.string.linux_base_required)
-    is PackageProfileInstallResult.DependencyMissing -> {
-        val dependencyTitle = packageProfileUis
-            .firstOrNull { it.profile.id == profileId }
-            ?.let { context.getString(it.titleRes) }
-            ?: profileId
-        context.getString(R.string.linux_profile_dependency_missing, dependencyTitle)
-    }
-    PackageProfileInstallResult.Installed ->
-        context.getString(R.string.linux_profile_installed, profileTitle)
-    is PackageProfileInstallResult.Failed -> context.getString(
-        R.string.linux_profile_stage_failed,
-        PackageProfileInstallProgress(stage).summary(context, profileTitle),
-    )
-}
-
-private fun ApkAnalysisInstallResult.toMessage(context: Context): String = when (this) {
-    ApkAnalysisInstallResult.AlreadyReady -> context.getString(R.string.linux_apk_analysis_ready)
-    ApkAnalysisInstallResult.EnvironmentNotReady -> context.getString(R.string.linux_base_required)
-    is ApkAnalysisInstallResult.InsufficientSpace ->
-        context.getString(
-            R.string.linux_insufficient_space,
-            requiredBytes.toReadableSize(context),
-            availableBytes.toReadableSize(context),
-        )
-    ApkAnalysisInstallResult.Installed -> context.getString(R.string.linux_apk_analysis_installed)
-    is ApkAnalysisInstallResult.Failed -> context.getString(R.string.linux_apk_stage_failed, stage.displayName(context))
-}
-
-private fun AlpineInstallStage.displayName(context: Context): String = context.getString(
-    when (this) {
-        AlpineInstallStage.CHECKING -> R.string.linux_stage_checking
-        AlpineInstallStage.DOWNLOADING -> R.string.linux_stage_downloading
-        AlpineInstallStage.EXTRACTING -> R.string.linux_stage_extracting
-        AlpineInstallStage.INSTALLING_TOOLS -> R.string.linux_stage_installing_tools
-        AlpineInstallStage.COMPLETE -> R.string.linux_stage_complete
-    },
-)
-
-private fun DebianInstallStage.displayName(context: Context): String = context.getString(
-    when (this) {
-        DebianInstallStage.CHECKING -> R.string.linux_stage_checking
-        DebianInstallStage.DOWNLOADING -> R.string.linux_stage_downloading
-        DebianInstallStage.EXTRACTING -> R.string.linux_stage_extracting
-        DebianInstallStage.INSTALLING_TOOLS -> R.string.linux_stage_installing_tools
-        DebianInstallStage.COMPLETE -> R.string.linux_stage_complete
-    },
-)
-
-private fun ApkAnalysisInstallStage.displayName(context: Context): String = context.getString(
-    when (this) {
-        ApkAnalysisInstallStage.CHECKING -> R.string.linux_apk_stage_checking
-        ApkAnalysisInstallStage.DOWNLOADING -> R.string.linux_apk_stage_downloading
-        ApkAnalysisInstallStage.PREPARING -> R.string.linux_apk_stage_preparing
-        ApkAnalysisInstallStage.INSTALLING_JAVA -> R.string.linux_apk_stage_installing_java
-        ApkAnalysisInstallStage.ACTIVATING -> R.string.linux_apk_stage_activating
-        ApkAnalysisInstallStage.VERIFYING -> R.string.linux_apk_stage_verifying
-        ApkAnalysisInstallStage.COMPLETE -> R.string.linux_apk_stage_complete
-    },
-)

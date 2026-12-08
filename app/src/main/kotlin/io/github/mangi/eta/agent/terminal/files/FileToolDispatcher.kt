@@ -4,8 +4,14 @@ import io.github.mangi.eta.agent.tool.requiredText
 import org.json.JSONObject
 
 internal object FileToolDispatcher {
-    fun execute(backend: FileToolBackend, name: String, args: JSONObject): String {
-        val operations = AgentFileOperations(backend)
+    /** [policy] 默认读取用户在设置里维护的“AI 禁止访问的路径”，每次调用都重新读取，改动立即生效。 */
+    fun execute(
+        backend: FileToolBackend,
+        name: String,
+        args: JSONObject,
+        policy: BlockedPathPolicy = BlockedPaths.policy(),
+    ): String {
+        val operations = AgentFileOperations(BlockedPathsFileToolBackend.wrap(backend, policy))
         val path = if (args.has("path")) args.requiredText("path") else ""
         if ("://" in path) throw FileToolException("UNSUPPORTED_FILE_REFERENCE", "请使用已授权的文件系统路径；文档 URI 需先导入，导入路径对应副本")
         val revision = args.optString("expected_revision").takeIf(String::isNotBlank)

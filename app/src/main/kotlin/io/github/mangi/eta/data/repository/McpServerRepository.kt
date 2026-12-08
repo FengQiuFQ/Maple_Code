@@ -25,17 +25,19 @@ internal object McpServerRepository {
 
     fun serversFlow(): Flow<List<McpServerSetting>> = dao().serversFlowRows().map { rows ->
         val db = EtaDatabase.get(context())
-        db.withTransaction {
+        val stored = db.withTransaction {
             val serverDao = db.mcpServerDao()
             rows.map { serverDao.restoreServer(it).toDomain() }
         }
+        withStdioEnv(stored)
     }
 
-    suspend fun servers(): List<McpServerSetting> = dao().servers().map { it.toDomain() }
+    suspend fun servers(): List<McpServerSetting> = withStdioEnv(dao().servers().map { it.toDomain() })
 
     suspend fun enabledServers(): List<McpServerSetting> = servers().filter(McpServerSetting::enabled)
 
-    suspend fun serverById(id: String): McpServerSetting? = dao().serverById(id)?.toDomain()
+    suspend fun serverById(id: String): McpServerSetting? =
+        dao().serverById(id)?.toDomain()?.let { withStdioEnv(listOf(it)).single() }
 
     suspend fun add(server: McpServerSetting, bearerToken: String): McpServerSetting {
         val added = server.copy(
@@ -45,9 +47,11 @@ internal object McpServerRepository {
         val secretStore = secrets()
         updateSecret(secretStore, added, bearerToken)
         try {
-            dao().insert(added.toEntity())
+            McpStdioEnvSecrets.persist(added, secretStore.stdioEnvVault())
+            dao().insert(McpStdioEnvSecrets.stripped(added).toEntity())
         } catch (failure: Throwable) {
             runCatching { secretStore.clear(added.id) }
+            runCatching { secretStore.clearStdioEnv(added.id) }
             throw failure
         }
         return added
@@ -70,14 +74,18 @@ internal object McpServerRepository {
         if (changesSecret && secretStore != null) {
             updateSecret(secretStore, updated, bearerToken.orEmpty())
         }
+        val changesEnv = McpStdioEnvSecrets.envOf(previous) != McpStdioEnvSecrets.envOf(updated)
+        val envVault = if (changesEnv) secrets().stdioEnvVault() else null
         try {
-            require(dao().update(updated.toEntity()) == 1) {
+            envVault?.let { McpStdioEnvSecrets.persist(updated, it) }
+            require(dao().update(McpStdioEnvSecrets.stripped(updated).toEntity()) == 1) {
                 AppStrings.get(R.string.repo_err_mcp_server_not_found, "MCP 服务器不存在")
             }
         } catch (failure: Throwable) {
             if (changesSecret && secretStore != null) runCatching {
                 updateSecret(secretStore, previous, previousToken.orEmpty())
             }
+            envVault?.let { vault -> runCatching { McpStdioEnvSecrets.persist(previous, vault) } }
             throw failure
         }
     }
@@ -115,12 +123,14 @@ internal object McpServerRepository {
         val secretStore = secrets()
         val previousToken = secretStore.bearerToken(serverId)
         secretStore.clear(serverId)
+        secretStore.clearStdioEnv(serverId)
         try {
             require(dao().delete(serverId) == 1) {
                 AppStrings.get(R.string.repo_err_mcp_server_not_found, "MCP 服务器不存在")
             }
         } catch (failure: Throwable) {
             runCatching { updateSecret(secretStore, previous, previousToken.orEmpty()) }
+            runCatching { McpStdioEnvSecrets.persist(previous, secretStore.stdioEnvVault()) }
             throw failure
         }
     }
@@ -136,6 +146,24 @@ internal object McpServerRepository {
             secretStore.setBearerToken(server.id, bearerToken)
         } else {
             secretStore.clear(server.id)
+        }
+    }
+
+    /**
+     * 补回 stdio 服务器的环境变量。旧版本留在 Room 里的明文 env 在这里转入密文并回写去掉明文；
+     * 回写失败时下次读取会再试，密文里已有的值不受影响。
+     */
+    private suspend fun withStdioEnv(stored: List<McpServerSetting>): List<McpServerSetting> {
+        if (stored.none { it.stdio != null }) return stored
+        val vault = secrets().stdioEnvVault()
+        return stored.map { server ->
+            if (server.stdio == null) return@map server
+            val loaded = runCatching { McpStdioEnvSecrets.load(server, vault) }
+                .getOrElse { return@map server }
+            if (loaded.migrated) {
+                runCatching { dao().update(McpStdioEnvSecrets.stripped(server).toEntity()) }
+            }
+            loaded.server
         }
     }
 
