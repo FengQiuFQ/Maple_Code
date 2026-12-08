@@ -52,7 +52,9 @@ internal object AgentRuntimePolicy {
             thinkingEnabled = thinkingEnabled,
             reasoningEffort = effectiveEffort,
             autoCompactionEnabled = config.autoCompactionEnabled && permissions.autoCompaction,
-            subagentTools = config.subagentTools && permissions.subagentTools,
+            // Ultra 是用户在会话里明确选择的编排方式，本轮即使全局子代理开关关闭也开放委派；
+            // 子代理自身的工具仍按上面的权限取交集，不会因此获得额外能力。
+            subagentTools = config.subagentTools && (permissions.subagentTools || config.ultraMode),
         )
         if (thinkingEnabled) return constrained
         return constrained.copy(

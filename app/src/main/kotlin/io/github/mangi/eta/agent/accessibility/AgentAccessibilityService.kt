@@ -943,6 +943,27 @@ class AgentAccessibilityService : AccessibilityService() {
         val directResult = setNodeText(node, preparation.text, preparation.cursor, preparation.connectionToken)
         if (directResult.ok) return directResult.copy(method = "ACTION_SET_TEXT_PASTE")
         if (directResult.code != "ACTION_FAILED") return directResult
+        return pasteThroughClipboard(preparation, text)
+    }
+
+    /**
+     * 强制走系统剪贴板：写入临时剪贴内容 → ACTION_PASTE → 还原原剪贴板，再读回校验。
+     * 用于拒绝或截断 SET_TEXT 的输入框，以及需要触发输入框粘贴处理的长文本。
+     */
+    fun pasteTextViaClipboard(
+        text: String,
+        displayId: Int = android.view.Display.DEFAULT_DISPLAY,
+    ): NodeActionResult {
+        val preparation = prepareTextInsertion(text, displayId)
+        if (preparation is TextInsertionPreparation.Rejected) return preparation.result
+        return pasteThroughClipboard(preparation as TextInsertionPreparation.Ready, text)
+    }
+
+    private fun pasteThroughClipboard(
+        preparation: TextInsertionPreparation.Ready,
+        text: String,
+    ): NodeActionResult {
+        val node = preparation.node
         val dispatched = when (val result = callOnMainSync(preparation.connectionToken) {
             pasteWithTemporaryClipboard(node, text)
         }) {
@@ -1117,7 +1138,7 @@ class AgentAccessibilityService : AccessibilityService() {
 
     /**
      * 截取指定 displayId 的完整画面（用于虚拟屏的无障碍截图回退）。
-     * 虚拟屏本身不挂载 Eta 系统浮层，无需逐窗口排除。
+     * 虚拟屏本身不挂载 Maple_Code 系统浮层，无需逐窗口排除。
      */
     fun captureDisplayScreenshot(displayId: Int): ScreenshotCaptureResult =
         screenshotCapturer.captureDisplayScreenshot(displayId)

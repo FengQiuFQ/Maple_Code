@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.runtime
 import android.content.Context
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
+import io.github.mangi.eta.agent.approval.AgentApprovalGate
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
@@ -99,6 +100,8 @@ internal class AgentRuntimeRunExecutor(
         var response: AgentModelClient.ModelResponse.Text? = null
         var cancelled = false
         var checkpointRecorder: AgentRunCheckpointRecorder? = null
+        // 确认关口：手机动作、android_shell、文件写入、终端命令与 MCP 调用在执行前按用户的确认规则判断。
+        var approvalGate: AgentApprovalGate? = null
         val timing = AgentRunTiming(AndroidAgentLogger)
 
         // 失败清理需要在 try 外拿到会话 id。
@@ -281,6 +284,17 @@ internal class AgentRuntimeRunExecutor(
             )
             toolExecutor = routingExecutor
             toolsBinding = runController.register(routingExecutor::close)
+            val gatedExecutor = AgentApprovalGate(
+                context = appContext,
+                runId = request.runId,
+                controller = runController,
+                scheduled = scheduledRunContext != null,
+                modelConfig = request.config,
+                conversationId = conversationId,
+                taskPrompt = request.prompt,
+                delegate = routingExecutor,
+            )
+            approvalGate = gatedExecutor
             timing.preparationFinished(skillContext.installedSkills.size)
             // 手动压缩复用主会话工具目录以保持 Provider 前缀缓存，必须暴露与 OP_CHAT 一致的 conversation_history。
             val historyTool = if (supportsHistoryTool(request.operation)) {
@@ -303,7 +317,8 @@ internal class AgentRuntimeRunExecutor(
                 }
             } else null
             val subagentAllowed = {
-                request.config.subagentTools && currentPermissions().subagentTools
+                request.config.subagentTools &&
+                    (currentPermissions().subagentTools || request.config.ultraMode)
             }
             val subagentExecutor = SubagentExecutor(
                 conversationKey = browserKey,
@@ -315,7 +330,7 @@ internal class AgentRuntimeRunExecutor(
                     AgentRuntimePolicy.constrain(rawSubagentConfig, currentPermissions())
                 },
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
-                baseToolExecutor = routingExecutor,
+                baseToolExecutor = gatedExecutor,
                 skillContext = skillContext,
                 memoryContext = memoryContext,
                 mcpTools = mcpTools,
@@ -432,7 +447,7 @@ internal class AgentRuntimeRunExecutor(
                     } else {
                         characterMemoryTools.execute(call)
                     }
-                } else routingExecutor.execute(call).also { result ->
+                } else gatedExecutor.execute(call).also { result ->
                     if (call.name == "memory_write") {
                         runCatching { JSONObject(result.content) }.getOrNull()
                             ?.takeIf { it.optBoolean("ok") }
@@ -463,7 +478,10 @@ internal class AgentRuntimeRunExecutor(
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
                 prompt = request.prompt,
                 assistantScreenContext = request.assistantScreenContext,
-                extraSystemContext = scheduledRunContext?.buildSystemGuidance().orEmpty(),
+                extraSystemContext = listOfNotNull(
+                    scheduledRunContext?.buildSystemGuidance(),
+                    AgentUltraGuidance.SYSTEM_GUIDANCE.takeIf { request.config.ultraMode && request.config.subagentTools },
+                ).filter(String::isNotBlank).joinToString(separator = "\n\n"),
                 toolFilter = scheduledToolFilter,
                 toolExecutor = runToolExecutor,
                 images = request.images,
@@ -471,7 +489,7 @@ internal class AgentRuntimeRunExecutor(
                 runController = runController,
                 skillContext = skillContext,
                 memoryContext = memoryContext,
-                additionalTools = runTools,
+                additionalTools = AgentApprovalGate.extendTools(appContext, runTools),
                 executionContext = executor.terminalExecutionContext,
             ) { event ->
                 timing.accept(event)
@@ -500,7 +518,8 @@ internal class AgentRuntimeRunExecutor(
             cancelled = runController.isCancelled || throwable is AgentRunCancelledException
             val modelFailure = throwable as? AgentModelExecutionException
             val message = if (cancelled) {
-                AppStrings.get(R.string.runtime_err_stopped, "已停止")
+                AgentApprovalGate.stopReasonText(appContext, request.runId)
+                    ?: AppStrings.get(R.string.runtime_err_stopped, "已停止")
             } else {
                 throwable.message ?: throwable.javaClass.simpleName
             }
@@ -542,6 +561,7 @@ internal class AgentRuntimeRunExecutor(
                 rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } finally {
+            runCatching { approvalGate?.finish(ok = response != null, cancelled = cancelled) }
             runCatching { toolsBinding?.close() }
             runCatching { toolExecutor?.close() }
             runCatching { guiRun?.close() }

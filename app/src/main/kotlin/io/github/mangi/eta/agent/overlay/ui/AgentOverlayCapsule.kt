@@ -24,6 +24,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
@@ -106,6 +110,11 @@ internal fun AgentOverlayCapsule(
     onFullscreenVirtualDisplay: () -> Unit = {},
     onTapVirtualCanvas: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
     onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit = { _, _, _, _, _ -> },
+    phone: PhoneCapsuleInfo? = null,
+    onCollapseToBall: () -> Unit = {},
+    onReturnToApp: () -> Unit = {},
+    onDrag: (Float, Float) -> Unit = { _, _ -> },
+    onDragEnd: () -> Unit = {},
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -206,6 +215,13 @@ internal fun AgentOverlayCapsule(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 拖动胶囊：松手后由宿主吸附到左、中、右并记住位置。
+                        .pointerInput(Unit) {
+                            detectDragGestures(onDragEnd = onDragEnd, onDragCancel = onDragEnd) { change, amount ->
+                                change.consume()
+                                onDrag(amount.x, amount.y)
+                            }
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -220,7 +236,20 @@ internal fun AgentOverlayCapsule(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PhaseIndicator(phase = state.phase, accent = accent)
+                    if (phone != null) {
+                        // 点左端的应用图标收成小球。
+                        Box(
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onCollapseToBall,
+                            ),
+                        ) {
+                            PhoneAppIcon(icon = phone.icon, phase = state.phase, accent = accent)
+                        }
+                    } else {
+                        PhaseIndicator(phase = state.phase, accent = accent)
+                    }
                     Spacer(Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         AnimatedContent(
@@ -241,7 +270,11 @@ internal fun AgentOverlayCapsule(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())
+                        if (phone != null) {
+                            PhoneProgressLine(info = phone)
+                        } else {
+                            ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())
+                        }
                     }
                     AnimatedVisibility(
                         visible = virtualDisplay.active && !expanded,
@@ -292,6 +325,17 @@ internal fun AgentOverlayCapsule(
                                     if (text.isNotBlank()) leaveSupplementMode { onSupplement(text) }
                                 },
                             )
+                        } else if (phone != null) {
+                            PhoneExpandedSection(
+                                state = state,
+                                phone = phone,
+                                onSupplementMode = { setSupplementMode(true) },
+                                onPause = onPause,
+                                onResume = onResume,
+                                onStop = onStop,
+                                onCollapseToBall = onCollapseToBall,
+                                onReturnToApp = onReturnToApp,
+                            )
                         } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -330,6 +374,77 @@ internal fun AgentOverlayCapsule(
                 }
             }
         }
+    }
+}
+
+/** 手机任务的卡片：想法、最近几步、已解除限制，以及插话、暂停（按住停止）、收成小球、回到 Maple_Code、停止。 */
+@Composable
+private fun PhoneExpandedSection(
+    state: AgentOverlayState,
+    phone: PhoneCapsuleInfo,
+    onSupplementMode: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onCollapseToBall: () -> Unit,
+    onReturnToApp: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.thought.isNotBlank()) {
+            Text(
+                text = state.thought,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 3,
+                overflow = TextOverflow.StartEllipsis,
+            )
+        }
+        if (phone.recent.isNotEmpty()) PhoneRecentSteps(recent = phone.recent)
+        PhoneLiftedNotice(lifted = phone.lifted)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CapsuleAction(
+                icon = Icons.Rounded.Edit,
+                label = stringResource(R.string.overlay_supplement),
+                tint = MiuixTheme.colorScheme.onSurface,
+                onClick = onSupplementMode,
+            )
+            if (state.phase == AgentOverlayPhase.RUNNING || state.phase == AgentOverlayPhase.PAUSED) {
+                HoldToStopButton(
+                    paused = state.phase == AgentOverlayPhase.PAUSED,
+                    onToggle = if (state.phase == AgentOverlayPhase.PAUSED) onResume else onPause,
+                    onHoldStop = onStop,
+                )
+            }
+            CapsuleAction(
+                icon = Icons.Rounded.KeyboardArrowDown,
+                label = stringResource(R.string.maple_phone_overlay_collapse),
+                tint = MiuixTheme.colorScheme.onSurface,
+                onClick = onCollapseToBall,
+            )
+            CapsuleAction(
+                icon = Icons.Rounded.Home,
+                label = stringResource(R.string.maple_phone_overlay_return),
+                tint = MiuixTheme.colorScheme.onSurface,
+                onClick = onReturnToApp,
+            )
+            CapsuleAction(
+                icon = Icons.Rounded.Stop,
+                label = stringResource(R.string.action_stop),
+                tint = MiuixTheme.colorScheme.error,
+                onClick = onStop,
+            )
+        }
+        Text(
+            text = stringResource(R.string.maple_phone_overlay_hold_hint),
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            fontSize = 10.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
     }
 }
 

@@ -95,7 +95,7 @@ internal class DeviceStateMutations(
             "notification" -> AudioManager.STREAM_NOTIFICATION
             "voice_call" -> AudioManager.STREAM_VOICE_CALL
             "system" -> AudioManager.STREAM_SYSTEM
-            else -> return invalid("不支持的音量通道")
+            else -> return invalid("不支持的音量类型")
         }
         val percent = args.optInt("percent", -1)
         if (percent !in 0..100) return invalid("percent 必须在 0 到 100 之间")
@@ -112,7 +112,7 @@ internal class DeviceStateMutations(
                 .put("stream", streamName).put("percent", percent).put("level", after)
                 .put("min_level", min).put("max_level", max).toString()
         } catch (_: SecurityException) {
-            DeviceToolContract.failure("VOLUME_CHANGE_DENIED", "系统拒绝修改该音量通道").toString()
+            DeviceToolContract.failure("VOLUME_CHANGE_DENIED", "系统拒绝修改该音量类型").toString()
         } catch (_: RuntimeException) {
             DeviceToolContract.failure("VOLUME_CHANGE_FAILED", "音量修改或状态读回失败，结果尚未确认")
                 .put("verified", false).toString()

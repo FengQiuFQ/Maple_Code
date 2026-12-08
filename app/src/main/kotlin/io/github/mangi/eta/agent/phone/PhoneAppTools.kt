@@ -58,7 +58,7 @@ internal class PhoneAppTools(
         if (!result.ok || result.truncated)
             return PhoneOperation.failure(
                     result.errorCode.ifBlank { "PHONE_OPERATION_UNCONFIRMED" },
-                    "原生操作通道未返回完整结果，请先核对状态",
+                    "原生操作接口未返回完整结果，请先核对状态",
                 )
                 .put("status", if (tool in PhoneOperation.writes) "unconfirmed" else "failed")
                 .put("verified", false)

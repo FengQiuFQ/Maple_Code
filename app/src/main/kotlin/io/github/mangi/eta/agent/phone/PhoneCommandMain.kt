@@ -6,7 +6,7 @@ import android.os.Process
 import kotlin.system.exitProcess
 import org.json.JSONObject
 
-/** 由 Eta 的已授权 Root 执行器启动；仅接受固定业务动作，正文只走 stdin。 */
+/** 由 Maple_Code 的已授权 Root 执行器启动；仅接受固定业务动作，正文只走 stdin。 */
 internal object PhoneCommandMain {
     const val MARKER = "ETA_PHONE_RESULT:"
 
@@ -75,7 +75,7 @@ internal object PhoneCommandMain {
             } catch (failure: PhoneOperationFailure) {
                 PhoneOperation.failure(failure.code, failure.message ?: "请求无效")
             } catch (_: Throwable) {
-                PhoneOperation.failure("PHONE_BRIDGE_UNAVAILABLE", "当前系统无法启动原生应用操作通道")
+                PhoneOperation.failure("PHONE_BRIDGE_UNAVAILABLE", "当前系统无法启动原生应用操作接口")
             }
         val encoded = result.toString()
         println(

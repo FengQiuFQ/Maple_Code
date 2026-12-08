@@ -4,9 +4,10 @@ import android.content.Context
 import android.os.SystemClock
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.core.MapleBrand
 
 /**
- * 在 GUI 工具执行前确认 Eta 无障碍服务已经真实连接。
+ * 在 GUI 工具执行前确认 Maple_Code 无障碍服务已经真实连接。
  *
  * 持久保护、Secure Settings 写入与断连重绑均由 system_server 后端负责。这里不申请
  * Root，也不直接改系统设置；保护关闭或后端不可用时 fail closed。
@@ -54,7 +55,7 @@ object AgentAccessibilityKeeper {
         if (!protectionAvailable() || !protectionEnabled()) {
             return AccessibilityEnableResult.failure(
                 code = "ACCESSIBILITY_UNAVAILABLE",
-                message = "Eta 无障碍服务未连接；请在系统设置中开启 Eta 无障碍服务",
+                message = "${MapleBrand.APP_NAME} 无障碍服务未连接；请在系统设置中开启 ${MapleBrand.APP_NAME} 无障碍服务",
                 recoveryRequested = false,
             )
         }
@@ -68,7 +69,7 @@ object AgentAccessibilityKeeper {
         if (!awaitServiceBinding()) {
             return AccessibilityEnableResult.failure(
                 code = "ACCESSIBILITY_REPAIR_TIMEOUT",
-                message = "Eta 无障碍服务未在恢复时限内连接；本次 GUI 操作未执行",
+                message = "${MapleBrand.APP_NAME} 无障碍服务未在恢复时限内连接；本次 GUI 操作未执行",
                 recoveryRequested = true,
             )
         }

@@ -346,8 +346,18 @@ internal class GuiInteractionTools(
     fun getClipboard(): String =
         deviceController.clipboardGet(requireContext())
 
-    fun pasteText(args: JSONObject): String =
-        deviceController.pasteText(args.requiredText("text"), currentActiveDisplayId())
+    /** method=auto 直接写入、拒绝时回退粘贴；method=clipboard 强制临时剪贴板粘贴并还原原剪贴板。 */
+    fun pasteText(args: JSONObject): String {
+        val method = args.optString("method", "auto").trim().lowercase(Locale.ROOT).ifBlank { "auto" }
+        if (method != "auto" && method != "clipboard") {
+            return errorResult("INVALID_ARGUMENT", "method 只能是 auto 或 clipboard")
+        }
+        return deviceController.pasteText(
+            text = args.requiredText("text"),
+            displayId = currentActiveDisplayId(),
+            viaClipboard = method == "clipboard",
+        )
+    }
 
     fun pressKey(args: JSONObject): String =
         deviceController.pressKey(args.optString("button"), currentActiveDisplayId())
@@ -392,6 +402,7 @@ internal class GuiInteractionTools(
     private fun publishObservation(observation: PublishedObservation) {
         checkCancellation()
         publishedObservation.set(observation)
+        PhoneObservationRegistry.publish(observation.elements)
         if (isClosed() || Thread.currentThread().isInterrupted) {
             publishedObservation.compareAndSet(observation, PublishedObservation())
             throw AgentRunCancelledException()
