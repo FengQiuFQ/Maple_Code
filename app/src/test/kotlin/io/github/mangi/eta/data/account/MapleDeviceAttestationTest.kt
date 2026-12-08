@@ -147,8 +147,8 @@ class MapleDeviceAttestationTest {
                 replies(server, scope.wireValue)
                 assertNotNull(client(server).verify(scope))
             }
-            assertEquals(3, server.seen("POST", CHALLENGE_PATH).size)
-            assertEquals(3, server.seen("POST", VERIFY_PATH).size)
+            assertEquals(MapleHumanVerificationScope.entries.size, server.seen("POST", CHALLENGE_PATH).size)
+            assertEquals(MapleHumanVerificationScope.entries.size, server.seen("POST", VERIFY_PATH).size)
         }
     }
 
