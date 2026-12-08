@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -155,6 +156,7 @@ private fun rememberHumanVerificationWebView(
     val currentRequest by rememberUpdatedState(request)
     val background = MiuixTheme.colorScheme.surface.toArgb()
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val currentProgress by rememberUpdatedState(onProgress)
     val webView = remember(request.nonce) { WebView(context) }
     DisposableEffect(webView) {
@@ -188,7 +190,7 @@ private fun rememberHumanVerificationWebView(
 
                 override fun onReceivedError(view: WebView, resource: WebResourceRequest, error: WebResourceError) {
                     if (resource.isForMainFrame) fail(
-                        context.getString(
+                        resources.getString(
                             R.string.maple_account_native_check_load_failed,
                             error.description?.toString()?.takeIf { it.isNotBlank() } ?: error.errorCode.toString(),
                         ),
@@ -199,14 +201,14 @@ private fun rememberHumanVerificationWebView(
                     view: WebView, resource: WebResourceRequest, response: WebResourceResponse,
                 ) {
                     if (resource.isForMainFrame) fail(
-                        context.getString(R.string.maple_account_native_check_http_failed, response.statusCode),
+                        resources.getString(R.string.maple_account_native_check_http_failed, response.statusCode),
                     )
                 }
 
                 @SuppressLint("WebViewClientOnReceivedSslError")
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                     handler.cancel()
-                    fail(context.getString(R.string.maple_account_native_check_ssl_failed))
+                    fail(resources.getString(R.string.maple_account_native_check_ssl_failed))
                 }
             }
             webChromeClient = object : WebChromeClient() {

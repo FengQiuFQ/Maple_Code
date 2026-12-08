@@ -534,3 +534,7 @@ CF 专页沿用 4.5 的 v1 协议，增加可选 `presentation=background`。成
 本节首先记录已冻结合同，不作为新后端已部署或真机已通过的声明；实际编译、协议回归、生产开关与 Android 设备结果在验收后分别补录。
 
 2026-12-08 客户端独立设备检查：V2505A／Android 17 保留数据覆盖安装 Debug 成功。生产 signer 本地生成硬件材料，链长 5、耗时 149 ms；真实 WebView 的后台视口为 1260×720，转入交互宿主后保持同尺寸、同实例和同一 DOM。该视口检查使用本地合成 HTML，不代表 CF 挑战通过；硬件材料尚未据此宣称生产验链或账户登录通过。
+
+生产发布 `20261208T132838Z-a98347a5dd19`（revision `a98347a5dd19513bc50024fe29e323b776c6af63`）后，客户端独立读取公开开关为 true。首次真机三 scope 交换全部取得真实服务端 proof，login／register／email 分别为 1032／1860／2370 ms。覆盖安装修正版后复测分别为 831／1699／2286 ms，并将本轮 login proof 交给真实 GitHub OAuth state 接口：首次成功，原 proof 重放被业务 gate 拒绝。
+
+单独的 CF 回退设备检查主动令测试注入的硬件 verifier 返回空，随后完全使用生产 Store、原生验证宿主、正式 CF 专页与真实账户请求。收到真实 Turnstile token，OAuth state 接口消费成功，`interaction_shown=false`，该轮后台完成。强制回退仅存在于独立测试 APK，未改变生产判断。以上测试没有执行账户登录、注册、发送邮箱码或支付；“取得并消费 proof”和“账户登录成功”分别记录。
