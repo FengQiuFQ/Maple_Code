@@ -21,8 +21,10 @@ class AgentBrowserActivityTest {
         val context = RuntimeEnvironment.getApplication()
         val component = ComponentName(context, AgentBrowserActivity::class.java)
         val info = context.packageManager.getActivityInfo(component, 0)
+        val applicationInfo = context.packageManager.getApplicationInfo(context.packageName, 0)
         assertFalse(info.exported)
-        assertEquals(context.applicationInfo.processName, info.processName)
+        // 未声明 android:process 时使用包名；测试 Application 的缓存字段可能没有填入默认值。
+        assertEquals(applicationInfo.processName ?: context.packageName, info.processName)
     }
 
     @Test

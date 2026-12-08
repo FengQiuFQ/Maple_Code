@@ -423,7 +423,7 @@ Content-Type: application/json
 | Kotlin / APK | JDK 25、SDK 37.2、Gradle Wrapper 下，`compileDebugKotlin` 与 `assembleDebug` 已通过，生成 Debug APK。未执行签名发布或安装升级。 |
 | Lint | `lintDebug` 已通过。修正 47 处配置感知资源读取与 1 处源码内 BOM 字符表达，不增加抑制或基线，不调整页面几何。 |
 | Windows 定向回归 | `focused-final-04`：265 项，264 通过、0 失败、1 项按默认配置跳过。覆盖账户、设备登录、浏览器 proof、支付、分享同步、安装状态、取消、MCP、本地聊天接口、配置导入、模型目录、无障碍、主题与会话状态。跳过项为需显式输出目录的截图测试，另行执行。 |
-| Linux 全量 | PR Check 执行 `lintDebug`、`testDebugUnitTest`、`assembleDebug`，结果及报告绑定 PR 当前提交；CI 与本地定向验证统一限制两个工作线程，Kotlin 采用进程内编译。Windows 的 POSIX / AtomicFile 差异不作为调整 Android 生产语义的理由。 |
+| Linux 全量 | 提交 `21d53c6` 的 PR Check 已完成：2547 项，2544 通过、1 项失败、2 项跳过，Lint 与 Debug APK 构建通过。唯一失败为浏览器进程测试将测试 Application 的空缓存字段与 Manifest 默认进程名比较；现按 PackageManager 的应用进程配置及默认包名规则修正断言，本地该类 3 项通过。最终全量以修正后提交的 PR Check 为准，报告绑定具体提交；CI 与本地统一两个工作线程、Kotlin 进程内编译。未为 Windows 的 POSIX / AtomicFile 差异调整 Android 生产语义。 |
 | 设备登录 / GitHub | code 申请及真实 pending 响应已核对；客户端通过系统浏览器设备授权接线，支持取消、重开及身份隔离。正式站当前 GitHub OAuth 关闭、Client ID 未配置，待配置 OAuth App 凭据后执行真实 GitHub 往返。 |
 | token.create | 密码、2FA、纯 Passkey 浏览器桥接具有协议回归，验证原始 ensure 请求字节、会话与 proof 绑定。服务端已回传合入、部署及独立真实链路验证；本应用的真实浏览器和认证器往返尚未执行。 |
 | 分享 / 同步 | 真实会话传输、续期、分享标题与地址、同步分页、冲突、墓碑、首次恢复及账户隔离已接线并通过协议回归。客户端同步内容仍限模型服务商和长期记忆；未执行真实账户分享与多端同步业务验收。 |
