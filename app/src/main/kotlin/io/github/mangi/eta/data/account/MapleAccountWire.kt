@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.account
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.MapleBrand
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -223,8 +224,16 @@ internal object MapleAccountWire {
         }
     }
 
-    /** 服务端失败原文；空串视为没有给原因。 */
-    fun message(root: JsonObject?): String? = root?.text("message")?.trim()?.takeIf { it.isNotEmpty() }?.let(::readable)
+    /** 验证错误使用本地动作说明，其余服务端原因保留。 */
+    fun message(root: JsonObject?): String? {
+        val code = root?.text("code")
+        return when (code) {
+            "HUMAN_CHECK_REQUIRED" -> AppStrings.get(R.string.maple_account_native_check_required, "请完成验证后重试本次操作。")
+            "HUMAN_CHECK_FAILED" -> AppStrings.get(R.string.maple_account_native_check_failed, "验证未完成，点击重试重新验证。")
+            "HUMAN_CHECK_UNAVAILABLE" -> AppStrings.get(R.string.maple_account_native_check_unavailable, "验证服务暂未响应，请稍后重试。")
+            else -> root?.text("message")?.trim()?.takeIf { it.isNotEmpty() }?.let(::readable)
+        }
+    }
 
     /**
      * 服务端偶尔只回一个错误代码（如 xxx_failed）而不是一句话：代码对用户没有意义，换成本机的说明；
@@ -409,7 +418,7 @@ internal object MapleAccountWire {
      *   下单时带它在服务端列表里的下标；Creem 按商品下单，列在 [MapleTopUpInfo.products]。
      * - 各方式的最低数量取方式自己的 min_topup 与该类支付最低额的较大者。
      * - [tokensPerUnit] 不为 null 表示服务端按原始额度展示：服务端校验时把最低额乘以每单位额度，这里照做。
-     * - 没有预设数量时按最低额的 1、5、10、30、50、100、300、500 倍生成，与网页一致。
+     * - 预设金额严格使用云端 amount_options；空列表不在本机生成金额档位。
      */
     fun topUpInfo(data: JsonObject, tokensPerUnit: Double?): MapleTopUpInfo {
         fun scaled(value: Long): Long = if (tokensPerUnit != null) (value * tokensPerUnit).toLong() else value
@@ -486,8 +495,7 @@ internal object MapleAccountWire {
             .mapNotNull { (it as? JsonPrimitive)?.wholeNumber() }
             .filter { it > 0L }
             .distinct()
-        val baseAmount = methods.minOfOrNull { it.minAmount } ?: minTopUp
-        val presetAmounts = options.ifEmpty { PRESET_MULTIPLIERS.map { baseAmount * it } }
+        val presetAmounts = options
         return MapleTopUpInfo(
             methods = methods,
             products = products,
@@ -496,6 +504,7 @@ internal object MapleAccountWire {
             redemptionEnabled = data.flag("enable_redemption") ?: true,
             topUpLink = data.text("topup_link")?.trim().orEmpty(),
             amountInTokens = tokensPerUnit != null,
+            customAmountMax = data.number("custom_amount_max")?.takeIf { it >= 0 }?.let(::scaled),
         )
     }
 
@@ -518,6 +527,38 @@ internal object MapleAccountWire {
             throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.paymentUnavailable())
         }
         return MapleTopUpPayment.SubmitForm(url, fields)
+    }
+
+    /** 新订单直接消费云端的支付资料，不把站点钱包嵌进原生页面。 */
+    fun epayPayment(root: JsonObject): MapleTopUpPayment {
+        val data = root["data"] as? JsonObject ?: return paymentForm(root)
+        val orderId = data.text("order_id")?.trim()?.takeIf { it.isNotEmpty() } ?: return paymentForm(root)
+        fun unavailable(): Nothing = throw MapleApiException(
+            MapleFailureKind.Server, MapleAccountMessages.paymentViewUnavailable(), paymentOrderId = orderId,
+        )
+        val paymentUrl = data.text("checkout_url")?.takeIf { it.isNotBlank() }?.also { value ->
+            val url = value.toHttpUrlOrNull()
+            if (url == null || !url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty()) unavailable()
+        }
+        val qrCode = data.text("qr_code")?.takeIf { it.isNotEmpty() }?.also {
+            if (it.length > 2048 || it != it.trim() || it.any { char -> char.isISOControl() }) unavailable()
+        }
+        val transfer = (data["usdt"] as? JsonObject)?.let { usdt ->
+            val amount = usdt.text("amount")?.takeIf { it.isNotBlank() } ?: unavailable()
+            val network = usdt.text("network")?.takeIf { it.isNotBlank() } ?: unavailable()
+            val address = usdt.text("address")?.takeIf { it.isNotBlank() && it.length <= 256 } ?: unavailable()
+            MapleTopUpTransfer(amount, network, address, usdt.number("expires_at") ?: 0)
+        }
+        if (paymentUrl == null && qrCode == null && transfer == null) unavailable()
+        return MapleTopUpPayment.Native(
+            orderId = orderId,
+            amount = data.text("amount")?.takeIf { it.isNotBlank() } ?: unavailable(),
+            currency = data.text("currency")?.takeIf { it.isNotBlank() } ?: unavailable(),
+            paymentUrl = paymentUrl,
+            qrCode = qrCode,
+            transfer = transfer,
+            expiresAtSeconds = data.number("action_expires_at") ?: transfer?.expiresAtSeconds ?: 0,
+        )
     }
 
     /** 直接打开的支付页：Stripe 为 pay_link，Waffo 为 payment_url，Waffo Pancake 与 Creem 为 checkout_url。 */
@@ -843,7 +884,6 @@ internal object MapleAccountWire {
     private const val METHOD_WAFFO = "waffo"
     private const val METHOD_WAFFO_PANCAKE = "waffo_pancake"
     private const val METHOD_CREEM = "creem"
-    private val PRESET_MULTIPLIERS = listOf(1L, 5L, 10L, 30L, 50L, 100L, 300L, 500L)
     private val SLUG_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
     private val BUILT_IN_OAUTH = setOf("github", "discord", "oidc", "linuxdo", "telegram", "wechat")
 }

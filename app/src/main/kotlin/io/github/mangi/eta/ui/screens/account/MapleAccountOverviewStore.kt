@@ -9,9 +9,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleCheckInStatus
+import io.github.mangi.eta.data.account.MapleHumanVerificationTokens
 import io.github.mangi.eta.data.account.MapleResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -36,7 +39,12 @@ internal sealed interface MapleCheckInLoad {
  * 进行中再次触发直接忽略，连点不会重复请求。
  */
 @Stable
-internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
+internal class MapleAccountOverviewStore(
+    private val scope: CoroutineScope,
+    private val verifyCheckIn: suspend () -> MapleResult<MapleHumanVerificationTokens?>,
+    private val checkInRequest: suspend (MapleHumanVerificationTokens?) -> MapleResult<Long> = MapleAccountRepository::checkIn,
+    private val readCheckIn: suspend () -> MapleResult<MapleCheckInStatus> = MapleAccountRepository::checkInStatus,
+) {
     private val events = MutableSharedFlow<MapleFeedback>(extraBufferCapacity = FEEDBACK_BUFFER)
     val feedback: SharedFlow<MapleFeedback> = events.asSharedFlow()
 
@@ -71,6 +79,7 @@ internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
 
     private var refreshJob: Job? = null
     private var checkInJob: Job? = null
+    private var checkInActionJob: Job? = null
 
     val modelsBusy: Boolean get() = syncing || switchingGroup != null
 
@@ -122,7 +131,7 @@ internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
         if (checkInJob?.isActive == true) return
         if (checkIn !is MapleCheckInLoad.Ready) checkIn = MapleCheckInLoad.Loading
         checkInJob = scope.launch {
-            val result = MapleAccountRepository.checkInStatus()
+            val result = readCheckIn()
             checkIn = when (result) {
                 is MapleResult.Success -> MapleCheckInLoad.Ready(result.value)
                 is MapleResult.Failure -> {
@@ -138,9 +147,20 @@ internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
         if (checkingIn) return
         checkingIn = true
         checkInError = null
-        scope.launch {
+        checkInActionJob = scope.launch {
             try {
-                when (val result = MapleAccountRepository.checkIn()) {
+                val proof = when (val result = verifyCheckIn()) {
+                    is MapleResult.Success -> result.value
+                    is MapleResult.Failure -> {
+                        checkInError = result.message
+                        emit(MapleFeedback.Reject)
+                        return@launch
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                val result = checkInRequest(proof)
+                currentCoroutineContext().ensureActive()
+                when (result) {
                     is MapleResult.Success -> {
                         checkInReward = result.value
                         emit(MapleFeedback.Confirm)
@@ -195,6 +215,7 @@ internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
      */
     fun signOut(removeProvider: Boolean) {
         if (signingOut) return
+        cancelCheckIn()
         signingOut = true
         scope.launch {
             try {
@@ -207,6 +228,7 @@ internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
 
     /** 离开已登录态时清掉只属于上一个账户的单次结果，换账户登录不会看到旧的签到或兑换结果。 */
     fun reset() {
+        cancelCheckIn()
         checkInJob?.cancel()
         checkIn = MapleCheckInLoad.Idle
         checkInReward = null
@@ -216,6 +238,11 @@ internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
             redeemedQuota = null
             redeemError = null
         }
+    }
+
+    fun cancelCheckIn() {
+        checkInActionJob?.cancel()
+        checkingIn = false
     }
 
     private fun emit(event: MapleFeedback) {
@@ -228,7 +255,7 @@ internal class MapleAccountOverviewStore(private val scope: CoroutineScope) {
 }
 
 @Composable
-internal fun rememberMapleAccountOverviewStore(): MapleAccountOverviewStore {
+internal fun rememberMapleAccountOverviewStore(authStore: MapleAuthStore): MapleAccountOverviewStore {
     val scope = rememberCoroutineScope()
-    return remember(scope) { MapleAccountOverviewStore(scope) }
+    return remember(scope, authStore) { MapleAccountOverviewStore(scope, authStore::verifyCheckIn) }
 }

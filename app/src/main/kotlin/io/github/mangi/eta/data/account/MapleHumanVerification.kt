@@ -11,7 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class MapleHumanVerificationScope(val wireValue: String) {
-    Login("login"), Register("register"), Email("email"),
+    Login("login"), Register("register"), Email("email"), CheckIn("checkin"),
 }
 
 /** 单次请求的验证结果，只在内存中传给账户接口。 */

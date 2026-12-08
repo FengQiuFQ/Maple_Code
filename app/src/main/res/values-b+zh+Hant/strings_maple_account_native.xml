@@ -1,4 +1,6 @@
 <resources>
+    <string name="maple_account_native_check_required">請完成驗證後重試本次操作。</string>
+    <string name="maple_account_native_check_unavailable">驗證服務暫未回應，請稍後重試。</string>
     <string name="maple_account_native_oauth_cancelled">登入已取消，點選重試重新登入。</string>
     <string name="maple_account_native_check_title">完成驗證</string>
     <string name="maple_account_native_check_summary">在此完成驗證後，繼續提交本次操作。</string>

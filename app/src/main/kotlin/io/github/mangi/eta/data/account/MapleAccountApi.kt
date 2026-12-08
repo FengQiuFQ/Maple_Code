@@ -223,9 +223,9 @@ internal class MapleAccountApi(
             request(GET, "api/user/checkin", query = mapOf("month" to month), credentials = credentials, retryable = true).data(),
         )
 
-    suspend fun checkIn(credentials: MapleCredentials): Long =
+    suspend fun checkIn(credentials: MapleCredentials, humanVerification: MapleHumanVerificationTokens? = null): Long =
         MapleAccountWire.checkInReward(
-            request(POST, "api/user/checkin", body = EMPTY_BODY, credentials = credentials).data(),
+            request(POST, "api/user/checkin", body = EMPTY_BODY, credentials = credentials, humanVerification = humanVerification).data(),
         )
 
     suspend fun sendVerificationCode(email: String, humanVerification: MapleHumanVerificationTokens? = null) {
@@ -283,7 +283,7 @@ internal class MapleAccountApi(
         return MapleAccountWire.topUpQuote(request(POST, path, body = body, credentials = credentials, payment = true)["data"])
     }
 
-    /** 下单：易支付类返回要 POST 的表单，其余支付方式返回支付页地址。 */
+    /** 下单：直接读取云端订单的扫码与收银台资料，保留旧式表单的兼容解析。 */
     suspend fun createTopUpPayment(credentials: MapleCredentials, method: MapleTopUpMethod, amount: Long): MapleTopUpPayment =
         when (method.kind) {
             MapleTopUpKind.Epay -> {
@@ -291,7 +291,7 @@ internal class MapleAccountApi(
                     put("amount", amount)
                     put("payment_method", method.type)
                 }
-                MapleAccountWire.paymentForm(request(POST, "api/user/pay", body = body, credentials = credentials, payment = true))
+                MapleAccountWire.epayPayment(request(POST, "api/user/pay", body = body, credentials = credentials, payment = true))
             }
             MapleTopUpKind.Stripe -> {
                 val body = buildJsonObject {
@@ -389,7 +389,7 @@ internal class MapleAccountApi(
             .build()
         val builder = requestBuilder(url, credentials, authorize)
         if (humanVerification != null) {
-            require((method == POST && path in setOf("api/user/login", "api/user/register", "api/oauth/state")) ||
+            require((method == POST && path in setOf("api/user/login", "api/user/register", "api/oauth/state", "api/user/checkin")) ||
                 (method == GET && path == "api/verification"))
             if (humanVerification.turnstileToken.isNotEmpty()) {
                 builder.header("X-Turnstile-Token", humanVerification.turnstileToken)

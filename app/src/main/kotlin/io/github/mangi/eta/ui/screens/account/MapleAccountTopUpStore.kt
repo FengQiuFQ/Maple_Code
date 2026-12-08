@@ -16,8 +16,12 @@ import io.github.mangi.eta.data.account.MapleTopUpOrder
 import io.github.mangi.eta.data.account.MapleTopUpPayment
 import io.github.mangi.eta.data.account.MapleTopUpProduct
 import io.github.mangi.eta.data.account.MapleTopUpStatus
+import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AppStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -66,6 +70,8 @@ internal class MapleAccountTopUpStore(
     private val createPayment: suspend (MapleTopUpMethod, Long) -> MapleResult<MapleTopUpPayment> =
         MapleAccountRepository::createTopUpPayment,
     private val findOrder: suspend (String) -> MapleResult<MapleTopUpOrder?> = MapleAccountRepository::topUpOrder,
+    private val readInfo: suspend () -> MapleResult<MapleTopUpInfo> = MapleAccountRepository::topUpInfo,
+    private val quoteRequest: suspend (MapleTopUpMethod, Long) -> MapleResult<String> = MapleAccountRepository::topUpQuote,
 ) {
     private val events = MutableSharedFlow<MapleFeedback>(extraBufferCapacity = FEEDBACK_BUFFER)
     val feedback: SharedFlow<MapleFeedback> = events.asSharedFlow()
@@ -73,6 +79,10 @@ internal class MapleAccountTopUpStore(
     var load by mutableStateOf<MapleTopUpLoad>(MapleTopUpLoad.Loading)
         private set
     var reloadError by mutableStateOf<String?>(null)
+        private set
+    var refreshingInfo by mutableStateOf(false)
+        private set
+    var nativePayment by mutableStateOf<MapleTopUpPayment.Native?>(null)
         private set
     var selectedKey by mutableStateOf<String?>(null)
         private set
@@ -110,19 +120,30 @@ internal class MapleAccountTopUpStore(
     fun reload(fromUser: Boolean = true) {
         if (loadJob?.isActive == true) return
         reloadError = null
+        refreshingInfo = true
+        quoteJob?.cancel()
+        quote = MapleTopUpQuote.Idle
         if (load !is MapleTopUpLoad.Ready) load = MapleTopUpLoad.Loading
+        val attempt = generation
         loadJob = scope.launch {
-            when (val result = MapleAccountRepository.topUpInfo()) {
-                is MapleResult.Success -> {
-                    val info = result.value
-                    load = MapleTopUpLoad.Ready(info)
-                    // 之前选的方式服务端还在就保留，否则选第一种。
-                    if (info.methods.none { it.key == selectedKey }) selectedKey = info.methods.firstOrNull()?.key
+            try {
+                val result = readInfo()
+                currentCoroutineContext().ensureActive()
+                if (attempt != generation) return@launch
+                when (result) {
+                    is MapleResult.Success -> {
+                        val info = result.value
+                        load = MapleTopUpLoad.Ready(info)
+                        // 之前选的方式服务端还在就保留，否则选第一种。
+                        if (info.methods.none { it.key == selectedKey }) selectedKey = info.methods.firstOrNull()?.key
+                    }
+                    is MapleResult.Failure -> {
+                        if (load is MapleTopUpLoad.Ready) reloadError = result.message else load = MapleTopUpLoad.Failed(result.message)
+                        if (fromUser) emit(MapleFeedback.Reject)
+                    }
                 }
-                is MapleResult.Failure -> {
-                    if (load is MapleTopUpLoad.Ready) reloadError = result.message else load = MapleTopUpLoad.Failed(result.message)
-                    if (fromUser) emit(MapleFeedback.Reject)
-                }
+            } finally {
+                if (attempt == generation) refreshingInfo = false
             }
         }
     }
@@ -142,7 +163,10 @@ internal class MapleAccountTopUpStore(
      */
     fun requestQuote(method: MapleTopUpMethod?, amount: Long?) {
         quoteJob?.cancel()
-        if (method == null || amount == null || amount < method.minAmount) {
+        val info = (load as? MapleTopUpLoad.Ready)?.info
+        if (refreshingInfo || reloadError != null || method == null || amount == null || amount < method.minAmount ||
+            info?.allowsAmount(method, amount) == false
+        ) {
             quote = MapleTopUpQuote.Idle
             return
         }
@@ -151,7 +175,9 @@ internal class MapleAccountTopUpStore(
         quote = MapleTopUpQuote.Loading
         quoteJob = scope.launch {
             delay(QUOTE_DEBOUNCE_MILLIS)
-            quote = when (val result = MapleAccountRepository.topUpQuote(method, amount)) {
+            val result = quoteRequest(method, amount)
+            currentCoroutineContext().ensureActive()
+            quote = when (result) {
                 is MapleResult.Success -> MapleTopUpQuote.Ready(amount, method.key, result.value)
                 is MapleResult.Failure -> MapleTopUpQuote.Failed(result.message)
             }
@@ -165,6 +191,13 @@ internal class MapleAccountTopUpStore(
             checkResult(fromUser = true)
             return
         }
+        if (refreshingInfo || reloadError != null) return
+        val info = (load as? MapleTopUpLoad.Ready)?.info
+        if (info != null && (!info.allowsAmount(method, amount) || info.methods.none { it.key == method.key })) {
+            payError = AppStrings.get(R.string.maple_account_topup_amount_not_supported, "请选择云端提供的金额，或输入允许范围内的自定义金额。")
+            emit(MapleFeedback.Reject)
+            return
+        }
         paying = true
         payError = null
         val attempt = generation
@@ -175,6 +208,8 @@ internal class MapleAccountTopUpStore(
                 when (result) {
                     is MapleResult.Success -> {
                         check = null
+                        nativePayment = result.value as? MapleTopUpPayment.Native
+                        pendingOrderId = nativePayment?.orderId
                         onPayment(result.value)
                     }
                     is MapleResult.Failure -> {
@@ -193,6 +228,7 @@ internal class MapleAccountTopUpStore(
             checkResult(fromUser = true)
             return
         }
+        if (refreshingInfo || reloadError != null) return
         buyingProduct = product.productId
         payError = null
         val attempt = generation
@@ -220,6 +256,8 @@ internal class MapleAccountTopUpStore(
         payError = message
         emit(MapleFeedback.Reject)
     }
+
+    fun paymentOpened() { payError = null }
 
     private fun paymentFailed(failure: MapleResult.Failure) {
         payError = failure.message
@@ -280,6 +318,13 @@ internal class MapleAccountTopUpStore(
         check = null
     }
 
+    fun newPayment() {
+        if (busy || hasUnresolvedOrder) return
+        nativePayment = null
+        check = null
+        reload(fromUser = false)
+    }
+
     /** 退出登录：上一个账户的充值配置、询价与核对结果一并清掉，下次登录重新读取。 */
     fun reset() {
         generation++
@@ -288,6 +333,8 @@ internal class MapleAccountTopUpStore(
         checkJob?.cancel()
         paymentJob?.cancel()
         paying = false
+        refreshingInfo = false
+        nativePayment = null
         buyingProduct = null
         pendingOrderId = null
         started = false

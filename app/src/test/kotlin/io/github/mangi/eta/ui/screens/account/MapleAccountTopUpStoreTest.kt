@@ -3,10 +3,12 @@ package io.github.mangi.eta.ui.screens.account
 import io.github.mangi.eta.data.account.MapleAccountMessages
 import io.github.mangi.eta.data.account.MapleFailureKind
 import io.github.mangi.eta.data.account.MapleResult
+import io.github.mangi.eta.data.account.MapleTopUpInfo
 import io.github.mangi.eta.data.account.MapleTopUpKind
 import io.github.mangi.eta.data.account.MapleTopUpMethod
 import io.github.mangi.eta.data.account.MapleTopUpOrder
 import io.github.mangi.eta.data.account.MapleTopUpPayment
+import io.github.mangi.eta.data.account.MapleTopUpPreset
 import io.github.mangi.eta.data.account.MapleTopUpStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +26,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapleAccountTopUpStoreTest {
+    @Test
+    fun refreshedCloudOptionsReplaceTheOldListAndAFailedRefreshBlocksNewOrders() {
+        var reads = 0
+        var creates = 0
+        val first = MapleTopUpInfo(listOf(METHOD), emptyList(), 1, listOf(MapleTopUpPreset(10)), true, "", false)
+        var result: MapleResult<MapleTopUpInfo> = MapleResult.Success(first)
+        val store = MapleAccountTopUpStore(scope,
+            readInfo = { reads++; result },
+            createPayment = { _, _ -> creates++; MapleResult.Success(MapleTopUpPayment.OpenUrl("https://checkout.example.test")) },
+        )
+        store.reload()
+        assertEquals(listOf(10L), (store.load as MapleTopUpLoad.Ready).info.presets.map { it.amount })
+        result = MapleResult.Success(first.copy(presets = listOf(MapleTopUpPreset(30), MapleTopUpPreset(480))))
+        store.reload()
+        assertEquals(listOf(30L, 480L), (store.load as MapleTopUpLoad.Ready).info.presets.map { it.amount })
+        result = MapleResult.Failure(MapleFailureKind.Network, "Connection closed")
+        store.reload()
+        store.pay(METHOD, 30) { error("Stale cloud configuration must not create a payment") }
+        assertEquals(3, reads)
+        assertEquals(0, creates)
+        assertEquals("Connection closed", store.reloadError)
+    }
+
+    @Test
+    fun nativeReceiptRetainsItsOrderAndFurtherClicksDoNotCreateASecondPayment() {
+        var creates = 0
+        var opens = 0
+        val ids = mutableListOf<String>()
+        val payment = MapleTopUpPayment.Native(ORDER_ID, "10.00", "CNY", qrCode = "cloud-qr-payload")
+        val store = MapleAccountTopUpStore(scope,
+            createPayment = { _, _ -> creates++; MapleResult.Success(payment) },
+            findOrder = { ids += it; MapleResult.Success(order(MapleTopUpStatus.Pending)) },
+        )
+        store.pay(METHOD, 10) { opens++ }
+        store.pay(METHOD, 30) { opens++ }
+        assertEquals(1, creates)
+        assertEquals(1, opens)
+        assertEquals(listOf(ORDER_ID), ids)
+        assertEquals(payment, store.nativePayment)
+        assertTrue(store.hasUnresolvedOrder)
+        assertEquals(MapleTopUpStatus.Pending, (store.check as MapleTopUpCheck.Latest).order?.status)
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     @After

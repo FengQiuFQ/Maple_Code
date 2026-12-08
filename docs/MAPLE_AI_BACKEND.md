@@ -538,3 +538,15 @@ CF 专页沿用 4.5 的 v1 协议，增加可选 `presentation=background`。成
 生产发布 `20261208T132838Z-a98347a5dd19`（revision `a98347a5dd19513bc50024fe29e323b776c6af63`）后，客户端独立读取公开开关为 true。首次真机三 scope 交换全部取得真实服务端 proof，login／register／email 分别为 1032／1860／2370 ms。覆盖安装修正版后复测分别为 831／1699／2286 ms，并将本轮 login proof 交给真实 GitHub OAuth state 接口：首次成功，原 proof 重放被业务 gate 拒绝。
 
 单独的 CF 回退设备检查主动令测试注入的硬件 verifier 返回空，随后完全使用生产 Store、原生验证宿主、正式 CF 专页与真实账户请求。收到真实 Turnstile token，OAuth state 接口消费成功，`interaction_shown=false`，该轮后台完成。强制回退仅存在于独立测试 APK，未改变生产判断。以上测试没有执行账户登录、注册、发送邮箱码或支付；“取得并消费 proof”和“账户登录成功”分别记录。
+
+### 4.7 注册数字验证码、签到验证与原生充值
+
+注册发码仍为 `GET /api/verification?email=`，新邮件采用密码学随机的六位 ASCII 数字字符串，保留前导零。有效期、限流和单次消费沿用账户规则；密码重置、邀请码与两步验证的格式不变。原生表单仅在真实发码成功后提示收件地址及检查垃圾箱，输入和粘贴均校验六位数字。
+
+签到使用独立的 `checkin` scope，纳入 4.5、4.6 的验证页、challenge、verify 与最终 `POST /api/user/checkin` gate。账户会话仍必需。每次点击取得本轮凭证后提交；与登录共用 TEE 优先、组件回退的实现，不复用 login proof，不自动重放签到。验证错误按 `HUMAN_CHECK_REQUIRED/FAILED/UNAVAILABLE` 映射为本地动作说明。
+
+在线充值沿用 `GET /api/user/topup/info`、询价、`POST /api/user/pay` 与订单查询。每次打开面板重新获取真实 `amount_options`、`pay_methods`、`custom_amount_max`，不在本机生成金额档位；刷新失败时保留已显示配置及原因，但暂停新下单。只有当前金额及方式的真实询价成功后才允许确认。
+
+新付款响应的 `data` 是订单资料：`order_id/kind/amount/currency/payment_method/status/action/action_expires_at`，以及可选的 `checkout_url/qr_code/usdt`。`checkout_url` 为无需账户页面的订单限定收银台入口，`qr_code` 是原样编码展示的付款内容；USDT 资料包含 `amount/network/address/expires_at`。原生页面直接展示返回资料，浏览器只打开实际支付入口，不打开网站钱包、不把账户凭据传到浏览器、不将收银台网页地址生成冒充付款二维码。已有订单仅核对自身交易号，打开浏览器、展示二维码和返回应用均不代表到账。
+
+本节为本轮配套合同记录；实际后端部署、客户端回归、设备检查及付款到账分别验收，不互相替代。

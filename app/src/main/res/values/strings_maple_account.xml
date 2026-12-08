@@ -30,7 +30,8 @@
     <string name="maple_account_send_code">Send code</string>
     <string name="maple_account_sending_code">Sending</string>
     <string name="maple_account_resend_in">Resend in %1$d s</string>
-    <string name="maple_account_code_sent">Code sent to %1$s</string>
+    <string name="maple_account_code_sent">Code sent to %1$s. If you do not see the email, check your spam folder.</string>
+    <string name="maple_account_email_code_digits">Enter the 6-digit verification code.</string>
 
     <!-- 两步验证 -->
     <string name="maple_account_two_factor_title">Two-step verification</string>
@@ -171,7 +172,7 @@
     <string name="maple_account_topup_buy">Buy</string>
     <string name="maple_account_topup_buying">Ordering</string>
     <string name="maple_account_topup_unavailable">Online top-up is off</string>
-    <string name="maple_account_topup_unavailable_summary">Maple_AI has not turned on online payment. Redeem a code from the balance card, or top up on the website.</string>
+    <string name="maple_account_topup_unavailable_summary">Maple_AI has not turned on online payment. You can redeem a code from the balance card.</string>
     <string name="maple_account_topup_waiting">Waiting for payment</string>
     <string name="maple_account_topup_waiting_summary">Finish paying on the page that opened. When you come back, Maple_Code checks the order and updates the balance.</string>
     <string name="maple_account_topup_checking">Checking the latest order</string>

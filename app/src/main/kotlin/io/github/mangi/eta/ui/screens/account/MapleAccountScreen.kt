@@ -65,7 +65,7 @@ internal fun MapleAccountScreen(
     // 兑换码只放内存，不写进保存的实例状态。
     val redeemCode = remember { TextFieldState() }
     val authStore = rememberMapleAuthStore()
-    val overviewStore = rememberMapleAccountOverviewStore()
+    val overviewStore = rememberMapleAccountOverviewStore(authStore)
     val topUpStore = rememberMapleAccountTopUpStore()
     val topUpAmount = rememberTextFieldState()
 
@@ -105,7 +105,7 @@ internal fun MapleAccountScreen(
     }
     // 未决订单转入既有结果卡，收起充值面板以展示真实核对状态。
     LaunchedEffect(topUpStore.check) {
-        if (topUpStore.check != null) showTopUp = false
+        if (topUpStore.check != null && topUpStore.nativePayment == null) showTopUp = false
     }
 
     val openLink: (String) -> Unit = { url ->
@@ -115,6 +115,12 @@ internal fun MapleAccountScreen(
     }
     val openPayment: (MapleTopUpPayment) -> Unit = { payment ->
         when (payment) {
+            is MapleTopUpPayment.Native -> {
+                awaitingPayment = true
+                val error = payment.paymentUrl?.let { openMapleLink(context, it) }
+                showTopUp = error != null || payment.paymentUrl == null || payment.qrCode != null || payment.transfer != null
+                if (error != null) topUpStore.paymentOpenFailed(error) else topUpStore.paymentOpened()
+            }
             is MapleTopUpPayment.OpenUrl -> {
                 // 打不开浏览器时面板留在原处，原因显示在支付按钮下方。
                 val error = openMapleLink(context, payment.url)
@@ -132,18 +138,13 @@ internal fun MapleAccountScreen(
             }
         }
     }
-    // 服务端没有开启在线充值时，“充值”一行照旧打开网站钱包；其余情况（含读取中、读取失败）打开面板。
+    // 每次打开都刷新云端金额与支付方式；已有订单继续展示，不重复下单。
     val openTopUp: () -> Unit = {
-        val info = (topUpStore.load as? MapleTopUpLoad.Ready)?.info
-        if (topUpStore.hasUnresolvedOrder) {
-            showTopUp = false
+        if (topUpStore.hasUnresolvedOrder && topUpStore.nativePayment == null) {
             topUpStore.checkResult(fromUser = true)
-        } else if (info != null && !info.onlineAvailable) {
-            openLink(websiteTopUpUrl(info))
-        } else {
-            if (topUpStore.load is MapleTopUpLoad.Failed) topUpStore.reload(fromUser = false)
-            showTopUp = true
         }
+        topUpStore.reload(fromUser = false)
+        showTopUp = true
     }
 
     ScaffoldPage(
@@ -165,6 +166,10 @@ internal fun MapleAccountScreen(
             }
         },
         overlay = {
+            MapleHumanVerificationDialog(authStore) {
+                authStore.cancelNativeAction()
+                overviewStore.cancelCheckIn()
+            }
             MapleTokenVerificationDialog(
                 verification = (state as? MapleAccountState.SignedIn)?.inferenceVerification,
             )
@@ -187,11 +192,6 @@ internal fun MapleAccountScreen(
                 amountField = topUpAmount,
                 onDismiss = { showTopUp = false },
                 onPayment = openPayment,
-                onOpenWebsite = { url ->
-                    // 在面板里打开网站：面板收起，打不开时原因显示在账户页“更多”分组里。
-                    showTopUp = false
-                    openLink(url)
-                },
             )
             MapleSignOutDialog(
                 show = showSignOut && kind == MapleAccountKind.SignedIn,

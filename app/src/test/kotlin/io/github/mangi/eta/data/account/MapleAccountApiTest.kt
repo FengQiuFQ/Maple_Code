@@ -134,6 +134,20 @@ class MapleAccountApiTest {
     }
 
     @Test
+    fun checkInMissingVerificationShowsAnActionableMessageInsteadOfProviderInternals() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            server.on("POST", "/api/user/checkin") {
+                Reply(200, """{"success":false,"code":"HUMAN_CHECK_REQUIRED","verifier":"turnstile","message":"Turnstile token is empty"}""")
+            }
+            val failure = expectFailure { server.api().checkIn(credentials) }
+
+            assertEquals(MapleFailureKind.Rejected, failure.kind)
+            assertEquals("请完成验证后重试本次操作。", failure.message)
+            assertEquals(1, server.requests.size)
+        }
+    }
+
+    @Test
     fun unreachableServerMapsToNetwork() = runBlocking {
         val port = ServerSocket(0).use { it.localPort }
         val api = MapleAccountApi(baseUrl = "http://127.0.0.1:$port/".toHttpUrl(), baseClient = OkHttpClient())

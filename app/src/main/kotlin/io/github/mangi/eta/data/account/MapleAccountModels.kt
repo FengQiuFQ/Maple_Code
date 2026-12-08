@@ -169,6 +169,11 @@ sealed interface MapleSignInResult {
     data class Failure(val kind: MapleFailureKind, val message: String) : MapleSignInResult
 }
 
+internal const val MAPLE_EMAIL_CODE_LENGTH = 6
+
+internal fun isMapleEmailVerificationCode(code: CharSequence): Boolean =
+    code.length == MAPLE_EMAIL_CODE_LENGTH && code.all { it in '0'..'9' }
+
 data class MapleRegisterRequest(
     val username: String,
     val password: String,
@@ -322,13 +327,32 @@ data class MapleTopUpInfo(
     val topUpLink: String,
     /** 充值数量是否按原始额度（TOKENS 展示）计；否则按货币单位计。 */
     val amountInTokens: Boolean,
+    /** 非预设金额的上限；为空时由服务端下单校验。 */
+    val customAmountMax: Long? = null,
 ) {
     /** 服务端开启了至少一种在线充值。 */
     val onlineAvailable: Boolean get() = methods.isNotEmpty() || products.isNotEmpty()
+
+    fun allowsAmount(method: MapleTopUpMethod, amount: Long): Boolean =
+        amount > 0 && amount >= method.minAmount &&
+            (customAmountMax == null || amount <= customAmountMax || presets.any { it.amount == amount })
 }
 
 /** 下单结果：支付页的打开方式。 */
 sealed interface MapleTopUpPayment {
+    /** 云端本次订单的原生支付资料；二维码内容与支付链接不从网页提取。 */
+    data class Native(
+        val orderId: String,
+        val amount: String,
+        val currency: String,
+        val paymentUrl: String? = null,
+        val qrCode: String? = null,
+        val transfer: MapleTopUpTransfer? = null,
+        val expiresAtSeconds: Long = 0,
+    ) : MapleTopUpPayment {
+        override fun toString(): String = "NativePayment(redacted)"
+    }
+
     /** 直接打开的支付页地址。 */
     data class OpenUrl(val url: String) : MapleTopUpPayment
 
@@ -336,6 +360,10 @@ sealed interface MapleTopUpPayment {
     data class SubmitForm(val url: String, val fields: Map<String, String>) : MapleTopUpPayment {
         override fun toString(): String = "SubmitForm(redacted)"
     }
+}
+
+data class MapleTopUpTransfer(val amount: String, val network: String, val address: String, val expiresAtSeconds: Long) {
+    override fun toString(): String = "MapleTopUpTransfer(redacted)"
 }
 
 enum class MapleTopUpStatus { Pending, Success, Failed, Expired, Unknown }

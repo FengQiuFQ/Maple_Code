@@ -179,7 +179,8 @@ object MapleAccountRepository {
     suspend fun checkInStatus(): MapleResult<MapleCheckInStatus> = controller?.checkInStatus() ?: notInitialized()
 
     /** 签到，返回本次获得的额度。 */
-    suspend fun checkIn(): MapleResult<Long> = controller?.checkIn() ?: notInitialized()
+    suspend fun checkIn(humanVerification: MapleHumanVerificationTokens? = null): MapleResult<Long> =
+        controller?.checkIn(humanVerification) ?: notInitialized()
 
     /** 用量与账务记录，[page] 从 1 开始。 */
     suspend fun usageLogs(page: Int, pageSize: Int = 20): MapleResult<MapleUsagePage> =

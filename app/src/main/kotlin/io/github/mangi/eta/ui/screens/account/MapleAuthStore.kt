@@ -25,6 +25,7 @@ import io.github.mangi.eta.data.account.MapleRegisterRequest
 import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.data.account.MapleServiceStatus
 import io.github.mangi.eta.data.account.MapleSignInResult
+import io.github.mangi.eta.data.account.isMapleEmailVerificationCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -413,6 +414,11 @@ internal class MapleAuthStore(
             emit(MapleFeedback.Reject)
             return
         }
+        if (request.verificationCode.isNotEmpty() && !isMapleEmailVerificationCode(request.verificationCode.trim())) {
+            registerError = AppStrings.get(R.string.maple_account_email_code_digits, "请输入 6 位数字验证码。")
+            emit(MapleFeedback.Reject)
+            return
+        }
         registering = true
         registerError = null
         nativeAuthJob = scope.launch {
@@ -447,6 +453,9 @@ internal class MapleAuthStore(
     }
 
     /** 每个实际提交动作先读最新配置；凭证只唤醒等待它的这一次操作。 */
+    suspend fun verifyCheckIn(): MapleResult<MapleHumanVerificationTokens?> =
+        awaitHumanVerification(MapleHumanVerificationScope.CheckIn)
+
     private suspend fun awaitHumanVerification(
         action: MapleHumanVerificationScope,
     ): MapleResult<MapleHumanVerificationTokens?> {

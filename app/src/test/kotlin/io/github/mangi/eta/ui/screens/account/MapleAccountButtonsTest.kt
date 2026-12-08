@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
@@ -15,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.account.MapleOAuthProvider
@@ -61,6 +63,26 @@ class MapleAccountButtonsTest {
         assertEquals(listOf(AppRoute.MapleAccountOAuth("github")), fixture.routes)
     }
 
+    @Test fun registrationCodeAcceptsOnlySixAsciiDigitsAndPreservesLeadingZeroes() = withForm(MapleAuthTab.Register) { fixture ->
+        fixture.fields.registerCode.setTextAndPlaceCursorAtEnd("001234")
+        fixture.settle { fixture.codeNode("001234") != null }
+        listOf("12ab34", "１２３４５６", "1234567").forEach { invalid ->
+            fixture.codeNode("001234")!!.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(invalid))
+            assertEquals("001234", fixture.fields.registerCode.text.toString())
+        }
+        fixture.codeNode("001234")!!.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(" 000057 "))
+        fixture.settle { fixture.fields.registerCode.text.toString() == "000057" }
+        assertEquals("000057", fixture.fields.registerCode.text.toString())
+    }
+
+    @Test fun successfulEmailSendAddsTheSpamFolderHintWithoutChangingButtonAlignment() = withForm(MapleAuthTab.Register) { fixture ->
+        val expected = fixture.activity.getString(R.string.maple_account_code_sent, "maple@example.invalid")
+        assertFalse(fixture.nodes().any { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == expected } })
+        fixture.store.sendCode("maple@example.invalid")
+        fixture.settle { fixture.nodes().any { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == expected } } }
+        fixture.assertUniformButtons(R.string.maple_account_register_submit)
+    }
+
     private fun withForm(tab: MapleAuthTab, assertions: (Fixture) -> Unit) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         val activity = controller.get()
@@ -70,14 +92,18 @@ class MapleAccountButtonsTest {
         val recomposer = Recomposer(scope.coroutineContext)
         val fixture = Fixture(activity, frameClock)
         try {
-            val store = MapleAuthStore(scope, initialTab = tab, readStatus = { MapleResult.Success(publicStatus) })
+            val store = MapleAuthStore(scope, initialTab = tab, readStatus = { MapleResult.Success(publicStatus) },
+                sendCodeRequest = { _, _ -> MapleResult.Success(Unit) })
+            fixture.store = store
             scope.launch { recomposer.runRecomposeAndApplyChanges() }
             view.setParentCompositionContext(recomposer)
             view.setContent {
                 AgentAppTheme(appearance = AppearanceSettings()) {
+                    val fields = rememberMapleAuthFields()
+                    fixture.fields = fields
                     MapleAccountSignedOutContent(
                         store = store,
-                        fields = rememberMapleAuthFields(),
+                        fields = fields,
                         linkError = null,
                         onOpenLink = { error("Native authentication must not open a website") },
                         onNavigate = fixture.routes::add,
@@ -99,8 +125,14 @@ class MapleAccountButtonsTest {
     }
 
     private class Fixture(val activity: ComponentActivity, val frameClock: BroadcastFrameClock) {
+        lateinit var fields: MapleAuthFields
+        lateinit var store: MapleAuthStore
         val routes = mutableListOf<AppRoute>()
         val githubLabel: String get() = activity.getString(R.string.maple_account_oauth_continue, "GitHub")
+
+        fun codeNode(value: String): SemanticsNode? = nodes().singleOrNull {
+            it.config.contains(SemanticsActions.SetText) && it.config.getOrNull(SemanticsProperties.EditableText)?.text == value
+        }
 
         fun button(label: String): SemanticsNode = nodes().single { node ->
             node.config.getOrNull(SemanticsProperties.Role) == Role.Button &&

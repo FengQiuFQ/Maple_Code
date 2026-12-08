@@ -15,8 +15,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,9 +29,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
-import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.account.MapleQuotaFormat
 import io.github.mangi.eta.data.account.MapleServiceStatus
 import io.github.mangi.eta.data.account.MapleTopUpInfo
@@ -43,7 +41,6 @@ import io.github.mangi.eta.data.account.MapleTopUpProduct
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
@@ -60,9 +57,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 卡片内自绘内容的边距；MIUIX 行组件自带同样的边距。 */
 private val CardPadding = MapleDimens.CardContentPadding
@@ -72,7 +71,7 @@ private const val SHEET_MAX_HEIGHT_FRACTION = 0.82f
 
 /**
  * 在线充值面板，从账户页“充值”一行打开：数量（预设 + 输入）、支付方式、应付金额、下单。
- * 下单成功后由账户页关闭面板并打开支付页；回来后的核对结果显示在账户页余额下方。
+ * 下单成功后直接展示原生付款资料或打开浏览器收银台；回来后核对订单与余额。
  * 兑换码在余额卡片里、充值订单在账户页“更多”分组里，这里不再重复。
  */
 @Composable
@@ -83,8 +82,9 @@ internal fun MapleTopUpSheet(
     amountField: TextFieldState,
     onDismiss: () -> Unit,
     onPayment: (MapleTopUpPayment) -> Unit,
-    onOpenWebsite: (String) -> Unit,
 ) {
+    // 在弹层外读取宿主高度，避免把弹层自己的测量高度再次按比例缩短。
+    val maxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * SHEET_MAX_HEIGHT_FRACTION
     GlassBottomSheet(
         show = show,
         backdrop = currentGlassOverlayBackdrop(),
@@ -100,31 +100,31 @@ internal fun MapleTopUpSheet(
             status = status,
             amountField = amountField,
             contentPadding = contentPadding,
+            maxHeight = maxHeight,
             onPayment = onPayment,
-            onOpenWebsite = onOpenWebsite,
+            onDismiss = onDismiss,
         )
     }
 }
 
 @Composable
-private fun TopUpSheetContent(
+internal fun TopUpSheetContent(
     store: MapleAccountTopUpStore,
     status: MapleServiceStatus,
     amountField: TextFieldState,
     contentPadding: PaddingValues,
+    maxHeight: Dp,
     onPayment: (MapleTopUpPayment) -> Unit,
-    onOpenWebsite: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val maxHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * SHEET_MAX_HEIGHT_FRACTION
     val ready = (store.load as? MapleTopUpLoad.Ready)?.info
     val method = ready?.let { store.selectedMethod(it) }
     val currentMethod by rememberUpdatedState(method)
     // 数量或方式变化时询价（Store 内部去抖）；面板关闭时停止跟随。
     LaunchedEffect(store, amountField) {
-        snapshotFlow { amountField.text.toString().trim().toLongOrNull() to currentMethod }
+        snapshotFlow { Triple(amountField.text.toString().trim().toLongOrNull(), currentMethod, store.load to store.refreshingInfo) }
             .distinctUntilChanged()
-            .collect { (amount, selected) -> store.requestQuote(selected, amount) }
+            .collect { (amount, selected, _) -> store.requestQuote(selected, amount) }
     }
 
     Column(
@@ -134,62 +134,66 @@ private fun TopUpSheetContent(
             .verticalScroll(rememberScrollState())
             .padding(contentPadding)
             .navigationBarsPadding()
-            .padding(top = 4.dp),
+            .padding(top = MapleDimens.IconEndPadding),
     ) {
-        MapleInlineError(
-            message = store.reloadError,
-            modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal),
-        )
-        MapleCrossfade(
-            state = store.load,
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.TopCenter,
-            transform = MapleMotion.StateSwap,
-        ) { load ->
-            when (load) {
-                MapleTopUpLoad.Loading -> SettingsGroupCard {
-                    MapleLoadingState(text = stringResource(R.string.maple_account_topup_loading))
-                }
-                is MapleTopUpLoad.Failed -> SettingsGroupCard {
-                    MapleErrorState(
-                        message = load.message,
-                        title = stringResource(R.string.maple_account_topup_failed),
-                        onAction = { store.reload() },
-                    )
-                }
-                is MapleTopUpLoad.Ready -> if (load.info.onlineAvailable) {
-                    OnlineTopUp(
-                        info = load.info,
-                        status = status,
-                        store = store,
-                        amountField = amountField,
-                        onPayment = onPayment,
-                    )
+        MapleCrossfade(state = store.nativePayment, modifier = Modifier.fillMaxWidth(), transform = MapleMotion.StateSwap) { payment ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MapleDimens.GroupSpacing)) {
+                if (payment != null) {
+                    MapleNativePaymentContent(payment, store, status, onPayment, onDismiss)
                 } else {
-                    // 打开面板后服务端关闭了在线充值：说明现状，去处只剩网站（兑换码在余额卡片里）。
-                    SettingsGroupCard {
-                        BasicComponent(
-                            title = stringResource(R.string.maple_account_topup_unavailable),
-                            summary = stringResource(R.string.maple_account_topup_unavailable_summary),
-                        )
+                    store.reloadError?.let { message ->
+                        SettingsGroupCard {
+                            MapleErrorState(
+                                message = message,
+                                title = stringResource(R.string.maple_account_topup_failed),
+                                onAction = { store.reload() },
+                            )
+                        }
+                    }
+                    if (store.refreshingInfo && store.load is MapleTopUpLoad.Ready) {
+                        MapleLoadingState(text = stringResource(R.string.maple_account_topup_loading))
+                    }
+                    MapleCrossfade(
+                        state = store.load,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.TopCenter,
+                        transform = MapleMotion.StateSwap,
+                    ) { load ->
+                        when (load) {
+                            MapleTopUpLoad.Loading -> SettingsGroupCard {
+                                MapleLoadingState(text = stringResource(R.string.maple_account_topup_loading))
+                            }
+                            is MapleTopUpLoad.Failed -> SettingsGroupCard {
+                                MapleErrorState(
+                                    message = load.message,
+                                    title = stringResource(R.string.maple_account_topup_failed),
+                                    onAction = { store.reload() },
+                                )
+                            }
+                            is MapleTopUpLoad.Ready -> if (load.info.onlineAvailable) {
+                                OnlineTopUp(
+                                    info = load.info,
+                                    status = status,
+                                    store = store,
+                                    amountField = amountField,
+                                    onPayment = onPayment,
+                                )
+                            } else {
+                                // 线上未开启时如实展示，不自动打开网站。
+                                SettingsGroupCard {
+                                    BasicComponent(
+                                        title = stringResource(R.string.maple_account_topup_unavailable),
+                                        summary = stringResource(R.string.maple_account_topup_unavailable_summary),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-        SettingsGroupCard {
-            MapleArrowPreference(
-                title = stringResource(R.string.maple_account_topup_website),
-                summary = stringResource(R.string.maple_account_topup_website_summary),
-                icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                onClick = { onOpenWebsite(ready?.let(::websiteTopUpUrl) ?: MapleBrand.WALLET_URL) },
-            )
-        }
     }
 }
-
-/** 网站上的充值入口：服务端配置了外部充值链接时用它，否则用 Maple_AI 钱包页。 */
-internal fun websiteTopUpUrl(info: MapleTopUpInfo): String =
-    info.topUpLink.takeIf { it.startsWith("https://") } ?: MapleBrand.WALLET_URL
 
 /** 到账额度：按货币计数时一个单位等于 quota_per_unit 额度；按原始额度计数时就是数量本身。 */
 private fun creditedQuota(amount: Long, info: MapleTopUpInfo, status: MapleServiceStatus): Long =
@@ -210,7 +214,11 @@ private fun OnlineTopUp(
     val method = store.selectedMethod(info)
     val amount = amountField.text.toString().trim().toLongOrNull()
     val belowMinimum = method != null && amount != null && amount < method.minAmount
-    val canPay = !store.busy && (store.hasUnresolvedOrder || method != null && amount != null && !belowMinimum)
+    val unsupportedAmount = method != null && amount != null && !belowMinimum && !info.allowsAmount(method, amount)
+    val quote = store.quote as? MapleTopUpQuote.Ready
+    val canPay = !store.busy && !store.refreshingInfo && store.reloadError == null &&
+        (store.hasUnresolvedOrder || method != null && amount != null && !belowMinimum && !unsupportedAmount &&
+            quote != null && quote.amount == amount && quote.methodKey == method.key)
     val submit: () -> Unit = {
         if (store.hasUnresolvedOrder) store.checkResult(fromUser = true)
         else if (canPay && method != null && amount != null) store.pay(method, amount, onPayment)
@@ -228,7 +236,7 @@ private fun OnlineTopUp(
                         info = info,
                         status = status,
                         selected = amount,
-                        enabled = !store.busy,
+                        enabled = !store.busy && !store.refreshingInfo,
                         onSelect = { preset -> amountField.setTextAndPlaceCursorAtEnd(preset.toString()) },
                     )
                     // 与兑换码弹窗同一种浮层输入框。
@@ -245,17 +253,27 @@ private fun OnlineTopUp(
                                 R.string.maple_account_topup_amount_units
                             },
                         ),
-                        enabled = !store.busy,
+                        enabled = !store.busy && !store.refreshingInfo,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                         onKeyboardAction = { submit() },
                         lineLimits = TextFieldLineLimits.SingleLine,
                     )
+                    if (info.customAmountMax != null) {
+                        Text(
+                            text = stringResource(R.string.maple_account_topup_custom_range, amountLabel(info.customAmountMax, info, status)),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(horizontal = CardPadding, vertical = MapleDimens.IconEndPadding),
+                        )
+                    }
+                    MapleInlineError(message = if (unsupportedAmount) stringResource(R.string.maple_account_topup_amount_not_supported) else null)
                     QuoteLines(
                         info = info,
                         status = status,
                         amount = amount,
                         method = method,
                         quote = store.quote,
+                        onRetry = { store.requestQuote(method, amount) },
                     )
                 }
             }
@@ -270,7 +288,7 @@ private fun OnlineTopUp(
                         ),
                         selected = option.key == method?.key,
                         onClick = { store.selectMethod(option.key) },
-                        enabled = !store.busy,
+                        enabled = !store.busy && !store.refreshingInfo,
                     )
                 }
                 MapleInlineError(message = store.payError?.takeIf { store.buyingProduct == null })
@@ -295,7 +313,7 @@ private fun OnlineTopUp(
                         product = product,
                         status = status,
                         buying = store.buyingProduct == product.productId,
-                        enabled = !store.busy && !store.hasUnresolvedOrder,
+                        enabled = !store.busy && !store.hasUnresolvedOrder && !store.refreshingInfo && store.reloadError == null,
                         onBuy = { store.buy(product, onPayment) },
                     )
                 }
@@ -348,6 +366,7 @@ private fun QuoteLines(
     amount: Long?,
     method: MapleTopUpMethod?,
     quote: MapleTopUpQuote,
+    onRetry: () -> Unit,
 ) {
     val credited = amount?.takeIf { it > 0L }?.let {
         stringResource(R.string.maple_account_topup_credited, amountLabel(it, info, status))
@@ -378,6 +397,13 @@ private fun QuoteLines(
         tone = MapleTone.Danger,
         modifier = padding,
     )
+    if (quote is MapleTopUpQuote.Failed) {
+        MapleSecondaryButton(
+            text = stringResource(R.string.maple_action_retry),
+            onClick = onRetry,
+            modifier = Modifier.padding(horizontal = CardPadding).fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -449,22 +475,22 @@ internal fun MaplePaymentCheckCard(
                 }
             }
         }
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(CardPadding),
-            horizontalArrangement = Arrangement.spacedBy(MapleDimens.GroupSpacing),
+            verticalArrangement = Arrangement.spacedBy(MapleDimens.GroupSpacing),
         ) {
             MapleSecondaryButton(
                 text = stringResource(R.string.maple_account_topup_done),
                 onClick = onDone,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
             MaplePrimaryButton(
                 text = stringResource(R.string.maple_account_topup_check_again),
                 onClick = onCheck,
                 loading = check == MapleTopUpCheck.Checking,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

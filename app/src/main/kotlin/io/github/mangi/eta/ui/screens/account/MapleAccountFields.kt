@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.account.MAPLE_EMAIL_CODE_LENGTH
 import io.github.mangi.eta.ui.components.TrimWhitespace
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleMotion
@@ -123,6 +125,12 @@ private fun FieldIcon(icon: ImageVector) {
     )
 }
 
+/** 只接受六位 ASCII 数字；粘贴错误内容时保留原输入，不悄悄改写验证码。 */
+internal val MapleEmailCodeInput = InputTransformation {
+    with(TrimWhitespace) { transformInput() }
+    if (length > MAPLE_EMAIL_CODE_LENGTH || asCharSequence().any { it !in '0'..'9' }) revertAllChanges()
+}
+
 /**
  * 账户表单的单行输入框：标签作占位、行首图标、首尾空白自动去掉，
  * 键盘动作由调用方决定（下一项或提交）。
@@ -138,6 +146,7 @@ internal fun MapleAccountTextField(
     imeAction: ImeAction = ImeAction.Next,
     onImeAction: () -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
+    inputTransformation: InputTransformation = TrimWhitespace,
 ) {
     TextField(
         state = state,
@@ -145,7 +154,7 @@ internal fun MapleAccountTextField(
         label = label,
         useLabelAsPlaceholder = true,
         enabled = enabled,
-        inputTransformation = TrimWhitespace,
+        inputTransformation = inputTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         onKeyboardAction = { onImeAction() },
         lineLimits = TextFieldLineLimits.SingleLine,

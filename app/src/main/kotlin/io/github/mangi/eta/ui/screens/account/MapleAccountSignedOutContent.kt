@@ -34,6 +34,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.account.MapleRegisterRequest
 import io.github.mangi.eta.data.account.MapleServiceStatus
+import io.github.mangi.eta.data.account.isMapleEmailVerificationCode
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.TrimWhitespace
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -124,7 +125,6 @@ internal fun MapleAccountSignedOutContent(
             }
         }
     }
-    MapleHumanVerificationDialog(store)
 }
 
 @Composable
@@ -369,7 +369,7 @@ private fun RegisterForm(
     val canSubmit = fields.registerUsername.text.isNotBlank() &&
         fields.registerPassword.text.isNotEmpty() &&
         fields.registerConfirm.text.isNotEmpty() &&
-        (!needsEmail || (fields.registerEmail.text.isNotBlank() && fields.registerCode.text.isNotBlank()))
+        (!needsEmail || (fields.registerEmail.text.isNotBlank() && isMapleEmailVerificationCode(fields.registerCode.text)))
     val mismatchMessage = stringResource(R.string.maple_account_password_mismatch)
     val submit: () -> Unit = {
         if (canSubmit) {
@@ -456,7 +456,8 @@ private fun RegisterForm(
                 label = stringResource(R.string.maple_account_field_code),
                 icon = Icons.Rounded.Security,
                 enabled = !busy,
-                keyboardType = KeyboardType.Ascii,
+                keyboardType = KeyboardType.Number,
+                inputTransformation = MapleEmailCodeInput,
                 onImeAction = { inviteFocus.requestFocus() },
                 modifier = Modifier
                     .padding(top = MapleDimens.GroupSpacing)

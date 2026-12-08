@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -17,6 +18,41 @@ class MapleAccountHumanVerificationTransportTest {
     private val tokens = MapleHumanVerificationTokens("turnstile-proof", "cap-proof")
     private val credentials = MapleCredentials(userId = 7, accessToken = "at-1", sessionId = "sid-1", accessExpiresAt = 0)
     private val registration = MapleRegisterRequest("maple", "secret", "m@example.com", "123456")
+
+    @Test
+    fun checkInSendsItsProofWithTheAccountSessionOnlyOnTheFinalPost() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            server.ok("POST", "/api/user/checkin", """{"quota_awarded":50}""")
+            server.ok("GET", "/api/user/checkin", """{"stats":{"checked_in_today":true}}""")
+            val api = server.api()
+            assertEquals(50L, api.checkIn(credentials, tokens))
+            val seen = server.seen("POST", "/api/user/checkin").single()
+            assertProofHeaders(seen)
+            assertEquals("Bearer at-1", seen.authorization)
+            assertEquals("sid-1", seen.sessionId)
+            assertEquals("7", seen.userId)
+            api.checkInStatus(credentials, "2026-12")
+            assertNoProof(server.seen("GET", "/api/user/checkin").single())
+        }
+    }
+
+    @Test
+    fun checkInDeviceProofIsExclusiveAndNeverAutomaticallyReplayed() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            server.on("POST", "/api/user/checkin") {
+                MapleAccountServerFixture.Reply(503, """{"success":false,"code":"HUMAN_CHECK_UNAVAILABLE"}""")
+            }
+            expectApiFailure {
+                server.api().checkIn(credentials, MapleHumanVerificationTokens(attestationToken = "device-checkin"))
+            }
+            val seen = server.requests.single()
+            assertEquals("device-checkin", seen.attestationToken)
+            assertNull(seen.turnstileToken)
+            assertNull(seen.capToken)
+            assertTrue(seen.query.isEmpty())
+            assertFalse(seen.body.contains("device-checkin"))
+        }
+    }
 
     @Test
     fun loginSendsProofOnlyInDedicatedHeadersAndDoesNotRetainIt() = runBlocking {

@@ -407,8 +407,8 @@ internal class MapleAccountController(
     suspend fun checkInStatus(): MapleResult<MapleCheckInStatus> =
         attempt("check-in status") { withSession(lockHeld = false) { api.checkInStatus(it, currentMonth()) } }
 
-    suspend fun checkIn(): MapleResult<Long> =
-        attempt("check-in") { withSession(lockHeld = false) { api.checkIn(it) } }
+    suspend fun checkIn(humanVerification: MapleHumanVerificationTokens? = null): MapleResult<Long> =
+        attempt("check-in") { withSession(lockHeld = false) { api.checkIn(it, humanVerification) } }
             .also { if (it is MapleResult.Success) refreshLater() }
 
     suspend fun usageLogs(page: Int, pageSize: Int): MapleResult<MapleUsagePage> {

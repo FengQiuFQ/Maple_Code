@@ -93,8 +93,8 @@ class MapleAccountTopUpTest {
 
         assertFalse(info.onlineAvailable)
         assertTrue(info.redemptionEnabled)
-        // 没有预设时按最低额的倍数生成，与网页一致。
-        assertEquals(listOf(1L, 5L, 10L, 30L, 50L, 100L, 300L, 500L), info.presets.map { it.amount })
+        // 云端没有预设时不在本机生成金额档位。
+        assertTrue(info.presets.isEmpty())
     }
 
     @Test

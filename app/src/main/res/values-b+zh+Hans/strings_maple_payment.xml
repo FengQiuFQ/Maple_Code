@@ -1,0 +1,14 @@
+<resources>
+    <string name="maple_account_topup_amount_not_supported">请选择云端提供的金额，或输入允许范围内的自定义金额。</string>
+    <string name="maple_account_topup_custom_range">支持云端预设金额，自定义金额不超过 %1$s。</string>
+    <string name="maple_account_payment_amount">%1$s %2$s</string>
+    <string name="maple_account_payment_order_id">订单号：%1$s</string>
+    <string name="maple_account_payment_transfer_amount">%1$s USDT · %2$s</string>
+    <string name="maple_account_payment_copy_address">复制收款地址</string>
+    <string name="maple_account_payment_open_cashier">打开支付页面</string>
+    <string name="maple_account_payment_new">继续充值</string>
+    <string name="maple_account_payment_qr_loading">正在生成付款二维码</string>
+    <string name="maple_account_payment_qr_failed">付款二维码生成失败，请重新打开本笔订单重试。</string>
+    <string name="maple_account_payment_qr">付款二维码</string>
+    <string name="maple_account_payment_scan">请使用对应的支付应用扫码。</string>
+</resources>

@@ -28,6 +28,34 @@ import org.junit.Test
 
 class MapleAuthStoreTest {
     @Test
+    fun emailSuccessMessageAppearsOnlyAfterTheSendActuallySucceeds() = fixture {
+        sendCodeResult = MapleResult.Failure(MapleFailureKind.Server, "Mail delivery failed")
+        store.sendCode("maple@example.invalid")
+        assertNull(store.codeSentTo)
+        verify(challenge())
+        assertNull(store.codeSentTo)
+        assertEquals("Mail delivery failed", store.codeError)
+        assertEquals(0, store.cooldownSeconds)
+        sendCodeResult = MapleResult.Success(Unit)
+        store.sendCode("maple@example.invalid")
+        assertNull(store.codeSentTo)
+        verify(challenge())
+        assertEquals("maple@example.invalid", store.codeSentTo)
+    }
+
+    @Test
+    fun registrationPreservesLeadingZeroesAndRejectsNonNumericCodesBeforeVerification() = fixture {
+        listOf("12ab34", "１２３４５６", "12345", "1234567").forEach { code ->
+            store.register(registration.copy(verificationCode = code), "password", "Mismatch") {}
+            assertTrue(registrations.isEmpty())
+            assertNull(store.humanVerification)
+            assertNotNull(store.registerError)
+        }
+        store.register(registration.copy(verificationCode = "001234"), "password", "Mismatch") {}
+        verify(challenge())
+        assertEquals("001234", registrations.single().first.verificationCode)
+    }
+    @Test
     fun signInReadsFreshStatusAndConsumesProofOnce() = fixture {
         store.signIn(" maple ", "password")
         val request = challenge()
@@ -516,6 +544,7 @@ class MapleAuthStoreTest {
         var now = 10_000L
         var serviceResult: MapleResult<MapleServiceStatus> = MapleResult.Success(requiredStatus)
         var signInResult: MapleSignInResult = MapleSignInResult.Success
+        var sendCodeResult: MapleResult<Unit> = MapleResult.Success(Unit)
         val statusReads = mutableListOf<Boolean>()
         val signIns = mutableListOf<Pair<String, MapleHumanVerificationTokens?>>()
         val sentCodes = mutableListOf<Pair<String, MapleHumanVerificationTokens?>>()
@@ -529,7 +558,7 @@ class MapleAuthStoreTest {
             clock = { now },
             readStatus = { force -> statusReads += force; serviceResult },
             signInRequest = { username, _, proof -> signIns += username to proof; signInResult },
-            sendCodeRequest = { email, proof -> sentCodes += email to proof; MapleResult.Success(Unit) },
+            sendCodeRequest = { email, proof -> sentCodes += email to proof; sendCodeResult },
             registerRequest = { request, proof -> registrations += request to proof; MapleResult.Success(Unit) },
             oauthRequest = { providerId, proof ->
                 oauthCalls += providerId to proof

@@ -30,7 +30,8 @@
     <string name="maple_account_send_code">傳送驗證碼</string>
     <string name="maple_account_sending_code">傳送中</string>
     <string name="maple_account_resend_in">%1$d 秒後重新傳送</string>
-    <string name="maple_account_code_sent">驗證碼已傳送至 %1$s</string>
+    <string name="maple_account_code_sent">驗證碼已傳送至 %1$s。若未找到郵件，請檢查垃圾郵件匣。</string>
+    <string name="maple_account_email_code_digits">請輸入 6 位數字驗證碼。</string>
 
     <!-- 两步验证 -->
     <string name="maple_account_two_factor_title">兩步驟驗證</string>
@@ -167,7 +168,7 @@
     <string name="maple_account_topup_buy">購買</string>
     <string name="maple_account_topup_buying">正在下單</string>
     <string name="maple_account_topup_unavailable">未開啟線上儲值</string>
-    <string name="maple_account_topup_unavailable_summary">Maple_AI 目前沒有開啟線上付款。可以在餘額卡片裡使用兌換碼，或在網站上儲值。</string>
+    <string name="maple_account_topup_unavailable_summary">Maple_AI 目前沒有開啟線上付款。可以在餘額卡片裡使用兌換碼。</string>
     <string name="maple_account_topup_waiting">等待付款結果</string>
     <string name="maple_account_topup_waiting_summary">在開啟的付款頁完成付款。回到這裡後，Maple_Code 會核對訂單並更新餘額。</string>
     <string name="maple_account_topup_checking">正在核對最近一筆訂單</string>

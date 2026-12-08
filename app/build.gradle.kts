@@ -204,6 +204,7 @@ dependencies {
     implementation(libs.nimbus.jose.jwt)
     implementation(libs.okhttp.sse)
     implementation(libs.bouncycastle.bcprov)
+    implementation(libs.zxing.core)
 
     // Kotlinx Serialization：Provider 设置与运行时配置 JSON
     implementation(libs.kotlinx.serialization.json)
