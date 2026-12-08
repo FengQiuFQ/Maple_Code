@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.terminal.linux
 
 import io.github.mangi.eta.core.AgentLogger
+import io.github.mangi.eta.core.MapleBrand
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -41,6 +42,123 @@ class InstallerRobustnessTest {
         sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         sizeBytes = 3,
     )
+
+    @Test
+    fun forbiddenMirrorImmediatelyFallsBackToOfficialBeforeOtherMirrors() = runBlocking {
+        val requested = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requested += request
+            if (request.url.host == "mirror.invalid") {
+                response(request, 403, "Forbidden".toResponseBody())
+            } else {
+                response(request, 200, "abc".toResponseBody())
+            }
+        }.build()
+        val artifact = abcArtifact.copy(preferredUrls = listOf("https://mirror.invalid/a", "https://slow.invalid/a"))
+        val target = File(temporaryFolder.root, "forbidden.bin")
+
+        assertEquals(ArtifactDownloadResult.Verified, VerifiedArtifactDownloader(client, NoopLogger).fetch(artifact, target, InstallLogSink.None))
+        assertEquals(listOf("mirror.invalid", "official.invalid"), requested.map { it.url.host })
+        requested.forEach {
+            assertEquals(MapleBrand.USER_AGENT, it.header("User-Agent"))
+            assertEquals("identity", it.header("Accept-Encoding"))
+            assertEquals("application/octet-stream", it.header("Accept"))
+            assertEquals("no-cache", it.header("Cache-Control"))
+        }
+    }
+
+    @Test
+    fun interruptedTransferResumesSameSourceWithValidatedContentRange() = runBlocking {
+        val requested = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requested += chain.request()
+            if (requested.size == 1) {
+                response(chain.request(), 200, InterruptedBody("a".encodeToByteArray()))
+            } else {
+                response(chain.request(), 206, "bc".toResponseBody()).newBuilder()
+                    .header("Content-Range", "bytes 1-2/3").build()
+            }
+        }.build()
+        val target = File(temporaryFolder.root, "resume.bin")
+
+        assertEquals(ArtifactDownloadResult.Verified, VerifiedArtifactDownloader(client, NoopLogger, 0).fetch(abcArtifact, target, InstallLogSink.None))
+        assertEquals(listOf(null, "bytes=1-"), requested.map { it.header("Range") })
+        assertEquals("abc", target.readText())
+    }
+
+    @Test
+    fun ignoredRangeRestartsFromZeroInsteadOfAppendingFullBody() = runBlocking {
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            calls++
+            if (calls == 1) response(chain.request(), 200, InterruptedBody("a".encodeToByteArray()))
+            else response(chain.request(), 200, "abc".toResponseBody())
+        }.build()
+        val target = File(temporaryFolder.root, "restart.bin")
+
+        assertEquals(ArtifactDownloadResult.Verified, VerifiedArtifactDownloader(client, NoopLogger, 0).fetch(abcArtifact, target, InstallLogSink.None))
+        assertEquals("abc", target.readText())
+        assertEquals(3L, target.length())
+    }
+
+    @Test
+    fun invalidResumedRangesFallBackWithNoCrossSourcePrefix() = runBlocking {
+        for ((index, range) in listOf("bytes 0-1/3", "bytes 1-2/4", "bytes 1-1/3", "garbage").withIndex()) {
+            val requests = mutableListOf<Request>()
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                requests += request
+                when (requests.size) {
+                    1 -> response(request, 200, InterruptedBody("a".encodeToByteArray()))
+                    2 -> response(request, 206, "bc".toResponseBody()).newBuilder().header("Content-Range", range).build()
+                    else -> response(request, 200, "abc".toResponseBody())
+                }
+            }.build()
+            val target = File(temporaryFolder.root, "invalid-range-$index.bin")
+            val artifact = abcArtifact.copy(fallbackUrls = listOf("https://fallback.invalid/a"))
+
+            assertEquals(ArtifactDownloadResult.Verified, VerifiedArtifactDownloader(client, NoopLogger, 0).fetch(artifact, target, InstallLogSink.None))
+            assertEquals(listOf(null, "bytes=1-", null), requests.map { it.header("Range") })
+            assertEquals("abc", target.readText())
+        }
+    }
+
+    @Test
+    fun resumedContentStillRequiresWholeFileDigest() = runBlocking {
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            if (++calls == 1) response(chain.request(), 200, InterruptedBody("x".encodeToByteArray()))
+            else response(chain.request(), 206, "bc".toResponseBody()).newBuilder().header("Content-Range", "bytes 1-2/3").build()
+        }.build()
+        val target = File(temporaryFolder.root, "bad-resume.bin")
+
+        assertEquals(ArtifactDownloadResult.Failed(InstallFailure.ChecksumMismatch(abcArtifact.url)),
+            VerifiedArtifactDownloader(client, NoopLogger, 0).fetch(abcArtifact, target, InstallLogSink.None))
+        assertFalse(target.exists())
+    }
+
+    @Test
+    fun unsolicitedPartialResponseIsRejected() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            response(chain.request(), 206, "abc".toResponseBody()).newBuilder().header("Content-Range", "bytes 0-2/3").build()
+        }.build()
+        val target = File(temporaryFolder.root, "unsolicited.bin")
+
+        assertTrue(VerifiedArtifactDownloader(client, NoopLogger, 0).fetch(abcArtifact, target, InstallLogSink.None) is ArtifactDownloadResult.Failed)
+        assertFalse(target.exists())
+    }
+
+    @Test
+    fun packageManagersBoundNetworkWaitAndLogMirrorSelection() {
+        val apt = DebianEnvironmentInstaller.aptMirrorScript()
+        val apk = AlpineEnvironmentInstaller.apkMirrorScript()
+        assertTrue(apt.contains("Acquire::http::Timeout=20"))
+        assertTrue(apt.contains("Acquire::https::Timeout=20"))
+        assertTrue(apt.contains("APT mirror:"))
+        assertTrue(apk.contains("apk --timeout 20"))
+        assertTrue(apk.contains("APK mirror:"))
+    }
 
     @Test
     fun midTransferDisconnectRetriesSameSourceOnce() = runBlocking {

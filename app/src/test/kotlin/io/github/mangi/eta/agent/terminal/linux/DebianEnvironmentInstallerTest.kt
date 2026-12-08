@@ -47,6 +47,19 @@ class DebianEnvironmentInstallerTest {
     }
 
     @Test
+    fun oldToolsetIsRefreshedWithoutReplacingRootfs() {
+        val rootfs = temporaryFolder.newFolder("old-toolset")
+        File(rootfs, LinuxEnvironmentPaths.READY_MARKER).writeText("version=13\n")
+        val marker = File(rootfs, ".eta-common-tools-ready")
+        marker.writeText("toolset=1\n")
+
+        assertTrue(DebianEnvironmentInstaller.baseRootfsReady(rootfs))
+        assertFalse(DebianEnvironmentInstaller.commonToolsReadyAt(rootfs))
+        marker.writeText("toolset=2\n")
+        assertTrue(DebianEnvironmentInstaller.commonToolsReadyAt(rootfs))
+    }
+
+    @Test
     fun baseToolsetContainsGlibcAndAgentEssentials() {
         val packages = DebianEnvironmentInstaller.AGENT_PACKAGES
 

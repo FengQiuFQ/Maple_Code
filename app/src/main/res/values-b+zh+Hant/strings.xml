@@ -932,8 +932,8 @@
   <string name="linux_checking">檢查中</string>
   <string name="linux_repair">修復</string>
   <string name="linux_check">檢查</string>
-  <string name="linux_apk_tools_ready">JADX、Apktool、smali 與 baksmali 已就緒；Apktool 暫不支援重新編譯</string>
-  <string name="linux_apk_tools_summary">安裝正式版 OpenJDK 25，以及最新正式版 JADX、Apktool、smali 與 baksmali；需預留 768 MB</string>
+  <string name="linux_apk_tools_ready">JADX、Apktool、APKEditor、smali、baksmali、cstool 與 file_editor 已就緒</string>
+  <string name="linux_apk_tools_summary">安裝 OpenJDK 25、Java 分析工具、APKEditor、Capstone 與檔案編輯器；需預留 768 MB</string>
   <string name="linux_python_tools">Python / uv 環境</string>
   <string name="linux_python_tools_summary">安裝最新正式版 uv；Python 版本和專案環境由 uv 按需下載與管理</string>
   <string name="linux_python_tools_ready">uv 與最新正式版 Python 已就緒</string>

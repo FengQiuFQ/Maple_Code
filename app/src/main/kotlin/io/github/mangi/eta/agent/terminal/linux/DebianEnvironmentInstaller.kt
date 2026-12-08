@@ -71,7 +71,7 @@ internal sealed interface DebianInstallResult {
 /** 下载固定版本的 Debian glibc rootfs；Android 内核、挂载和会话仍由 Maple_Code 复用。 */
 internal class DebianEnvironmentInstaller(
     private val context: Context,
-    httpClient: OkHttpClient = VerifiedArtifactDownloader.defaultHttpClient(),
+    httpClient: OkHttpClient = VerifiedArtifactDownloader.defaultHttpClient(context),
 ) {
     private val artifactDownloader = VerifiedArtifactDownloader(httpClient)
 
@@ -346,7 +346,7 @@ internal class DebianEnvironmentInstaller(
     companion object {
         private const val DEBIAN_VERSION = "13"
         private const val COMMON_TOOLS_MARKER = ".eta-common-tools-ready"
-        private const val TOOLSET_REVISION = 1
+        private const val TOOLSET_REVISION = 2
         private const val COMMON_TOOLS_TIMEOUT_SECONDS = 900L
         private const val PREFLIGHT_TIMEOUT_SECONDS = 15L
         private const val EXTRACT_TIMEOUT_SECONDS = 180L
@@ -405,7 +405,8 @@ internal class DebianEnvironmentInstaller(
                 set -u
                 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
                 eta_apt() {
-                  apt-get -o Acquire::Retries=2 -o Acquire::http::Pipeline-Depth=0 "${'$'}@"
+                  apt-get -o Acquire::Retries=2 -o Acquire::http::Pipeline-Depth=0 \
+                    -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "${'$'}@"
                 }
                 eta_apt_write_sources() {
                   case "${'$'}1" in
@@ -435,6 +436,7 @@ internal class DebianEnvironmentInstaller(
                   *) echo 'usage: eta-apt install PACKAGE... | update' >&2; exit 64 ;;
                 esac
                 for eta_apt_mirror in ${APT_MIRRORS.joinToString(" ") { it.id }}; do
+                  echo "APT mirror: ${'$'}eta_apt_mirror" >&2
                   eta_apt_write_sources "${'$'}eta_apt_mirror" || exit 65
                   # 不加 --error-on=any：两个镜像共用 security.debian.org，它在部分网络里不可达，
                   # 加了会让每个镜像的 update 都判失败，主仓库明明可用也装不上。索引缺失时下面的 install 会失败并换下一个镜像。

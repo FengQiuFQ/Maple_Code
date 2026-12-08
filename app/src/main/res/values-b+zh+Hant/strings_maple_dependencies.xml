@@ -79,7 +79,10 @@
     <string name="maple_dependencies_target_native">原生與 ELF 工具</string>
     <string name="maple_dependencies_target_native_summary">clang、lld、LLVM、binutils（readelf、objdump、nm）、file、patchelf</string>
     <string name="maple_dependencies_target_android_build">Android 建置工具</string>
-    <string name="maple_dependencies_target_android_build_summary">aapt、apksigner、zipalign、apktool、smali 與 baksmali、dexdump</string>
+    <string name="maple_dependencies_target_android_build_summary">aapt、aapt2、apksigner、zipalign、apktool、smali 與 baksmali、dexdump</string>
+    <string name="maple_dependencies_apk_summary_debian">安裝 JADX、Apktool、APKEditor、smali、baksmali、cstool、file_editor，以及原生 aapt2、APK 簽章與對齊工具；需預留 768 MB</string>
+    <string name="maple_dependencies_apk_ready_debian">APK 與 DEX 分析、資源重建、簽章對齊、ELF 反組譯和位元組編輯工具已就緒</string>
+    <string name="maple_dependencies_apk_stage_dependencies">安裝 Java、Python 與分析相依套件</string>
     <string name="maple_dependencies_target_kimi">Kimi CLI</string>
     <string name="maple_dependencies_target_kimi_summary">透過 uv tool install kimi-cli 安裝，需要 Python / uv 環境</string>
     <string name="maple_dependencies_unavailable_android_build_alpine">Alpine 套件庫沒有這些工具，切換到 Debian 後可安裝</string>

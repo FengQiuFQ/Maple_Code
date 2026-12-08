@@ -29,6 +29,9 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
+      - name: APK 分析脚本与 Skill 检查
+        run: python3 -m unittest discover -s tools/tests -p 'test_apk_tools.py'
+
       # PR 来自 fork 时拿不到 Secrets，这里只做无需签名的检查
       # 提交号取 PR 头部提交，而非 GitHub 生成的临时合并提交
       - name: Lint、单元测试与 Debug 构建

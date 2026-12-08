@@ -189,12 +189,12 @@ internal object LinuxPackageProfiles {
         id = "android-build",
         markerName = AlpineEnvironmentPaths.ANDROID_BUILD_TOOLS_MARKER,
         revision = AlpineEnvironmentPaths.ANDROID_BUILD_TOOLS_REVISION,
-        // Debian 13 main 提供 aapt、apksigner、zipalign、apktool、dexdump，smali/baksmali 在 libsmali-java 里；
-        // aapt2 没有打包。Alpine 3.24 的 main/community 都没有这些包。
+        // Debian 的 aapt 包同时提供原生 aapt 与 aapt2，smali/baksmali 在 libsmali-java 里。
+        // Alpine 的 main/community 没有这组 Android 软件包。
         specs = mapOf(
             LinuxDistribution.DEBIAN to LinuxPackageSpec(
                 packages = listOf("aapt", "apksigner", "zipalign", "apktool", "libsmali-java", "dexdump"),
-                setupScript = verifyCommands("aapt", "apksigner", "zipalign", "apktool", "smali", "baksmali", "dexdump"),
+                setupScript = verifyCommands("aapt", "aapt2", "apksigner", "zipalign", "apktool", "smali", "baksmali", "dexdump"),
             ),
         ),
         timeoutSeconds = HEAVY_TIMEOUT_SECONDS,

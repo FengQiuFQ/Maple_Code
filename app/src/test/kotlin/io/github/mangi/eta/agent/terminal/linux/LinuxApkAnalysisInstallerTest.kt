@@ -24,7 +24,7 @@ class LinuxApkAnalysisInstallerTest {
     fun artifactManifestPinsOfficialHttpsDownloadsAndIntegrityMetadata() {
         val artifacts = LinuxApkAnalysisInstaller.ARTIFACTS
 
-        assertEquals(listOf("jadx", "apktool", "smali", "baksmali"), artifacts.map { it.id })
+        assertEquals(listOf("jadx", "apktool", "apkeditor", "smali", "baksmali"), artifacts.map { it.id })
         assertTrue(artifacts.all { artifact -> artifact.url.startsWith("https://github.com/") })
         assertTrue(
             artifacts.all { artifact ->
@@ -43,7 +43,7 @@ class LinuxApkAnalysisInstallerTest {
         )
         assertTrue(artifacts.all { artifact -> artifact.sha256.matches(Regex("[0-9a-f]{64}")) })
         assertTrue(artifacts.all { artifact -> artifact.sizeBytes > 1_000_000L })
-        assertEquals(97_957_320L, artifacts.sumOf { artifact -> artifact.sizeBytes })
+        assertEquals(105_690_357L, artifacts.sumOf { artifact -> artifact.sizeBytes })
         assertTrue(LinuxApkAnalysisInstaller.MIN_AVAILABLE_BYTES > artifacts.sumOf { it.sizeBytes } * 2)
     }
 
@@ -69,11 +69,13 @@ class LinuxApkAnalysisInstallerTest {
     }
 
     @Test
-    fun apktoolWrapperRejectsBuildWithoutArm64Aapt2() {
+    fun apktoolWrapperUsesNativeAapt2ForBuildAndReportsMissingDependency() {
         val wrapper = LinuxApkAnalysisInstaller.APKTOOL_WRAPPER
 
         assertTrue(wrapper.contains("b|build"))
-        assertTrue(wrapper.contains("APKTOOL_BUILD_UNAVAILABLE"))
+        assertTrue(wrapper.contains("command -v aapt2"))
+        assertTrue(wrapper.contains("APKTOOL_AAPT2_MISSING"))
+        assertTrue(wrapper.contains("build --aapt"))
         assertTrue(wrapper.contains("exit 64"))
         assertTrue(wrapper.contains("exec java -jar"))
     }
@@ -86,15 +88,24 @@ class LinuxApkAnalysisInstallerTest {
     }
 
     @Test
-    fun javaRuntimeUsesSelectedDistributionStablePackage() {
+    fun analysisDependenciesUseSelectedDistributionNativePackages() {
         assertEquals(
-            "/usr/local/bin/eta-apk install openjdk25-jdk",
-            linuxApkJavaInstallCommand(LinuxDistribution.ALPINE),
+            "/usr/local/bin/eta-apk install openjdk25-jdk python3 py3-capstone binutils",
+            linuxApkDependenciesInstallCommand(LinuxDistribution.ALPINE),
         )
         assertEquals(
-            "/usr/local/bin/eta-apt install openjdk-25-jdk-headless",
-            linuxApkJavaInstallCommand(LinuxDistribution.DEBIAN),
+            "/usr/local/bin/eta-apt install openjdk-25-jdk-headless python3 capstone-tool binutils aapt apksigner zipalign dexdump",
+            linuxApkDependenciesInstallCommand(LinuxDistribution.DEBIAN),
         )
+    }
+
+    @Test
+    fun analysisCommandLinksIncludeEditorsAndUseDistributionPythonForCapstone() {
+        assertTrue(LinuxApkAnalysisInstaller.COMMANDS.containsAll(listOf("apkeditor", "cstool", "file_editor")))
+        assertTrue(LinuxApkAnalysisInstaller.CSTOOL_WRAPPER.contains("exec /usr/bin/cstool"))
+        assertTrue(LinuxApkAnalysisInstaller.CSTOOL_WRAPPER.contains("exec /usr/bin/python3"))
+        assertTrue(LinuxApkAnalysisInstaller.DEBIAN_VERIFY_SCRIPT.contains("aapt2 version"))
+        assertTrue(LinuxApkAnalysisInstaller.DEBIAN_VERIFY_SCRIPT.contains("zipalign -c 4"))
     }
 
     @Test

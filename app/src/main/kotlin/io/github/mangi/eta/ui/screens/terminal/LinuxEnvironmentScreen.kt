@@ -58,7 +58,13 @@ private val optionalToolUis = listOf(
     ),
     OptionalToolUi(DependencyTarget.NODE, R.string.linux_node_tools_summary, R.string.linux_node_tools_ready),
     OptionalToolUi(DependencyTarget.SSH, R.string.linux_ssh_tools_summary, R.string.linux_ssh_tools_ready),
-    OptionalToolUi(DependencyTarget.APK_ANALYSIS, R.string.linux_apk_tools_summary, R.string.linux_apk_tools_ready),
+    OptionalToolUi(
+        DependencyTarget.APK_ANALYSIS,
+        R.string.linux_apk_tools_summary,
+        R.string.linux_apk_tools_ready,
+        debianSummaryRes = R.string.maple_dependencies_apk_summary_debian,
+        debianReadyRes = R.string.maple_dependencies_apk_ready_debian,
+    ),
 )
 
 private sealed interface StatusAction {

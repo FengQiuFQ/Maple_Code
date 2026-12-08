@@ -959,8 +959,8 @@
   <string name="linux_checking">Checking</string>
   <string name="linux_repair">Repair</string>
   <string name="linux_check">Check</string>
-  <string name="linux_apk_tools_ready">JADX, Apktool, smali, and baksmali are ready. Apktool rebuilding is not yet supported</string>
-  <string name="linux_apk_tools_summary">Install stable OpenJDK 25 and the latest stable JADX, Apktool, smali, and baksmali; requires 768 MB of free space</string>
+  <string name="linux_apk_tools_ready">JADX, Apktool, APKEditor, smali, baksmali, cstool and file_editor are ready</string>
+  <string name="linux_apk_tools_summary">Install OpenJDK 25, Java analysis tools, APKEditor, Capstone and the file editor; requires 768 MB of free space</string>
   <string name="linux_python_tools">Python / uv environment</string>
   <string name="linux_python_tools_summary">Install the latest stable uv; uv downloads and manages Python versions and project environments as needed</string>
   <string name="linux_python_tools_ready">uv and the latest stable Python are ready</string>

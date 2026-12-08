@@ -138,14 +138,16 @@ Eta 不把 uv 或 Node.js 打包进 APK。用户主动安装对应 profile 时�
 
 ## 可选 APK 分析工具
 
-Eta 不把下列工具打包进 APK。用户在 Linux 工具环境页面主动安装“APK 分析”时，Eta 从固定官方 Release 下载并校验制品；工具保存在用户当前选择的 Alpine 或 Debian 环境中，适用各自许可证：
+Maple_Code 在“APK 分析”安装档案中提供下列工具；Java 制品从固定官方 Release 下载并校验大小与 SHA-256，原生命令和 Python 依赖由当前发行版安装，保留各自许可证：
 
 | 工具 | 来源 | 许可证 |
 | --- | --- | --- |
 | JADX | [skylot/jadx](https://github.com/skylot/jadx) | Apache License 2.0 |
 | Apktool | [iBotPeaches/Apktool](https://github.com/iBotPeaches/Apktool) | Apache License 2.0 |
+| APKEditor | [REAndroid/APKEditor](https://github.com/REAndroid/APKEditor) | Apache License 2.0 |
+| Capstone / cstool | [capstone-engine/capstone](https://github.com/capstone-engine/capstone) | BSD 及项目内第三方许可证 |
 | smali / baksmali | [google/smali](https://github.com/google/smali) | BSD 3-Clause License |
 
-JADX 的发行包许可证会随所需 CLI 文件一并保留；Apktool、smali 与 baksmali 的许可证和第三方声明保留在各自 JAR 制品中。Eta 仅提供经过校验的安装、命令入口和能力边界，不对这些工具重新授权。
+JADX 的发行包许可证随所需 CLI 文件一并保留；Apktool、smali 与 baksmali 的许可证和第三方声明保留在各自 JAR 制品中，APKEditor 的许可证另存于 `licenses/APKEditor-LICENSE` 并随工具安装。Capstone 在 Debian 使用原生 cstool，在 Alpine 使用 Python 绑定及应用维护的命令入口。发行版安装的 Android 工具、binutils、Python 与 Capstone 继续保留各包的版权与许可文件。Maple_Code 不对这些工具重新授权。
 
 GitHub 的实际制品域名不可达或较慢时，安装器可能通过 `gh-proxy.com` 请求同一个公开 Release URL；Node.js 制品可能先通过 `cdn.npmmirror.com` 请求。下载入口会获知用户的网络地址及所请求的公开制品；Eta 不向其发送账号、Cookie、API Key 或其他 Eta 数据，并在落盘前继续校验内置的官方制品大小与 SHA-256。不希望使用下载入口的用户可以不安装对应可选档案。

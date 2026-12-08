@@ -71,7 +71,7 @@ internal sealed interface AlpineInstallResult {
  */
 internal class AlpineEnvironmentInstaller(
     private val context: Context,
-    httpClient: OkHttpClient = VerifiedArtifactDownloader.defaultHttpClient(),
+    httpClient: OkHttpClient = VerifiedArtifactDownloader.defaultHttpClient(context),
 ) {
     private val artifactDownloader = VerifiedArtifactDownloader(httpClient)
     fun status(): AlpineEnvironmentStatus {
@@ -407,12 +407,14 @@ internal class AlpineEnvironmentInstaller(
             append("case \"${'$'}{1:-}\" in ")
             append("install) shift; [ \"${'$'}#\" -gt 0 ] || exit 64; ")
             append("for eta_apk_mirror in ${APK_MIRROR_BASE_URLS.joinToString(" ")}; do ")
+            append("echo \"APK mirror: ${'$'}eta_apk_mirror\" >&2; ")
             append("printf '%s\\n' \"${'$'}eta_apk_mirror/v3.24/main\" \"${'$'}eta_apk_mirror/v3.24/community\" > /etc/apk/repositories || exit 65; ")
-            append("if apk update && apk add --no-cache \"${'$'}@\"; then exit 0; fi; ")
+            append("if apk --timeout 20 update && apk --timeout 20 add --no-cache \"${'$'}@\"; then exit 0; fi; ")
             append("done; exit 1;; ")
             append("update) for eta_apk_mirror in ${APK_MIRROR_BASE_URLS.joinToString(" ")}; do ")
+            append("echo \"APK mirror: ${'$'}eta_apk_mirror\" >&2; ")
             append("printf '%s\\n' \"${'$'}eta_apk_mirror/v3.24/main\" \"${'$'}eta_apk_mirror/v3.24/community\" > /etc/apk/repositories || exit 65; ")
-            append("apk update && exit 0; done; exit 1;; ")
+            append("apk --timeout 20 update && exit 0; done; exit 1;; ")
             append("*) echo \"usage: eta-apk install PACKAGE... | update\" >&2; exit 64;; esac")
         }
 

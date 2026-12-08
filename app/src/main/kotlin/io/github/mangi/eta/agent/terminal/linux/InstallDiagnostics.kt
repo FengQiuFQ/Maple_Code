@@ -1,11 +1,16 @@
 package io.github.mangi.eta.agent.terminal.linux
 
+import android.content.Context
+import android.net.ConnectivityManager
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.net.InetAddress
+import java.net.UnknownHostException
+import okhttp3.Dns
 
 /**
  * 安装过程的真实输出出口：下载尝试的地址与结果、执行的命令、命令的每一行输出都写到这里。
@@ -76,8 +81,8 @@ internal object InstallOutputText {
 }
 
 /**
- * GitHub Release 的加速前缀，按顺序先于官方地址尝试。单个前缀不可用时下载会整体退回官方地址，
- * 在部分网络里等于必然失败，所以保留多条；前缀只改变传输路径，大小与 SHA-256 仍按制品清单校验。
+ * GitHub Release 的下载前缀；首个镜像后立即尝试官方地址，其他镜像留作兜底。
+ * 前缀只改变传输路径，大小与 SHA-256 仍按制品清单校验。
  */
 internal object GithubReleaseMirrors {
     val PREFIXES = listOf(
@@ -88,6 +93,22 @@ internal object GithubReleaseMirrors {
     )
 
     fun candidates(officialUrl: String): List<String> = PREFIXES.map { prefix -> prefix + officialUrl }
+}
+
+/** 使用当前 Android 网络的 DNS，切换 Wi-Fi、移动网络或 VPN 后不继续沿用旧网络解析。 */
+internal class ActiveNetworkInstallerDns(context: Context) : Dns {
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val addresses = try {
+            connectivity?.activeNetwork?.getAllByName(hostname)?.toList()
+        } catch (_: SecurityException) {
+            null
+        } catch (_: UnknownHostException) {
+            null
+        }
+        return addresses?.takeIf { it.isNotEmpty() } ?: Dns.SYSTEM.lookup(hostname)
+    }
 }
 
 /**

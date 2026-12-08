@@ -1,9 +1,12 @@
 package io.github.mangi.eta.agent.terminal.linux
 
+import android.content.Context
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AgentLogger
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.core.safeLogType
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.ProxySelector
 import java.security.MessageDigest
@@ -26,7 +29,7 @@ internal data class VerifiedArtifact(
     val url: String,
     val sha256: String,
     val sizeBytes: Long,
-    /** 在官方地址前尝试的镜像；镜像只改变传输路径，完整大小和摘要校验仍以制品清单为准。 */
+    /** 首个镜像在官方地址前尝试，其余留作兜底；完整大小和摘要校验仍以制品清单为准。 */
     val preferredUrls: List<String> = emptyList(),
     val fallbackUrls: List<String> = emptyList(),
 )
@@ -48,7 +51,7 @@ internal class VerifiedArtifactDownloader(
     ): Boolean = fetch(artifact, target, InstallLogSink.None, onProgress) == ArtifactDownloadResult.Verified
 
     /**
-     * 按“镜像 → 官方 → 兜底”的顺序逐个尝试，每个地址的结果都写进 [log]；
+     * 先试首选镜像，再试官方，最后才尝试其他镜像与兜底，避免慢镜像拖住可用的官方地址。
      * 全部失败时返回最后一个地址的真实原因，而不是只给出“下载失败”。
      */
     suspend fun fetch(
@@ -64,15 +67,19 @@ internal class VerifiedArtifactDownloader(
             onProgress(artifact.sizeBytes, artifact.sizeBytes)
             return ArtifactDownloadResult.Verified
         }
-        val candidates = (artifact.preferredUrls + artifact.url + artifact.fallbackUrls).distinct()
+        val candidates = (artifact.preferredUrls.take(1) + artifact.url +
+            artifact.preferredUrls.drop(1) + artifact.fallbackUrls).distinct()
         var lastFailure: InstallFailure? = null
         return try {
             for ((index, url) in candidates.withIndex()) {
+                target.delete()
                 var retried = false
                 while (true) {
                     coroutineContext.ensureActive()
-                    target.delete()
                     log.line("GET $url")
+                    if (target.length() in 1 until artifact.sizeBytes) {
+                        log.line("  resume at ${target.length()} of ${artifact.sizeBytes} bytes")
+                    }
                     val failure = downloadOnce(artifact, target, url, index + 1, onProgress)
                         ?: run {
                             log.line("${artifact.fileName}: ${artifact.sizeBytes} bytes, sha256 verified")
@@ -111,7 +118,14 @@ internal class VerifiedArtifactDownloader(
         attempt: Int,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): AttemptFailure? = coroutineScope {
-        val request = Request.Builder().url(url).get().build()
+        val resumeAt = target.length().takeIf { it in 1 until artifact.sizeBytes } ?: 0L
+        val request = Request.Builder().url(url)
+            .header("User-Agent", MapleBrand.USER_AGENT)
+            .header("Accept", "application/octet-stream")
+            .header("Accept-Encoding", "identity")
+            .header("Cache-Control", "no-cache")
+            .apply { if (resumeAt > 0) header("Range", "bytes=$resumeAt-") }
+            .get().build()
         val call = httpClient.newCall(request)
         // 同时覆盖等待响应头与阻塞读取正文，停止安装时立即关闭网络调用。
         val cancellationWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -132,15 +146,40 @@ internal class VerifiedArtifactDownloader(
                     )
                     return@use AttemptFailure(InstallFailure.Http(response.code, url))
                 }
+                val append = response.code == 206 && resumeAt > 0
+                if (response.code == 206) {
+                    val range = CONTENT_RANGE.matchEntire(response.header("Content-Range").orEmpty())
+                    if (!append || range == null ||
+                        range.groupValues[1].toLongOrNull() != resumeAt ||
+                        range.groupValues[2].toLongOrNull() != artifact.sizeBytes - 1 ||
+                        range.groupValues[3].toLongOrNull() != artifact.sizeBytes
+                    ) {
+                        return@use AttemptFailure(InstallFailure.Error("invalid Content-Range from $url"))
+                    }
+                }
                 val declaredLength = response.body.contentLength()
-                if (declaredLength > artifact.sizeBytes) {
-                    return@use AttemptFailure(InstallFailure.SizeMismatch(url, declaredLength, artifact.sizeBytes))
+                val expectedLength = artifact.sizeBytes - if (append) resumeAt else 0L
+                if (declaredLength > expectedLength) {
+                    return@use AttemptFailure(InstallFailure.SizeMismatch(url, declaredLength, expectedLength))
                 }
                 val digest = MessageDigest.getInstance("SHA-256")
-                var lastReportedBytes = 0L
+                if (append) {
+                    target.inputStream().buffered().use { prefix ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val count = prefix.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    bytesRead = resumeAt
+                }
+                var lastReportedBytes = bytesRead
                 var lastReportedAt = System.nanoTime()
                 var tooLarge = false
-                target.outputStream().buffered().use { output ->
+                // 不支持 Range 的服务器会返回 200：明确截断文件，从头读取，避免把完整文件附加到旧前缀。
+                FileOutputStream(target, append).buffered().use { output ->
                     response.body.byteStream().use { input ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         while (true) {
@@ -217,13 +256,15 @@ internal class VerifiedArtifactDownloader(
         private const val PROGRESS_INTERVAL_BYTES = 256L * 1024L
         private const val PROGRESS_INTERVAL_NANOS = 250_000_000L
         private const val RETRY_DELAY_MILLIS = 1_500L
+        private val CONTENT_RANGE = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")
 
-        fun defaultHttpClient(): OkHttpClient =
+        fun defaultHttpClient(context: Context? = null): OkHttpClient =
             OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .callTimeout(10, TimeUnit.MINUTES)
                 .proxySelector(LoopbackProxyFallbackSelector(ProxySelector.getDefault()))
+                .apply { if (context != null) dns(ActiveNetworkInstallerDns(context)) }
                 .build()
     }
 }

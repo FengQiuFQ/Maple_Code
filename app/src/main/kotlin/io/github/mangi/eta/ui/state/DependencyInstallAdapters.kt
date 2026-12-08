@@ -269,6 +269,7 @@ private fun ApkAnalysisInstallProgress.toDependency(): DependencyInstallProgress
 private fun apkArtifactLabel(id: String): String = when (id) {
     "jadx" -> "JADX"
     "apktool" -> "Apktool"
+    "apkeditor" -> "APKEditor"
     else -> id
 }
 
@@ -329,7 +330,7 @@ internal fun DependencyInstallStage.labelRes(): Int = when (this) {
     DependencyInstallStage.EXTRACTING -> R.string.maple_dependencies_stage_extracting
     DependencyInstallStage.INSTALLING_PACKAGES -> R.string.maple_dependencies_stage_installing_packages
     DependencyInstallStage.PREPARING -> R.string.linux_apk_stage_preparing
-    DependencyInstallStage.INSTALLING_JAVA -> R.string.linux_apk_stage_installing_java
+    DependencyInstallStage.INSTALLING_JAVA -> R.string.maple_dependencies_apk_stage_dependencies
     DependencyInstallStage.ACTIVATING -> R.string.maple_dependencies_stage_activating
     DependencyInstallStage.VERIFYING -> R.string.maple_dependencies_stage_verifying
 }

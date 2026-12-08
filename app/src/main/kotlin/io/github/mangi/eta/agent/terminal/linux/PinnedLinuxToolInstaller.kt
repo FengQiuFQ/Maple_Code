@@ -19,7 +19,7 @@ internal enum class ManagedLinuxTool {
 internal class PinnedLinuxToolInstaller(
     private val context: Context,
 ) {
-    private val downloader = VerifiedArtifactDownloader()
+    private val downloader = VerifiedArtifactDownloader(VerifiedArtifactDownloader.defaultHttpClient(context))
 
     private companion object {
         const val ACTIVATE_TIMEOUT_SECONDS = 180L

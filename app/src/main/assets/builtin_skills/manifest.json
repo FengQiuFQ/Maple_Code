@@ -11,6 +11,16 @@
       "hasEvals": false
     },
     {
+      "id": "apk-reverse",
+      "name": "apk-reverse",
+      "description": "分析与编辑 Android APK、DEX、Smali、资源、签名和 ELF；使用内置 Linux 工具完成解包、反编译、修改、回编译、对齐与验签。",
+      "assetPath": "builtin_skills/apk-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false
+    },
+    {
       "id": "skill-installer",
       "name": "skill-installer",
       "description": "从 curated 目录或公共 GitHub 仓库发现并安装 Skills。仅在用户明确请求列出可安装项、安装、更新，或调用 $skill-installer 时使用。",

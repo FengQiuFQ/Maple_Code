@@ -92,7 +92,21 @@ class SkillRuntimeTest {
 
         assertFalse(retiredDir.exists())
         assertTrue(entries.none { it.id == "self-improving-agent" })
-        assertEquals(setOf("skill-creator", "skill-installer"), entries.map { it.id }.toSet())
+        assertEquals(setOf("skill-creator", "skill-installer", "apk-reverse"), entries.map { it.id }.toSet())
+    }
+
+    @Test
+    fun builtinApkSkillIsSeededAndEnabled() {
+        val skillsRoot = temporaryFolder.newFolder("apk-skills")
+        val service = SkillIndexService(RuntimeEnvironment.getApplication(), skillsRoot)
+
+        val entry = service.listSkillsForManagement(forceRefresh = true).single { it.id == "apk-reverse" }
+
+        assertTrue(entry.enabled)
+        assertTrue(service.isBuiltinSkillId("apk-reverse"))
+        val content = File(skillsRoot, "apk-reverse/SKILL.md").readText()
+        assertTrue(content.contains("file_editor patch"))
+        assertTrue(content.contains("apkeditor b"))
     }
 
     @Test

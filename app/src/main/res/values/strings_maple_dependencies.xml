@@ -79,7 +79,10 @@
     <string name="maple_dependencies_target_native">Native and ELF tools</string>
     <string name="maple_dependencies_target_native_summary">clang, lld, LLVM, binutils (readelf, objdump, nm), file, patchelf</string>
     <string name="maple_dependencies_target_android_build">Android build tools</string>
-    <string name="maple_dependencies_target_android_build_summary">aapt, apksigner, zipalign, apktool, smali and baksmali, dexdump</string>
+    <string name="maple_dependencies_target_android_build_summary">aapt, aapt2, apksigner, zipalign, apktool, smali and baksmali, dexdump</string>
+    <string name="maple_dependencies_apk_summary_debian">Install JADX, Apktool, APKEditor, smali, baksmali, cstool and file_editor, plus native aapt2, APK signing and alignment tools; requires 768 MB of free space</string>
+    <string name="maple_dependencies_apk_ready_debian">APK and DEX analysis, resource rebuilding, signing, alignment, ELF disassembly and byte editing tools are ready</string>
+    <string name="maple_dependencies_apk_stage_dependencies">Installing Java, Python and analysis dependencies</string>
     <string name="maple_dependencies_target_kimi">Kimi CLI</string>
     <string name="maple_dependencies_target_kimi_summary">Installed with uv tool install kimi-cli; needs the Python / uv environment</string>
     <string name="maple_dependencies_unavailable_android_build_alpine">Alpine has no packages for these tools. Switch to Debian to install them.</string>
