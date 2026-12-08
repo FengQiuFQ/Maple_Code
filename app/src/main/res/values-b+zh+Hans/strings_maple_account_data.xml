@@ -24,6 +24,10 @@
     <string name="maple_account_data_error_provider_write">无法更新 Maple_AI 模型服务商：%1$s</string>
     <string name="maple_account_data_error_model_catalog">无法读取 Maple_AI 模型列表：%1$s</string>
     <string name="maple_account_data_error_payment_unavailable">Maple_AI 没有返回可打开的支付页</string>
+    <string name="maple_account_data_error_payment_request_failed">支付请求失败</string>
+    <string name="maple_account_data_error_payment_creation_unresolved">订单已创建，支付状态待确认。请核对这笔订单</string>
+    <string name="maple_account_data_error_payment_view_unavailable">订单已创建，但支付页面未能生成。请核对这笔订单</string>
+    <string name="maple_account_data_error_payment_order_missing">订单记录尚未返回，请再次核对</string>
     <string name="maple_account_data_error_quote_unavailable">Maple_AI 没有返回应付金额</string>
     <string name="maple_account_data_error_amount_below_minimum">充值数量不能少于 %1$d</string>
     <string name="maple_account_data_error_oauth_unavailable">Maple_AI 当前没有开启 %1$s 登录</string>

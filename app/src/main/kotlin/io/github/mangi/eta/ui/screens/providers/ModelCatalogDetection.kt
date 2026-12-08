@@ -24,7 +24,9 @@ internal object ModelCatalogDetection {
         val enriched = if (fromProvider.contextWindow != null || fromProvider.reasoning != null) {
             fromProvider
         } else {
-            MapleModelCatalog.enrich(probe)
+            MapleModelCatalog.vendorOf(id)?.let { vendor ->
+                OfficialModelCatalog.enrich(catalogId = vendor, models = listOf(probe)).single()
+            } ?: probe
         }
         return Detected(enriched.contextWindow, enriched.reasoning)
             .takeIf { it.contextWindow != null || it.reasoning != null }

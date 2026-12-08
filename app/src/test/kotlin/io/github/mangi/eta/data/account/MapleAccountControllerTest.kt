@@ -17,12 +17,17 @@ import io.github.mangi.eta.data.model.ProviderSetting
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -33,6 +38,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 
 class MapleAccountControllerTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -41,6 +48,7 @@ class MapleAccountControllerTest {
     private val store = MemorySessionStore()
     private val link = FakeProviderLink()
     private val state = MutableStateFlow<MapleAccountState>(MapleAccountState.Restoring)
+    private val identity = MutableStateFlow<MapleSessionIdentity?>(null)
     private val controller = MapleAccountController(
         state = state,
         api = server.api(),
@@ -50,6 +58,8 @@ class MapleAccountControllerTest {
         logger = SilentLogger,
         deviceName = { "Pixel 9" },
         clock = { NOW_MILLIS },
+        identity = identity,
+        deviceId = { "device-1" },
     )
 
     @After
@@ -93,9 +103,11 @@ class MapleAccountControllerTest {
 
         val login = Json.parseToJsonElement(server.seen("POST", "/api/user/login").single().body).jsonObject
         assertEquals("maple", login["username"]!!.jsonPrimitive.content)
-        val created = Json.parseToJsonElement(server.seen("POST", "/api/token/").single().body).jsonObject
+        val created = Json.parseToJsonElement(server.seen("POST", "/api/app/token/ensure").single().body).jsonObject
         assertEquals(TOKEN_NAME, created["name"]!!.jsonPrimitive.content)
         assertEquals("auto", created["group"]!!.jsonPrimitive.content)
+        assertEquals("device-1", created["device_id"]!!.jsonPrimitive.content)
+        assertTrue(server.seen("GET", "/api/token/search").isEmpty())
 
         // 本机只保存会话：没有口令，也没有推理密钥。
         val saved = Json.encodeToString(MapleStoredSession.serializer(), store.stored!!)
@@ -116,7 +128,8 @@ class MapleAccountControllerTest {
         controller.connectJob!!.join()
 
         assertTrue(server.seen("POST", "/api/token/").isEmpty())
-        assertEquals(1, server.seen("POST", "/api/token/42/key").size)
+        assertEquals(1, server.seen("POST", "/api/app/token/ensure").size)
+        assertTrue(server.seen("POST", "/api/token/42/key").isEmpty())
         assertEquals("sk-$PLAIN_KEY", link.apiKey)
         assertEquals(0, link.selectedDefault)
         assertNotNull((state.value as MapleAccountState.SignedIn).connection)
@@ -140,13 +153,16 @@ class MapleAccountControllerTest {
     }
 
     @Test
-    fun keyCatalogFailureFallsBackToTheAccountModelList() = runBlocking {
+    fun modelCatalogUsesTheAccountGroupEndpointInsteadOfInferenceMetadataGuesses() = runBlocking {
         link.catalog = Result.failure(IOException("offline"))
         controller.start().join()
         controller.signIn("maple", "secret")
         controller.connectJob!!.join()
 
-        assertEquals("auto", server.seen("GET", "/api/user/models").single().query["group"])
+        assertEquals("auto", server.seen("GET", "/api/app/models").single().query["group"])
+        assertTrue(server.seen("GET", "/api/user/models").isEmpty())
+        assertNull(link.applied.first().toolCall)
+        assertNull(link.applied.first().contextWindow)
         assertEquals(2, (state.value as MapleAccountState.SignedIn).connection!!.modelCount)
     }
 
@@ -292,6 +308,210 @@ class MapleAccountControllerTest {
         assertNull(store.stored)
     }
 
+    @Test
+    fun failedReplacementSignInRestoresTheCookieOnlySession() = runBlocking {
+        server.on("POST", "/api/user/login") {
+            Reply(200, """{"success":true,"data":{"id":7}}""", listOf("Set-Cookie" to "session=valid; Path=/; HttpOnly"))
+        }
+        server.on("GET", "/api/user/self") {
+            if (it.cookie == "session=valid") success(USER) else Reply(401, """{"success":false}""")
+        }
+        server.ok("GET", "/api/user/self/groups", GROUPS)
+        server.ok("GET", "/api/app/models", """[{"id":"claude-opus-5-5"},{"id":"house-model"}]""")
+        server.ok("POST", "/api/app/token/ensure", """{"id":42,"name":"$TOKEN_NAME","group":"auto","key":"sk-$PLAIN_KEY"}""")
+        controller.start().join()
+        assertEquals(MapleSignInResult.Success, controller.signIn("maple", "secret"))
+        controller.connectJob!!.join()
+        server.on("POST", "/api/user/login") { rejected("wrong password") }
+
+        assertTrue(controller.signIn("other", "wrong") is MapleSignInResult.Failure)
+        assertTrue(controller.refresh() is MapleResult.Success)
+
+        assertTrue(state.value is MapleAccountState.SignedIn)
+        assertEquals("session=valid", server.seen("GET", "/api/user/self").last().cookie)
+        assertTrue(server.seen("POST", "/api/user/auth/refresh").isEmpty())
+    }
+
+    @Test
+    fun lateUnauthorizedRequestDoesNotReplayAfterSignOutAndSignIn() = runBlocking {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.on("POST", "/api/user/topup") {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            Reply(401, """{"success":false,"message":"expired"}""")
+        }
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val pending = async(Dispatchers.IO) { controller.redeem("CODE") }
+        try {
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            controller.signOut(removeProvider = false)
+            controller.signIn("maple", "secret")
+            controller.connectJob!!.join()
+        } finally {
+            release.countDown()
+        }
+
+        assertTrue(pending.await() is MapleResult.Failure)
+        assertEquals(1, server.seen("POST", "/api/user/topup").size)
+        assertTrue(server.seen("POST", "/api/user/auth/refresh").isEmpty())
+    }
+
+    @Test
+    fun appRequestRenewsTheSameSessionAndPreservesConflictData() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        server.on("GET", "/api/app/sync/state") {
+            if (it.authorization == "Bearer at-1") Reply(401, """{"success":false}""")
+            else Reply(409, """{"success":false,"code":"sync_conflict","data":{"rev":4,"blob":"ciphertext"}}""")
+        }
+        server.ok("POST", "/api/user/auth/refresh", """{"access_token":"at-new"}""")
+
+        val response = controller.appRequest("GET", "/api/app/sync/state", null)
+
+        assertEquals(409, response.status)
+        assertTrue(response.body.contains("ciphertext"))
+        assertEquals(listOf("Bearer at-1", "Bearer at-new"), server.seen("GET", "/api/app/sync/state").map { it.authorization })
+    }
+
+    @Test
+    fun sameAccountNewSignInChangesIdentityWhileSessionRefreshKeepsIt() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val first = identity.value!!
+
+        controller.refresh()
+        assertEquals(first, identity.value)
+        controller.signOut(removeProvider = false)
+        assertNull(identity.value)
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        assertEquals(first.accountId, identity.value!!.accountId)
+        assertTrue(first.generation < identity.value!!.generation)
+    }
+
+    @Test
+    fun appRequestBoundToAnEarlierLoginStopsBeforeSending() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val previous = identity.value!!
+        controller.signOut(removeProvider = false)
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+
+        val failure = runCatching { controller.appRequest("PUT", "/api/app/sync/items/memory/global", "{}", previous) }.exceptionOrNull()
+
+        assertTrue(failure is MapleApiException)
+        assertEquals(MapleFailureKind.Unauthorized, (failure as MapleApiException).kind)
+        assertTrue(server.seen("PUT", "/api/app/sync/items/memory/global").isEmpty())
+    }
+
+    @Test
+    fun inferenceProofUsesInteractiveVerificationThenResumesTheSameEnsureBody() = runBlocking {
+        server.on("POST", "/api/app/token/ensure") {
+            if (it.securityProof == "proof-1") success("""{"id":42,"name":"$TOKEN_NAME","group":"auto","status":1,"key":"sk-$PLAIN_KEY"}""")
+            else Reply(403, """{"success":false,"code":"SECURITY_PROOF_REQUIRED","message":"verification required"}""")
+        }
+        server.ok("POST", "/api/token/prepare-create", """{"operation":{"scope":"token.create","context":{"digest":"digest-1"}}}""")
+        server.ok("GET", "/api/verify/methods", """{"methods":[{"method":"password","available":true}],"password_encryption_enabled":false}""")
+        server.ok("POST", "/api/verify", """{"proof_token":"proof-1","expires_at":4102444800}""")
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+
+        assertEquals(listOf("password"), (state.value as MapleAccountState.SignedIn).inferenceVerification!!.methods)
+        assertEquals("", link.apiKey)
+        val verified = controller.submitInferenceVerification("password", "secret")
+
+        assertTrue(verified is MapleResult.Success)
+        assertNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+        assertEquals("sk-$PLAIN_KEY", link.apiKey)
+        val body = server.seen("POST", "/api/app/token/ensure").first().body
+        assertEquals(body, server.seen("POST", "/api/token/prepare-create").single().body)
+        assertEquals(body, server.seen("POST", "/api/app/token/ensure").last().body)
+        assertTrue(server.seen("POST", "/api/token/42/key").isEmpty())
+    }
+
+    @Test
+    fun inferenceTokenNamesRespectTheUtf8ByteLimitWithoutSplittingCharacters() = runBlocking {
+        val namedController = MapleAccountController(
+            state, server.api(), store, link, scope, SilentLogger,
+            deviceName = { "🌲".repeat(30) },
+            deviceId = { "device-emoji" },
+        )
+        namedController.start().join()
+        namedController.signIn("maple", "secret")
+        namedController.connectJob!!.join()
+        val name = Json.parseToJsonElement(server.seen("POST", "/api/app/token/ensure").single().body)
+            .jsonObject["name"]!!.jsonPrimitive.content
+
+        assertEquals(MapleBrand.ACCOUNT_TOKEN_NAME_PREFIX + "🌲".repeat(9), name)
+        assertTrue(name.toByteArray(Charsets.UTF_8).size <= 50)
+    }
+
+    @Test
+    fun browserProofWaitDoesNotHoldTheAccountLockOrSurviveGroupChangeAndSignOut() = runBlocking {
+        val accountUrl = "https://account.example/".toHttpUrl()
+        val localApi = MapleAccountApi(
+            baseUrl = accountUrl,
+            baseClient = OkHttpClient.Builder().addInterceptor { chain ->
+                val original = chain.request()
+                val local = server.url.newBuilder()
+                    .encodedPath(original.url.encodedPath)
+                    .encodedQuery(original.url.encodedQuery)
+                    .build()
+                chain.proceed(original.newBuilder().url(local).build())
+            }.build(),
+        )
+        val browserController = MapleAccountController(
+            state, localApi, store, link, scope, SilentLogger,
+            deviceName = { "Pixel 9" }, clock = { NOW_MILLIS }, identity = identity, deviceId = { "device-1" },
+        )
+        server.on("POST", "/api/app/token/ensure") {
+            Reply(403, """{"success":false,"code":"SECURITY_PROOF_REQUIRED"}""")
+        }
+        server.ok("POST", "/api/token/prepare-create", """{"operation":{"scope":"token.create","context":{"digest":"digest-1"}}}""")
+        server.ok("GET", "/api/verify/methods", """{"methods":[{"method":"passkey","available":true}]}""")
+        val requestId = "r".repeat(43)
+        server.ok("POST", "/api/app/token/proof/start", """{"request_id":"$requestId","verification_uri":"https://account.example/app-token-proof?request_id=$requestId","poll_uri":"/api/app/token/proof/poll","expires_at":${NOW_MILLIS / 1000 + 600},"interval":5}""")
+        server.ok("POST", "/api/app/token/proof/cancel", "{}")
+        browserController.start().join()
+        assertEquals(MapleSignInResult.Success, browserController.signIn("maple", "secret"))
+        browserController.connectJob!!.join()
+        assertEquals(listOf("passkey"), (state.value as MapleAccountState.SignedIn).inferenceVerification!!.methods)
+
+        browserController.startBrowserInferenceVerification()
+        withTimeout(5_000) {
+            state.first { (it as? MapleAccountState.SignedIn)?.inferenceVerification?.browser is MapleTokenBrowserState.AwaitingApproval }
+        }
+        assertEquals("https://account.example/app-token-proof?request_id=$requestId", browserController.takeInferenceVerificationBrowserUrl())
+        assertNull(browserController.takeInferenceVerificationBrowserUrl())
+        assertTrue(browserController.selectGroup("default") is MapleResult.Failure)
+        val changed = state.value as MapleAccountState.SignedIn
+        assertEquals("default", changed.selectedGroup)
+        assertEquals(MapleTokenBrowserState.Idle, changed.inferenceVerification!!.browser)
+        assertNull(browserController.takeInferenceVerificationBrowserUrl())
+        val preparedBodies = server.seen("POST", "/api/token/prepare-create").map { Json.parseToJsonElement(it.body).jsonObject }
+        assertEquals(listOf("auto", "default"), preparedBodies.map { it["group"]!!.jsonPrimitive.content })
+        browserController.startBrowserInferenceVerification()
+        withTimeout(5_000) {
+            state.first { (it as? MapleAccountState.SignedIn)?.inferenceVerification?.browser is MapleTokenBrowserState.AwaitingApproval }
+        }
+        assertEquals("https://account.example/app-token-proof?request_id=$requestId", browserController.takeInferenceVerificationBrowserUrl())
+        withTimeout(4_000) { browserController.signOut(removeProvider = false) }
+
+        assertEquals(MapleAccountState.SignedOut, state.value)
+        assertNull(identity.value)
+        assertNull(browserController.takeInferenceVerificationBrowserUrl())
+        assertEquals(2, server.seen("POST", "/api/app/token/ensure").size)
+        assertEquals("", link.apiKey)
+    }
+
     private fun savedSession(accessToken: String) = MapleStoredSession(
         userId = 7,
         accessToken = accessToken,
@@ -312,6 +532,22 @@ class MapleAccountControllerTest {
             server.ok("POST", "/api/user/login", signed("at-1"))
             server.on("GET", "/api/user/self") { authorized(it) { success(USER) } }
             server.on("GET", "/api/user/self/groups") { authorized(it) { success(GROUPS) } }
+            server.on("POST", "/api/app/token/ensure") { seen ->
+                authorized(seen) {
+                    val body = Json.parseToJsonElement(seen.body).jsonObject
+                    val name = body["name"]!!.jsonPrimitive.content
+                    val group = body["group"]!!.jsonPrimitive.content
+                    val existing = synchronized(tokens) {
+                        tokens.map { Json.parseToJsonElement(it).jsonObject }
+                            .firstOrNull { it["name"]!!.jsonPrimitive.content == name && it["group"]!!.jsonPrimitive.content == group }
+                    }
+                    if (existing?.get("status")?.jsonPrimitive?.content == "2") {
+                        rejected(MapleAccountMessages.tokenUnusable(name, group))
+                    } else {
+                        success("""{"id":42,"name":"$name","group":"$group","status":1,"key":"sk-$PLAIN_KEY","created":${existing == null}}""")
+                    }
+                }
+            }
             server.on("GET", "/api/token/search") {
                 authorized(it) {
                     val items = synchronized(tokens) { tokens.joinToString(",") }
@@ -327,6 +563,7 @@ class MapleAccountControllerTest {
             }
             server.on("POST", "/api/token/42/key") { authorized(it) { success("""{"key":"$PLAIN_KEY"}""") } }
             server.on("GET", "/api/user/models") { authorized(it) { success("""["claude-opus-5-5","house-model"]""") } }
+            server.on("GET", "/api/app/models") { authorized(it) { success("""[{"id":"claude-opus-5-5"},{"id":"house-model"}]""") } }
             server.on("POST", "/api/user/auth/logout") { Reply(200, """{"success":true,"message":""}""") }
         }
 

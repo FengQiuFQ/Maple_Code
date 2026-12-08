@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_sync_payload_too_large">This sync item exceeds the 4 MiB limit.</string>
+</resources>

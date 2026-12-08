@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import io.github.mangi.eta.data.account.MapleAccountMessages
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.data.account.MapleTopUpInfo
@@ -60,7 +61,12 @@ internal sealed interface MapleTopUpCheck {
  * - 支付在网关页面完成，应用无法得知何时付完：回到应用时刷新余额并读取最近一笔订单，状态以服务端为准。
  */
 @Stable
-internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
+internal class MapleAccountTopUpStore(
+    private val scope: CoroutineScope,
+    private val createPayment: suspend (MapleTopUpMethod, Long) -> MapleResult<MapleTopUpPayment> =
+        MapleAccountRepository::createTopUpPayment,
+    private val findOrder: suspend (String) -> MapleResult<MapleTopUpOrder?> = MapleAccountRepository::topUpOrder,
+) {
     private val events = MutableSharedFlow<MapleFeedback>(extraBufferCapacity = FEEDBACK_BUFFER)
     val feedback: SharedFlow<MapleFeedback> = events.asSharedFlow()
 
@@ -82,10 +88,14 @@ internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
         private set
     var check by mutableStateOf<MapleTopUpCheck?>(null)
         private set
+    private var pendingOrderId by mutableStateOf<String?>(null)
+    val hasUnresolvedOrder: Boolean get() = pendingOrderId != null
 
     private var loadJob: Job? = null
     private var quoteJob: Job? = null
     private var checkJob: Job? = null
+    private var paymentJob: Job? = null
+    private var generation = 0L
     private var started = false
 
     val busy: Boolean get() = paying || buyingProduct != null
@@ -151,44 +161,56 @@ internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
     /** 下单；成功后由界面打开支付页（[onPayment]），并进入“等待支付结果”。 */
     fun pay(method: MapleTopUpMethod, amount: Long, onPayment: (MapleTopUpPayment) -> Unit) {
         if (busy) return
+        if (hasUnresolvedOrder) {
+            checkResult(fromUser = true)
+            return
+        }
         paying = true
         payError = null
-        scope.launch {
+        val attempt = generation
+        paymentJob = scope.launch {
             try {
-                when (val result = MapleAccountRepository.createTopUpPayment(method, amount)) {
+                val result = createPayment(method, amount)
+                if (attempt != generation) return@launch
+                when (result) {
                     is MapleResult.Success -> {
                         check = null
                         onPayment(result.value)
                     }
                     is MapleResult.Failure -> {
-                        payError = result.message
-                        emit(MapleFeedback.Reject)
+                        paymentFailed(result)
                     }
                 }
             } finally {
-                paying = false
+                if (attempt == generation) paying = false
             }
         }
     }
 
     fun buy(product: MapleTopUpProduct, onPayment: (MapleTopUpPayment) -> Unit) {
         if (busy) return
+        if (hasUnresolvedOrder) {
+            checkResult(fromUser = true)
+            return
+        }
         buyingProduct = product.productId
         payError = null
-        scope.launch {
+        val attempt = generation
+        paymentJob = scope.launch {
             try {
-                when (val result = MapleAccountRepository.buyTopUpProduct(product)) {
+                val result = MapleAccountRepository.buyTopUpProduct(product)
+                if (attempt != generation) return@launch
+                when (result) {
                     is MapleResult.Success -> {
                         check = null
                         onPayment(result.value)
                     }
                     is MapleResult.Failure -> {
-                        payError = result.message
-                        emit(MapleFeedback.Reject)
+                        paymentFailed(result)
                     }
                 }
             } finally {
-                buyingProduct = null
+                if (attempt == generation) buyingProduct = null
             }
         }
     }
@@ -199,6 +221,17 @@ internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
         emit(MapleFeedback.Reject)
     }
 
+    private fun paymentFailed(failure: MapleResult.Failure) {
+        payError = failure.message
+        failure.paymentOrderId?.let {
+            pendingOrderId = it
+            checkJob?.cancel()
+            checkJob = null
+            checkResult()
+        }
+        emit(MapleFeedback.Reject)
+    }
+
     /**
      * 从支付页回来：刷新余额，读取最近一笔订单。订单到账给成功触感；
      * 仍是待支付时如实显示，用户付完后可以再核对一次。
@@ -206,14 +239,33 @@ internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
     fun checkResult(fromUser: Boolean = false) {
         if (checkJob?.isActive == true) return
         check = MapleTopUpCheck.Checking
+        val targetOrderId = pendingOrderId
+        val attempt = generation
         checkJob = scope.launch {
             // 余额刷新不阻塞订单读取：两者并行，余额由账户状态自己更新。
             launch { MapleAccountRepository.refresh() }
-            check = when (val result = MapleAccountRepository.topUpOrders(page = 1, pageSize = 1)) {
+            val result = if (targetOrderId != null) {
+                findOrder(targetOrderId)
+            } else {
+                when (val orders = MapleAccountRepository.topUpOrders(page = 1, pageSize = 1)) {
+                    is MapleResult.Success -> MapleResult.Success(orders.value.items.firstOrNull())
+                    is MapleResult.Failure -> orders
+                }
+            }
+            if (attempt != generation) return@launch
+            check = when (result) {
                 is MapleResult.Success -> {
-                    val latest = result.value.items.firstOrNull()
-                    if (latest?.status == MapleTopUpStatus.Success) emit(MapleFeedback.Confirm)
-                    MapleTopUpCheck.Latest(latest)
+                    val latest = result.value
+                    if (targetOrderId != null && latest == null) {
+                        MapleTopUpCheck.Failed(MapleAccountMessages.paymentOrderMissing())
+                    } else {
+                        if (targetOrderId != null && latest?.status in TERMINAL_ORDER_STATUSES) {
+                            pendingOrderId = null
+                            payError = null
+                        }
+                        if (latest?.status == MapleTopUpStatus.Success) emit(MapleFeedback.Confirm)
+                        MapleTopUpCheck.Latest(latest)
+                    }
                 }
                 is MapleResult.Failure -> {
                     if (fromUser) emit(MapleFeedback.Reject)
@@ -230,9 +282,14 @@ internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
 
     /** 退出登录：上一个账户的充值配置、询价与核对结果一并清掉，下次登录重新读取。 */
     fun reset() {
+        generation++
         loadJob?.cancel()
         quoteJob?.cancel()
         checkJob?.cancel()
+        paymentJob?.cancel()
+        paying = false
+        buyingProduct = null
+        pendingOrderId = null
         started = false
         load = MapleTopUpLoad.Loading
         reloadError = null
@@ -249,6 +306,7 @@ internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
     private companion object {
         const val FEEDBACK_BUFFER = 4
         const val QUOTE_DEBOUNCE_MILLIS = 400L
+        val TERMINAL_ORDER_STATUSES = setOf(MapleTopUpStatus.Success, MapleTopUpStatus.Failed, MapleTopUpStatus.Expired)
     }
 }
 

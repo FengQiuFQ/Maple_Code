@@ -7,6 +7,7 @@ import android.net.Uri
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,9 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
-import io.github.mangi.eta.core.MapleBrand
-import io.github.mangi.eta.data.account.MapleAccountRepository
-import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
@@ -44,7 +42,7 @@ import top.yukonga.miuix.kmp.icon.glass.Refresh
  * 易支付类网关的支付页：把下单得到的表单 POST 到网关，在应用内完成付款。
  *
  * - 网关跳转到支付宝、微信等应用（alipays://、weixin://、intent://）时交给系统打开；
- * - 付款完成后网关把页面带回 Maple_AI 站点，此时关闭支付页，回到充值页核对订单与余额；
+ * - 网关带回 Maple_AI 的支付完成页时关闭支付页，回到充值页核对订单与余额；
  * - 证书错误一律中止并给出原因，加载失败可重试（重新提交同一笔订单的表单）。
  */
 @Composable
@@ -58,16 +56,6 @@ internal fun MapleAccountPaymentScreen(
     var progress by remember { mutableIntStateOf(0) }
     var attempt by remember { mutableIntStateOf(0) }
     var finished by remember { mutableStateOf(false) }
-    // 付款完成后网关回跳的站点：Maple_AI 账户站点，以及服务端配置的站点地址（读到后补上）。
-    var returnHosts by remember { mutableStateOf(setOfNotNull(Uri.parse(MapleBrand.ACCOUNT_BASE_URL).host)) }
-    LaunchedEffect(Unit) {
-        val status = MapleAccountRepository.serviceStatus(forceRefresh = false)
-        val host = (status as? MapleResult.Success)?.value?.serverAddress
-            ?.let { Uri.parse(it).host }
-            ?.takeIf { it.isNotBlank() }
-        if (host != null) returnHosts = returnHosts + host
-    }
-    val hosts by rememberUpdatedState(returnHosts)
     val back by rememberUpdatedState(onBack)
     LaunchedEffect(finished) {
         if (finished) back()
@@ -83,7 +71,7 @@ internal fun MapleAccountPaymentScreen(
     val callbacks = remember {
         MapleWebCallbacks(
             onNavigate = { view, target ->
-                decidePayment(view, target, hosts, onFinished = { finished = true }, onError = showError)
+                decidePayment(view, target, onFinished = { finished = true }, onError = showError)
             },
             onError = showError,
             onProgress = { progress = it },
@@ -110,7 +98,11 @@ internal fun MapleAccountPaymentScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .horizontalCutoutPadding()
-                .padding(top = paddingValues.calculateTopPadding())
+                .padding(
+                    top = paddingValues.calculateTopPadding(),
+                    bottom = paddingValues.calculateBottomPadding(),
+                )
+                .consumeWindowInsets(paddingValues)
                 .padding(horizontal = sidePadding)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
         ) {
@@ -146,20 +138,19 @@ internal fun MapleAccountPaymentScreen(
 }
 
 /**
- * 支付页里一次主框架导航的处理：回到 Maple_AI 站点即付款流程结束；
+ * 支付页里一次主框架导航的处理：到达 Maple_AI 支付完成页后返回核对订单；
  * 网页地址照常加载；其他协议（支付应用）交给系统，打不开时给出原因。返回 true 表示拦下。
  */
 private fun decidePayment(
     view: WebView,
     target: String,
-    returnHosts: Set<String>,
     onFinished: () -> Unit,
     onError: (String) -> Unit,
 ): Boolean {
     val uri = Uri.parse(target)
     return when (uri.scheme?.lowercase()) {
         "https", "http" -> {
-            if (uri.host in returnHosts) {
+            if (isMaplePaymentReturn(target)) {
                 onFinished()
                 true
             } else {

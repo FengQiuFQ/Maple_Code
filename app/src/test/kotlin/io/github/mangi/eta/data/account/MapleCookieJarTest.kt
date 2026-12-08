@@ -51,5 +51,30 @@ class MapleCookieJarTest {
         assertTrue(jar.loadForRequest(url).isEmpty())
     }
 
+    @Test
+    fun responseFromAnEarlierLoginDoesNotReplaceCurrentCookies() {
+        val jar = MapleCookieJar()
+        jar.saveFromResponse(url, cookies("session=old; Path=/"))
+        val previousRequest = jar.forRequest()
+        jar.clear()
+        jar.saveFromResponse(url, cookies("session=current; Path=/"))
+
+        previousRequest.saveFromResponse(url, cookies("session=late-old; Path=/"))
+
+        assertEquals(listOf("current"), jar.loadForRequest(url).map { it.value })
+        assertTrue(previousRequest.loadForRequest(url).isEmpty())
+    }
+
+    @Test
+    fun clearingAnEmptyJarStillInvalidatesPendingResponses() {
+        val jar = MapleCookieJar()
+        val pending = jar.forRequest()
+        jar.clear()
+
+        pending.saveFromResponse(url, cookies("session=late; Path=/"))
+
+        assertTrue(jar.loadForRequest(url).isEmpty())
+    }
+
     private fun cookies(setCookie: String): List<Cookie> = listOfNotNull(Cookie.parse(url, setCookie))
 }

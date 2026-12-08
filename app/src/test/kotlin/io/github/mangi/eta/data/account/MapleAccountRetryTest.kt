@@ -12,7 +12,6 @@ import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ProviderSetting
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,9 +19,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -110,27 +106,17 @@ class MapleAccountRetryTest {
 
     @Test
     fun connectionRetryResumesWithoutCreatingASecondKey() = runBlocking {
-        val tokens = Collections.synchronizedList(mutableListOf<String>())
-        val reveals = AtomicInteger()
+        val ensures = AtomicInteger()
         server.ok("GET", "/api/status", STATUS)
         server.ok("POST", "/api/user/login", signed("at-1"))
         server.ok("GET", "/api/user/self", USER)
         server.ok("GET", "/api/user/self/groups", GROUPS)
-        server.on("GET", "/api/token/search") {
-            val items = synchronized(tokens) { tokens.joinToString(",") }
-            success("""{"items":[$items],"total":${tokens.size}}""")
+        // ensure 第一次失败不自动重放；用户重试时使用同设备和分组绑定取得同一密钥。
+        server.on("POST", "/api/app/token/ensure") {
+            if (ensures.getAndIncrement() == 0) Reply(500, """{"success":false,"message":"busy"}""")
+            else success("""{"id":42,"name":"Maple_Code / Pixel 9","group":"auto","key":"sk-$PLAIN_KEY","created":false}""")
         }
-        server.on("POST", "/api/token/") { seen ->
-            val body = Json.parseToJsonElement(seen.body).jsonObject
-            val name = body["name"]!!.jsonPrimitive.content
-            val group = body["group"]!!.jsonPrimitive.content
-            tokens += """{"id":42,"name":"$name","group":"$group","status":1,"expired_time":-1,"key":"abcd****wxyz"}"""
-            Reply(200, """{"success":true,"message":""}""")
-        }
-        // 取明文密钥第一次失败（写请求，不自动重试），用户点重试后成功。
-        server.on("POST", "/api/token/42/key") {
-            if (reveals.getAndIncrement() == 0) Reply(500, """{"success":false,"message":"busy"}""") else success("""{"key":"$PLAIN_KEY"}""")
-        }
+        server.ok("GET", "/api/app/models", """[{"id":"house-model"}]""")
         val link = CatalogLink()
         val state = MutableStateFlow<MapleAccountState>(MapleAccountState.Restoring)
         val controller = MapleAccountController(
@@ -150,15 +136,15 @@ class MapleAccountRetryTest {
         val failed = state.value as MapleAccountState.SignedIn
         assertNull(failed.connection)
         assertEquals("busy", failed.connectionError)
-        val searchesBeforeRetry = server.seen("GET", "/api/token/search").size
 
         val retried = controller.syncModelConnection()
 
         assertTrue(retried is MapleResult.Success)
-        assertEquals(1, server.seen("POST", "/api/token/").size)
-        assertEquals(2, server.seen("POST", "/api/token/42/key").size)
-        // 密钥记录已经找到，重试不再搜索。
-        assertEquals(searchesBeforeRetry, server.seen("GET", "/api/token/search").size)
+        assertEquals(2, server.seen("POST", "/api/app/token/ensure").size)
+        assertEquals(1, server.seen("POST", "/api/app/token/ensure").map { it.body }.distinct().size)
+        assertTrue(server.seen("POST", "/api/token/").isEmpty())
+        assertTrue(server.seen("POST", "/api/token/42/key").isEmpty())
+        assertTrue(server.seen("GET", "/api/token/search").isEmpty())
         assertEquals("sk-$PLAIN_KEY", link.apiKey)
         // “当前没有可用选择”在第一次接入、写入密钥之前就已判定，重试沿用。
         assertEquals(1, link.selectedDefault)

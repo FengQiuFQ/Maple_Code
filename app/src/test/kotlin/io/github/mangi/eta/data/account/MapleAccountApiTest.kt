@@ -363,6 +363,51 @@ class MapleAccountApiTest {
         }
     }
 
+    @Test
+    fun syncResponsesUseEightMiBLimitWhileOtherAppRequestsKeepTwoMiB() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            val large = "x".repeat(3 * 1024 * 1024)
+            server.ok("GET", "/api/app/sync/state", """{"blob":"$large"}""")
+            server.ok("GET", "/api/app/share", """{"text":"$large"}""")
+            val api = server.api()
+
+            assertEquals(200, api.appRequest(credentials, "GET", "/api/app/sync/state", null).status)
+            val failure = expectFailure { api.appRequest(credentials, "GET", "/api/app/share", null) }
+            assertEquals(MapleAccountMessages.responseTooLarge(), failure.message)
+        }
+    }
+
+    @Test
+    fun appModelsUseTheSelectedGroupAndKeepMissingCapabilitiesUnknown() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            server.ok("GET", "/api/app/models", """[{"id":"claude-opus-5-5","vendor":"Anthropic","pricing":{"dynamic":true}}]""")
+            val model = server.api().appModels(credentials, "auto").single()
+
+            assertEquals("auto", server.seen("GET", "/api/app/models").single().query["group"])
+            assertNull(model.contextWindow)
+            assertNull(model.attachment)
+            assertNull(model.toolCall)
+            assertNull(model.reasoning)
+            assertTrue(model.inputModalities.isEmpty())
+            assertTrue(model.outputModalities.isEmpty())
+        }
+    }
+
+    @Test
+    fun appRequestRejectsPathsOutsideItsFixedNamespace() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            listOf("https://example.com/api/app/share", "/api/app/../../user/self").forEach { path ->
+                try {
+                    server.api().appRequest(credentials, "GET", path, null)
+                    fail("expected rejected app path")
+                } catch (_: IllegalArgumentException) {
+                    // Rejected before a request can leave the account API namespace.
+                }
+            }
+            assertTrue(server.requests.isEmpty())
+        }
+    }
+
     private suspend fun expectFailure(block: suspend () -> Unit): MapleApiException {
         try {
             block()

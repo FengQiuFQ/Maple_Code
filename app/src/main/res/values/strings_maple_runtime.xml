@@ -12,8 +12,8 @@
     <string name="model_err_service_busy">The model service is busy right now.</string>
     <string name="model_err_service_failed">The model service could not complete this request.</string>
     <string name="model_err_request_rejected">The model service rejected this request.</string>
-    <string name="model_err_cyber_blocked">The prompt triggered the provider's Cyber safeguard; this conversation may have been blocked.</string>
-    <string name="model_err_cyber_blocked_detail">The prompt triggered the provider's Cyber safeguard; this conversation may have been blocked. Provider note: %1$s</string>
+    <string name="model_err_cyber_blocked">The prompt triggered the provider\'s Cyber safeguard; this conversation may have been blocked.</string>
+    <string name="model_err_cyber_blocked_detail">The prompt triggered the provider\'s Cyber safeguard; this conversation may have been blocked. Provider note: %1$s</string>
     <string name="model_retry_scheduled">The model request was interrupted. Retrying in %1$d s (%2$d/%3$d); earlier tool results are kept.</string>
     <string name="model_oauth_unauthorized">The subscription sign-in has expired. Sign in to the provider account again.</string>
 

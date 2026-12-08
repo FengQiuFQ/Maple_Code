@@ -25,6 +25,7 @@ internal class MapleApiException(
     override val message: String,
     /** HTTP 状态码；没拿到响应时为 0。 */
     val httpStatus: Int = 0,
+    val paymentOrderId: String? = null,
 ) : Exception(message)
 
 /** 账户会话凭据：只发往账户接口，绝不写进模型服务商。 */
@@ -36,6 +37,8 @@ internal data class MapleCredentials(
     val sessionId: String,
     /** 访问令牌到期时间，服务端原值。 */
     val accessExpiresAt: Long,
+    /** 仅本次进程内请求使用，阻止旧请求携带后来登录的 Cookie。 */
+    val cookieEpoch: Long? = null,
 ) {
     override fun toString(): String = "MapleCredentials(redacted)"
 }
@@ -164,6 +167,21 @@ internal object MapleAccountMessages {
 
     fun paymentUnavailable() =
         AppStrings.get(R.string.maple_account_data_error_payment_unavailable, "Maple_AI 没有返回可打开的支付页")
+
+    fun paymentRequestFailed() =
+        AppStrings.get(R.string.maple_account_data_error_payment_request_failed, "支付请求失败")
+
+    fun paymentCreationUnresolved() = AppStrings.get(
+        R.string.maple_account_data_error_payment_creation_unresolved, "订单已创建，支付状态待确认。请核对这笔订单",
+    )
+
+    fun paymentViewUnavailable() = AppStrings.get(
+        R.string.maple_account_data_error_payment_view_unavailable, "订单已创建，但支付页面未能生成。请核对这笔订单",
+    )
+
+    fun paymentOrderMissing() = AppStrings.get(
+        R.string.maple_account_data_error_payment_order_missing, "订单记录尚未返回，请再次核对",
+    )
 
     fun quoteUnavailable() =
         AppStrings.get(R.string.maple_account_data_error_quote_unavailable, "Maple_AI 没有返回应付金额")
@@ -359,12 +377,25 @@ internal object MapleAccountWire {
 
     /** 支付类接口的外壳：成功为 message=success（个别接口为 success=true）。 */
     fun paymentSucceeded(root: JsonObject): Boolean =
-        root.flag("success") == true || root.text("message")?.trim() == PAYMENT_SUCCESS
+        root.flag("success") ?: (root.text("message")?.trim() == PAYMENT_SUCCESS)
 
     /** 支付类接口的失败原因：{"message":"error","data":"原因"}，或 {"success":false,"message":"原因"}。 */
     fun paymentFailure(root: JsonObject): String? {
+        when (root.text("code")) {
+            "payment_request_failed" -> return MapleAccountMessages.paymentRequestFailed()
+            "payment_creation_unresolved" -> return MapleAccountMessages.paymentCreationUnresolved()
+            "payment_view_unavailable" -> return MapleAccountMessages.paymentViewUnavailable()
+        }
         (root["data"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return readable(it) }
         return message(root)?.takeIf { it != PAYMENT_ERROR }
+    }
+
+    /** 原 pending 订单不含历史记录的数据库 ID；这里只保留可用于查询的真实交易号。 */
+    fun unresolvedPaymentOrderId(root: JsonObject): String? {
+        if (root.text("code") !in setOf("payment_creation_unresolved", "payment_view_unavailable")) return null
+        val order = root["order"] as? JsonObject ?: return null
+        if (order.text("kind") != "topup") return null
+        return order.text("order_id")?.takeIf { it.isNotBlank() && it.length <= 255 }
     }
 
     /**
@@ -560,7 +591,7 @@ internal object MapleAccountWire {
      * 登录、两步验证与会话续期共用同一种响应。
      *
      * 新式两步验证给出 require_verification + methods + flow_token；旧式只给 require_2fa，
-     * 待验证状态保存在 Cookie 会话里。[fallback] 用于续期响应省略的字段（用户 ID、会话 ID）。
+     * 待验证状态保存在 Cookie 会话里。[fallback] 用于续期响应省略的凭据字段。
      */
     fun loginOutcome(data: JsonObject, fallback: MapleCredentials? = null): MapleLoginOutcome {
         if (data.flag("require_verification") == true) {
@@ -587,10 +618,18 @@ internal object MapleAccountWire {
         return MapleLoginOutcome.Signed(
             MapleCredentials(
                 userId = userId,
-                accessToken = data.text("access_token")?.trim().orEmpty(),
+                accessToken = if ("access_token" in data) {
+                    data.text("access_token")?.trim().orEmpty()
+                } else {
+                    fallback?.accessToken.orEmpty()
+                },
                 sessionId = data.child("session")?.text("sid")?.trim()?.takeIf { it.isNotEmpty() }
                     ?: fallback?.sessionId.orEmpty(),
-                accessExpiresAt = data.number("access_expires_at") ?: 0L,
+                accessExpiresAt = if ("access_expires_at" in data) {
+                    data.number("access_expires_at") ?: 0L
+                } else {
+                    fallback?.accessExpiresAt ?: 0L
+                },
             ),
         )
     }
@@ -727,14 +766,25 @@ internal object MapleAccountWire {
         )
     }
 
-    /** 签到状态：统计可能包在 stats 里，也可能平铺在 data 上。 */
+    /** 签到状态：stats 取所请求月份，旧式平铺统计保留原字段解释。 */
     fun checkInStatus(data: JsonElement?): MapleCheckInStatus {
         val wrapper = data as? JsonObject ?: JsonObject(emptyMap())
-        val stats = wrapper.child("stats") ?: wrapper
+        val monthly = wrapper.child("stats")
+        val stats = monthly ?: wrapper
         return MapleCheckInStatus(
             checkedInToday = stats.flag("checked_in_today") ?: wrapper.flag("checked_in_today") ?: false,
-            totalDays = (stats.number("total_checkins") ?: stats.number("checkin_count") ?: 0L).toInt(),
-            totalQuota = stats.number("total_quota") ?: 0L,
+            totalDays = if (monthly != null) {
+                (monthly.number("checkin_count") ?: 0L).toInt()
+            } else {
+                (stats.number("total_checkins") ?: stats.number("checkin_count") ?: 0L).toInt()
+            },
+            totalQuota = if (monthly != null) {
+                monthly.list("records").orEmpty().sumOf { record ->
+                    (record as? JsonObject)?.number("quota_awarded") ?: 0L
+                }
+            } else {
+                stats.number("total_quota") ?: 0L
+            },
         )
     }
 

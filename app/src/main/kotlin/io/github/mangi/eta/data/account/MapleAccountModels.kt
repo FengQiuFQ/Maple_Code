@@ -2,6 +2,17 @@ package io.github.mangi.eta.data.account
 
 import java.util.Locale
 
+/** 非凭据的登录身份；每次重新登录都会改变 [generation]，同一会话续期保持不变。 */
+data class MapleSessionIdentity(val accountId: Long, val generation: Long)
+
+/** 发放本机推理密钥前需要完成的账户验证，不包含口令或凭据。 */
+data class MapleInferenceVerification(
+    val methods: List<String>,
+    val submitting: Boolean = false,
+    val error: String? = null,
+    val browser: MapleTokenBrowserState = MapleTokenBrowserState.Idle,
+)
+
 /*
  * Maple_AI 账户层对界面公开的类型。
  *
@@ -116,6 +127,7 @@ sealed interface MapleAccountState {
         val refreshing: Boolean,
         /** 最近一次刷新失败的原因；界面保留旧数据并展示它。 */
         val refreshError: String?,
+        val inferenceVerification: MapleInferenceVerification? = null,
     ) : MapleAccountState
 }
 
@@ -140,6 +152,8 @@ sealed interface MapleResult<out T> {
         val kind: MapleFailureKind,
         /** 可直接展示的失败原因。 */
         val message: String,
+        /** 下单已创建但支付页未就绪时，保留原订单用于认证核对。 */
+        val paymentOrderId: String? = null,
     ) : MapleResult<Nothing>
 }
 

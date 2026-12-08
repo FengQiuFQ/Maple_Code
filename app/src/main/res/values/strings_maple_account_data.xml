@@ -25,6 +25,10 @@
     <string name="maple_account_data_error_provider_write">Could not update the Maple_AI model provider: %1$s</string>
     <string name="maple_account_data_error_model_catalog">Could not load the Maple_AI model list: %1$s</string>
     <string name="maple_account_data_error_payment_unavailable">Maple_AI did not return a payment page</string>
+    <string name="maple_account_data_error_payment_request_failed">The payment request failed</string>
+    <string name="maple_account_data_error_payment_creation_unresolved">The order was created and its payment status is pending. Check this order.</string>
+    <string name="maple_account_data_error_payment_view_unavailable">The order was created but its payment page was not generated. Check this order.</string>
+    <string name="maple_account_data_error_payment_order_missing">The order record has not been returned yet. Check again.</string>
     <string name="maple_account_data_error_quote_unavailable">Maple_AI did not return the amount to pay</string>
     <string name="maple_account_data_error_amount_below_minimum">The top-up amount must be at least %1$d</string>
     <string name="maple_account_data_error_oauth_unavailable">Maple_AI has not enabled sign-in with %1$s</string>

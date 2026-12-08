@@ -5,6 +5,7 @@ import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -22,6 +23,7 @@ internal class MapleAccountServerFixture : AutoCloseable {
         val origin: String?,
         val cookie: String?,
         val body: String,
+        val securityProof: String? = null,
     )
 
     data class Reply(val status: Int, val body: String, val headers: List<Pair<String, String>> = emptyList())
@@ -29,10 +31,12 @@ internal class MapleAccountServerFixture : AutoCloseable {
     val requests: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
     private val routes = ConcurrentHashMap<String, (Seen) -> Reply>()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val executor = Executors.newCachedThreadPool()
 
     val url: HttpUrl
 
     init {
+        server.executor = executor
         server.createContext("/") { exchange ->
             val seen = Seen(
                 method = exchange.requestMethod,
@@ -45,6 +49,7 @@ internal class MapleAccountServerFixture : AutoCloseable {
                 origin = exchange.requestHeaders.getFirst("Origin"),
                 cookie = exchange.requestHeaders.getFirst("Cookie"),
                 body = exchange.requestBody.readBytes().toString(Charsets.UTF_8),
+                securityProof = exchange.requestHeaders.getFirst("X-Security-Proof"),
             )
             requests += seen
             val reply = routes["${seen.method} ${seen.path}"]?.invoke(seen)
@@ -74,6 +79,7 @@ internal class MapleAccountServerFixture : AutoCloseable {
 
     override fun close() {
         server.stop(0)
+        executor.shutdownNow()
     }
 
     companion object {

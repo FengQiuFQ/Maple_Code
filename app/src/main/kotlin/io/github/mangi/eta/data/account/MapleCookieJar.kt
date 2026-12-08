@@ -12,6 +12,9 @@ import okhttp3.HttpUrl
  */
 internal class MapleCookieJar(private val clock: () -> Long = System::currentTimeMillis) : CookieJar {
     private val cookies = mutableListOf<Cookie>()
+    @Volatile
+    var epoch = 0L
+        private set
 
     /** 每次内容变化递增，账户层据此判断是否需要重新落盘。 */
     @Volatile
@@ -49,6 +52,7 @@ internal class MapleCookieJar(private val clock: () -> Long = System::currentTim
     fun restore(url: HttpUrl, values: List<String>) {
         val restored = values.mapNotNull { Cookie.parse(url, it) }
         synchronized(this) {
+            epoch++
             cookies.clear()
             cookies += restored
             revision++
@@ -62,9 +66,24 @@ internal class MapleCookieJar(private val clock: () -> Long = System::currentTim
 
     fun clear() {
         synchronized(this) {
+            epoch++
             if (cookies.isEmpty()) return
             cookies.clear()
             revision++
+        }
+    }
+
+    /** 旧登录请求晚到的 Set-Cookie 不进入新登录的 Cookie 集合。 */
+    fun forRequest(expectedEpoch: Long? = null): CookieJar {
+        val expected = synchronized(this) { expectedEpoch ?: epoch }
+        return object : CookieJar {
+            override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(this@MapleCookieJar) {
+                if (epoch == expected) this@MapleCookieJar.loadForRequest(url) else emptyList()
+            }
+
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(this@MapleCookieJar) {
+                if (epoch == expected) this@MapleCookieJar.saveFromResponse(url, cookies)
+            }
         }
     }
 

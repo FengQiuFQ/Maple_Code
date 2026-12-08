@@ -132,6 +132,88 @@ class MapleAccountTopUpTest {
     }
 
     @Test
+    fun unresolvedPaymentPreservesTheCreatedOrderWithoutRepeatingThePost() = runBlocking {
+        signIn()
+        server.on("POST", "/api/user/pay") {
+            Reply(
+                200,
+                """{"success":false,"code":"payment_creation_unresolved","message":"Failed to start payment",
+                "order":{"order_id":"T-original","kind":"topup","amount":"36.50","currency":"CNY",
+                "payment_method":"alipay","status":"pending","ticket":"view-ticket"}}""",
+            )
+        }
+
+        val result = controller.createTopUpPayment(EPAY, 5) as MapleResult.Failure
+
+        assertEquals(MapleFailureKind.Rejected, result.kind)
+        assertEquals(MapleAccountMessages.paymentCreationUnresolved(), result.message)
+        assertEquals("T-original", result.paymentOrderId)
+        assertEquals(1, server.seen("POST", "/api/user/pay").size)
+    }
+
+    @Test
+    fun unavailablePaymentViewKeepsTheOrderAndDoesNotBecomeSuccessFromItsMessage() = runBlocking {
+        signIn()
+        server.on("POST", "/api/user/pay") {
+            Reply(
+                200,
+                """{"success":false,"code":"payment_view_unavailable","message":"success",
+                "order":{"order_id":"T-view","kind":"topup","status":"pending"}}""",
+            )
+        }
+
+        val result = controller.createTopUpPayment(EPAY, 5) as MapleResult.Failure
+
+        assertEquals("T-view", result.paymentOrderId)
+        assertEquals(MapleAccountMessages.paymentViewUnavailable(), result.message)
+        assertEquals(1, server.seen("POST", "/api/user/pay").size)
+    }
+
+    @Test
+    fun paymentFailureWithoutATopUpOrderDoesNotInventAnOrderIdentity() = runBlocking {
+        signIn()
+        server.on("POST", "/api/user/pay") {
+            Reply(
+                200,
+                """{"success":false,"code":"payment_request_failed","message":"Failed to start payment",
+                "order":{"order_id":"subscription-order","kind":"subscription","status":"pending"}}""",
+            )
+        }
+
+        val result = controller.createTopUpPayment(EPAY, 5) as MapleResult.Failure
+
+        assertNull(result.paymentOrderId)
+        assertEquals(MapleAccountMessages.paymentRequestFailed(), result.message)
+    }
+
+    @Test
+    fun createdOrderIsQueriedByItsExactTradeNumberInsteadOfTheLatestOrder() = runBlocking {
+        signIn()
+        server.ok(
+            "GET", "/api/user/topup/self",
+            """{"page":1,"page_size":100,"total":2,"items":[
+            {"id":9,"trade_no":"T-original-newer","status":"success"},
+            {"id":8,"trade_no":"T-original","status":"pending"}]}""",
+        )
+
+        val order = (controller.topUpOrder("T-original") as MapleResult.Success).value
+
+        assertEquals("T-original", order?.tradeNo)
+        assertEquals(MapleTopUpStatus.Pending, order?.status)
+        val request = server.seen("GET", "/api/user/topup/self").single()
+        assertEquals(mapOf("p" to "1", "page_size" to "100", "keyword" to "T-original"), request.query)
+        assertEquals("Bearer at-1", request.authorization)
+    }
+
+    @Test
+    fun unrelatedOrderNeverResolvesTheCreatedOrder() = runBlocking {
+        signIn()
+        server.ok("GET", "/api/user/topup/self", """{"items":[{"id":9,"trade_no":"other","status":"success"}]}""")
+
+        assertEquals(MapleResult.Success<MapleTopUpOrder?>(null), controller.topUpOrder("T-original"))
+    }
+
+    @Test
     fun amountsBelowTheMethodMinimumAreRejectedWithoutARequest() = runBlocking {
         signIn()
 

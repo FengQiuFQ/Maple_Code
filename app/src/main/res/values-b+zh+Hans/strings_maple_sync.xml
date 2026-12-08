@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_sync_payload_too_large">同步条目超过 4 MiB 上限</string>
+</resources>

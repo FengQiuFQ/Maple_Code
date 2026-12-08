@@ -34,7 +34,7 @@ internal object BuiltinProviders {
     val PROVIDERS: List<ProviderSetting> = listOf(
         // 排序值取 -1：新安装时排在最前且无需改动其他内置项的排序；已有安装补入时由账户层置顶一次。
         // 放在列表首位，保证补入缺失内置项时 Gemini 等原有项的相对顺序不变。
-        // 来源保持 CUSTOM：Maple_AI 聚合多家模型，按模型名补全能力，不套用单一厂商的目录。
+        // 来源保持 CUSTOM：模型能力取账户目录，不套用单一厂商的目录。
         OpenAiCompatibleProviderSetting(
             id = MAPLE_AI_ID,
             name = MapleBrand.SERVICE_NAME,

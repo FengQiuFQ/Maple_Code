@@ -3,6 +3,9 @@ package io.github.mangi.eta.data.account
 import android.content.Context
 import android.os.Build
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.data.share.MapleAppApi
+import io.github.mangi.eta.data.share.MapleAppTransport
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,25 +25,47 @@ object MapleAccountRepository {
 
     val state: StateFlow<MapleAccountState> = mutableState.asStateFlow()
 
+    private val mutableSessionIdentity = MutableStateFlow<MapleSessionIdentity?>(null)
+    val sessionIdentity: StateFlow<MapleSessionIdentity?> = mutableSessionIdentity.asStateFlow()
+
     @Volatile
     private var controller: MapleAccountController? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val deviceAuth by lazy {
+        MapleDeviceAuthController(scope = scope, complete = { credentials, cookies ->
+            controller?.completeDeviceSignIn(credentials, cookies)
+                ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
+        })
+    }
+
+    val deviceLoginState: StateFlow<MapleDeviceLoginState> get() = deviceAuth.state
+    fun startDeviceLogin(provider: MapleDeviceLoginProvider? = null) = deviceAuth.start(Build.MODEL.orEmpty(), provider)
+    fun takeDeviceLoginBrowserUrl(): String? = deviceAuth.takeBrowserUrl()
+    fun cancelDeviceLogin() = deviceAuth.cancel()
 
     /** 应用启动时调用一次：读取本机会话并在后台恢复登录态，不阻塞调用线程。 */
     fun init(context: Context) {
         val created = synchronized(this) {
             if (controller != null) return
             val appContext = context.applicationContext
+            val prefs = appContext.getSharedPreferences("maple_account_device", Context.MODE_PRIVATE)
+            val deviceId = prefs.getString("id", null) ?: UUID.randomUUID().toString().also {
+                prefs.edit().putString("id", it).apply()
+            }
             MapleAccountController(
                 state = mutableState,
                 api = MapleAccountApi(),
                 sessions = KeystoreMapleSessionStore(appContext),
                 provider = RepositoryMapleProviderLink(appContext),
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                scope = scope,
                 logger = AndroidAgentLogger,
                 // 推理密钥按设备命名，用户在控制台能认出是哪台设备。
                 deviceName = { Build.MODEL.orEmpty() },
+                identity = mutableSessionIdentity,
+                deviceId = { deviceId },
             ).also { controller = it }
         }
+        MapleAppApi.transport = MapleAppTransport { method, path, body, expected -> created.appRequest(method, path, body, expected) }
         created.start()
     }
 
@@ -55,9 +80,11 @@ object MapleAccountRepository {
     suspend fun hasUsableModelSelection(): Boolean = controller?.hasUsableModelSelection() ?: false
 
     /** 密码登录。成功后自动拉取用户信息，并在后台完成推理接入（进度与结果见 [state]）。 */
-    suspend fun signIn(username: String, password: String): MapleSignInResult =
-        controller?.signIn(username, password)
+    suspend fun signIn(username: String, password: String): MapleSignInResult {
+        cancelDeviceLogin()
+        return controller?.signIn(username, password)
             ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
+    }
 
     /** 提交两步验证码，接在 [MapleSignInResult.TwoFactorRequired] 之后。 */
     suspend fun submitTwoFactorCode(code: String): MapleSignInResult =
@@ -76,17 +103,21 @@ object MapleAccountRepository {
      * 第三方登录第一步：取 state 并给出授权页地址。[providerId] 取自
      * [MapleServiceStatus.oauthProviders]；服务端已关闭该提供方时返回失败。
      */
-    suspend fun startOAuthSignIn(providerId: String): MapleResult<MapleOAuthRequest> =
-        controller?.startOAuthSignIn(providerId) ?: notInitialized()
+    suspend fun startOAuthSignIn(providerId: String): MapleResult<MapleOAuthRequest> {
+        cancelDeviceLogin()
+        return controller?.startOAuthSignIn(providerId) ?: notInitialized()
+    }
 
     /**
      * 第三方登录最后一步：[callbackUrl] 是网页被拦下的回调地址。成功后与密码登录一样保存会话、
      * 后台完成推理接入；账户开启两步验证时返回 [MapleSignInResult.TwoFactorRequired]，
      * 接着调用 [submitTwoFactorCode]。
      */
-    suspend fun completeOAuthSignIn(request: MapleOAuthRequest, callbackUrl: String): MapleSignInResult =
-        controller?.completeOAuthSignIn(request, callbackUrl)
+    suspend fun completeOAuthSignIn(request: MapleOAuthRequest, callbackUrl: String): MapleSignInResult {
+        cancelDeviceLogin()
+        return controller?.completeOAuthSignIn(request, callbackUrl)
             ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
+    }
 
     /** 第三方登录网页里的主框架导航怎么处理；纯判断，不发请求，可在主线程调用。 */
     fun oauthNavigation(request: MapleOAuthRequest, url: String): MapleOAuthNavigation =
@@ -111,6 +142,10 @@ object MapleAccountRepository {
     suspend fun topUpOrders(page: Int, pageSize: Int = 20): MapleResult<MapleTopUpOrderPage> =
         controller?.topUpOrders(page, pageSize) ?: notInitialized()
 
+    /** 按真实交易号认证核对已创建的充值订单。 */
+    suspend fun topUpOrder(tradeNo: String): MapleResult<MapleTopUpOrder?> =
+        controller?.topUpOrder(tradeNo) ?: notInitialized()
+
     /** 重新拉取用户信息、余额与分组。 */
     suspend fun refresh(): MapleResult<Unit> = controller?.refresh() ?: notInitialized()
 
@@ -119,11 +154,19 @@ object MapleAccountRepository {
         controller?.selectGroup(group) ?: notInitialized()
 
     /**
-     * 推理接入：查找或创建推理密钥、拉取当前分组的模型目录、写入模型服务商。
+     * 推理接入：取得本机绑定的推理密钥、拉取当前分组的模型目录、写入模型服务商。
      * 登录成功后会自动执行一次；失败原因保留在 [MapleAccountState.SignedIn.connectionError]，可由界面重试。
      */
     suspend fun syncModelConnection(): MapleResult<MapleModelConnection> =
         controller?.syncModelConnection() ?: notInitialized()
+
+    suspend fun submitInferenceVerification(method: String, value: String): MapleResult<MapleModelConnection> =
+        controller?.submitInferenceVerification(method, value) ?: notInitialized()
+
+    fun cancelInferenceVerification() { controller?.cancelInferenceVerification() }
+
+    fun startBrowserInferenceVerification() { controller?.startBrowserInferenceVerification() }
+    fun takeInferenceVerificationBrowserUrl(): String? = controller?.takeInferenceVerificationBrowserUrl()
 
     /** 兑换码充值，返回到账额度。 */
     suspend fun redeem(code: String): MapleResult<Long> = controller?.redeem(code) ?: notInitialized()
@@ -142,6 +185,7 @@ object MapleAccountRepository {
      * （内置的 Maple_AI 服务商本身保留），否则保留服务商与密钥，推理可继续使用。
      */
     suspend fun signOut(removeProvider: Boolean = false) {
+        cancelDeviceLogin()
         val current = controller
         if (current == null) {
             mutableState.value = MapleAccountState.SignedOut

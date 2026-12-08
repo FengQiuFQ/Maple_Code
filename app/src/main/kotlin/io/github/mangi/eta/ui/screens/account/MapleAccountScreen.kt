@@ -98,7 +98,7 @@ internal fun MapleAccountScreen(
     }
     // 从浏览器或应用内支付页回来时页面重新进入前台：核对最近一笔订单并刷新余额。
     // 只跟随真正的回到前台（以及从支付页返回时页面重新进入），刚点下“去支付”时不核对。
-    val awaiting by rememberUpdatedState(awaitingPayment && kind == MapleAccountKind.SignedIn)
+    val awaiting by rememberUpdatedState((awaitingPayment || topUpStore.hasUnresolvedOrder) && kind == MapleAccountKind.SignedIn)
     LifecycleResumeEffect(topUpStore) {
         if (awaiting) topUpStore.checkResult()
         onPauseOrDispose { }
@@ -158,6 +158,9 @@ internal fun MapleAccountScreen(
             }
         },
         overlay = {
+            MapleTokenVerificationDialog(
+                verification = (state as? MapleAccountState.SignedIn)?.inferenceVerification,
+            )
             MapleTwoFactorDialog(
                 show = authStore.twoFactorVisible && kind == MapleAccountKind.SignedOut,
                 store = authStore,
@@ -222,7 +225,7 @@ internal fun MapleAccountScreen(
                             onOpenLink = openLink,
                             onRedeem = { showRedeem = true },
                             topUpStore = topUpStore,
-                            awaitingPayment = awaitingPayment,
+                            awaitingPayment = awaitingPayment || topUpStore.check != null,
                             onTopUp = openTopUp,
                             onPaymentDone = {
                                 awaitingPayment = false

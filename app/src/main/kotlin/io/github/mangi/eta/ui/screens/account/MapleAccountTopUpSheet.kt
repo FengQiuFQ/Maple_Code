@@ -210,9 +210,10 @@ private fun OnlineTopUp(
     val method = store.selectedMethod(info)
     val amount = amountField.text.toString().trim().toLongOrNull()
     val belowMinimum = method != null && amount != null && amount < method.minAmount
-    val canPay = method != null && amount != null && !belowMinimum && !store.busy
+    val canPay = !store.busy && (store.hasUnresolvedOrder || method != null && amount != null && !belowMinimum)
     val submit: () -> Unit = {
-        if (canPay && method != null && amount != null) store.pay(method, amount, onPayment)
+        if (store.hasUnresolvedOrder) store.checkResult(fromUser = true)
+        else if (canPay && method != null && amount != null) store.pay(method, amount, onPayment)
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         if (info.methods.isNotEmpty()) {
@@ -274,10 +275,12 @@ private fun OnlineTopUp(
                 }
                 MapleInlineError(message = store.payError?.takeIf { store.buyingProduct == null })
                 MaplePrimaryButton(
-                    text = stringResource(R.string.maple_account_topup_pay),
+                    text = stringResource(
+                        if (store.hasUnresolvedOrder) R.string.maple_account_topup_check_again else R.string.maple_account_topup_pay,
+                    ),
                     onClick = submit,
                     enabled = canPay,
-                    loading = store.paying,
+                    loading = store.paying || store.hasUnresolvedOrder && store.check == MapleTopUpCheck.Checking,
                     modifier = Modifier
                         .padding(CardPadding)
                         .fillMaxWidth(),
@@ -292,7 +295,7 @@ private fun OnlineTopUp(
                         product = product,
                         status = status,
                         buying = store.buyingProduct == product.productId,
-                        enabled = !store.busy,
+                        enabled = !store.busy && !store.hasUnresolvedOrder,
                         onBuy = { store.buy(product, onPayment) },
                     )
                 }

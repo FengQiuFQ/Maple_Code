@@ -3,20 +3,24 @@ package io.github.mangi.eta.data.account
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
 import io.github.mangi.eta.data.model.ProviderSourceTypes
-import io.github.mangi.eta.data.provider.OfficialModelCatalog
 import io.github.mangi.eta.data.repository.catalog.RemoteModelFetcher
 import io.github.mangi.eta.data.repository.catalog.normalizedModelId
 import java.util.UUID
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * Maple_AI 模型目录的整理规则。
  *
- * Maple_AI 聚合多家厂商的模型，服务端目录目前只给模型名。这里按模型名前缀认出厂商，
- * 复用 [OfficialModelCatalog] 补齐上下文窗口、视觉、工具调用与思考能力；认不出的模型保持未知，
- * 由用户在模型详情里手动设置。
+ * 账户目录是当前分组的模型事实来源；服务端省略的能力保持未知，不按名称推断。
  */
 internal object MapleModelCatalog {
-    /** 账户目录接口只返回名称；能力字段留空，交给 [prepare] 按厂商目录补齐。 */
+    /** 名称目录没有能力事实，所有能力字段保持未知。 */
     fun fromNames(names: List<String>): List<Model> = names.map { name ->
         Model(
             id = UUID.randomUUID().toString(),
@@ -28,17 +32,41 @@ internal object MapleModelCatalog {
         )
     }
 
-    /** 去重、补齐能力、去掉语音/图像/向量等非对话模型。 */
+    /** 只读取明确提供的能力；字段缺失与 false 分别保存为 null 与 false。 */
+    fun fromAppData(data: JsonElement?): List<Model> {
+        val rows = data as? JsonArray
+            ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.invalidResponse(200))
+        return rows.mapNotNull { element ->
+            val item = element as? JsonObject ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.invalidResponse(200))
+            val name = item.text("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            Model(
+                id = UUID.randomUUID().toString(),
+                modelId = name,
+                displayName = item.text("display_name")?.trim()?.takeIf { it.isNotEmpty() } ?: name,
+                ownedBy = item.text("vendor")?.takeIf { it.isNotBlank() },
+                contextWindow = (item["context_window"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 },
+                attachment = item.flag("vision"),
+                toolCall = item.flag("tool_call"),
+                reasoning = item.flag("reasoning"),
+                structuredOutput = item.flag("structured_output"),
+                supportsTemperature = item.flag("supports_temperature"),
+                inputModalities = item.strings("input_modalities"),
+                outputModalities = item.strings("output_modalities"),
+                source = ModelSource.REMOTE,
+            )
+        }
+    }
+
+    /** 去重并去掉非对话模型，不从厂商预设补齐服务端省略的能力。 */
     fun prepare(models: List<Model>): List<Model> = models
         .filter { it.modelId.isNotBlank() }
         .distinctBy { it.modelId.normalizedModelId() }
-        .map(::enrich)
         .filter { RemoteModelFetcher.isChatCapableModel(it) }
 
-    fun enrich(model: Model): Model {
-        val vendor = vendorOf(model.modelId) ?: return model
-        return OfficialModelCatalog.enrich(catalogId = vendor, models = listOf(model)).single()
-    }
+    private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.flag(name: String): Boolean? = (this[name] as? JsonPrimitive)?.booleanOrNull
+    private fun JsonObject.strings(name: String): List<String> =
+        (this[name] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
     /** 按模型名前缀认出厂商目录；带路由前缀（如 vendor/model）的名称取最后一段。 */
     fun vendorOf(modelId: String): String? {

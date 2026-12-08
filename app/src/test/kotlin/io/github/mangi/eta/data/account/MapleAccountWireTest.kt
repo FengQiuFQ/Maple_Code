@@ -85,6 +85,44 @@ class MapleAccountWireTest {
     }
 
     @Test
+    fun refreshOutcomeKeepsOmittedCredentials() {
+        val previous = MapleCredentials(7, "at-existing", "sid-existing", 4_102_444_800L)
+
+        val outcome = MapleAccountWire.loginOutcome(obj("{}"), previous) as MapleLoginOutcome.Signed
+
+        assertEquals(previous, outcome.credentials)
+    }
+
+    @Test
+    fun refreshOutcomeCombinesReturnedAndOmittedCredentials() {
+        val previous = MapleCredentials(7, "at-existing", "sid-existing", 4_102_444_800L)
+        val tokenOnly = MapleAccountWire.loginOutcome(
+            obj("""{"access_token":"at-rotated"}"""),
+            previous,
+        ) as MapleLoginOutcome.Signed
+        val expiryOnly = MapleAccountWire.loginOutcome(
+            obj("""{"access_expires_at":4102444900}"""),
+            previous,
+        ) as MapleLoginOutcome.Signed
+
+        assertEquals(previous.copy(accessToken = "at-rotated"), tokenOnly.credentials)
+        assertEquals(previous.copy(accessExpiresAt = 4_102_444_900L), expiryOnly.credentials)
+    }
+
+    @Test
+    fun refreshOutcomePreservesExplicitEmptyAndNullCredentials() {
+        val previous = MapleCredentials(7, "at-existing", "sid-existing", 4_102_444_800L)
+        for (response in listOf(
+            """{"access_token":"","access_expires_at":0}""",
+            """{"access_token":null,"access_expires_at":null}""",
+        )) {
+            val outcome = MapleAccountWire.loginOutcome(obj(response), previous) as MapleLoginOutcome.Signed
+
+            assertEquals(previous.copy(accessToken = "", accessExpiresAt = 0), outcome.credentials)
+        }
+    }
+
+    @Test
     fun loginOutcomeDistinguishesTwoFactorFromUnsupportedVerification() {
         val twoFactor = MapleAccountWire.loginOutcome(
             obj("""{"require_verification":true,"methods":[{"method":"passkey","available":true},
@@ -236,11 +274,31 @@ class MapleAccountWireTest {
     }
 
     @Test
-    fun checkInStatusReadsNestedOrFlatStats() {
+    fun checkInStatusReadsMonthlyStatsInsteadOfHistoricalTotals() {
         val nested = MapleAccountWire.checkInStatus(
-            element("""{"enabled":true,"stats":{"checked_in_today":true,"total_checkins":12,"total_quota":600000}}"""),
+            element("""{"enabled":true,"stats":{"checked_in_today":true,"total_checkins":50,"total_quota":2500000,
+                "checkin_count":3,"records":[{"quota_awarded":50000},{"quota_awarded":70000},{"quota_awarded":80000}]}}"""),
         )
-        assertEquals(MapleCheckInStatus(checkedInToday = true, totalDays = 12, totalQuota = 600_000), nested)
+
+        assertEquals(MapleCheckInStatus(checkedInToday = true, totalDays = 3, totalQuota = 200_000), nested)
+    }
+
+    @Test
+    fun checkInStatusDoesNotCarryHistoricalTotalsIntoAnEmptyMonth() {
+        val emptyMonth = MapleAccountWire.checkInStatus(
+            element("""{"stats":{"checked_in_today":false,"total_checkins":50,"total_quota":2500000,
+                "checkin_count":0,"records":[]}}"""),
+        )
+
+        assertEquals(MapleCheckInStatus(checkedInToday = false, totalDays = 0, totalQuota = 0), emptyMonth)
+    }
+
+    @Test
+    fun checkInStatusKeepsLegacyFlatStats() {
+        val totals = MapleAccountWire.checkInStatus(
+            element("""{"checked_in_today":true,"total_checkins":12,"total_quota":600000}"""),
+        )
+        assertEquals(MapleCheckInStatus(checkedInToday = true, totalDays = 12, totalQuota = 600_000), totals)
 
         val flat = MapleAccountWire.checkInStatus(element("""{"checked_in_today":false,"checkin_count":3}"""))
         assertEquals(MapleCheckInStatus(checkedInToday = false, totalDays = 3, totalQuota = 0), flat)
@@ -295,19 +353,42 @@ class MapleAccountWireTest {
     }
 
     @Test
-    fun catalogRecognisesVendorsAndDropsNonChatModels() {
+    fun catalogKeepsMissingCapabilitiesUnknownAndDropsNonChatModels() {
         val models = MapleModelCatalog.prepare(
             MapleModelCatalog.fromNames(listOf("claude-opus-5-5", "gpt-image-1", "text-embedding-3-large", "house-model", "Claude-Opus-5-5")),
         )
 
         assertEquals(listOf("claude-opus-5-5", "house-model"), models.map { it.modelId })
         val claude = models.first()
-        assertEquals(true, claude.toolCall)
-        assertEquals(1_000_000, claude.contextWindow)
+        assertNull(claude.toolCall)
+        assertNull(claude.contextWindow)
         assertNull(models[1].toolCall)
         assertEquals("claude-opus-5-5", MapleModelCatalog.pickDefault(models)!!.modelId)
         assertEquals(ProviderSourceTypes.ANTHROPIC, MapleModelCatalog.vendorOf("openrouter/claude-opus-5-5"))
         assertNull(MapleModelCatalog.vendorOf("house-model"))
+    }
+
+    @Test
+    fun accountModelMetadataDistinguishesMissingCapabilitiesFromFalse() {
+        val models = MapleModelCatalog.fromAppData(element("""[
+            {"id":"claude-opus-5-5","display_name":"Claude","vendor":"Anthropic","pricing":{"dynamic":true}},
+            {"id":"configured","context_window":32000,"vision":false,"tool_call":false,"reasoning":true,"input_modalities":["text"]}
+        ]"""))
+        val missing = models.first()
+        assertEquals("Claude", missing.displayName)
+        assertEquals("Anthropic", missing.ownedBy)
+        assertNull(missing.contextWindow)
+        assertNull(missing.attachment)
+        assertNull(missing.toolCall)
+        assertNull(missing.reasoning)
+        assertTrue(missing.inputModalities.isEmpty())
+        assertTrue(missing.outputModalities.isEmpty())
+        val configured = models.last()
+        assertEquals(32000, configured.contextWindow)
+        assertEquals(false, configured.attachment)
+        assertEquals(false, configured.toolCall)
+        assertEquals(true, configured.reasoning)
+        assertEquals(listOf("text"), configured.inputModalities)
     }
 
     private fun obj(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject

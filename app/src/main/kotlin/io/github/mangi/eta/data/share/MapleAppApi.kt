@@ -1,7 +1,10 @@
 package io.github.mangi.eta.data.share
 
 import io.github.mangi.eta.data.account.MapleAccountRepository
-import io.github.mangi.eta.data.account.MapleAccountState
+import io.github.mangi.eta.data.account.MapleAccountMessages
+import io.github.mangi.eta.data.account.MapleApiException
+import io.github.mangi.eta.data.account.MapleFailureKind
+import io.github.mangi.eta.data.account.MapleSessionIdentity
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 fun interface MapleAppTransport {
     /** [path] 以 `/api/app/` 开头；返回 HTTP 状态码与原始响应体。 */
-    suspend fun request(method: String, path: String, jsonBody: String?): MapleAppHttpResponse
+    suspend fun request(method: String, path: String, jsonBody: String?, expectedIdentity: MapleSessionIdentity?): MapleAppHttpResponse
 }
 
 data class MapleAppHttpResponse(val status: Int, val body: String)
@@ -26,7 +29,7 @@ sealed interface MapleAppResult<out T> {
     data class Success<T>(val value: T) : MapleAppResult<T>
 
     /** 服务端返回了失败：[status] 为 HTTP 状态码，[message] 为服务端原文或本地归类。 */
-    data class Failure(val status: Int?, val message: String, val data: JsonElement? = null) : MapleAppResult<Nothing>
+    data class Failure(val status: Int?, val message: String, val data: JsonElement? = null, val code: String? = null) : MapleAppResult<Nothing>
 
     /** 还没有登录 Maple_AI。 */
     data object SignedOut : MapleAppResult<Nothing>
@@ -46,15 +49,18 @@ object MapleAppApi {
         method: String,
         path: String,
         jsonBody: String? = null,
+        expectedIdentity: MapleSessionIdentity? = null,
         decode: (JsonElement?) -> T,
     ): MapleAppResult<T> {
-        if (MapleAccountRepository.state.value !is MapleAccountState.SignedIn) return MapleAppResult.SignedOut
+        val identity = expectedIdentity ?: MapleAccountRepository.sessionIdentity.value ?: return MapleAppResult.SignedOut
+        if (MapleAccountRepository.sessionIdentity.value != identity) return MapleAppResult.SignedOut
         val current = transport ?: return MapleAppResult.Unavailable(null)
         val response = try {
-            current.request(method, path, jsonBody)
+            current.request(method, path, jsonBody, identity)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            if (failure is MapleApiException && failure.kind == MapleFailureKind.Unauthorized) return MapleAppResult.SignedOut
             return MapleAppResult.Failure(null, failure.message ?: failure.javaClass.simpleName)
         }
         return interpret(response, decode)
@@ -64,13 +70,14 @@ object MapleAppApi {
         val envelope = runCatching { json.parseToJsonElement(response.body) as? JsonObject }.getOrNull()
         val message = (envelope?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty()
         val data = envelope?.get("data")
+        val code = (envelope?.get("code") as? JsonPrimitive)?.contentOrNull
         if (response.status in setOf(404, 405, 501)) return MapleAppResult.Unavailable(message.ifBlank { null })
         if (response.status !in 200..299) {
-            return MapleAppResult.Failure(response.status, message.ifBlank { "HTTP ${response.status}" }, data)
+            return MapleAppResult.Failure(response.status, message.ifBlank { MapleAccountMessages.http(response.status) }, data, code)
         }
-        if (envelope == null) return MapleAppResult.Failure(response.status, "HTTP ${response.status}")
+        if (envelope == null) return MapleAppResult.Failure(response.status, MapleAccountMessages.invalidResponse(response.status))
         val success = (envelope["success"] as? JsonPrimitive)?.booleanOrNull ?: false
-        if (!success) return MapleAppResult.Failure(response.status, message.ifBlank { "success=false" }, data)
+        if (!success) return MapleAppResult.Failure(response.status, message.ifBlank { MapleAccountMessages.requestFailed() }, data, code)
         return runCatching { MapleAppResult.Success(decode(data)) }
             .getOrElse { MapleAppResult.Failure(response.status, it.message ?: it.javaClass.simpleName) }
     }

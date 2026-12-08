@@ -2,6 +2,8 @@ package io.github.mangi.eta.data.account
 
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.share.MapleAppHttpResponse
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.Locale
@@ -53,6 +55,31 @@ internal class MapleAccountApi(
 
     /** Cookie 归属的站点地址，恢复会话时用于解析保存的 Cookie。 */
     val accountUrl: HttpUrl get() = baseUrl
+
+    /** 固定账户站点内的应用协议入口，保留 409 正文供同步合并或验证流程处理。 */
+    suspend fun appRequest(
+        credentials: MapleCredentials?,
+        method: String,
+        path: String,
+        jsonBody: String?,
+        headers: Map<String, String> = emptyMap(),
+    ): MapleAppHttpResponse {
+        val appPath = path.startsWith("/api/app/")
+        require(appPath || path in setOf("/api/token/prepare-create", "/api/verify", "/api/verify/methods?scope=token.create"))
+        val url = requireNotNull(baseUrl.resolve(path))
+        require(url.scheme == baseUrl.scheme && url.host == baseUrl.host && url.port == baseUrl.port)
+        require(if (appPath) url.encodedPath.startsWith("/api/app/") else url.encodedPath in setOf("/api/token/prepare-create", "/api/verify", "/api/verify/methods"))
+        require(method in setOf(GET, POST, "PUT", "DELETE"))
+        require(headers.keys.all { it == "X-Security-Proof" })
+        val builder = requestBuilder(url, credentials, authorize = true)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        if (method == GET) builder.get()
+        else builder.method(method, (jsonBody ?: EMPTY_BODY.toString()).toRequestBody(JSON_MEDIA_TYPE))
+        val maxBytes = if (url.encodedPath == "/api/app/sync" || url.encodedPath.startsWith("/api/app/sync/")) MAX_SYNC_RESPONSE_BYTES else MAX_RESPONSE_BYTES
+        val response = executeRaw(builder.build(), maxBytes)
+        if (response.status == HTTP_UNAUTHORIZED) interpret(response.status, response.body)
+        return response
+    }
 
     suspend fun status(): MapleServiceStatus =
         MapleAccountWire.status(request(GET, "api/status", retryable = true).dataObject())
@@ -116,6 +143,11 @@ internal class MapleAccountApi(
     suspend fun userModels(credentials: MapleCredentials, group: String): List<String> =
         MapleAccountWire.modelNames(
             request(GET, "api/user/models", query = mapOf("group" to group), credentials = credentials, retryable = true).data(),
+        )
+
+    suspend fun appModels(credentials: MapleCredentials, group: String): List<Model> =
+        MapleModelCatalog.fromAppData(
+            request(GET, "api/app/models", query = mapOf("group" to group), credentials = credentials, retryable = true).data(),
         )
 
     suspend fun searchTokens(credentials: MapleCredentials, keyword: String): List<MapleRemoteToken> =
@@ -225,7 +257,10 @@ internal class MapleAccountApi(
             MapleTopUpKind.Waffo -> "api/user/waffo/amount"
             MapleTopUpKind.WaffoPancake -> "api/user/waffo-pancake/amount"
         }
-        val body = buildJsonObject { put("amount", amount) }
+        val body = buildJsonObject {
+            put("amount", amount)
+            if (method.kind == MapleTopUpKind.Epay) put("payment_method", method.type)
+        }
         return MapleAccountWire.topUpQuote(request(POST, path, body = body, credentials = credentials, payment = true)["data"])
     }
 
@@ -285,6 +320,20 @@ internal class MapleAccountApi(
             pageSize,
         )
 
+    /** 服务端 keyword 为包含匹配，客户端仍按交易号精确选中，不把其他订单当成本次结果。 */
+    suspend fun topUpOrder(credentials: MapleCredentials, tradeNo: String): MapleTopUpOrder? =
+        MapleAccountWire.topUpOrders(
+            request(
+                GET,
+                "api/user/topup/self",
+                query = mapOf("p" to "1", "page_size" to "100", "keyword" to tradeNo),
+                credentials = credentials,
+                retryable = true,
+            ).data(),
+            1,
+            100,
+        ).items.firstOrNull { it.tradeNo == tradeNo }
+
     private fun outcome(root: JsonObject, fallback: MapleCredentials?): MapleLoginOutcome {
         val outcome = MapleAccountWire.loginOutcome(root.dataObject(), fallback)
         if (outcome is MapleLoginOutcome.Signed &&
@@ -318,6 +367,17 @@ internal class MapleAccountApi(
             .addPathSegments(path)
             .apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
+        val builder = requestBuilder(url, credentials, authorize)
+        if (method == GET) {
+            builder.get()
+        } else {
+            builder.method(method, (body ?: EMPTY_BODY).toString().toRequestBody(JSON_MEDIA_TYPE))
+        }
+        val (status, text) = send(builder.build(), retryable)
+        return interpret(status, text, payment)
+    }
+
+    private fun requestBuilder(url: HttpUrl, credentials: MapleCredentials?, authorize: Boolean): Request.Builder {
         val builder = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
@@ -325,6 +385,7 @@ internal class MapleAccountApi(
             .header("User-Agent", MapleBrand.USER_AGENT)
             .header("Origin", origin)
         if (credentials != null) {
+            credentials.cookieEpoch?.let { builder.tag(CookieEpoch::class.java, CookieEpoch(it)) }
             if (authorize) {
                 if (credentials.accessToken.isNotBlank()) {
                     builder.header("Authorization", "Bearer ${credentials.accessToken}")
@@ -333,13 +394,7 @@ internal class MapleAccountApi(
             }
             if (credentials.sessionId.isNotBlank()) builder.header("X-Auth-Session", credentials.sessionId)
         }
-        if (method == GET) {
-            builder.get()
-        } else {
-            builder.method(method, (body ?: EMPTY_BODY).toString().toRequestBody(JSON_MEDIA_TYPE))
-        }
-        val (status, text) = send(builder.build(), retryable)
-        return interpret(status, text, payment)
+        return builder
     }
 
     /**
@@ -360,8 +415,11 @@ internal class MapleAccountApi(
         return execute(request)
     }
 
-    private suspend fun execute(request: Request): Pair<Int, String> = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(request)
+    private suspend fun execute(request: Request): Pair<Int, String> =
+        executeRaw(request, MAX_RESPONSE_BYTES).let { it.status to it.body }
+
+    private suspend fun executeRaw(request: Request, maxResponseBytes: Long): MapleAppHttpResponse = suspendCancellableCoroutine { continuation ->
+        val call = client.newBuilder().cookieJar(cookieJar.forRequest(request.tag(CookieEpoch::class.java)?.value)).build().newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -369,8 +427,8 @@ internal class MapleAccountApi(
             }
 
             override fun onResponse(call: Call, response: Response) {
-                val result: Result<Pair<Int, String>> = try {
-                    Result.success(response.use { it.code to readBody(it) })
+                val result: Result<MapleAppHttpResponse> = try {
+                    Result.success(response.use { MapleAppHttpResponse(it.code, readBody(it, maxResponseBytes)) })
                 } catch (failure: MapleApiException) {
                     Result.failure(failure)
                 } catch (failure: IOException) {
@@ -383,10 +441,10 @@ internal class MapleAccountApi(
         })
     }
 
-    private fun readBody(response: Response): String {
+    private fun readBody(response: Response, maxResponseBytes: Long): String {
         val source = response.body.source()
-        source.request(MAX_RESPONSE_BYTES + 1)
-        if (source.buffer.size > MAX_RESPONSE_BYTES) {
+        source.request(maxResponseBytes + 1)
+        if (source.buffer.size > maxResponseBytes) {
             throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.responseTooLarge(), response.code)
         }
         return source.readUtf8()
@@ -417,6 +475,7 @@ internal class MapleAccountApi(
                     MapleFailureKind.Rejected,
                     MapleAccountWire.paymentFailure(root) ?: MapleAccountMessages.requestFailed(),
                     status,
+                    paymentOrderId = MapleAccountWire.unresolvedPaymentOrderId(root),
                 )
             }
             return root
@@ -443,11 +502,14 @@ internal class MapleAccountApi(
 
     override fun toString(): String = "MapleAccountApi(redacted)"
 
+    private class CookieEpoch(val value: Long)
+
     private companion object {
         const val GET = "GET"
         const val POST = "POST"
         const val CALL_TIMEOUT_SECONDS = 30L
         const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
+        const val MAX_SYNC_RESPONSE_BYTES = 8L * 1024 * 1024
         const val TOKEN_PAGE_SIZE = 100
         const val HTTP_UNAUTHORIZED = 401
         const val HTTP_NOT_FOUND = 404

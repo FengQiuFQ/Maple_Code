@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_account_device_start">Sign in with browser</string>
+    <string name="maple_account_device_starting">Preparing browser sign-in</string>
+    <string name="maple_account_device_code">Authorization code: %1$s</string>
+    <string name="maple_account_device_waiting">Waiting for confirmation in your browser</string>
+    <string name="maple_account_device_reopen">Open browser again</string>
+    <string name="maple_account_device_denied">This browser sign-in was denied. Start again to retry.</string>
+    <string name="maple_account_device_expired">This sign-in has expired. Start browser sign-in again.</string>
+    <string name="maple_account_device_invalid">Maple_AI returned incomplete device sign-in details</string>
+    <string name="maple_account_token_verification_title">Verify account</string>
+    <string name="maple_account_token_verification_password_summary">Enter your account password to connect models on this device.</string>
+    <string name="maple_account_token_verification_code_summary">Enter an authenticator code or backup code to connect models on this device.</string>
+    <string name="maple_account_token_method_password">Password</string>
+    <string name="maple_account_token_method_code">Authenticator</string>
+    <string name="maple_account_token_verification_unavailable">This account has no available verification method. Configure one in Maple_AI account security settings, then retry.</string>
+</resources>
