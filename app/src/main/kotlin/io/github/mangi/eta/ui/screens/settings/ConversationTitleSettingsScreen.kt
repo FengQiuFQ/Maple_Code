@@ -1,9 +1,12 @@
 package io.github.mangi.eta.ui.screens.settings
 
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ConversationTitleSettings
@@ -24,14 +28,17 @@ import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.OptionalModelPickerContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.SettingsIcon
+import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
@@ -132,7 +139,6 @@ internal fun ConversationTitleSettingsScreen(
     }
 
     val pageTitle = stringResource(R.string.conversation_title_settings_title)
-    val groupTitle = stringResource(R.string.conversation_title_settings_group)
     val enabledTitle = stringResource(R.string.conversation_title_settings_enabled)
     val modelTitle = stringResource(R.string.conversation_title_settings_model)
     val effortTitle = stringResource(R.string.conversation_title_settings_reasoning_effort)
@@ -161,42 +167,50 @@ internal fun ConversationTitleSettingsScreen(
             }
         },
     ) {
-        item(key = "title_settings_group") {
-            SmallTitle(groupTitle)
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                SwitchPreference(
-                    title = enabledTitle,
-                    checked = titleSettings.enabled,
-                    onCheckedChange = onToggleEnabled,
-                )
-                ArrowPreference(
-                    title = modelTitle,
-                    summary = modelSummary,
-                    enabled = titleSettings.enabled,
-                    onClick = { showModelSheet = true },
-                )
-                if (effortOptions.size > 1) {
-                    GlassDropdownPreference(
+        settingsGroup(
+            key = "title_settings_group",
+            titleRes = R.string.conversation_title_settings_group,
+        ) {
+            SwitchPreference(
+                title = enabledTitle,
+                checked = titleSettings.enabled,
+                onCheckedChange = onToggleEnabled,
+                startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
+            )
+            MapleArrowPreference(
+                title = modelTitle,
+                summary = modelSummary,
+                icon = Icons.Rounded.Hub,
+                enabled = titleSettings.enabled,
+                onClick = { showModelSheet = true },
+            )
+            // 换模型后可选档位会变：有多档时显示拉条，否则说明当前模型不支持调整。
+            MapleCrossfade(
+                state = effortOptions.size > 1,
+                modifier = Modifier.fillMaxWidth(),
+                transform = MapleMotion.StateSwap,
+            ) { selectable ->
+                if (selectable) {
+                    SteppedSliderPreference(
                         title = effortTitle,
-                        items = effortLabels,
+                        labels = effortLabels,
                         selectedIndex = selectedEffortIndex,
-                        backdrop = currentGlassOverlayBackdrop(),
-                        enabled = titleSettings.enabled,
                         onSelectedIndexChange = onEffortChange,
+                        icon = Icons.Rounded.Tune,
+                        enabled = titleSettings.enabled,
                     )
                 } else {
                     BasicComponent(
                         title = effortTitle,
                         summary = unsupportedSummary,
+                        startAction = { SettingsIcon(Icons.Rounded.Tune, enabled = false) },
                         enabled = false,
                     )
                 }
             }
-            FooterHint(text = noteText)
+        }
+        item(key = "title_settings_note", contentType = "settings_footer") {
+            FooterHint(text = noteText, modifier = mapleAnimateItem())
         }
     }
 }

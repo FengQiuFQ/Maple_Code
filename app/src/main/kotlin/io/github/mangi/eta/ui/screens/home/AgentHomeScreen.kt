@@ -108,6 +108,12 @@ internal fun AgentHomeScreen(
                     onHistoryViewportChanged = { onAction(AgentHomeAction.HistoryViewportChanged(it)) },
                     isDrawerOpen = isDrawerOpen,
                     modifier = modifier,
+                    ultraMode = state.ultraMode,
+                    onUltraModeChange = { enabled -> onAction(AgentHomeAction.UltraModeChanged(enabled)) },
+                    // 服务商列表加载完成且没有任何可用模型时才显示接入引导，避免启动瞬间闪现。
+                    showModelSetup = modelPickerState.isLoaded && modelPickerState.providerGroups.isEmpty(),
+                    onOpenMapleAccount = { onAction(AgentHomeAction.OpenMapleAccount) },
+                    onOpenModelProviders = { onAction(AgentHomeAction.OpenModelProviders) },
                 )
             }
         }

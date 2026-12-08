@@ -24,6 +24,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.ItemDescriptionDialog
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.SkillItemUi
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -54,10 +55,15 @@ internal fun SkillSwitchRow(
     var showMenu by remember { mutableStateOf(false) }
     val moreAnchor = rememberGlassPopupAnchor()
     val overlayBackdrop = currentGlassOverlayBackdrop()
+    val haptics = rememberMapleHaptics()
 
     BasicComponent(
         enabled = enabled,
-        onClick = { onToggle(!skill.enabled) },
+        // 点整行切换时 Switch 本身不发触感，这里补上与开关一致的切换波形。
+        onClick = {
+            haptics.toggle(!skill.enabled)
+            onToggle(!skill.enabled)
+        },
         endActions = {
             Box(
                 modifier = Modifier
@@ -68,7 +74,10 @@ internal fun SkillSwitchRow(
                     )
                     .size(32.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button) { showMenu = true },
+                    .clickable(role = Role.Button) {
+                        haptics.click()
+                        showMenu = true
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -123,6 +132,7 @@ internal fun SkillSwitchRow(
                 text = stringResource(R.string.ui_view_description),
                 icon = MiuixIcons.Glass.Info,
                 onClick = {
+                    haptics.click()
                     showMenu = false
                     showDescription = true
                 },
@@ -141,6 +151,7 @@ internal fun SkillSwitchRow(
                     enabled = enabled,
                     contentColor = MiuixTheme.colorScheme.error,
                     onClick = {
+                        haptics.click()
                         showMenu = false
                         if (enabled) onDelete()
                     },

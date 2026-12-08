@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.screens.tools
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,9 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,20 +29,26 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.WebHttpMethod
 import io.github.mangi.eta.data.model.WebToolBackend
 import io.github.mangi.eta.ui.components.FooterHint
-import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleErrorState
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -66,17 +71,15 @@ internal fun WebToolsSettingsScreen(onBack: () -> Unit) {
         modifier = Modifier.imePadding(),
     ) {
         if (!store.loaded) {
-            item(key = "loading") { WebToolsLoadingState(store.message) }
+            item(key = "loading") {
+                Box(modifier = mapleAnimateItem()) { WebToolsLoadingState(store.message) }
+            }
             return@ScaffoldPage
         }
         item(key = "service") {
-            Column {
+            Column(modifier = mapleAnimateItem()) {
                 SmallTitle(stringResource(R.string.web_tools_group_service))
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
+                SettingsGroupCard {
                     val backdrop = currentGlassOverlayBackdrop()
                     GlassDropdownPreference(
                         title = stringResource(R.string.web_tools_search_service),
@@ -108,21 +111,24 @@ internal fun WebToolsSettingsScreen(onBack: () -> Unit) {
         }
         if (usesDeepSeek) {
             item(key = "deepseek") {
-                DeepSeekWebSection(store)
+                Box(modifier = mapleAnimateItem()) { DeepSeekWebSection(store) }
             }
         }
         if (settings.searchBackend == WebToolBackend.CUSTOM) {
             item(key = "custom_search") {
-                CustomSearchSection(store)
+                Box(modifier = mapleAnimateItem()) { CustomSearchSection(store) }
             }
         }
         if (settings.fetchBackend == WebToolBackend.CUSTOM) {
             item(key = "custom_fetch") {
-                CustomFetchSection(store)
+                Box(modifier = mapleAnimateItem()) { CustomFetchSection(store) }
             }
         }
+        item(key = "browser_session") {
+            Box(modifier = mapleAnimateItem()) { BrowserSessionResetSection() }
+        }
         item(key = "save") {
-            WebToolsSaveBlock(store)
+            Box(modifier = mapleAnimateItem()) { WebToolsSaveBlock(store) }
         }
     }
 }
@@ -132,7 +138,11 @@ private fun DeepSeekWebSection(store: WebToolsSettingsStore) {
     val settings = store.settings
     val credentials = store.credentials
     var advanced by rememberSaveable { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(if (advanced) 180f else 0f)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (advanced) 180f else 0f,
+        animationSpec = MapleMotion.standard(),
+        label = "web_tools_chevron",
+    )
     val linked = store.hasProviderDeepSeekKey && credentials.deepSeekApiKey.isBlank()
 
     Column {
@@ -155,7 +165,7 @@ private fun DeepSeekWebSection(store: WebToolsSettingsStore) {
                 chevronRotation = chevronRotation,
                 onClick = { advanced = !advanced },
             )
-            AnimatedVisibility(visible = advanced) {
+            MapleExpand(visible = advanced) {
                 WebToolsFieldColumn {
                     SettingsTextField(
                         label = "Base URL",
@@ -182,7 +192,11 @@ private fun CustomSearchSection(store: WebToolsSettingsStore) {
     val config = settings.customSearch
     val credentials = store.credentials
     var advanced by rememberSaveable { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(if (advanced) 180f else 0f)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (advanced) 180f else 0f,
+        animationSpec = MapleMotion.standard(),
+        label = "web_tools_chevron",
+    )
 
     Column {
         WebSectionGroup(title = stringResource(R.string.web_tools_group_custom_search)) {
@@ -216,7 +230,7 @@ private fun CustomSearchSection(store: WebToolsSettingsStore) {
                 chevronRotation = chevronRotation,
                 onClick = { advanced = !advanced },
             )
-            AnimatedVisibility(visible = advanced) {
+            MapleExpand(visible = advanced) {
                 WebToolsFieldColumn {
                     if (config.method == WebHttpMethod.POST) {
                         SettingsTextField(
@@ -277,7 +291,11 @@ private fun CustomFetchSection(store: WebToolsSettingsStore) {
     val config = settings.customFetch
     val credentials = store.credentials
     var advanced by rememberSaveable { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(if (advanced) 180f else 0f)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (advanced) 180f else 0f,
+        animationSpec = MapleMotion.standard(),
+        label = "web_tools_chevron",
+    )
 
     Column {
         WebSectionGroup(title = stringResource(R.string.web_tools_group_custom_fetch)) {
@@ -311,7 +329,7 @@ private fun CustomFetchSection(store: WebToolsSettingsStore) {
                 chevronRotation = chevronRotation,
                 onClick = { advanced = !advanced },
             )
-            AnimatedVisibility(visible = advanced) {
+            MapleExpand(visible = advanced) {
                 WebToolsFieldColumn {
                     if (config.method == WebHttpMethod.POST) {
                         SettingsTextField(
@@ -358,13 +376,7 @@ private fun WebSectionGroup(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     SmallTitle(title)
-    Card(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
-    ) {
-        content()
-    }
+    SettingsGroupCard(content = content)
 }
 
 @Composable
@@ -386,7 +398,7 @@ private fun ExpandableHeaderRow(
                 modifier = Modifier.rotate(chevronRotation),
             )
         },
-        onClick = onClick,
+        onClick = rememberHapticClick(onClick),
     )
 }
 
@@ -413,16 +425,12 @@ private fun WebToolsNote(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun WebToolsLoadingState(failure: String?) {
-    if (failure != null) {
-        ListEmptyState(title = failure, icon = Icons.Rounded.ErrorOutline)
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 48.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            InfiniteProgressIndicator(size = 24.dp)
+    // 读取只在进入页面时发起一次，失败后没有可重试的入口，因此错误态不带动作按钮。
+    MapleCrossfade(state = failure, transform = MapleMotion.StateSwap) { message ->
+        if (message != null) {
+            MapleErrorState(message = message)
+        } else {
+            MapleLoadingState(text = stringResource(R.string.maple_state_loading))
         }
     }
 }
@@ -438,29 +446,42 @@ private fun WebToolsFieldColumn(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun WebToolsSaveBlock(store: WebToolsSettingsStore) {
+    val haptics = rememberMapleHaptics()
+    // 保存结束（saving 由真变假）时按结果给出确认或拒绝触感；消息与成败标记在此之前已写好。
+    var wasSaving by remember { mutableStateOf(false) }
+    LaunchedEffect(store.saving) {
+        if (wasSaving && !store.saving) {
+            if (store.messageIsError) haptics.reject() else haptics.confirm()
+        }
+        wasSaving = store.saving
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = MapleDimens.PageHorizontal)
             .padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val text = stringResource(if (store.saving) R.string.speech_saving else R.string.speech_save)
-        TextButton(
-            text = text,
-            enabled = store.loaded && !store.saving,
+        MaplePrimaryButton(
+            text = stringResource(R.string.speech_save),
+            enabled = store.loaded,
+            loading = store.saving,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
             onClick = store::save,
         )
-        store.message?.let { message ->
-            Text(
-                text = message,
-                style = MiuixTheme.textStyles.footnote2,
-                color = if (store.messageIsError) StatusError else StatusSuccess,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+        MapleCrossfade(
+            state = store.message to store.messageIsError,
+            contentAlignment = Alignment.Center,
+        ) { (message, isError) ->
+            if (message != null) {
+                Text(
+                    text = message,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (isError) StatusError else StatusSuccess,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }

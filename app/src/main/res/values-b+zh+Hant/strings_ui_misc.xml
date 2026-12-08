@@ -7,7 +7,7 @@
   <string name="catalog_i18n_search_providers">搜尋供應商</string>
   <string name="catalog_i18n_status_section">目錄狀態</string>
   <string name="catalog_i18n_community_title">models.dev 社群目錄</string>
-  <string name="catalog_i18n_community_privacy">讀取目錄不會上傳 Eta 的 API Key</string>
+  <string name="catalog_i18n_community_privacy">讀取目錄不會上傳 Maple_Code 的 API Key</string>
   <string name="catalog_i18n_candidate_title">模型為社群候選條目</string>
   <string name="catalog_i18n_candidate_summary">能否呼叫以供應商帳號權限與實際介面為準</string>
   <string name="catalog_i18n_loading_local">正在讀取本機目錄</string>
@@ -206,14 +206,14 @@
   <string name="ui_misc_tool_character_memory_write">整理劇情記憶</string>
   <string name="ui_misc_tool_character_memory_write_desc">僅角色對話可用，更新目前角色的劇情記憶，不寫入現實 MEMORY.md。</string>
   <string name="ui_misc_perm_calendar_title">行事曆存取</string>
-  <string name="ui_misc_perm_calendar_summary">讀取行程並建立、修改事件與提醒；未授權時僅在已有 Root 授權下使用增強通道。</string>
+  <string name="ui_misc_perm_calendar_summary">讀取行程並建立、修改事件與提醒；未授權時僅在已有 Root 授權下改用 Root 讀寫。</string>
   <string name="ui_misc_perm_action_authorize">授權</string>
   <string name="ui_misc_perm_dnd_title">勿擾模式存取</string>
   <string name="ui_misc_perm_dnd_summary">允許在一般權限下切換靜音、震動與響鈴模式。</string>
   <string name="ui_misc_not_enabled">未開啟</string>
   <string name="ui_misc_enabled_with_value">已開啟 · %1$s</string>
   <string name="ui_misc_saving">儲存中…</string>
-  <string name="ui_misc_image_saved_gallery">已儲存到相簿 Pictures/Eta</string>
+  <string name="ui_misc_image_saved_gallery">已儲存到相簿 Pictures/Maple_Code</string>
   <string name="ui_misc_save_failed_retry">儲存失敗，請重試</string>
   <string name="ui_misc_share">分享</string>
   <string name="ui_misc_share_failed">分享失敗</string>

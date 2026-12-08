@@ -39,12 +39,13 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        applicationId = "io.github.mangi.eta"
+        // 包名独立于源码命名空间：命名空间保持 Eta 的源码目录结构，安装身份属于 Maple_Code。
+        applicationId = "dev.mapleai.code"
         minSdk = 34
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        versionCode = 2026112501
-        versionName = "4.0.0"
+        versionCode = 2026120701
+        versionName = "1.0.0"
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
@@ -138,6 +139,10 @@ android {
                 "--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
                 "--enable-native-access=ALL-UNNAMED",
             )
+            // 截图测试的输出目录：只有显式传入 -Pmaple.screenshots.dir 时才出图，平时跳过。
+            providers.gradleProperty("maple.screenshots.dir").orNull?.let { dir ->
+                it.systemProperty("maple.screenshots.dir", dir)
+            }
         }
     }
 }
@@ -146,7 +151,7 @@ androidComponents {
     onVariants { variant ->
         // 文件名只取 versionName：构建类型标记与 CI 构建元数据都由 versionNameSuffix 带出
         variant.outputs.forEach { output ->
-            output.outputFileName.set(output.versionName.map { "Eta-v$it.apk" })
+            output.outputFileName.set(output.versionName.map { "MapleCode-v$it.apk" })
         }
     }
 }
@@ -182,6 +187,9 @@ dependencies {
     implementation(libs.intellij.markdown)
     implementation(libs.ratex.android)
     implementation(libs.hidden.api.bypass)
+    // Shizuku / Sui（Apache-2.0）：手机操控的连接方式之一，android_shell 与后台虚拟屏可用它代替 Root。
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     // DataStore：Provider / Model 结构化 JSON 与当前选中 ID 等键值
     implementation(libs.datastore.preferences)
@@ -194,6 +202,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.nimbus.jose.jwt)
     implementation(libs.okhttp.sse)
+    implementation(libs.bouncycastle.bcprov)
 
     // Kotlinx Serialization：Provider 设置与运行时配置 JSON
     implementation(libs.kotlinx.serialization.json)

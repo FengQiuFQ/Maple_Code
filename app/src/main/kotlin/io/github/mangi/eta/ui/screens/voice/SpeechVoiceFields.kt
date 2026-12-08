@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.screens.voice
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +9,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.ui.components.GlassSpinnerPreference
 import io.github.mangi.eta.ui.components.SettingsTextField
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -65,7 +65,7 @@ internal fun SpeechVoiceSection(store: SpeechSettingsStore) {
                 selectedIndex = if (custom) presets.size else presetIndex,
                 onSelectedIndexChange = onSelectIndex,
             )
-            AnimatedVisibility(visible = custom) {
+            MapleExpand(visible = custom) {
                 SpeechFieldColumn {
                     SettingsTextField(
                         label = stringResource(R.string.speech_voice_id),

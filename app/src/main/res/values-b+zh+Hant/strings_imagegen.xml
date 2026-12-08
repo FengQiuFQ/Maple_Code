@@ -80,7 +80,7 @@
     <string name="imagegen_field_vertex_project_placeholder">留空使用官方 global Express 端點</string>
     <string name="imagegen_field_vertex_location">Vertex Location</string>
     <string name="imagegen_field_vertex_location_default">Vertex Location（預設 global）</string>
-    <string name="imagegen_field_openai_base_url">介面 Base URL（OpenAI 或相容中轉）</string>
+    <string name="imagegen_field_openai_base_url">介面 Base URL（OpenAI 或相容介面）</string>
     <string name="imagegen_field_xai_base_url">xAI Base URL</string>
     <string name="imagegen_field_doubao_base_url">火山方舟 Base URL</string>
     <string name="imagegen_qwen_region">百煉地域</string>
@@ -144,7 +144,7 @@
     </plurals>
     <string name="imagegen_gallery_nothing_to_clear">沒有可清理的圖片</string>
     <string name="imagegen_gallery_empty_title">還沒有生成的圖片</string>
-    <string name="imagegen_gallery_empty_summary">開啟 AI 生圖後，在聊天裡讓 Eta 畫圖即可自動儲存到這裡</string>
+    <string name="imagegen_gallery_empty_summary">開啟 AI 生圖後，在聊天裡讓 Maple_Code 畫圖即可自動儲存到這裡</string>
     <plurals name="imagegen_gallery_header_summary">
         <item quantity="other">共 %1$d 張 · 佔用 %2$s（點按大圖可儲存或分享）</item>
     </plurals>
@@ -163,7 +163,7 @@
     <string name="imagegen_card_please_wait">請稍候…</string>
     <string name="imagegen_card_saving">儲存中</string>
     <string name="imagegen_card_save_all">全部儲存</string>
-    <string name="imagegen_card_saved_single">已儲存至相簿 Pictures/Eta</string>
+    <string name="imagegen_card_saved_single">已儲存至相簿 Pictures/Maple_Code</string>
     <string name="imagegen_card_saved_multiple">已儲存 %1$d 張圖片至相簿</string>
     <string name="imagegen_card_save_failed">儲存失敗，請重試</string>
     <string name="imagegen_card_action_share">分享</string>
@@ -222,7 +222,7 @@
     <string name="imagegen_http_error_forbidden">無權存取該生圖模型或帳號權限不足</string>
     <string name="imagegen_http_error_not_found">模型 ID 或介面路徑不存在</string>
     <string name="imagegen_http_error_rate_limit">請求過於頻繁或額度已用盡，請稍後重試</string>
-    <string name="imagegen_http_error_server">上游生圖服務暫時異常，請稍後重試</string>
+    <string name="imagegen_http_error_server">生圖服務暫時異常，請稍後重試</string>
     <string name="imagegen_http_error_generic">服務傳回錯誤</string>
     <string name="imagegen_http_error_summary">%1$s請求失敗（HTTP %2$d）：%3$s</string>
     <string name="imagegen_http_error_summary_with_code">%1$s請求失敗（HTTP %2$d / %3$s）：%4$s</string>

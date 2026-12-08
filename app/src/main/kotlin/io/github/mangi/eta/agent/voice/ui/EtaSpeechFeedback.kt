@@ -1,8 +1,7 @@
 package io.github.mangi.eta.agent.voice.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,13 +64,13 @@ internal fun EtaSpeechFeedback(
 
     AnimatedVisibility(
         visible = !message.isNullOrBlank(),
-        enter = fadeIn(tween(180)) + expandVertically(
+        enter = fadeIn(MapleMotion.standard()) + expandVertically(
             expandFrom = Alignment.Bottom,
-            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            animationSpec = MapleMotion.SpatialSize,
         ),
-        exit = fadeOut(tween(120)) + shrinkVertically(
+        exit = fadeOut(MapleMotion.exit()) + shrinkVertically(
             shrinkTowards = Alignment.Bottom,
-            animationSpec = tween(160, easing = FastOutSlowInEasing),
+            animationSpec = MapleMotion.CollapseSize,
         ),
     ) {
         Row(

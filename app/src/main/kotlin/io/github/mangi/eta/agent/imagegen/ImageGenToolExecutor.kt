@@ -18,7 +18,7 @@ import org.json.JSONObject
  * 执行 `generate_image` 工具调用：
  * 1. 读取最新生图运行时配置并校验能力约束；
  * 2. 严格按当前会话可见历史解析授权用户附件、受管生成资产（按资产 ID 验证 canonical path）或公共相册图片；
- * 3. 调用对应渠道生图并在单一原子边界内整批发布到本地存储；
+ * 3. 调用对应服务生图并在单一原子边界内整批发布到本地存储；
  * 4. 通过 `ToolResult.command` 回传结构化图片展示负载，同时给模型返回精简元信息（省 Token）。
  */
 internal class ImageGenToolExecutor(

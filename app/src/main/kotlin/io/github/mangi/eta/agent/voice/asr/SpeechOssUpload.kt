@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechOssConfig
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
@@ -75,7 +76,7 @@ internal class SpeechOssUpload(
             }
         } catch (error: Exception) {
             if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
-            AndroidAgentLogger.warn("Eta speech OSS cleanup pending: type=${error.javaClass.simpleName}")
+            AndroidAgentLogger.warn("Maple_Code speech OSS cleanup pending: type=${error.javaClass.simpleName}")
         }
     }
 
@@ -86,7 +87,7 @@ internal class SpeechOssUpload(
                 SpeechErrorCode.STORAGE,
                 AppStrings.get(
                     R.string.voice_i18n_oss_pending_cleanup_limit,
-                    "待清理录音较多，请检查 OSS 删除权限后重启 Eta",
+                    "待清理录音较多，请检查 OSS 删除权限后重启 ${MapleBrand.APP_NAME}",
                 ),
             )
         }

@@ -1,11 +1,5 @@
 package io.github.mangi.eta.ui.screens.characters
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,8 +13,14 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.roleplay.CharacterBookEntryDraft
 import io.github.mangi.eta.agent.roleplay.CharacterWorldbook
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -41,7 +41,7 @@ private fun CharacterWorldbookEntryEditor(
         Text(
             stringResource(R.string.character_worldbook_entry_unsupported_notice, unsupported.joinToString(semicolonSep)),
             style = MiuixTheme.textStyles.body2,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = MapleDimens.CardContentPadding, vertical = 8.dp),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -78,10 +78,12 @@ private fun CharacterWorldbookEntryEditor(
     TextButton(
         text = stringResource(R.string.character_worldbook_remove_entry),
         enabled = enabled,
-        onClick = onDelete,
+        onClick = rememberHapticClick(onDelete),
+        cornerRadius = MapleDimens.ButtonCorner,
+        minHeight = MapleDimens.ButtonHeight,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = MapleDimens.CardContentPadding, vertical = 10.dp),
     )
 }
 
@@ -101,6 +103,7 @@ internal fun CharacterWorldbookSection(
     val card = store.draft ?: return
     val book = remember(card) { card.worldbookDraft() }
     val enabled = !store.busy
+    val haptics = rememberMapleHaptics()
     CharacterSectionHeader(stringResource(R.string.character_worldbook_section))
     val countText = pluralStringResource(R.plurals.character_worldbook_entry_count, book.entries.size, book.entries.size)
     val toggleText = stringResource(if (expanded) R.string.character_worldbook_collapse else R.string.character_worldbook_expand_edit)
@@ -110,12 +113,9 @@ internal fun CharacterWorldbookSection(
         expanded = expanded,
         onToggle = onToggleExpanded,
     )
-    AnimatedVisibility(
-        visible = expanded,
-        enter = expandVertically(tween(300)) + fadeIn(tween(300)),
-        exit = shrinkVertically(tween(300)) + fadeOut(tween(300)),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    MapleExpand(visible = expanded) {
+        // 条目增删时整块高度平滑过渡。
+        Column(modifier = Modifier.fillMaxWidth().mapleAnimateContentSize()) {
             CharacterTextField(stringResource(R.string.character_worldbook_name_label), book.name, { value -> store.updateWorldbook { it.copy(name = value) } }, enabled, singleLine = true)
             CharacterTextField(stringResource(R.string.character_worldbook_scan_depth_label), book.scanDepth?.toString().orEmpty(), { value ->
                 optionalNonNegativeInt(value) { number -> store.updateWorldbook { it.copy(scanDepth = number) } }
@@ -123,11 +123,7 @@ internal fun CharacterWorldbookSection(
             CharacterTextField(stringResource(R.string.character_worldbook_token_budget_label), book.tokenBudget?.toString().orEmpty(), { value ->
                 optionalNonNegativeInt(value) { number -> store.updateWorldbook { it.copy(tokenBudget = number) } }
             }, enabled, singleLine = true)
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = CharacterCardPadding)
-                    .padding(bottom = 12.dp),
-            ) {
+            SettingsGroupCard {
                 SwitchPreference(
                     title = stringResource(R.string.character_worldbook_recursive_title),
                     summary = stringResource(R.string.character_worldbook_recursive_summary),
@@ -160,15 +156,14 @@ internal fun CharacterWorldbookSection(
                         current.copy(entries = current.entries.toMutableList().apply { this[index] = entry.copy(enabled = value) })
                     }
                 }
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = CharacterCardPadding)
-                        .padding(bottom = 12.dp),
-                ) {
+                SettingsGroupCard {
                     ArrowPreference(
                         title = entryTitle,
                         summary = entrySummary,
-                        onClick = { onExpandEntry(if (expandedEntry == index) null else index) },
+                        onClick = {
+                            haptics.click()
+                            onExpandEntry(if (expandedEntry == index) null else index)
+                        },
                         endActions = {
                             Switch(
                                 checked = entry.enabled,
@@ -177,32 +172,30 @@ internal fun CharacterWorldbookSection(
                             )
                         },
                     )
-                    AnimatedVisibility(
-                        visible = expandedEntry == index,
-                        enter = expandVertically(tween(300)) + fadeIn(tween(300)),
-                        exit = shrinkVertically(tween(300)) + fadeOut(tween(300)),
-                    ) {
-                        CharacterWorldbookEntryEditor(
-                            entry = entry,
-                            enabled = enabled,
-                            unsupported = unsupported[index].orEmpty(),
-                            onChange = { updated ->
-                                store.updateWorldbook { current ->
-                                    current.copy(entries = current.entries.toMutableList().apply { this[index] = updated })
-                                }
-                            },
-                            onDelete = {
-                                onExpandEntry(null)
-                                store.updateWorldbook { current ->
-                                    current.copy(entries = current.entries.filterIndexed { i, _ -> i != index })
-                                }
-                            },
-                        )
+                    MapleExpand(visible = expandedEntry == index) {
+                        Column {
+                            CharacterWorldbookEntryEditor(
+                                entry = entry,
+                                enabled = enabled,
+                                unsupported = unsupported[index].orEmpty(),
+                                onChange = { updated ->
+                                    store.updateWorldbook { current ->
+                                        current.copy(entries = current.entries.toMutableList().apply { this[index] = updated })
+                                    }
+                                },
+                                onDelete = {
+                                    onExpandEntry(null)
+                                    store.updateWorldbook { current ->
+                                        current.copy(entries = current.entries.filterIndexed { i, _ -> i != index })
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
                 }
             }
-            TextButton(
+            MapleSecondaryButton(
                 text = stringResource(R.string.character_worldbook_add_entry),
                 onClick = {
                     val newIndex = book.entries.size
@@ -211,9 +204,8 @@ internal fun CharacterWorldbookSection(
                 },
                 enabled = enabled,
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(horizontal = CharacterCardPadding)
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = MapleDimens.GroupSpacing),
             )
         }
     }

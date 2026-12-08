@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置主页 -->
+    <string name="maple_settings_title">設定</string>
+    <string name="maple_settings_default_model">預設模型</string>
+    <string name="maple_settings_default_model_failed">無法切換預設模型：%1$s</string>
+    <string name="maple_settings_system_prompt">系統提示詞</string>
+    <string name="maple_settings_system_prompt_hint">對所有模型供應商生效的提示詞</string>
+    <string name="maple_settings_system_prompt_unset">未設定</string>
+    <string name="maple_settings_browser_tools">啟用網頁瀏覽工具</string>
+    <string name="maple_settings_linux_environment">Linux 環境與相依套件</string>
+    <string name="maple_settings_data_management">資料管理</string>
+    <plurals name="maple_settings_permissions_attention">
+        <item quantity="other">%1$d 項待處理</item>
+    </plurals>
+    <string name="maple_settings_open_failed">無法開啟：%1$s</string>
+
+    <!-- 系统入口 -->
+    <string name="maple_settings_power_target_gemini">Gemini</string>
+
+    <!-- 权限 -->
+    <string name="maple_settings_permissions_group_enhance">無障礙與增強</string>
+
+    <!-- 后台运行 -->
+    <string name="maple_settings_background_group_keep_alive">保持執行</string>
+    <string name="maple_settings_background_group_screen">螢幕</string>
+    <string name="maple_settings_battery_optimization">不受電池最佳化限制</string>
+    <string name="maple_settings_battery_optimization_summary">螢幕關閉後 Agent 任務繼續執行；點按開啟系統電池最佳化清單</string>
+    <string name="maple_settings_execution_notification">執行通知</string>
+    <string name="maple_settings_execution_notification_summary">在通知欄顯示進行中的任務，可直接停止；點按開啟應用程式通知設定</string>
+    <string name="maple_settings_vendor_background">系統耗電管理</string>
+    <string name="maple_settings_vendor_background_summary">透過 Root 開啟系統耗電管理中本應用程式的頁面</string>
+
+    <!-- 外观 -->
+    <string name="maple_settings_haptic_feedback">觸感回饋</string>
+    <string name="maple_settings_haptic_feedback_summary">點按、切換與確認時震動</string>
+
+    <!-- 数据管理 -->
+    <string name="maple_settings_backup_contents">備份檔案包含對話、模型供應商、記憶與 API Key。</string>
+
+    <!-- Root 与系统增强 -->
+    <string name="maple_settings_enhance_group_access">授權與連線</string>
+    <string name="maple_settings_root_title">Root</string>
+
+    <!-- 关于与更新 -->
+    <string name="maple_settings_about_group_app">應用程式</string>
+    <string name="maple_settings_about_group_links">連結</string>
+    <string name="maple_settings_service_website">Maple_AI 官網</string>
+    <string name="maple_settings_contact_support">聯絡支援</string>
+    <string name="maple_settings_update_source_missing">未設定更新來源</string>
+    <string name="maple_settings_update_err_http">更新清單請求失敗（HTTP %1$d）</string>
+    <string name="maple_settings_update_err_invalid_json">更新清單不是有效的 JSON</string>
+    <string name="maple_settings_update_err_missing_fields">更新清單缺少 version 或 url 欄位</string>
+    <string name="maple_settings_update_check_failed">檢查失敗</string>
+    <string name="maple_settings_update_new_version">可更新至 %1$s</string>
+
+    <!-- 开源许可 -->
+    <string name="maple_settings_licenses_group_project">本應用程式</string>
+    <string name="maple_settings_licenses_project_license">GNU General Public License v3.0</string>
+    <string name="maple_settings_licenses_group_files">隨附的授權條款與聲明</string>
+    <string name="maple_settings_licenses_loading">正在讀取授權檔案…</string>
+    <string name="maple_settings_licenses_empty">未封裝授權檔案</string>
+</resources>

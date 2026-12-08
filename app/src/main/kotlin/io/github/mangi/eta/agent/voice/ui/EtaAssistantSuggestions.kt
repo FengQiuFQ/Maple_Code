@@ -3,9 +3,7 @@ package io.github.mangi.eta.agent.voice.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
@@ -44,8 +42,6 @@ private val assistantSuggestionResIds = listOf(
     R.string.voice_i18n_suggestion_extract_key_info,
 )
 
-private val suggestionEnterEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
-
 @Composable
 internal fun EtaAssistantSuggestions(
     onSuggestionClick: (String) -> Unit,
@@ -59,8 +55,8 @@ internal fun EtaAssistantSuggestions(
         enter = EnterTransition.None,
         exit = shrinkVertically(
             shrinkTowards = Alignment.Bottom,
-            animationSpec = tween(160, easing = FastOutSlowInEasing),
-        ) + fadeOut(tween(120)),
+            animationSpec = MapleMotion.CollapseSize,
+        ) + fadeOut(MapleMotion.exit()),
     ) {
         Row(
             modifier = Modifier
@@ -87,17 +83,17 @@ internal fun EtaAssistantSuggestions(
                             launch {
                                 progress.animateTo(
                                     targetValue = 1f,
-                                    animationSpec = tween(250, easing = suggestionEnterEasing),
+                                    animationSpec = MapleMotion.spatial(),
                                 )
                             }
                             launch {
-                                opacity.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+                                opacity.animateTo(1f, MapleMotion.standard())
                             }
                         }
                     } else {
                         coroutineScope {
-                            launch { progress.animateTo(0f, tween(120)) }
-                            launch { opacity.animateTo(0f, tween(110)) }
+                            launch { progress.animateTo(0f, MapleMotion.exit()) }
+                            launch { opacity.animateTo(0f, MapleMotion.exit()) }
                         }
                     }
                 }

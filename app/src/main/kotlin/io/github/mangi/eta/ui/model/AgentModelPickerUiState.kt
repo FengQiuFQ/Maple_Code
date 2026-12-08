@@ -14,6 +14,8 @@ internal data class AgentModelPickerUiState(
     val providerGroups: List<AgentModelProviderGroupUi> = emptyList(),
     val selectedModel: AgentModelOptionUi? = null,
     val isChanging: Boolean = false,
+    /** 服务商列表已至少投影过一次；此前的空列表不代表“没有可用模型”，首页不据此显示接入引导。 */
+    val isLoaded: Boolean = false,
 )
 
 @Immutable

@@ -3,6 +3,7 @@ package io.github.mangi.eta
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import android.content.Context
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.mcp.McpStdioProcessPool
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.voice.asr.SpeechOssUpload
@@ -16,6 +17,7 @@ import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
 import io.github.mangi.eta.ui.app.PredictiveBackController
+import io.github.mangi.eta.ui.state.DependencyInstallStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +60,8 @@ internal class AppContainer(
         agentMemoryRepository.init(appContext)
         providerRepository.init(appContext)
         MapleAccountRepository.init(appContext)
+        // stdio MCP 进程池只登记上下文与空闲回收，不启动任何进程；服务器在首次使用时才启动。
+        McpStdioProcessPool.initialize(appContext)
         mcpServerRepository.init(appContext)
         scheduledTaskRepository.init(appContext)
 
@@ -67,6 +71,10 @@ internal class AppContainer(
     private fun scheduleBackgroundWarmup() {
         applicationScope.launch {
             TerminalRuntime.backgroundJobs(appContext).resume()
+        }
+        // 依赖安装状态在启动时先读一遍，设置主页的“Linux 环境与依赖”摘要打开即有结果。
+        applicationScope.launch {
+            DependencyInstallStore.get(appContext)
         }
         applicationScope.launch {
             runCatching {
@@ -86,7 +94,7 @@ internal class AppContainer(
                 SpeechOssUpload(appContext).retryPending(appContext)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                AndroidAgentLogger.warn("Eta speech cleanup unavailable: type=${error.javaClass.simpleName}")
+                AndroidAgentLogger.warn("Maple_Code speech cleanup unavailable: type=${error.javaClass.simpleName}")
             }
         }
         applicationScope.launch {

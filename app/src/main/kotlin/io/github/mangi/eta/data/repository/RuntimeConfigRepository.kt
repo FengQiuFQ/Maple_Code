@@ -204,6 +204,8 @@ internal object RuntimeConfigRepository {
             deviceSensitiveReadTools = primaryConfig.deviceSensitiveReadTools,
             deviceSensitiveActionTools = primaryConfig.deviceSensitiveActionTools,
             subagentTools = false,
+            // 子代理不再继续编排，Ultra 指引只属于父轮次。
+            ultraMode = false,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
@@ -289,8 +291,12 @@ internal object RuntimeConfigRepository {
     fun runtimeConfigJson(config: AgentModelClient.ModelConfig): String =
         json.encodeToString(if (config.authMode == ProviderAuthModes.API_KEY) config else config.copy(apiKey = ""))
 
-    fun buildRuntimeConfig(provider: ProviderSetting, model: Model): AgentModelClient.ModelConfig {
-        val systemPrompt = provider.systemPrompt.orEmpty().trim()
+    fun buildRuntimeConfig(
+        provider: ProviderSetting,
+        model: Model,
+        globalSystemPrompt: String = Prefs.globalSystemPrompt(),
+    ): AgentModelClient.ModelConfig {
+        val systemPrompt = combineSystemPrompts(globalSystemPrompt, provider.systemPrompt)
         val sourceType = ProviderSourceRegistry.resolve(provider)
         val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
         val endpointMode = profile?.endpointMode ?: provider.endpointMode()
@@ -328,6 +334,15 @@ internal object RuntimeConfigRepository {
             customBody = provider.customBody + model.customBody,
         )
     }
+
+    /**
+     * 全局提示词与服务商提示词进入运行时配置的唯一合并点：全局在前、服务商在后，
+     * 空白部分跳过，两段之间空一行。下游（提示词构建、跨进程下发）只看合并结果。
+     */
+    internal fun combineSystemPrompts(global: String?, provider: String?): String =
+        listOfNotNull(global?.trim(), provider?.trim())
+            .filter(String::isNotEmpty)
+            .joinToString(separator = "\n\n")
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
         if (provider is GeminiProviderSetting) {

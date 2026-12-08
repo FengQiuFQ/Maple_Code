@@ -17,11 +17,12 @@ object MapleBrand {
     /** OpenAI 兼容协议的 Base URL。 */
     const val OPENAI_BASE_URL = "$API_BASE_URL/v1"
 
+    // 以下路径与 Maple_AI 网站前端的路由一致（/pricing、/connect、/dashboard、/wallet、/about）。
     const val PRICING_URL = "$ACCOUNT_BASE_URL/pricing"
     const val CONNECT_GUIDE_URL = "$ACCOUNT_BASE_URL/connect"
-    const val CONSOLE_URL = "$ACCOUNT_BASE_URL/console"
-    const val WALLET_URL = "$ACCOUNT_BASE_URL/console/topup"
-    const val SUPPORT_URL = "https://t.me/MapleAI_Dev"
+    const val CONSOLE_URL = "$ACCOUNT_BASE_URL/dashboard"
+    const val WALLET_URL = "$ACCOUNT_BASE_URL/wallet"
+    const val SUPPORT_URL = "$ACCOUNT_BASE_URL/about"
 
     /** 账户接口与推理请求共用的客户端标识。 */
     const val USER_AGENT = "Maple_Code"

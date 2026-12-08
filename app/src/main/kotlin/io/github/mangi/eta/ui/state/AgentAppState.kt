@@ -108,6 +108,8 @@ internal class AgentAppState(
     private var currentDraftReasoningCustomized = false
     private var localPrefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var providers: List<ProviderSetting> = emptyList()
+    // 服务商仓库首次回传之前 providers 只是初始空表，不能据此判定“没有可用模型”。
+    private var providersLoaded = false
     private var defaultModelId: String? = null
     private var defaultProviderId: String? = null
     private val attachmentController = AgentAttachmentController(
@@ -212,6 +214,7 @@ internal class AgentAppState(
                 .collectLatest { (providerId, modelId, providers) ->
                     withContext(Dispatchers.Main) {
                         this@AgentAppState.providers = providers
+                        providersLoaded = true
                         defaultProviderId = providerId
                         defaultModelId = modelId
                         refreshConversationModel()
@@ -338,7 +341,7 @@ internal class AgentAppState(
         } else {
             AgentModelPickerProjector.project(providers, defaultProviderId, defaultModelId)
         }
-        modelPickerState = pickerState.copy(isChanging = modelPickerState.isChanging)
+        modelPickerState = pickerState.copy(isChanging = modelPickerState.isChanging, isLoaded = providersLoaded)
         val effective = bound ?: providers.enabledModel(pickerState.selectedModel?.id)
         currentReasoningCapabilities = effective?.let { (provider, model) ->
             RuntimeConfigRepository.reasoningCapabilities(provider, model)
@@ -350,6 +353,7 @@ internal class AgentAppState(
                 thinkingEnabled = effort.enablesReasoning,
                 reasoningEffort = effort,
                 availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
+                ultraMode = false,
             )
         } else {
             homeState.withCurrentReasoningCapabilities()
@@ -400,17 +404,13 @@ internal class AgentAppState(
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
+            ultraMode = false,
         )
     }
 
-    private fun AgentChatHomeUiState.withCurrentReasoningCapabilities(): AgentChatHomeUiState {
-        val normalized = currentReasoningCapabilities?.normalize(reasoningEffort) ?: ReasoningEffort.OFF
-        return copy(
-            thinkingEnabled = normalized.enablesReasoning,
-            reasoningEffort = normalized,
-            availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
-        )
-    }
+    // Ultra 与普通档位共用同一收敛规则：新模型没有高于 Default 的档位时 Ultra 关闭，强度按原 normalize 回落。
+    private fun AgentChatHomeUiState.withCurrentReasoningCapabilities(): AgentChatHomeUiState =
+        withReasoningCapabilities(currentReasoningCapabilities)
 
     private val AgentChatHomeUiState.effectiveModelId: String?
         get() = providers.enabledModel(modelId)?.model?.id
@@ -1035,16 +1035,22 @@ internal class AgentAppState(
 
     fun updateReasoningEffort(effort: ReasoningEffort) {
         if (!homeState.isConversationLoaded) return
-        val normalized = currentReasoningCapabilities?.normalize(effort) ?: ReasoningEffort.OFF
         if (isUnboundBlankDraft()) {
             currentDraftReasoningCustomized = true
         }
-        updateCurrentConversation(
-            homeState.copy(
-                thinkingEnabled = normalized.enablesReasoning,
-                reasoningEffort = normalized,
-            )
-        )
+        // 选择任何普通档位都会关闭 Ultra。
+        updateCurrentConversation(homeState.withReasoningEffortSelected(effort, currentReasoningCapabilities))
+        if (selectedConversationId != null) persistConversations()
+    }
+
+    /** Ultra 是拉条的最后一档；当前模型没有高于 Default 的档位时忽略开启请求。 */
+    fun updateUltraMode(enabled: Boolean) {
+        if (!homeState.isConversationLoaded || homeState.ultraMode == enabled) return
+        val next = homeState.withUltraModeSelected(enabled, currentReasoningCapabilities) ?: return
+        if (isUnboundBlankDraft()) {
+            currentDraftReasoningCustomized = true
+        }
+        updateCurrentConversation(next)
         if (selectedConversationId != null) persistConversations()
     }
 
@@ -1417,6 +1423,46 @@ internal class AgentAppState(
         conversationPaneState = conversationPaneState.copy(selectedConversationId = id, searchQuery = "")
         refreshConversationSummaries()
         persistConversations()
+    }
+
+    /**
+     * 把分享文件（maple_chat_v1）导入为一个新会话并切换过去，返回新会话 ID。
+     * 消息按原顺序写入模型上下文与界面，后续可以直接接着问。
+     */
+    fun importSharedConversation(document: io.github.mangi.eta.data.share.SharedChatDocument): String {
+        createConversation()
+        val id = newConversationId()
+        val transcript = document.messages.mapIndexed { index, message ->
+            AgentModelClient.ConversationMessage(
+                role = message.role,
+                content = message.content,
+                messageId = "import-$id-$index",
+            )
+        }
+        val uiMessages = transcript.map { message ->
+            val messageId = message.messageId
+            if (message.role == io.github.mangi.eta.data.share.SharedChatMessage.ROLE_USER) {
+                UserMessageUi(id = messageId, content = message.content)
+            } else {
+                AgentMessageUi(messageId, message.content)
+            }
+        }
+        currentDraftReasoningCustomized = false
+        selectedConversationId = id
+        homeState = emptyChatState(defaultReasoningEffort()).withCurrentReasoningCapabilities().copy(
+            history = transcript,
+            journal = transcript,
+            messages = uiMessages,
+        )
+        val title = document.title.trim().ifBlank {
+            io.github.mangi.eta.core.AppStrings.get(R.string.data_share_import_default_title, "Imported conversation")
+        }
+        conversationTitles = conversationTitles + (id to title)
+        updateConversation(id, homeState)
+        conversationPaneState = conversationPaneState.copy(selectedConversationId = id, searchQuery = "")
+        refreshConversationSummaries()
+        persistConversations()
+        return id
     }
 
     fun selectReplyCandidate(messageId: String, index: Int) {
@@ -2099,9 +2145,14 @@ internal class AgentAppState(
         if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return
         // 发送即绑定：会话记住本轮实际使用的模型，回落到默认模型时也随之更新。
         val runModelId = state.effectiveModelId
-        val runReasoningEffort = providers.enabledModel(runModelId)?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)?.normalize(reasoningEffort)
-        } ?: ReasoningEffort.OFF
+        val runCapabilities = providers.enabledModel(runModelId)?.let { (provider, model) ->
+            RuntimeConfigRepository.reasoningCapabilities(provider, model)
+        }
+        // Ultra 按本轮实际模型重新收敛：仍可用时强度取最高档；普通档位与原 normalize 结果一致。
+        val runSelection = AgentUltraMode.normalize(reasoningEffort, state.ultraMode, runCapabilities)
+        val runReasoningEffort = runSelection.effort
+        // 只有普通对话轮次按 Ultra 编排；压缩与角色改写不开放子代理。
+        val ultraRun = runSelection.ultraMode && operation == AgentRuntimeWire.OP_CHAT
 
         updateConversation(
             conversationId,
@@ -2171,7 +2222,12 @@ internal class AgentAppState(
                     agentBooleanForUi(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
                 deviceSensitiveActionTools =
                     agentBooleanForUi(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
-                subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                // Ultra 本会话的 run 即使全局子代理开关关闭也开放委派工具。
+                subagentTools = AgentUltraMode.subagentToolsForRun(
+                    globalEnabled = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                    ultraRun = ultraRun,
+                ),
+                ultraMode = ultraRun,
                 thinkingEnabled = runReasoningEffort.enablesReasoning,
                 reasoningEffort = runReasoningEffort,
             )
@@ -2675,12 +2731,13 @@ internal class AgentAppState(
     private fun moveCurrentDraftToNewConversation() {
         val draft = homeState
         selectedConversationId = null
-        currentDraftReasoningCustomized = draft.reasoningEffort != defaultReasoningEffort()
+        currentDraftReasoningCustomized = draft.reasoningEffort != defaultReasoningEffort() || draft.ultraMode
         homeState = emptyChatState(defaultReasoningEffort()).copy(
             input = draft.input,
             thinkingEnabled = draft.reasoningEffort.enablesReasoning,
             reasoningEffort = draft.reasoningEffort,
             availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
+            ultraMode = draft.ultraMode,
             pendingImages = draft.pendingImages,
             pendingFileReferences = draft.pendingFileReferences,
             modelId = draft.modelId,

@@ -35,7 +35,7 @@ import io.github.mangi.eta.data.repository.CharacterRepository
 import io.github.mangi.eta.data.repository.ProviderCredentialRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
 
-/** Eta 用户数据备份；旧备份没有角色字段时保留设备上的角色库。 */
+/** Maple_Code 用户数据备份；旧备份没有角色字段时保留设备上的角色库。 */
 @Serializable
 internal data class EtaBackupDocument(
     val format: String = FORMAT,

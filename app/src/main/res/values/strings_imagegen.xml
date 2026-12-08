@@ -80,7 +80,7 @@
     <string name="imagegen_field_vertex_project_placeholder">Leave blank to use the official global Express endpoint</string>
     <string name="imagegen_field_vertex_location">Vertex Location</string>
     <string name="imagegen_field_vertex_location_default">Vertex Location (default: global)</string>
-    <string name="imagegen_field_openai_base_url">Base URL (OpenAI or compatible relay)</string>
+    <string name="imagegen_field_openai_base_url">Base URL (OpenAI or compatible API)</string>
     <string name="imagegen_field_xai_base_url">xAI Base URL</string>
     <string name="imagegen_field_doubao_base_url">Volcengine Ark Base URL</string>
     <string name="imagegen_qwen_region">Bailian region</string>
@@ -147,7 +147,7 @@
     </plurals>
     <string name="imagegen_gallery_nothing_to_clear">No images to clear</string>
     <string name="imagegen_gallery_empty_title">No generated images yet</string>
-    <string name="imagegen_gallery_empty_summary">Enable AI image generation and ask Eta to draw in chat to automatically save images here.</string>
+    <string name="imagegen_gallery_empty_summary">Enable AI image generation and ask Maple_Code to draw in chat to automatically save images here.</string>
     <plurals name="imagegen_gallery_header_summary">
         <item quantity="one">%1$d image · %2$s used (tap to view, save, or share)</item>
         <item quantity="other">%1$d images · %2$s used (tap to view, save, or share)</item>
@@ -167,7 +167,7 @@
     <string name="imagegen_card_please_wait">Please wait…</string>
     <string name="imagegen_card_saving">Saving</string>
     <string name="imagegen_card_save_all">Save all</string>
-    <string name="imagegen_card_saved_single">Saved to gallery (Pictures/Eta)</string>
+    <string name="imagegen_card_saved_single">Saved to gallery (Pictures/Maple_Code)</string>
     <string name="imagegen_card_saved_multiple">Saved %1$d images to gallery</string>
     <string name="imagegen_card_save_failed">Failed to save. Please try again</string>
     <string name="imagegen_card_action_share">Share</string>
@@ -226,7 +226,7 @@
     <string name="imagegen_http_error_forbidden">No permission to access this image model or insufficient account privileges</string>
     <string name="imagegen_http_error_not_found">Model ID or endpoint path not found</string>
     <string name="imagegen_http_error_rate_limit">Too many requests or quota exhausted. Please try again later</string>
-    <string name="imagegen_http_error_server">Upstream image service is temporarily unavailable. Please try again later</string>
+    <string name="imagegen_http_error_server">The image service is temporarily unavailable. Please try again later</string>
     <string name="imagegen_http_error_generic">Service returned an error</string>
     <string name="imagegen_http_error_summary">%1$s request failed (HTTP %2$d): %3$s</string>
     <string name="imagegen_http_error_summary_with_code">%1$s request failed (HTTP %2$d / %3$s): %4$s</string>

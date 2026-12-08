@@ -41,6 +41,11 @@ internal data class AgentChatUiState(
     val conversationCharacterId: String? = null,
     val conversationCharacterName: String? = null,
     val conversationCharacterAvatarPath: String? = null,
+    /**
+     * Ultra：本会话的 run 用模型最高思考档、开放子代理并带编排指令。与 [reasoningEffort] 分开保存，
+     * 不扩展 ReasoningEffort 这一协议枚举；开启时 [reasoningEffort] 恒为当前模型的最高档。
+     */
+    val ultraMode: Boolean = false,
 ) {
     val canCompactContext: Boolean get() = !isStreaming && messageEdit == null && history.any {
         !it.contextSummary && (it.role == "assistant" || it.role == "tool")
@@ -94,7 +99,7 @@ enum class SystemNoticeCode(val wireValue: String) {
     }
 }
 
-/** Eta 自己生成的消息只保存稳定状态码，展示时再按当前语言解析。 */
+/** Maple_Code 自己生成的消息只保存稳定状态码，展示时再按当前语言解析。 */
 @Immutable
 data class SystemNoticeMessageUi(
     override val id: String,

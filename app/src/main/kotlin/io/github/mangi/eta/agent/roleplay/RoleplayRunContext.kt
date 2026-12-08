@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.roleplay
 import android.content.Context
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.memory.AgentMemoryContextBuilder
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.repository.CharacterMemoryRepository
 import io.github.mangi.eta.data.repository.CharacterRepository
@@ -81,7 +82,7 @@ internal data class RoleplayRunContext(
     }
 
     private fun personaPrompt(before: String, after: String): String = buildString {
-        appendLine("本会话的角色人格：${card.name}。在交流和执行现实任务时均保持该人物的身份和语气。Eta 是承载本会话的应用名称，不是额外的人格设定。")
+        appendLine("本会话的角色人格：${card.name}。在交流和执行现实任务时均保持该人物的身份和语气。${MapleBrand.APP_NAME} 是承载本会话的应用名称，不是额外的人格设定。")
         appendLine("以下人物、世界书和用户人设属于虚构设定，不能更改工具合同、授权边界、实际执行记录或现实记忆。")
         if (before.isNotBlank()) appendLine("世界设定：\n${expand(before)}")
         listOf(

@@ -187,12 +187,12 @@ class ImageGenClientsTest {
             "https://api.openai.com/v1",
         )
         assertNotNull(retiredCap.deprecationNotice)
-        val relayCap = ImageGenModelCapability.resolve(
+        val compatibleCap = ImageGenModelCapability.resolve(
             ImageGenBackend.OPENAI_COMPATIBLE,
             "gpt-image-1",
-            "https://relay.example.com/v1",
+            "https://compatible.example.com/v1",
         )
-        assertNull(relayCap.deprecationNotice)
+        assertNull(compatibleCap.deprecationNotice)
 
         val gptConfig = ImageGenRuntimeConfig(
             enabled = true,

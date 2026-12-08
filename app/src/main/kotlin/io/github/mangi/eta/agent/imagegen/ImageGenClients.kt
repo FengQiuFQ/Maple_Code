@@ -64,7 +64,7 @@ internal class ImageGenException(
 /**
  * 统一 AI 生图协议分发层。
  *
- * 支持 6 条独立清晰的官方协议通道：
+ * 支持 6 种独立的官方协议：
  * - Google Gemini (Nano Banana): AI Studio Interactions API（steps[].model_output.content[]）与 Vertex AI generateContent
  * - OpenAI 及兼容生态: /images/generations 与 /images/edits
  * - xAI (Grok Imagine): /images/generations 与 JSON /images/edits（含 aspect_ratio 与 resolution）
@@ -991,7 +991,7 @@ internal object ImageGenClient {
 
     /**
      * 严格校验并压缩参考图（至 2048px / 4MB 以内）。
-     * 若输入无法被 BitmapFactory 解码为合法图像，直接抛出异常，绝不把未知文件字节外发给上游。
+     * 若输入无法被 BitmapFactory 解码为合法图像，直接抛出异常，绝不把未知文件字节外发给生图服务。
      */
     fun prepareReferenceImage(rawBytes: ByteArray, rawMimeType: String): ImageGenInputImage {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1122,8 +1122,8 @@ internal object ImageGenClient {
     }
 
     /**
-     * 只输出受控状态码、经白名单校验的上游错误码与请求 ID，
-     * 不把上游原始错误正文透传进持久聊天记录或工具结果，避免回显敏感内容。
+     * 只输出受控状态码、经白名单校验的服务端错误码与请求 ID，
+     * 不把服务端原始错误正文透传进持久聊天记录或工具结果，避免回显敏感内容。
      */
     internal fun buildSafeHttpError(
         label: String,
@@ -1133,11 +1133,11 @@ internal object ImageGenClient {
     ): Pair<String, String> {
         val parsed = runCatching { JSONObject(rawBody) }.getOrNull()
         val errObj = parsed?.optJSONObject("error")
-        val rawUpstreamCode = errObj?.optString("code")?.trim()?.takeIf { it.isNotEmpty() }
+        val rawServerCode = errObj?.optString("code")?.trim()?.takeIf { it.isNotEmpty() }
             ?: errObj?.optString("status")?.trim()?.takeIf { it.isNotEmpty() }
             ?: errObj?.optString("type")?.trim()?.takeIf { it.isNotEmpty() }
             ?: parsed?.optString("code")?.trim()?.takeIf { it.isNotEmpty() }
-        val safeCode = sanitizeToken(rawUpstreamCode)
+        val safeCode = sanitizeToken(rawServerCode)
         val safeRequestId = sanitizeToken(
             parsed?.optString("request_id")?.trim()?.takeIf { it.isNotEmpty() }
                 ?: parsed?.optString("requestId")?.trim()?.takeIf { it.isNotEmpty() },
@@ -1153,7 +1153,7 @@ internal object ImageGenClient {
             403 -> AppStrings.get(R.string.imagegen_http_error_forbidden, "无权访问该生图模型或账号权限不足")
             404 -> AppStrings.get(R.string.imagegen_http_error_not_found, "模型 ID 或接口路径不存在")
             429 -> AppStrings.get(R.string.imagegen_http_error_rate_limit, "请求过于频繁或额度已用尽，请稍后重试")
-            in 500..599 -> AppStrings.get(R.string.imagegen_http_error_server, "上游生图服务暂时异常，请稍后重试")
+            in 500..599 -> AppStrings.get(R.string.imagegen_http_error_server, "生图服务暂时异常，请稍后重试")
             else -> AppStrings.get(R.string.imagegen_http_error_generic, "服务返回错误")
         }
         val summary = if (safeCode != null) {

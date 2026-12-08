@@ -48,6 +48,7 @@ import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
@@ -316,7 +317,7 @@ private fun HomeTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlassIconButton(
-                onClick = onOpenConversationPane,
+                onClick = rememberHapticClick(onOpenConversationPane),
                 backdrop = buttonBackdrop,
             ) {
                 Icon(
@@ -369,9 +370,10 @@ private fun TopBarOverflowMenu(
         if (autoReadEnabled) R.string.speech_disable_auto_read else R.string.speech_enable_auto_read,
     )
     val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
+    val openMenu = rememberHapticClick { showMenu = true }
 
     GlassIconButton(
-        onClick = { showMenu = true },
+        onClick = openMenu,
         backdrop = backdrop,
         modifier = Modifier.glassPopupAnchor(
             anchor = moreAnchor,
@@ -482,6 +484,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Memory -> stringResource(R.string.route_memory)
     is AppRoute.LinuxEnvironment -> stringResource(R.string.route_linux_environment)
     is AppRoute.Workspace -> stringResource(R.string.capability_workspace)
+    is AppRoute.BlockedPaths -> stringResource(R.string.maple_system_blocked_title)
     is AppRoute.SharedFolders -> stringResource(R.string.route_shared_folders)
     is AppRoute.LinuxFiles -> stringResource(R.string.route_linux_files)
     is AppRoute.ModelProviders -> stringResource(R.string.route_model_providers)
@@ -493,10 +496,19 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.ModelProviderNew -> stringResource(R.string.route_new_provider)
     is AppRoute.MapleAccount -> stringResource(R.string.maple_route_account)
     is AppRoute.MapleAccountUsage -> stringResource(R.string.maple_route_account_usage)
+    is AppRoute.MapleAccountOrders -> stringResource(R.string.maple_route_account_orders)
+    is AppRoute.MapleAccountPayment -> stringResource(R.string.maple_route_account_payment)
+    is AppRoute.MapleAccountOAuth -> stringResource(R.string.maple_route_account_oauth)
+    is AppRoute.Onboarding -> stringResource(R.string.maple_route_onboarding)
     is AppRoute.SystemEntrySettings -> stringResource(R.string.maple_route_system_entry)
     is AppRoute.BackgroundRunSettings -> stringResource(R.string.maple_route_background_run)
+    is AppRoute.PhoneControl -> stringResource(R.string.maple_phone_ui_title)
     is AppRoute.About -> stringResource(R.string.maple_route_about)
     is AppRoute.OpenSourceLicenses -> stringResource(R.string.maple_route_licenses)
     is AppRoute.InstallLog -> stringResource(R.string.maple_route_install_log)
+    is AppRoute.CustomLinuxTools -> stringResource(R.string.maple_custom_tools_title)
+    is AppRoute.ConversationShare -> stringResource(R.string.data_share_route_title)
+    is AppRoute.LocalChatServer -> stringResource(R.string.data_local_server_title)
+    is AppRoute.CloudSync -> stringResource(R.string.data_sync_title)
     null -> stringResource(R.string.app_name)
 }

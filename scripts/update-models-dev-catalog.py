@@ -23,7 +23,7 @@ def download_catalog() -> bytes:
     request = urllib.request.Request(
         CATALOG_URL,
         headers={
-            "User-Agent": "Eta-Catalog-Updater (+https://github.com/Mangi-11/Eta)",
+            "User-Agent": "Maple_Code-Catalog-Updater (+https://mapleai.dev)",
             "Accept": "application/json",
             "Accept-Encoding": "identity",
         },

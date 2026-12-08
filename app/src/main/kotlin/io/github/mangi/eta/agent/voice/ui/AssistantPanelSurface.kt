@@ -2,12 +2,13 @@ package io.github.mangi.eta.agent.voice.ui
 
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.IndicationNodeFactory
@@ -160,25 +161,17 @@ internal class AssistantPressMotion(private val scope: CoroutineScope, private v
         if (size.width <= 0 || size.height <= 0) return
         val shortestSide = minOf(size.width, size.height) / density
         val progress = ((shortestSide - 20f) / 130f).coerceIn(0f, 1f)
-        animate(0.85f + 0.12f * progress, dampingRatio = 1f, stiffness = PressStiffness)
+        animate(0.85f + 0.12f * progress, MapleMotion.press())
     }
 
-    fun release() = animate(1f, dampingRatio = 0.45f, stiffness = ReleaseStiffness)
+    /** 按下迅速贴手、松开带一点回弹，与 [maplePressScale] 同一手感。 */
+    fun release() = animate(1f, MapleMotion.release())
 
-    private fun animate(target: Float, dampingRatio: Float, stiffness: Float) {
+    private fun animate(target: Float, spec: FiniteAnimationSpec<Float>) {
         motion?.cancel()
         motion = scope.launch {
-            animation.animateTo(
-                targetValue = target,
-                animationSpec = spring(dampingRatio = dampingRatio, stiffness = stiffness),
-            )
+            animation.animateTo(targetValue = target, animationSpec = spec)
         }
-    }
-
-    private companion object {
-        // 等价于 response = 0.25s 与 response = 0.50s 的自然角频率平方 (2π / T)^2。
-        const val PressStiffness = 631.6547f
-        const val ReleaseStiffness = 157.9137f
     }
 }
 

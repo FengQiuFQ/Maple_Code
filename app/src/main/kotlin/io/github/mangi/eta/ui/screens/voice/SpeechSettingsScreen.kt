@@ -9,6 +9,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.navigation.AppRoute
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -20,6 +21,7 @@ internal fun SpeechSettingsScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> 
     val scope = rememberCoroutineScope()
     val settings by SpeechSettingsRepository.settingsFlow().collectAsStateWithLifecycle(initialValue = null)
     val current = settings
+    val haptics = rememberMapleHaptics()
 
     ScaffoldPage(
         title = stringResource(R.string.speech_settings_title),
@@ -35,12 +37,18 @@ internal fun SpeechSettingsScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> 
                     title = stringResource(R.string.speech_recognition_title),
                     summary = if (current.recognitionEnabled) current.asr.label()
                     else stringResource(R.string.speech_recognition_disabled),
-                    onClick = { onNavigate(AppRoute.SpeechRecognition) },
+                    onClick = {
+                        haptics.click()
+                        onNavigate(AppRoute.SpeechRecognition)
+                    },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.speech_synthesis_title),
                     summary = current.tts.label(),
-                    onClick = { onNavigate(AppRoute.SpeechSynthesis) },
+                    onClick = {
+                        haptics.click()
+                        onNavigate(AppRoute.SpeechSynthesis)
+                    },
                 )
             }
         }

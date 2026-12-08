@@ -4,7 +4,7 @@ import com.nimbusds.jwt.SignedJWT
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 
-/** Codex 授权和请求共享同一客户端与工作区上下文，不能复用其他授权通道的令牌。 */
+/** Codex 授权和请求共享同一客户端与工作区上下文，不能复用其他授权方式的令牌。 */
 internal object CodexOAuth {
     const val CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
     const val CALLBACK_PORT = 1455

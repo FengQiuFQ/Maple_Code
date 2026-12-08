@@ -11,6 +11,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -20,7 +21,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -35,7 +35,11 @@ import androidx.compose.ui.unit.IntSize
 
 /**
  * Maple_Code 的动效 token。所有页面的显隐、展开、内容切换、进度与列表位移都从这里取规格，
- * 保证节奏一致：进入用减速曲线，退出更短，位移用带轻微阻尼的弹簧。
+ * 保证手感一致：
+ * - 空间量（尺寸、位移、缩放、进度）用无过冲的阻尼弹簧：可被打断，改变目标时速度连续，
+ *   连点展开/收起或进度连续跳变都不会顿挫。
+ * - 透明度与颜色用短缓动：进入减速、退出加速且更短，不参与回弹。
+ * - 只有按压回弹带一点弹性，其余落点干净。
  */
 object MapleMotion {
     /** 开关态、颜色、透明度等细小变化。 */
@@ -53,8 +57,19 @@ object MapleMotion {
     /** 退出：先慢后快，尽快让出画面。 */
     val Accelerate: Easing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 
-    /** 位置不变、仅数值变化（进度条、计数）。 */
+    /** 位置不变、仅数值变化（颜色、计数）。 */
     val Standard: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+    // 弹簧刚度：数值越大越快。约 0.32 秒落定的展开、0.26 秒的收起、0.55 秒的进度。
+    private const val SPATIAL_STIFFNESS = 420f
+    private const val COLLAPSE_STIFFNESS = 650f
+    private const val PROGRESS_STIFFNESS = 140f
+    private const val PRESS_STIFFNESS = 1400f
+    private const val RELEASE_STIFFNESS = 520f
+    private const val RELEASE_DAMPING = 0.6f
+
+    /** 整块内容上移进入的最大位移（像素），内容再高也只走这一小段。 */
+    private const val RISE_MAX_PX = 72
 
     fun <T> fast(): FiniteAnimationSpec<T> = tween(FAST_MILLIS, easing = Standard)
 
@@ -64,38 +79,85 @@ object MapleMotion {
 
     fun <T> exit(): FiniteAnimationSpec<T> = tween(FAST_MILLIS, easing = Accelerate)
 
-    /** 列表条目位移、尺寸变化：无过冲的轻弹簧。 */
-    fun <T> placement(): FiniteAnimationSpec<T> = spring(
+    /** 空间量的默认规格：无过冲弹簧，可打断。尺寸、位移、缩放、圆角等都用它。 */
+    fun <T> spatial(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow,
+        stiffness = SPATIAL_STIFFNESS,
     )
 
-    /** 行或卡片内的纵向展开。 */
+    /** 列表条目位移、尺寸变化；与 [spatial] 同一手感，保留这个名字给已有调用。 */
+    fun <T> placement(): FiniteAnimationSpec<T> = spatial()
+
+    /** 按下：迅速贴手。 */
+    fun <T> press(): FiniteAnimationSpec<T> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = PRESS_STIFFNESS,
+    )
+
+    /** 松开：带一点回弹地复位。 */
+    fun <T> release(): FiniteAnimationSpec<T> = spring(
+        dampingRatio = RELEASE_DAMPING,
+        stiffness = RELEASE_STIFFNESS,
+    )
+
+    // 带可见阈值的具体类型规格：差值小于 1 像素即结束，不拖长尾帧。
+    internal val SpatialSize: FiniteAnimationSpec<IntSize> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = SPATIAL_STIFFNESS,
+        visibilityThreshold = IntSize.VisibilityThreshold,
+    )
+    internal val CollapseSize: FiniteAnimationSpec<IntSize> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = COLLAPSE_STIFFNESS,
+        visibilityThreshold = IntSize.VisibilityThreshold,
+    )
+    internal val SpatialOffset: FiniteAnimationSpec<IntOffset> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = SPATIAL_STIFFNESS,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
+    internal val Progress: FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = PROGRESS_STIFFNESS,
+        visibilityThreshold = 0.0005f,
+    )
+
+    /** 行或卡片内的纵向展开：高度走弹簧，内容稍后淡入，避免文字在未展开的空间里挤压。 */
     val ExpandIn: EnterTransition =
-        expandVertically(animationSpec = standard(), expandFrom = Alignment.Top) +
-            fadeIn(animationSpec = standard())
+        expandVertically(animationSpec = SpatialSize, expandFrom = Alignment.Top) +
+            fadeIn(animationSpec = tween(STANDARD_MILLIS, delayMillis = 40, easing = Decelerate))
 
     val CollapseOut: ExitTransition =
-        shrinkVertically(animationSpec = exit(), shrinkTowards = Alignment.Top) +
-            fadeOut(animationSpec = exit())
+        shrinkVertically(animationSpec = CollapseSize, shrinkTowards = Alignment.Top) +
+            fadeOut(animationSpec = tween(110, easing = Accelerate))
 
     /** 整块内容的出现：轻微上移并淡入。 */
     val RiseIn: EnterTransition =
-        slideInVertically(animationSpec = emphasized<IntOffset>()) { it / 12 } +
+        slideInVertically(animationSpec = SpatialOffset) { minOf(it / 12, RISE_MAX_PX) } +
             fadeIn(animationSpec = emphasized())
 
     val SinkOut: ExitTransition =
-        slideOutVertically(animationSpec = exit<IntOffset>()) { it / 16 } +
+        slideOutVertically(animationSpec = exit<IntOffset>()) { minOf(it / 16, RISE_MAX_PX / 2) } +
             fadeOut(animationSpec = exit())
 
-    /** 同一位置的内容切换（状态文案、按钮文字、数值）。 */
-    val CrossFade: ContentTransform =
-        fadeIn(animationSpec = standard()) togetherWith fadeOut(animationSpec = exit())
+    /**
+     * 同一位置的内容切换（状态文案、按钮文字、数值）：旧内容先快速淡出，新内容随后淡入，
+     * 两者宽高不同时容器尺寸走弹簧，不突跳。
+     */
+    val CrossFade: ContentTransform = ContentTransform(
+        targetContentEnter = fadeIn(animationSpec = tween(220, delayMillis = 60, easing = Decelerate)),
+        initialContentExit = fadeOut(animationSpec = tween(100, easing = Accelerate)),
+        sizeTransform = SizeTransform(clip = false) { _, _ -> SpatialSize },
+    )
 
-    /** 页面级状态切换（加载 → 内容 → 错误），带尺寸过渡。 */
-    val StateSwap: ContentTransform =
-        (fadeIn(animationSpec = emphasized()) togetherWith fadeOut(animationSpec = exit()))
-            .using(SizeTransform(clip = false) { _, _ -> placement<IntSize>() })
+    /** 页面级状态切换（加载 → 内容 → 错误）：淡出后新内容轻微上移淡入，带尺寸过渡。 */
+    val StateSwap: ContentTransform = ContentTransform(
+        targetContentEnter =
+            fadeIn(animationSpec = tween(EMPHASIZED_MILLIS, delayMillis = 80, easing = Decelerate)) +
+                slideInVertically(animationSpec = SpatialOffset) { minOf(it / 16, RISE_MAX_PX / 2) },
+        initialContentExit = fadeOut(animationSpec = tween(120, easing = Accelerate)),
+        sizeTransform = SizeTransform(clip = false) { _, _ -> SpatialSize },
+    )
 }
 
 /** 展开/收起的统一显隐。 */
@@ -135,25 +197,25 @@ fun <T> MapleCrossfade(
     }
 }
 
-/** 进度值的平滑过渡；真实进度跳变时条形不突跳。 */
+/** 进度值的平滑过渡：弹簧会保留速度，真实进度连续跳变时条形匀顺前进而不是一段段重启。 */
 @Composable
 fun animateMapleProgress(target: Float): State<Float> = animateFloatAsState(
     targetValue = target.coerceIn(0f, 1f),
-    animationSpec = MapleMotion.standard(),
+    animationSpec = MapleMotion.Progress,
     label = "MapleProgress",
 )
 
 /** 尺寸随内容变化时的统一过渡。 */
 fun Modifier.mapleAnimateContentSize(): Modifier =
-    animateContentSize(animationSpec = MapleMotion.placement())
+    animateContentSize(animationSpec = MapleMotion.SpatialSize)
 
-/** 按压时轻微下沉，用于自绘的可点按容器；MIUIX `Card` 请直接用 `pressFeedbackType`。 */
+/** 按压时轻微下沉、松开回弹，用于自绘的可点按容器；MIUIX `Card` 请直接用 `pressFeedbackType`。 */
 @Composable
 fun Modifier.maplePressScale(interactionSource: InteractionSource, pressedScale: Float = 0.97f): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = MapleMotion.fast(),
+        animationSpec = if (pressed) MapleMotion.press() else MapleMotion.release(),
         label = "MaplePressScale",
     )
     return graphicsLayer {
@@ -166,7 +228,7 @@ fun Modifier.maplePressScale(interactionSource: InteractionSource, pressedScale:
 fun LazyItemScope.mapleAnimateItem(modifier: Modifier = Modifier): Modifier = with(this) {
     modifier.animateItem(
         fadeInSpec = MapleMotion.standard(),
-        placementSpec = MapleMotion.placement(),
+        placementSpec = MapleMotion.SpatialOffset,
         fadeOutSpec = MapleMotion.exit(),
     )
 }

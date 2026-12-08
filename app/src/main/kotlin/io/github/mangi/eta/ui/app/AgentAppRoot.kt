@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,21 +42,29 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskDetailScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskEditorScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTasksScreen
-import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
+import io.github.mangi.eta.ui.screens.account.MapleAccountOAuthScreen
+import io.github.mangi.eta.ui.screens.account.MapleAccountOrdersScreen
+import io.github.mangi.eta.ui.screens.account.MapleAccountPaymentScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountUsageScreen
+import io.github.mangi.eta.ui.screens.onboarding.MapleOnboarding
+import io.github.mangi.eta.ui.screens.onboarding.OnboardingScreen
+import io.github.mangi.eta.ui.screens.settings.AppUpdateDialog
+import io.github.mangi.eta.data.update.AppUpdateStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.ui.screens.settings.AboutScreen
 import io.github.mangi.eta.ui.screens.settings.BackgroundRunSettingsScreen
+import io.github.mangi.eta.ui.screens.phone.PhoneApprovalDialogHost
+import io.github.mangi.eta.ui.screens.phone.PhoneControlScreen
 import io.github.mangi.eta.ui.screens.settings.OpenSourceLicensesScreen
 import io.github.mangi.eta.ui.screens.settings.SystemEntrySettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.InstallLogScreen
@@ -73,7 +80,6 @@ import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import io.github.mangi.eta.ui.model.LOCAL_NETWORK_PERMISSION_ITEM_ID
 import io.github.mangi.eta.ui.model.PermissionHealthAction
-import io.github.mangi.eta.ui.model.PermissionStatusUi
 import io.github.mangi.eta.ui.model.roleplayChatUi
 import io.github.mangi.eta.ui.navigation.AgentNavigator
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -94,6 +100,8 @@ import io.github.mangi.eta.ui.screens.home.AgentHomeScreen
 import io.github.mangi.eta.ui.screens.mcp.McpServerDetailScreen
 import io.github.mangi.eta.ui.screens.mcp.McpServersScreen
 import io.github.mangi.eta.ui.screens.memory.AgentMemoryScreen
+import io.github.mangi.eta.ui.screens.permissions.BackgroundRunAccess
+import io.github.mangi.eta.ui.screens.permissions.attentionCountOrNull
 import io.github.mangi.eta.ui.screens.permissions.PermissionHealthScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
@@ -101,6 +109,7 @@ import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxFilesScreen
+import io.github.mangi.eta.ui.screens.terminal.CustomLinuxToolsScreen
 import io.github.mangi.eta.ui.screens.terminal.SharedFoldersScreen
 import io.github.mangi.eta.ui.screens.terminal.TerminalEntryScreen
 import io.github.mangi.eta.ui.screens.terminal.WorkspaceScreen
@@ -246,6 +255,22 @@ fun AgentAppRoot(
         RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
     }
 
+    // 首次使用引导：第一次启动、本机还没有可用模型时自动打开一次；
+    // 由外部请求（分享、打开会话等）启动时不占用这次机会。
+    LaunchedEffect(Unit) {
+        if (backStack.lastOrNull() == AppRoute.Home &&
+            MapleOnboarding.shouldOfferAtLaunch(context) &&
+            backStack.lastOrNull() == AppRoute.Home
+        ) {
+            navigator.push(AppRoute.Onboarding)
+        }
+    }
+
+    // 启动时检查更新：未配置更新源时什么都不做；发现新版本时同一天最多弹一次。
+    val updateStore = remember(context) { AppUpdateStore.get(context) }
+    LaunchedEffect(updateStore) { updateStore.checkAtLaunch() }
+    val launchUpdate by updateStore.launchPrompt.collectAsStateWithLifecycle()
+
     LaunchedEffect(requestedConversationId) {
         val conversationId = requestedConversationId ?: return@LaunchedEffect
         agentState.selectConversation(conversationId)
@@ -322,6 +347,106 @@ fun AgentAppRoot(
         conversationPaneOpen = false
     }
 
+    // 权限页与首次引导共用同一个处理：同一项权限在两处打开同一个系统页面、给同样的反馈。
+    fun openPermissionItem(itemId: String) {
+        when (itemId) {
+            LOCAL_NETWORK_PERMISSION_ITEM_ID -> requestLocalNetworkPermission()
+            "calendar" -> locationPermissionLauncher.launch(io.github.mangi.eta.agent.device.CalendarPermissions.requested)
+            "notification_policy" -> context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            "accessibility" -> {
+                runCatching {
+                    context.startActivity(BackgroundRunAccess.accessibilitySettingsIntent())
+                }
+            }
+            "overlay" -> {
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                    )
+                }
+            }
+            "background" -> {
+                // 厂商耗电管理页与“后台运行”页同一个入口；Root 命令打不开时退回系统电池优化页。
+                if (BackgroundRunAccess.isVendorPowerControlAvailable()) {
+                    uiScope.launch {
+                        val failure = withContext(Dispatchers.IO) {
+                            runCatching { BackgroundRunAccess.openVendorPowerControl(context) }
+                                .getOrElse { it.message.orEmpty() }
+                        }
+                        if (failure != null) {
+                            runCatching { context.startActivity(BackgroundRunAccess.batteryOptimizationSettingsIntent()) }
+                        }
+                    }
+                } else {
+                    runCatching {
+                        context.startActivity(BackgroundRunAccess.batteryOptimizationSettingsIntent())
+                    }
+                }
+            }
+            "app_list" -> {
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                    )
+                }
+            }
+            "location" -> {
+                when (DeviceLocationProvider.accessState(context)) {
+                    DeviceLocationProvider.AccessState.DENIED -> {
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                            )
+                        )
+                    }
+                    DeviceLocationProvider.AccessState.FOREGROUND_ONLY -> {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        }
+                    }
+                    DeviceLocationProvider.AccessState.DISABLED -> {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                            )
+                        }
+                    }
+                    DeviceLocationProvider.AccessState.AVAILABLE -> {
+                        permissionHealth.refreshPermissionHealth()
+                    }
+                }
+            }
+            "notification_history" -> {
+                runCatching {
+                    context.startActivity(BackgroundRunAccess.notificationListenerSettingsIntent())
+                }
+            }
+            "usage_access" -> {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                }
+            }
+            "notifications" -> {
+                runCatching {
+                    context.startActivity(BackgroundRunAccess.notificationSettingsIntent(context))
+                }
+            }
+            "root" -> pushRoute(AppRoute.SystemEnhance)
+        }
+    }
+
     fun openConversationBrowser() {
         focusManager.clearFocus()
         val sessionKey = agentState.conversationPaneState.selectedConversationId
@@ -336,10 +461,8 @@ fun AgentAppRoot(
         content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit,
     ) {
         val isHome = route is AppRoute.Home
-        val hasPermissionAttention = permissionHealth.permissionHealthState.items.any { item ->
-            item.id in CorePermissionAttentionIds &&
-                (item.status == PermissionStatusUi.Missing || item.status == PermissionStatusUi.Warning)
-        }
+        // 与设置主页“权限”一行共用同一份统计，红点与待处理数不会各说各话。
+        val hasPermissionAttention = (permissionHealth.permissionHealthState.attentionCountOrNull() ?: 0) > 0
         AgentAppShell(
             currentRoute = route,
             isCurrentRoute = backStack.lastOrNull() == route,
@@ -405,6 +528,8 @@ fun AgentAppRoot(
     }
     ChatImagePreviewHost {
         val previewer = LocalChatImagePreviewer.current
+        // 屏幕浮窗无法显示时，确认卡与“需要你来操作”卡在应用内弹出。
+        PhoneApprovalDialogHost()
         LaunchedEffect(previewer, navigationResetKey) {
             snapshotFlow { backStack.lastOrNull() }.collect {
                 if (previewer?.request != null) {
@@ -434,6 +559,8 @@ fun AgentAppRoot(
                                     when (action) {
                                         is AgentHomeAction.ReasoningEffortChanged ->
                                             agentState.updateReasoningEffort(action.effort)
+                                        is AgentHomeAction.UltraModeChanged ->
+                                            agentState.updateUltraMode(action.enabled)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()
                                         is AgentHomeAction.HistoryViewportChanged -> agentState.updateHistoryViewport(action.atLatest)
@@ -477,6 +604,8 @@ fun AgentAppRoot(
                                         AgentHomeAction.OpenSettings -> pushRoute(AppRoute.Settings)
                                         AgentHomeAction.OpenBrowser -> openConversationBrowser()
                                         AgentHomeAction.ExpandRunTrace -> Unit
+                                        AgentHomeAction.OpenMapleAccount -> pushRoute(AppRoute.MapleAccount)
+                                        AgentHomeAction.OpenModelProviders -> pushRoute(AppRoute.ModelProviders)
                                     }
                                 },
                                 isLoadingConversation = agentState.isLoadingConversation,
@@ -611,102 +740,7 @@ fun AgentAppRoot(
                             onAction = { action ->
                                 when (action) {
                                     PermissionHealthAction.NavigateBack -> popRoute()
-                                    is PermissionHealthAction.OpenItemAction -> {
-                                        when (action.itemId) {
-                                            LOCAL_NETWORK_PERMISSION_ITEM_ID -> requestLocalNetworkPermission()
-                                            "calendar" -> locationPermissionLauncher.launch(io.github.mangi.eta.agent.device.CalendarPermissions.requested)
-                                            "notification_policy" -> context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                                            "accessibility" -> {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                                }
-                                            }
-                                            "overlay" -> {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(
-                                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                            Uri.parse("package:${context.packageName}")
-                                                        )
-                                                    )
-                                                }
-                                            }
-                                            "background" -> {
-                                                if (RootAccess.isGranted && Build.MANUFACTURER.lowercase() in setOf("oppo", "realme", "oneplus")) {
-                                                    uiScope.launch(Dispatchers.IO) {
-                                                        BoundedRootCommandExecutor(AndroidAgentLogger).use {
-                                                            it.execute(
-                                                                "am start --user current -n " +
-                                                                    "com.oplus.battery/com.oplus.powermanager.fuelgaue.PowerControlActivity " +
-                                                                    "--es title Eta --es pkgName io.github.mangi.eta --es drainType APP",
-                                                            )
-                                                        }
-                                                    }
-                                                } else {
-                                                    runCatching {
-                                                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                                    }
-                                                }
-                                            }
-                                            "app_list" -> {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(
-                                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                            Uri.parse("package:${context.packageName}")
-                                                        )
-                                                    )
-                                                }
-                                            }
-                                            "location" -> {
-                                                when (DeviceLocationProvider.accessState(context)) {
-                                                    DeviceLocationProvider.AccessState.DENIED -> {
-                                                        locationPermissionLauncher.launch(
-                                                            arrayOf(
-                                                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                            )
-                                                        )
-                                                    }
-                                                    DeviceLocationProvider.AccessState.FOREGROUND_ONLY -> {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                Intent(
-                                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                                    Uri.parse("package:${context.packageName}")
-                                                                )
-                                                            )
-                                                        }
-                                                    }
-                                                    DeviceLocationProvider.AccessState.DISABLED -> {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                                                            )
-                                                        }
-                                                    }
-                                                    DeviceLocationProvider.AccessState.AVAILABLE -> {
-                                                        permissionHealth.refreshPermissionHealth()
-                                                    }
-                                                }
-                                            }
-                                            "notification_history" -> {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                                }
-                                            }
-                                            "usage_access" -> {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                                                }
-                                            }
-                                            "notifications" -> {
-                                                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                                            }
-                                            "root" -> pushRoute(AppRoute.SystemEnhance)
-                                        }
-                                    }
+                                    is PermissionHealthAction.OpenItemAction -> openPermissionItem(action.itemId)
                                 }
                             },
                         )
@@ -720,10 +754,14 @@ fun AgentAppRoot(
                                     AgentSystemEnhanceAction.RefreshRoot -> { RootAccess.refresh(context) }
                                 }
                             },
+                            onNavigate = { route -> pushRoute(route) },
                         )
                     }
                     entry<AppRoute.Workspace>(swipeDismiss = activeSwipeDismiss) {
-                        WorkspaceScreen(onBack = ::popRoute)
+                        WorkspaceScreen(onBack = ::popRoute, onNavigate = { route -> pushRoute(route) })
+                    }
+                    entry<AppRoute.BlockedPaths>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.root.BlockedPathsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.Settings>(swipeDismiss = activeSwipeDismiss) {
                         SettingsScreen(
@@ -741,6 +779,35 @@ fun AgentAppRoot(
                     entry<AppRoute.MapleAccountUsage>(swipeDismiss = activeSwipeDismiss) {
                         MapleAccountUsageScreen(onBack = ::popRoute)
                     }
+                    entry<AppRoute.MapleAccountOrders>(swipeDismiss = activeSwipeDismiss) {
+                        MapleAccountOrdersScreen(onBack = ::popRoute)
+                    }
+                    // 支付页与第三方登录页会在流程结束时自行返回；只在仍处于本页时出栈，避免与手动返回叠加。
+                    entry<AppRoute.MapleAccountPayment>(swipeDismiss = activeSwipeDismiss) { route ->
+                        MapleAccountPaymentScreen(
+                            url = route.url,
+                            fields = route.fields,
+                            onBack = { if (navigator.current() == route) popRoute() },
+                        )
+                    }
+                    entry<AppRoute.MapleAccountOAuth>(swipeDismiss = activeSwipeDismiss) { route ->
+                        MapleAccountOAuthScreen(
+                            providerId = route.providerId,
+                            onBack = { if (navigator.current() == route) popRoute() },
+                        )
+                    }
+                    entry<AppRoute.Onboarding>(swipeDismiss = activeSwipeDismiss) {
+                        LaunchedEffect(Unit) {
+                            permissionHealth.refreshPermissionHealth()
+                        }
+                        OnboardingScreen(
+                            permissionState = permissionHealth.permissionHealthState,
+                            onOpenPermission = ::openPermissionItem,
+                            onNavigate = { route -> pushRoute(route) },
+                            onFinish = { if (navigator.current() == AppRoute.Onboarding) popRoute() },
+                            onBack = ::popRoute,
+                        )
+                    }
                     entry<AppRoute.SystemEntrySettings>(swipeDismiss = activeSwipeDismiss) {
                         SystemEntrySettingsScreen(
                             context = context,
@@ -748,9 +815,21 @@ fun AgentAppRoot(
                             onBack = ::popRoute,
                         )
                     }
+                    entry<AppRoute.PhoneControl>(swipeDismiss = activeSwipeDismiss) { route ->
+                        PhoneControlScreen(
+                            page = route.page,
+                            context = context,
+                            permissionState = permissionHealth.permissionHealthState,
+                            onOpenPermission = ::openPermissionItem,
+                            onOpenPage = { page -> pushRoute(AppRoute.PhoneControl(page)) },
+                            onBack = ::popRoute,
+                        )
+                    }
                     entry<AppRoute.BackgroundRunSettings>(swipeDismiss = activeSwipeDismiss) {
                         BackgroundRunSettingsScreen(
                             context = context,
+                            permissionState = permissionHealth.permissionHealthState,
+                            onOpenPermission = ::openPermissionItem,
                             onNavigate = { route -> pushRoute(route) },
                             onBack = ::popRoute,
                         )
@@ -835,7 +914,32 @@ fun AgentAppRoot(
                         LinuxFilesScreen(
                             context = context,
                             distribution = route.distribution,
+                            initialFilePath = route.openPath,
                             onBack = ::popRoute,
+                            onNavigate = { next -> pushRoute(next) },
+                        )
+                    }
+                    entry<AppRoute.CustomLinuxTools>(swipeDismiss = activeSwipeDismiss) {
+                        CustomLinuxToolsScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.ConversationShare>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.share.ConversationShareScreen(
+                            onBack = ::popRoute,
+                            onImport = { document ->
+                                agentState.importSharedConversation(document)
+                                focusManager.clearFocus()
+                                navigator.popToHome()
+                                conversationPaneOpen = false
+                            },
+                        )
+                    }
+                    entry<AppRoute.LocalChatServer>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.localserver.LocalServerScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.CloudSync>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.sync.CloudSyncScreen(
+                            onBack = ::popRoute,
+                            onOpenAccount = { pushRoute(AppRoute.MapleAccount) },
                         )
                     }
                     entry<AppRoute.ModelProviders>(swipeDismiss = activeSwipeDismiss) {
@@ -963,6 +1067,13 @@ fun AgentAppRoot(
             )
         }
     }
+
+    // 启动时发现的新版本：与关于页同一个更新状态与弹窗。
+    AppUpdateDialog(
+        show = launchUpdate != null,
+        store = updateStore,
+        onDismiss = updateStore::dismissLaunchPrompt,
+    )
 
     var retainedRename by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     conversationRenameTarget?.let { retainedRename = it }
@@ -1106,13 +1217,6 @@ fun AgentAppRoot(
         )
     }
 }
-
-private val CorePermissionAttentionIds = setOf(
-    "background",
-    "overlay",
-    "accessibility",
-    "notifications",
-)
 
 private data class MessageMutationTarget(
     val messageId: String,

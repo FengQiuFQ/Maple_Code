@@ -111,7 +111,7 @@ internal object AgentConversationStore {
                                 val row = ConversationEntity(
                                     id = id, title = state.title,
                                     thinkingEnabled = state.reasoningEffort.enablesReasoning,
-                                    reasoningEffort = state.reasoningEffort.wireValue,
+                                    reasoningEffort = AgentUltraMode.encodeStored(state.reasoningEffort, state.ultraMode),
                                     appliedRuntimeRunIdsJson = json.encodeToString(state.appliedRuntimeRunIds),
                                     roleplayJson = state.roleplay?.let { json.encodeToString(it) }.orEmpty(),
                                     revisionsJson = if (state.roleplay == null) "" else json.encodeToString(state.roleplayMessages),
@@ -203,7 +203,8 @@ internal object AgentConversationStore {
         val updatedAt = mutableMapOf<String, Long>()
         val pinnedIds = mutableSetOf<String>()
         conversations.forEach { conversation ->
-            val effort = ReasoningEffort.fromWireValue(conversation.reasoningEffort) ?: ReasoningEffort.DEFAULT
+            val reasoning = AgentUltraMode.decodeStored(conversation.reasoningEffort)
+            val effort = reasoning.effort
             val character = if (conversation.hasRoleplay) loadCharacterSummary(dao, conversation.id) else null
             states[conversation.id] = AgentChatHomeUiState(
                 messages = listOfNotNull(conversation.messageId?.let { messageId ->
@@ -214,7 +215,8 @@ internal object AgentConversationStore {
                     ).toMessageOrNull()
                 }),
                 input = "", isStreaming = false, thinkingEnabled = effort.enablesReasoning,
-                reasoningEffort = effort, modelId = conversation.modelId, isConversationLoaded = false,
+                reasoningEffort = effort, ultraMode = reasoning.ultraMode,
+                modelId = conversation.modelId, isConversationLoaded = false,
                 conversationCharacterId = character?.id,
                 conversationCharacterName = character?.name, conversationCharacterAvatarPath = character?.avatarPath,
             )
@@ -271,6 +273,7 @@ internal object AgentConversationStore {
                 input = "", isStreaming = false,
                 thinkingEnabled = conversation.reasoningEffortValue.enablesReasoning,
                 reasoningEffort = conversation.reasoningEffortValue,
+                ultraMode = AgentUltraMode.decodeStored(conversation.reasoningEffort).ultraMode,
                 modelId = conversation.modelId,
                 messageStartIndex = page.startIndex,
                 hasEarlierMessages = page.hasEarlierMessages,
@@ -436,7 +439,7 @@ internal object AgentConversationStore {
         }
 
     private val ConversationMetadata.reasoningEffortValue: ReasoningEffort
-        get() = ReasoningEffort.fromWireValue(reasoningEffort) ?: ReasoningEffort.DEFAULT
+        get() = AgentUltraMode.decodeStored(reasoningEffort).effort
 
     private fun AgentChatMessageUi.toEntityOrNull(
         conversationId: String,

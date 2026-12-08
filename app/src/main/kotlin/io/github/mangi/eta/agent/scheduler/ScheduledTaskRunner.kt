@@ -598,7 +598,7 @@ internal object ScheduledTaskRunner {
     private fun acquireBoundedWakeLock(context: Context, timeoutMs: Long): PowerManager.WakeLock? =
         runCatching {
             val pm = context.getSystemService(PowerManager::class.java) ?: return null
-            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Eta:ScheduledTaskRun").apply {
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MapleCode:ScheduledTaskRun").apply {
                 setReferenceCounted(false)
                 acquire(timeoutMs)
             }

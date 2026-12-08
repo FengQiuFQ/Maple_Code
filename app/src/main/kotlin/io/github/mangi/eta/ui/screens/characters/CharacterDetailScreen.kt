@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.screens.characters
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,9 +23,16 @@ import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ItemDescriptionDialog
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleErrorState
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -76,14 +84,10 @@ internal fun CharacterDetailScreen(
     val defaultUserName = stringResource(R.string.character_default_user_name)
     val userName = if (store.usePersona) store.persona.name.ifBlank { defaultUserName } else defaultUserName
     val exportFallbackName = stringResource(R.string.character_export_default_basename)
-    val loadStateText = stringResource(
-        if (store.isLoadingDetail) R.string.character_detail_loading else R.string.character_detail_load_failed,
-    )
     val usePersonaTitle = stringResource(R.string.character_detail_use_persona)
     val personaNameSummary = store.persona.name.ifBlank { stringResource(R.string.character_persona_name_unset) }
     val editPersonaTitle = stringResource(R.string.character_detail_edit_persona)
     val greetingsSectionTitle = stringResource(R.string.character_section_greetings)
-    val manageSectionTitle = stringResource(R.string.character_detail_section_manage)
     val editCharacterTitle = stringResource(R.string.character_action_edit)
     val memoryTitle = stringResource(R.string.character_memory_title)
     val memorySummary = stringResource(R.string.character_detail_memory_summary)
@@ -105,6 +109,7 @@ internal fun CharacterDetailScreen(
     }.orEmpty()
     val activePreview = preview ?: retainedPreview
     val activePreviewTitle = activePreview?.title?.resolve().orEmpty()
+    val haptics = rememberMapleHaptics()
 
     ScaffoldPage(
         title = "",
@@ -138,7 +143,19 @@ internal fun CharacterDetailScreen(
         },
     ) {
         if (profile == null) {
-            item { CharacterPageMessage(loadStateText) }
+            item(key = "load_state") {
+                // 读取中给转圈，读取失败给出原因与重试，不停在一句静态文案上。
+                MapleCrossfade(state = store.isLoadingDetail, modifier = mapleAnimateItem()) { loading ->
+                    if (loading) {
+                        MapleLoadingState(text = stringResource(R.string.character_detail_loading))
+                    } else {
+                        MapleErrorState(
+                            message = stringResource(R.string.character_detail_load_failed),
+                            onAction = { store.loadDetail(id) },
+                        )
+                    }
+                }
+            }
             return@ScaffoldPage
         }
         item(key = "hero") {
@@ -157,20 +174,20 @@ internal fun CharacterDetailScreen(
                 userName = userName,
             )
         }
-        item(key = "persona") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                SwitchPreference(
-                    title = usePersonaTitle,
-                    summary = personaNameSummary,
-                    checked = store.usePersona,
-                    onCheckedChange = { store.usePersona = it },
-                )
-                ArrowPreference(title = editPersonaTitle, onClick = { onNavigate(AppRoute.CharacterPersona) })
-            }
+        settingsGroup(key = "persona") {
+            SwitchPreference(
+                title = usePersonaTitle,
+                summary = personaNameSummary,
+                checked = store.usePersona,
+                onCheckedChange = { store.usePersona = it },
+            )
+            ArrowPreference(
+                title = editPersonaTitle,
+                onClick = {
+                    haptics.click()
+                    onNavigate(AppRoute.CharacterPersona)
+                },
+            )
         }
         item(key = "greetings") {
             SmallTitle(greetingsSectionTitle)
@@ -185,52 +202,56 @@ internal fun CharacterDetailScreen(
                 onRead = { index -> preview = CharacterTextPreview(CharacterPreviewTitle.Greeting(index), greetings[index]) },
             )
         }
-        item(key = "management") {
-            SmallTitle(manageSectionTitle)
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(title = editCharacterTitle, enabled = !store.busy, onClick = {
-                    store.prepareEditor(id)
-                    onNavigate(AppRoute.CharacterEditor(id))
-                })
-                ArrowPreference(title = memoryTitle, summary = memorySummary, onClick = {
-                    onNavigate(AppRoute.CharacterMemory(id))
-                })
-                ArrowPreference(title = duplicateTitle, enabled = !store.busy, onClick = {
-                    store.duplicate(id) { onNavigate(AppRoute.CharacterDetail(it)) }
-                })
-                ArrowPreference(
-                    title = exportPngTitle,
-                    enabled = !store.busy,
-                    onClick = { pngExporter.launch(characterExportName(profile.card.name, "png", exportFallbackName)) },
-                )
-                ArrowPreference(
-                    title = exportJsonTitle,
-                    enabled = !store.busy,
-                    onClick = { jsonExporter.launch(characterExportName(profile.card.name, "json", exportFallbackName)) },
-                )
-            }
+        settingsGroup(key = "management", titleRes = R.string.character_detail_section_manage) {
+            ArrowPreference(title = editCharacterTitle, enabled = !store.busy, onClick = {
+                haptics.click()
+                store.prepareEditor(id)
+                onNavigate(AppRoute.CharacterEditor(id))
+            })
+            ArrowPreference(title = memoryTitle, summary = memorySummary, onClick = {
+                haptics.click()
+                onNavigate(AppRoute.CharacterMemory(id))
+            })
+            ArrowPreference(title = duplicateTitle, enabled = !store.busy, onClick = {
+                haptics.click()
+                store.duplicate(id) {
+                    haptics.confirm()
+                    onNavigate(AppRoute.CharacterDetail(it))
+                }
+            })
+            ArrowPreference(
+                title = exportPngTitle,
+                enabled = !store.busy,
+                onClick = {
+                    haptics.click()
+                    pngExporter.launch(characterExportName(profile.card.name, "png", exportFallbackName))
+                },
+            )
+            ArrowPreference(
+                title = exportJsonTitle,
+                enabled = !store.busy,
+                onClick = {
+                    haptics.click()
+                    jsonExporter.launch(characterExportName(profile.card.name, "json", exportFallbackName))
+                },
+            )
         }
         if (store.compatibilityWarnings.isNotEmpty()) {
-            item(key = "compatibility") {
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    ArrowPreference(
-                        title = compatibilityTitle,
-                        summary = compatibilitySummary,
-                        onClick = { showCompatibility = !showCompatibility },
-                    )
-                    if (showCompatibility) {
+            settingsGroup(key = "compatibility") {
+                ArrowPreference(
+                    title = compatibilityTitle,
+                    summary = compatibilitySummary,
+                    onClick = {
+                        haptics.click()
+                        showCompatibility = !showCompatibility
+                    },
+                )
+                MapleExpand(visible = showCompatibility) {
+                    Column {
                         store.compatibilityWarnings.forEach { warning ->
                             Text(
                                 text = warning,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = MapleDimens.CardContentPadding, vertical = 8.dp),
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -239,19 +260,16 @@ internal fun CharacterDetailScreen(
                 }
             }
         }
-        item(key = "danger") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = deleteCharacterTitle,
-                    titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
-                    enabled = !store.busy,
-                    onClick = { showDeleteConfirm = true },
-                )
-            }
+        settingsGroup(key = "danger") {
+            ArrowPreference(
+                title = deleteCharacterTitle,
+                titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+                enabled = !store.busy,
+                onClick = {
+                    haptics.click()
+                    showDeleteConfirm = true
+                },
+            )
         }
     }
 }

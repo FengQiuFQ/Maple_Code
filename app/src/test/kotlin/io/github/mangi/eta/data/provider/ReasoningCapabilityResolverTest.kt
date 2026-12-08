@@ -246,7 +246,7 @@ class ReasoningCapabilityResolverTest {
     }
 
     @Test
-    fun responsesRelayInfersOnlyExactOfficialModelUnlessExplicitlyDisabled() {
+    fun responsesCompatibleEndpointInfersOnlyExactOfficialModelUnlessExplicitlyDisabled() {
         val inferred = ReasoningCapabilityResolver.resolve(
             sourceType = ProviderSourceTypes.OPENAI,
             model = Model(id = "luna", modelId = "gpt-5.6-luna", displayName = "Luna"),
@@ -254,7 +254,7 @@ class ReasoningCapabilityResolverTest {
         )
         val unknown = ReasoningCapabilityResolver.resolve(
             sourceType = ProviderSourceTypes.OPENAI,
-            model = Model(id = "unknown", modelId = "relay-thinking", displayName = "Unknown"),
+            model = Model(id = "unknown", modelId = "compat-thinking", displayName = "Unknown"),
             inferExactCatalogModel = true,
         )
         val disabled = ReasoningCapabilityResolver.resolve(

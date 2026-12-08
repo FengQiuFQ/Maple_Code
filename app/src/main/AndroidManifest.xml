@@ -36,12 +36,18 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 应用内更新：下载好的安装包通过 PackageInstaller 会话交给系统安装，用户仍需在“安装未知应用”里允许。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <permission
-        android:name="io.github.mangi.eta.permission.CONTROL_ACCESSIBILITY_PROTECTION"
+        android:name="${applicationId}.permission.CONTROL_ACCESSIBILITY_PROTECTION"
         android:protectionLevel="signature" />
 
-    <uses-permission android:name="io.github.mangi.eta.permission.CONTROL_ACCESSIBILITY_PROTECTION" />
+    <uses-permission android:name="${applicationId}.permission.CONTROL_ACCESSIBILITY_PROTECTION" />
+    <!-- 手机操控：用户在连接方式里打开“自动恢复无障碍”后，经 Shizuku 或 Root 授予，只用于把本应用的无障碍服务加回启用列表。 -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
@@ -165,6 +171,16 @@
                 android:value="User-initiated interactive terminals, local Linux services and device automation tasks" />
         </service>
 
+        <!-- 本机 OpenAI 兼容对话服务：用户在设置里开启后监听端口，关闭即停止。 -->
+        <service
+            android:name=".agent.localserver.LocalChatServerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled local OpenAI-compatible chat endpoint serving requests from other apps on this device or network" />
+        </service>
+
         <service
             android:name=".agent.accessibility.AgentAccessibilityService"
             android:exported="true"
@@ -190,7 +206,7 @@
 
         <provider
             android:name=".agent.accessibility.AgentAccessibilityHealthProvider"
-            android:authorities="io.github.mangi.eta.accessibility.health"
+            android:authorities="${applicationId}.accessibility.health"
             android:exported="true"
             android:grantUriPermissions="false"
             android:permission="android.permission.MANAGE_ACCESSIBILITY" />
@@ -220,6 +236,20 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/eta_file_paths" />
         </provider>
+
+        <!-- 确认卡通知上的三个按钮；只接收本应用发出的显式 Intent。 -->
+        <receiver
+            android:name=".agent.approval.ApprovalActionReceiver"
+            android:exported="false" />
+
+        <!-- Shizuku 通过它把服务 Binder 交给本应用；权限只允许系统与 Shizuku 调用。 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 
 </manifest>

@@ -30,6 +30,7 @@ import io.github.mangi.eta.agent.terminal.DetachedTaskSupervisor
 import io.github.mangi.eta.agent.terminal.RootShellTerminalController
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
+import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.agent.terminal.linux.SharedFolderMounts
 import io.github.mangi.eta.agent.terminal.terminalEnvironment
@@ -286,7 +287,8 @@ internal class AgentLocalTools(
                 "scroll" -> guiTools.afterAction(guiTools.scroll(args))
                 "scroll_element" -> guiTools.afterAction(guiTools.scrollElement(args))
                 "type_text" -> guiTools.afterAction(guiTools.typeText(args))
-                // 旧会话或旧入口仍可能请求这些工具名；保留执行路径，但不再出现在模型目录里。
+                // 细粒度文本工具：与 type_text 并列出现在模型目录（AgentTextSystemToolCatalog）里，
+                // input_text 在光标处追加，replace_text 整体替换，clear_text 清空。
                 "input_text" -> guiTools.afterAction(guiTools.inputText(args))
                 "replace_text" -> guiTools.afterAction(guiTools.replaceText(args))
                 "clear_text" -> guiTools.afterAction(guiTools.clearText(args))
@@ -320,7 +322,17 @@ internal class AgentLocalTools(
                 "skills_list_curated" -> textResult(skillTools.listCurated())
                 "skills_inspect_github" -> textResult(skillTools.inspectGitHub(args))
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
-                else -> textResult(
+                else -> CustomLinuxTools.find(toolCall.name)?.let { tool ->
+                    // 自定义 Linux 工具：参数引用后代入模板，交给 terminal 在 Linux 环境执行，输出上限与超时同 terminal。
+                    when (val rendered = CustomLinuxTools.render(tool, args)) {
+                        is CustomLinuxTools.Rendered.Invalid -> textResult(errorResult("INVALID_ARGUMENT", rendered.message))
+                        is CustomLinuxTools.Rendered.Command -> textResult(
+                            terminalTool {
+                                terminalController.executeTool("terminal", CustomLinuxTools.terminalArguments(tool, rendered.command))
+                            },
+                        )
+                    }
+                } ?: textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",
                         message = "未知工具：${toolCall.name}",

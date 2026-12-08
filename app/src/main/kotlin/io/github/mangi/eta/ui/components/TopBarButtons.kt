@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -27,7 +29,7 @@ fun TopBarBackButton(
     backdrop: Backdrop? = null,
 ) {
     GlassIconButton(
-        onClick = onClick,
+        onClick = rememberHapticClick(onClick),
         backdrop = backdrop,
         modifier = modifier,
     ) {
@@ -54,8 +56,14 @@ internal fun TopBarActionButton(
     tint: Color = MiuixTheme.colorScheme.onSurface,
 ) {
     val resolvedTint = if (enabled) tint else MiuixTheme.colorScheme.disabledOnSecondaryVariant
+    val haptics = rememberMapleHaptics()
     GlassIconButton(
-        onClick = { if (enabled) onClick() },
+        onClick = {
+            if (enabled) {
+                haptics.click()
+                onClick()
+            }
+        },
         backdrop = backdrop,
         modifier = modifier.then(if (!enabled) Modifier.semantics { disabled() } else Modifier),
     ) {

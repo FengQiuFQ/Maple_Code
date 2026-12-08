@@ -13,7 +13,17 @@ data class AppearanceSettings(
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
     val hapticFeedbackEnabled: Boolean = true,
-)
+    /** 界面缩放百分比，作用于整个应用的密度与字号；读写时都限制在 [MIN_INTERFACE_SCALE]..[MAX_INTERFACE_SCALE]。 */
+    val interfaceScalePercent: Int = DEFAULT_INTERFACE_SCALE,
+) {
+    companion object {
+        const val MIN_INTERFACE_SCALE = 80
+        const val MAX_INTERFACE_SCALE = 130
+        const val DEFAULT_INTERFACE_SCALE = 100
+
+        fun clampInterfaceScale(percent: Int): Int = percent.coerceIn(MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE)
+    }
+}
 
 @Serializable
 enum class AppearanceThemeMode(val persistedValue: String) {

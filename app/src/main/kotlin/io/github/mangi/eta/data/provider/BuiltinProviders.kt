@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.provider
 import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
@@ -12,9 +13,11 @@ import io.github.mangi.eta.data.model.ProviderSourceTypes
 
 internal object BuiltinProviders {
     const val DEFAULT_SYSTEM_PROMPT =
-        "你是 Eta，运行在 Android 设备上的 AI 助手。你可以回答问题、与用户交流，也可以通过当前可用的工具了解设备情况并执行操作。" +
+        "你是 ${MapleBrand.APP_NAME}，运行在 Android 设备上的 AI 助手。你可以回答问题、与用户交流，也可以通过当前可用的工具了解设备情况并执行操作。" +
             "回答使用用户的语言，简洁、直接、自然。"
 
+    /** Maple_AI 是默认服务商；账户层登录后把推理密钥与模型目录写进这一项。 */
+    const val MAPLE_AI_ID = MapleBrand.PROVIDER_ID
     const val OPENAI_ID = "builtin-openai"
     const val ANTHROPIC_ID = "builtin-anthropic"
     const val BAILIAN_ID = "builtin-dashscope"
@@ -29,6 +32,19 @@ internal object BuiltinProviders {
     const val GEMINI_ID = "builtin-gemini"
 
     val PROVIDERS: List<ProviderSetting> = listOf(
+        // 排序值取 -1：新安装时排在最前且无需改动其他内置项的排序；已有安装补入时由账户层置顶一次。
+        // 放在列表首位，保证补入缺失内置项时 Gemini 等原有项的相对顺序不变。
+        // 来源保持 CUSTOM：Maple_AI 聚合多家模型，按模型名补全能力，不套用单一厂商的目录。
+        OpenAiCompatibleProviderSetting(
+            id = MAPLE_AI_ID,
+            name = MapleBrand.SERVICE_NAME,
+            baseUrl = MapleBrand.OPENAI_BASE_URL,
+            sourceType = ProviderSourceTypes.CUSTOM,
+            isBuiltIn = true,
+            sortOrder = -1,
+            systemPrompt = DEFAULT_SYSTEM_PROMPT,
+            endpointMode = OpenAiEndpointMode.CHAT_COMPLETIONS,
+        ),
         OpenAiCompatibleProviderSetting(
             id = OPENAI_ID,
             name = "OpenAI",

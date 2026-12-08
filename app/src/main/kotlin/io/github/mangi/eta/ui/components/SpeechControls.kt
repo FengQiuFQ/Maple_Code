@@ -11,10 +11,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,11 +62,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -99,6 +94,9 @@ import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.components.chat.AnswerActionButton
 import io.github.mangi.eta.ui.components.chat.ChatActionIcons
 import io.github.mangi.eta.ui.components.StatusError
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -179,9 +177,10 @@ internal fun rememberSpeechPermission(onGranted: () -> Unit): () -> Unit {
 private const val HOLD_TO_TALK_THRESHOLD_MS = 150L
 private val HoldCancelMargin = 36.dp
 private val HoldMaxMagneticOffset = 5.dp
-private val PressDownSpring = spring<Float>(dampingRatio = 0.78f, stiffness = 860f)
-private val ReleaseSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 520f)
-private val MagneticReturnSpring = spring<Float>(dampingRatio = 0.68f, stiffness = 480f)
+// 按压与松开取 MapleMotion 的按压规格；拖动吸附复位是空间位移，用无过冲弹簧。
+private val PressDownSpring = MapleMotion.press<Float>()
+private val ReleaseSpring = MapleMotion.release<Float>()
+private val MagneticReturnSpring = MapleMotion.spatial<Float>()
 
 private enum class MicGlyphState {
     IDLE,
@@ -214,7 +213,8 @@ internal fun SpeechDictationButton(
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val density = LocalDensity.current
-    val haptics = LocalHapticFeedback.current
+    // 轻点开始 / 完成是点按，按住说话是长按，拖入或拖出取消区是越过阈值。
+    val haptics = rememberMapleHaptics()
     val animScope = rememberCoroutineScope()
     val requestTapPermission = rememberSpeechPermission { if (enabled) controller.start(holdToTalk = false) }
     val requestPermissionOnly = rememberSpeechPermission {}
@@ -234,17 +234,18 @@ internal fun SpeechDictationButton(
 
     val holdProgress by animateFloatAsState(
         targetValue = if (holdVisualActive) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        // 按住说话等同于按压：带一点回弹。
+        animationSpec = MapleMotion.release(),
         label = "mic_hold_progress",
     )
     val tapActiveProgress by animateFloatAsState(
         targetValue = if (tapActive) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = MapleMotion.standard(),
         label = "mic_tap_active_progress",
     )
     val cancelProgress by animateFloatAsState(
         targetValue = if (holdVisualActive && holdCancelling) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 480f),
+        animationSpec = MapleMotion.spatial(),
         label = "mic_cancel_progress",
     )
 
@@ -287,7 +288,7 @@ internal fun SpeechDictationButton(
             MicGlyphState.RECOGNIZING -> primaryColor.copy(alpha = 0.56f)
             MicGlyphState.IDLE -> MiuixTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.68f else 0.34f)
         },
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        animationSpec = MapleMotion.fast(),
         label = "mic_icon_tint",
     )
     val contentDesc = stringResource(
@@ -380,7 +381,7 @@ internal fun SpeechDictationButton(
                             animScope.launch { pressScale.animateTo(1f, ReleaseSpring) }
                         }
                         if (finishedByTap && controller.state.value.active) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.click()
                             controller.finish()
                         }
                         return@awaitEachGesture
@@ -401,7 +402,7 @@ internal fun SpeechDictationButton(
                             if (!change.pressed) {
                                 change.consume()
                                 animScope.launch { pressScale.animateTo(1f, ReleaseSpring) }
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.click()
                                 currentRequestTap()
                                 aborted = true
                                 break
@@ -429,7 +430,7 @@ internal fun SpeechDictationButton(
 
                     down.consume()
                     animScope.launch { pressScale.animateTo(1f, ReleaseSpring) }
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    haptics.longPress()
                     currentOnHoldCancellingChange(false)
                     controller.start(holdToTalk = true)
 
@@ -466,7 +467,7 @@ internal fun SpeechDictationButton(
                             if (inCancelZone != cancelledZone) {
                                 cancelledZone = inCancelZone
                                 currentOnHoldCancellingChange(inCancelZone)
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.threshold()
                             }
                         }
                     } finally {
@@ -494,9 +495,9 @@ internal fun SpeechDictationButton(
         AnimatedContent(
             targetState = glyphState,
             transitionSpec = {
-                (fadeIn(tween(130)) + scaleIn(tween(170, easing = FastOutSlowInEasing), initialScale = 0.70f))
+                (fadeIn(MapleMotion.fast()) + scaleIn(MapleMotion.spatial(), initialScale = 0.70f))
                     .togetherWith(
-                        fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.70f),
+                        fadeOut(MapleMotion.exit()) + scaleOut(MapleMotion.exit(), targetScale = 0.70f),
                     )
             },
             label = "mic_glyph_transition",
@@ -534,7 +535,7 @@ internal fun SpeechInputFeedback(
             isHold -> lerp(baseContainer, primaryColor, 0.07f)
             else -> baseContainer
         },
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = MapleMotion.fast(),
         label = "speech_feedback_bg",
     )
     val borderColor by animateColorAsState(
@@ -543,18 +544,22 @@ internal fun SpeechInputFeedback(
             isHold -> primaryColor.copy(alpha = 0.36f)
             else -> MiuixTheme.colorScheme.outline.copy(alpha = 0.55f)
         },
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = MapleMotion.fast(),
         label = "speech_feedback_border",
     )
+    val haptics = rememberMapleHaptics()
+    LaunchedEffect(state.error) {
+        if (state.error != null) haptics.reject()
+    }
 
     AnimatedVisibility(
         visible = state.active || state.error != null,
-        enter = fadeIn(tween(170)) + expandVertically(
-            animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+        enter = fadeIn(MapleMotion.standard()) + expandVertically(
+            animationSpec = MapleMotion.SpatialSize,
             expandFrom = Alignment.Bottom,
         ),
-        exit = fadeOut(tween(110)) + shrinkVertically(
-            animationSpec = spring(dampingRatio = 0.90f, stiffness = 520f),
+        exit = fadeOut(MapleMotion.exit()) + shrinkVertically(
+            animationSpec = MapleMotion.CollapseSize,
             shrinkTowards = Alignment.Bottom,
         ),
     ) {
@@ -606,9 +611,9 @@ internal fun SpeechInputFeedback(
             AnimatedContent(
                 targetState = displayMode,
                 transitionSpec = {
-                    (fadeIn(tween(130)) + slideInVertically(tween(150)) { it / 4 })
+                    (fadeIn(MapleMotion.fast()) + slideInVertically(MapleMotion.spatial()) { it / 4 })
                         .togetherWith(
-                            fadeOut(tween(90)) + slideOutVertically(tween(100)) { -it / 4 },
+                            fadeOut(MapleMotion.exit()) + slideOutVertically(MapleMotion.exit()) { -it / 4 },
                         )
                 },
                 modifier = Modifier.weight(1f),
@@ -630,7 +635,7 @@ internal fun SpeechInputFeedback(
                         0 -> MiuixTheme.colorScheme.onSurface
                         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                     },
-                    animationSpec = tween(durationMillis = 150),
+                    animationSpec = MapleMotion.fast(),
                     label = "speech_feedback_text_color",
                 )
                 Text(
@@ -652,7 +657,14 @@ internal fun SpeechInputFeedback(
                     onClick = controller::finish,
                 )
             } else if (isHold && state.phase == EtaSpeechPhase.RECOGNIZING) {
-                IconButton(onClick = controller::cancel, minWidth = 28.dp, minHeight = 28.dp) {
+                IconButton(
+                    onClick = {
+                        haptics.click()
+                        controller.cancel()
+                    },
+                    minWidth = 28.dp,
+                    minHeight = 28.dp,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.action_cancel),
@@ -668,7 +680,14 @@ internal fun SpeechInputFeedback(
                         onClick = { openSpeechSettings(context) },
                     )
                 }
-                IconButton(onClick = controller::cancel, minWidth = 28.dp, minHeight = 28.dp) {
+                IconButton(
+                    onClick = {
+                        haptics.click()
+                        controller.cancel()
+                    },
+                    minWidth = 28.dp,
+                    minHeight = 28.dp,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.action_cancel),
@@ -735,7 +754,7 @@ private fun SpeechFeedbackAction(text: String, primary: Boolean = false, onClick
         modifier = Modifier
             .clip(CircleShape)
             .background(background)
-            .clickable(onClick = onClick)
+            .clickable(onClick = rememberHapticClick(onClick))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -825,12 +844,16 @@ internal fun SpeechPlaybackHost(content: @Composable () -> Unit) {
 internal fun SpeechPlaybackErrors(controller: SpeechPlaybackController) {
     val context = LocalContext.current
     val state by controller.state.collectAsStateWithLifecycle()
+    val haptics = rememberMapleHaptics()
     LaunchedEffect(state.error) {
-        state.error?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        state.error?.let {
+            haptics.reject()
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+        }
     }
 }
 
-/** 朗读入口与相邻的消息操作共享同一套尺寸与线性图标风格，播放中转为停止。 */
+/** 朗读入口与相邻的消息操作共享同一套尺寸与线性图标风格，播放时切换为停止。 */
 @Composable
 internal fun SpeechReadAloudButton(messageId: String, text: String) {
     val controller = LocalSpeechPlayback.current ?: return

@@ -21,8 +21,8 @@
     <string name="auth_err_codex_account_missing">Codex 凭据缺少工作区信息，请重新登录</string>
     <string name="auth_err_key_unavailable">登录凭据的密钥不可用，请退出后重新登录</string>
     <string name="auth_err_storage_failed">无法读写登录凭据，请退出后重新登录</string>
-    <string name="auth_callback_success_html">授权已返回，请回到 Eta 完成登录。</string>
-    <string name="auth_callback_failed_html">授权未完成，请回到 Eta 重试。</string>
+    <string name="auth_callback_success_html">授权已返回，请回到 Maple_Code 完成登录。</string>
+    <string name="auth_callback_failed_html">授权未完成，请回到 Maple_Code 重试。</string>
     <string name="auth_err_login_timeout">登录已超时，请重试</string>
     <string name="auth_err_callback_unavailable">无法接收登录回调，请重试</string>
     <string name="auth_err_callback_invalid">登录回调无效</string>
@@ -44,7 +44,5 @@
     <string name="mcp_err_id_mismatch">MCP 响应 id 不匹配</string>
     <string name="mcp_err_missing_result">MCP 响应缺少 result</string>
     <string name="mcp_err_response_too_large">MCP 响应超过大小限制</string>
-    <string name="mcp_err_http_status">MCP 请求失败：HTTP %1$d %2$s</string>
-    <string name="mcp_err_protocol_code">MCP 协议错误：code=%1$d %2$s</string>
     <string name="mcp_err_invalid_url">MCP 地址无效</string>
 </resources>

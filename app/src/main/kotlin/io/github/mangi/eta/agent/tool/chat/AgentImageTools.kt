@@ -8,17 +8,21 @@ import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.media.ModelImageBudget
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.terminal.files.BlockedPathPolicy
+import io.github.mangi.eta.agent.terminal.files.BlockedPaths
+import io.github.mangi.eta.core.MapleBrand
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import org.json.JSONObject
 
-/** 读取用户已明确指定的单张图片，流式采样并按当前渠道预算编码后作为临时视觉附件交给模型。 */
+/** 读取用户已明确指定的单张图片，流式采样并按当前模型的图片预算编码后作为临时视觉附件交给模型。 */
 internal class AgentImageTools(
     private val context: Context,
     private val root: BoundedRootCommandExecutor,
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
     private val imageBudgetProvider: () -> ModelImageBudget = { ModelImageBudget.DEFAULT },
+    private val blockedPaths: () -> BlockedPathPolicy = { BlockedPaths.policy() },
 ) {
     fun readImage(args: JSONObject): AgentModelClient.ToolResult {
         val source = args.getString("path").removePrefix("file://")
@@ -26,6 +30,9 @@ internal class AgentImageTools(
             source.startsWith("content://") -> ImageSourceKind.ContentUri
             source.startsWith("/") && !source.contains('\u0000') -> ImageSourceKind.File
             else -> return sensitive(error("IMAGE_PATH_DENIED", "图片路径必须是绝对路径、file URI 或已授权的 content URI"))
+        }
+        if (sourceKind == ImageSourceKind.File) blockedRule(source)?.let { rule ->
+            return sensitive(error("PATH_BLOCKED", BlockedPaths.blockedMessage(source, rule)))
         }
         val budget = imageBudgetProvider()
 
@@ -52,7 +59,7 @@ internal class AgentImageTools(
             val staged = copyAsApp(source, sourceKind, temporaryFile, cacheDir)
             if (!staged) {
                 if (!rootAvailable()) {
-                    return sensitive(error("IMAGE_ACCESS_DENIED", "Eta 无法读取此图片；请先通过文件选择器导入或授予读取权限"))
+                    return sensitive(error("IMAGE_ACCESS_DENIED", "${MapleBrand.APP_NAME} 无法读取此图片；请先通过文件选择器导入或授予读取权限"))
                 }
                 val copyAllowance = BoundedFileCopy.availableWriteAllowance(cacheDir)
                 if (copyAllowance != null && copyAllowance <= 0L) {
@@ -159,7 +166,7 @@ internal class AgentImageTools(
     private fun copyFailure(result: BoundedRootCommandExecutor.Result): String = when (result.exitCode) {
         21 -> error("IMAGE_SOURCE_UNAVAILABLE", "图片源文件不存在或当前不可读")
         22 -> error("IMAGE_INSUFFICIENT_STORAGE", "设备可用存储空间不足，无法暂存图片")
-        23 -> error("IMAGE_STAGE_FAILED", "Root 无法将图片复制到 Eta 临时缓存")
+        23 -> error("IMAGE_STAGE_FAILED", "Root 无法将图片复制到 ${MapleBrand.APP_NAME} 临时缓存")
         else -> error("IMAGE_UNAVAILABLE", "图片读取失败")
     }
 
@@ -172,6 +179,15 @@ internal class AgentImageTools(
     ) = AgentModelClient.ToolResult(content = content, images = images, sensitive = true)
 
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    /** 原始路径与跟随符号链接后的规范路径都要检查，避免经由链接读到被禁止的目录。 */
+    private fun blockedRule(path: String): String? {
+        val policy = blockedPaths()
+        if (policy.isEmpty) return null
+        policy.match(path)?.let { return it }
+        val canonical = runCatching { File(path).canonicalPath }.getOrNull() ?: return null
+        return policy.match(canonical)
+    }
 
     private enum class ImageSourceKind {
         File,

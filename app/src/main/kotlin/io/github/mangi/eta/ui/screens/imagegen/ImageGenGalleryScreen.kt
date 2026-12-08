@@ -51,6 +51,10 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -81,6 +85,9 @@ internal fun ImageGenGalleryScreen(
     var retainedDelete by remember { mutableStateOf<GeneratedImageRecord?>(null) }
     if (pendingDelete != null) retainedDelete = pendingDelete
     val itemBounds = remember { mutableStateMapOf<Int, Rect>() }
+    // 首次读盘完成前显示加载态，避免空列表提示一闪而过。
+    var loaded by remember { mutableStateOf(false) }
+    val haptics = rememberMapleHaptics()
 
     fun reload() {
         scope.launch {
@@ -89,6 +96,7 @@ internal fun ImageGenGalleryScreen(
             }
             records = list
             totalBytes = bytes
+            loaded = true
         }
     }
 
@@ -110,6 +118,7 @@ internal fun ImageGenGalleryScreen(
             val ok = withContext(Dispatchers.IO) { GeneratedImageStore.deleteRecord(context, rec.filePath) }
             pendingDelete = null
             reload()
+            if (!ok) haptics.reject()
             val msg = resources.getString(
                 if (ok) R.string.imagegen_gallery_deleted else R.string.imagegen_gallery_delete_failed,
             )
@@ -187,32 +196,45 @@ internal fun ImageGenGalleryScreen(
             }
         },
     ) {
-        if (records.isEmpty()) {
+        if (!loaded && records.isEmpty()) {
+            item(key = "loading") {
+                MapleLoadingState(
+                    text = stringResource(R.string.maple_state_loading),
+                    modifier = mapleAnimateItem(),
+                )
+            }
+        } else if (records.isEmpty()) {
             item(key = "empty") {
                 ListEmptyState(
                     icon = Icons.Rounded.PhotoLibrary,
                     title = stringResource(R.string.imagegen_gallery_empty_title),
                     summary = stringResource(R.string.imagegen_gallery_empty_summary),
+                    modifier = mapleAnimateItem(),
                 )
             }
         } else {
             item(key = "summary") {
-                Text(
-                    text = pluralStringResource(
+                MapleCrossfade(
+                    state = pluralStringResource(
                         R.plurals.imagegen_gallery_header_summary,
                         records.size,
                         records.size,
                         formatImageStorageSize(totalBytes),
                     ),
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                    modifier = mapleAnimateItem(),
+                ) { summary ->
+                    Text(
+                        text = summary,
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
             items(rows.size, key = { idx -> rows[idx].first().id }) { rowIdx ->
                 val rowItems = rows[rowIdx]
                 Row(
-                    modifier = Modifier
+                    modifier = mapleAnimateItem()
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -224,8 +246,14 @@ internal fun ImageGenGalleryScreen(
                             index = globalIdx,
                             modifier = Modifier.weight(1f),
                             onBoundsChanged = { itemBounds[globalIdx] = it },
-                            onClick = { openAt(globalIdx) },
-                            onDelete = { pendingDelete = item },
+                            onClick = {
+                                haptics.click()
+                                openAt(globalIdx)
+                            },
+                            onDelete = {
+                                haptics.click()
+                                pendingDelete = item
+                            },
                         )
                     }
                     if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))

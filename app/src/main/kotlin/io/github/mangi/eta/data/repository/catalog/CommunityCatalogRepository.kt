@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
@@ -70,7 +71,7 @@ internal object CommunityCatalogRepository {
             val request = Request.Builder()
                 .url(CATALOG_URL)
                 .header("Accept", "application/json")
-                .header("User-Agent", "Eta-Model-Catalog (+https://github.com/Mangi-11/Eta)")
+                .header("User-Agent", "${MapleBrand.USER_AGENT}-Model-Catalog (+${MapleBrand.ACCOUNT_BASE_URL})")
                 .get()
                 .build()
             // 目录请求不读取也不转发任何已保存的模型服务 API Key。

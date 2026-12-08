@@ -64,4 +64,37 @@ class AppearanceSettingsRepositoryTest {
             AppearanceSettingsRepository.update(before)
         }
     }
+
+    @Test
+    fun interfaceScaleClampsToSupportedRange() {
+        assertEquals(80, AppearanceSettings.clampInterfaceScale(10))
+        assertEquals(80, AppearanceSettings.clampInterfaceScale(80))
+        assertEquals(115, AppearanceSettings.clampInterfaceScale(115))
+        assertEquals(130, AppearanceSettings.clampInterfaceScale(130))
+        assertEquals(130, AppearanceSettings.clampInterfaceScale(400))
+        assertEquals(100, AppearanceSettings().interfaceScalePercent)
+    }
+
+    @Test
+    fun interfaceScalePersistsAndIsClampedOnWrite() = runBlocking {
+        val before = AppearanceSettingsRepository.settings()
+        try {
+            AppearanceSettingsRepository.update { it.copy(interfaceScalePercent = 115) }
+            assertEquals(115, AppearanceSettingsRepository.settings().interfaceScalePercent)
+            assertEquals(115, AppearanceSettingsRepository.settingsFlow().first().interfaceScalePercent)
+
+            AppearanceSettingsRepository.update { it.copy(interfaceScalePercent = 250) }
+            assertEquals(130, AppearanceSettingsRepository.settings().interfaceScalePercent)
+
+            AppearanceSettingsRepository.update { it.copy(interfaceScalePercent = 0) }
+            assertEquals(80, AppearanceSettingsRepository.settings().interfaceScalePercent)
+
+            // 其他外观字段的更新不会改动缩放。
+            AppearanceSettingsRepository.update { it.copy(interfaceScalePercent = 90) }
+            AppearanceSettingsRepository.update { it.copy(monetEnabled = !it.monetEnabled) }
+            assertEquals(90, AppearanceSettingsRepository.settings().interfaceScalePercent)
+        } finally {
+            AppearanceSettingsRepository.update(before)
+        }
+    }
 }

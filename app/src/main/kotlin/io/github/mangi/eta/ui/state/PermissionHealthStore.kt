@@ -1,19 +1,17 @@
 package io.github.mangi.eta.ui.state
 
-import android.content.ComponentName
 import android.content.Context
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.ui.model.PermissionHealthItemUi
 import io.github.mangi.eta.ui.model.PermissionHealthUiState
 import io.github.mangi.eta.ui.model.PermissionStatusUi
+import io.github.mangi.eta.ui.screens.permissions.BackgroundRunAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,14 +48,15 @@ internal class PermissionHealthStore(
 }
 
 private fun buildPermissionHealthState(context: Context): PermissionHealthUiState {
-    val backgroundRunningEnabled = isIgnoringBatteryOptimizations(context)
+    // 电池优化、执行通知、通知使用权与无障碍的判定与“后台运行”页共用 BackgroundRunAccess，两处状态一致。
+    val backgroundRunningEnabled = BackgroundRunAccess.isIgnoringBatteryOptimizations(context)
     val overlayEnabled = Settings.canDrawOverlays(context)
     val appListEnabled = hasAppListAccess(context)
-    val accessibilityEnabled = isAgentAccessibilityEnabled(context) || AgentAccessibilityService.isAvailable()
+    val accessibilityEnabled = BackgroundRunAccess.isAccessibilityServiceEnabled(context)
     val rootEnabled = RootAccess.isGranted
-    val notificationsEnabled = context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+    val notificationsEnabled = BackgroundRunAccess.areExecutionNotificationsAllowed(context)
     val locationAccess = DeviceLocationProvider.accessState(context)
-    val notificationHistoryEnabled = io.github.mangi.eta.agent.device.AgentNotificationHistoryService.isEnabled(context)
+    val notificationHistoryEnabled = BackgroundRunAccess.isNotificationListenerEnabled(context)
     val usageAccessEnabled = io.github.mangi.eta.agent.tool.personal.AgentPersonalContextTools.hasUsageAccess(context)
 
     return PermissionHealthUiState(
@@ -161,23 +160,6 @@ private fun buildPermissionHealthState(context: Context): PermissionHealthUiStat
             ),
         )
     )
-}
-
-private fun isAgentAccessibilityEnabled(context: Context): Boolean {
-    val expected = ComponentName(
-        context,
-        AgentAccessibilityService::class.java,
-    ).flattenToString()
-    val enabledServices = Settings.Secure.getString(
-        context.contentResolver,
-        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-    ).orEmpty()
-    return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
-}
-
-private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    return powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
 }
 
 private fun hasAppListAccess(context: Context): Boolean {

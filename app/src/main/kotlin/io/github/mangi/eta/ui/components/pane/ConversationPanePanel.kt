@@ -712,7 +712,7 @@ private fun EmptyConversations(isSearching: Boolean) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (isSearching) MiuixIcons.Glass.Search else ConversationPaneIcons.BrandEta,
+                imageVector = if (isSearching) MiuixIcons.Glass.Search else ConversationPaneIcons.BrandMark,
                 contentDescription = null,
                 modifier = Modifier.size(if (isSearching) 24.dp else 20.dp),
                 tint = primaryTextColor.copy(alpha = 0.72f),

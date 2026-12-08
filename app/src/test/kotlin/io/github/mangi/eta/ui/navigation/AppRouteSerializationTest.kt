@@ -55,6 +55,7 @@ class AppRouteSerializationTest {
             AppRoute.LinuxEnvironment,
             AppRoute.SharedFolders,
             AppRoute.Workspace,
+            AppRoute.BlockedPaths,
             AppRoute.LinuxFiles("alpine"),
             AppRoute.ModelProviders,
             AppRoute.CommunityCatalog,

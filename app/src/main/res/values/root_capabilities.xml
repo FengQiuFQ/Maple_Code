@@ -56,9 +56,9 @@
     <string name="capability_workspace_failed">File operation failed. Check permissions and available space.</string>
     <string name="capability_notifications_title">Background task notifications</string>
     <string name="capability_notifications_summary">View and stop running terminal and Agent tasks from notifications</string>
-    <string name="capability_background_failed">Cannot start the background task. Return to Eta and try again.</string>
+    <string name="capability_background_failed">Cannot start the background task. Return to Maple_Code and try again.</string>
     <string name="capability_location_foreground">Location is available while the app is in the foreground; background tasks require additional location authorization</string>
-    <string name="capability_xposed_help_summary">Enable Eta in LSPosed and select the required scopes for hooks to take effect.</string>
+    <string name="capability_xposed_help_summary">Enable Maple_Code in LSPosed and select the required scopes for hooks to take effect.</string>
     <string name="capability_terminal_ordinary_summary">Run commands and background tasks using standard Android Shell or a Linux environment without Root</string>
     <string name="capability_notification_access_required">Notification access required</string>
     <string name="capability_usage_access_required">Usage access required</string>
@@ -74,6 +74,5 @@
     <string name="capability_workspace_public_denied">Public directory access is not authorized. Retry authorization or import the files through Workspace and files.</string>
     <string name="capability_workspace_files">Workspace files</string>
     <string name="capability_workspace_empty_summary">Import files or generate them through terminal tasks</string>
-    <string name="capability_workspace_file_export">%1$s · Tap to export</string>
     <string name="settings_tools_list">Tool list</string>
 </resources>

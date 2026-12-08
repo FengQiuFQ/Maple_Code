@@ -8,12 +8,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
 import io.github.mangi.eta.ui.components.ScaffoldPage
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 
 @Composable
 internal fun CharacterPersonaScreen(store: CharacterLibraryStore, onBack: () -> Unit) {
@@ -22,17 +23,26 @@ internal fun CharacterPersonaScreen(store: CharacterLibraryStore, onBack: () -> 
     val nameLabel = stringResource(R.string.character_persona_name_label)
     val identityLabel = stringResource(R.string.character_persona_identity_label)
     val saveLabel = stringResource(R.string.character_persona_save)
+    val haptics = rememberMapleHaptics()
     ScaffoldPage(title = personaTitle, onBack = onBack, modifier = Modifier.imePadding()) {
         item(key = "name") { CharacterTextField(nameLabel, store.personaDraft.name, { store.updatePersona(name = it) }, !store.busy, singleLine = true) }
         item(key = "persona") { CharacterTextField(identityLabel, store.personaDraft.description, { store.updatePersona(description = it) }, !store.busy, minLines = 6) }
         item(key = "hint") { CharacterPageMessage(personaHint) }
         item(key = "save") {
-            TextButton(
+            MaplePrimaryButton(
                 text = saveLabel,
-                onClick = { store.savePersona(onBack) },
+                onClick = {
+                    // 保存成功才返回，确认触感跟随真实结果。
+                    store.savePersona {
+                        haptics.confirm()
+                        onBack()
+                    }
+                },
                 enabled = !store.busy,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MapleDimens.PageHorizontal)
+                    .padding(bottom = MapleDimens.GroupSpacing),
             )
         }
     }
@@ -52,21 +62,23 @@ internal fun CharacterMemoryScreen(id: String, store: CharacterLibraryStore, onB
         }
         item(key = "actions") {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MapleDimens.PageHorizontal)
+                    .padding(bottom = MapleDimens.GroupSpacing),
+                horizontalArrangement = Arrangement.spacedBy(MapleDimens.GroupSpacing),
             ) {
-                TextButton(
+                MapleSecondaryButton(
                     text = reloadLabel,
                     onClick = { store.loadMemory(id, force = true) },
                     enabled = !store.busy,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                MaplePrimaryButton(
                     text = saveLabel,
                     onClick = { store.saveMemory(id) },
                     enabled = !store.busy,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
         }

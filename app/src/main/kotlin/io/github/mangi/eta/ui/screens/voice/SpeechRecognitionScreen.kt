@@ -1,7 +1,6 @@
 package io.github.mangi.eta.ui.screens.voice
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -10,7 +9,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.voice.audio.validateSpeechSettings
 import io.github.mangi.eta.data.model.AsrProvider
@@ -19,9 +17,10 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -36,6 +35,8 @@ internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) 
     val scope = rememberCoroutineScope()
     val store = remember { SpeechSettingsStore(context, scope) }
     SpeechLifecycle { store.stop() }
+    SpeechResultHaptics(store)
+    val haptics = rememberMapleHaptics()
     val settings = store.settings
     val asrLabels = AsrProvider.entries.map { it.label() }
     val asrNoteRes = when (settings.asr) {
@@ -110,7 +111,10 @@ internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) 
                         ArrowPreference(
                             title = stringResource(R.string.speech_oss_title),
                             summary = settings.oss.bucket.ifBlank { stringResource(R.string.speech_oss_configure) },
-                            onClick = onOpenOss,
+                            onClick = {
+                                haptics.click()
+                                onOpenOss()
+                            },
                         )
                     }
                 }
@@ -178,6 +182,7 @@ private fun SpeechRecognitionTestSection(store: SpeechSettingsStore) {
     val summary = state.error
         ?: state.preview.take(200).ifBlank { state.progress }.ifBlank { null }
     val title = stringResource(if (state.active) R.string.speech_test_finish else R.string.speech_test_recognition)
+    val haptics = rememberMapleHaptics()
 
     Column {
         SpeechGroupCard(title = stringResource(R.string.speech_test_recognition)) {
@@ -188,15 +193,15 @@ private fun SpeechRecognitionTestSection(store: SpeechSettingsStore) {
                     color = if (state.error != null) StatusError else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 ),
                 enabled = !store.saving,
-                onClick = { if (state.active) store.recognition.finish() else request() },
+                onClick = {
+                    haptics.click()
+                    if (state.active) store.recognition.finish() else request()
+                },
                 endActions = if (state.active) {
                     {
-                        TextButton(
+                        MapleInlineButton(
                             text = stringResource(R.string.action_cancel),
                             onClick = { store.recognition.cancel() },
-                            minWidth = 0.dp,
-                            minHeight = 32.dp,
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 } else null,

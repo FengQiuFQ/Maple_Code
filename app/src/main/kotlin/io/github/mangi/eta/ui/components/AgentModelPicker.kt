@@ -1,8 +1,7 @@
 package io.github.mangi.eta.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,6 +67,22 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.data.account.MapleAccountRepository
+import io.github.mangi.eta.data.account.MapleAccountState
+import io.github.mangi.eta.data.account.MapleResult
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleTone
+import io.github.mangi.eta.ui.components.maple.color
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.model.AgentModelProviderGroupUi
+import io.github.mangi.eta.ui.screens.account.formatRatio
+import io.github.mangi.eta.ui.screens.account.rememberRetained
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.model.AgentModelOptionUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
@@ -446,6 +461,7 @@ internal fun AgentTopBarChatHeader(
                     }
                 },
             ) {
+                MapleGroupSwitcher(providerGroups = state.providerGroups)
                 state.providerGroups.forEachIndexed { groupIndex, group ->
                     if (showGroupLabels && groupIndex > 0) {
                         HorizontalDivider(
@@ -501,7 +517,8 @@ private fun GlassModelPopupItem(
     val pressedColor = GlassPopupDefaults.itemPressedColor()
     val pressFill by animateColorAsState(
         targetValue = if (pressed) pressedColor else Color.Transparent,
-        animationSpec = if (pressed) snap() else tween(durationMillis = 150),
+        // 按下时快速着色、松开时按标准时长淡去，不硬切。
+        animationSpec = if (pressed) MapleMotion.fast() else MapleMotion.standard(),
         label = "glassModelPopupItemPress",
     )
     val selectedColor = MiuixTheme.colorScheme.primary
@@ -642,6 +659,7 @@ private fun ModelSheetContent(
         onSelectModel = { modelId ->
             if (modelId != null) onModelSelected(modelId)
         },
+        header = { MapleGroupSwitcher(providerGroups = state.providerGroups) },
     )
 }
 
@@ -651,6 +669,8 @@ internal fun ModelPickerSheetContent(
     selectedModelId: String?,
     followOption: ModelPickerFollowOption?,
     onSelectModel: (String?) -> Unit,
+    /** 搜索框下方的附加内容（对话页用来放 Maple_AI 分组切换）；其他入口不传。 */
+    header: (@Composable () -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var providerFilter by remember { mutableStateOf<String?>(null) }
@@ -713,6 +733,7 @@ internal fun ModelPickerSheetContent(
                 .padding(horizontal = 16.dp)
                 .padding(top = 4.dp, bottom = 8.dp),
         )
+        header?.invoke()
         if (pickerState.providerGroups.size > 1) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -945,3 +966,101 @@ private val ModelPopupWidth = 248.dp
 private const val ModelPopupLimit = 8
 
 private const val SelectionConfirmMs = 140L
+
+/**
+ * Maple_AI 分组切换：已登录 Maple_AI、账户可用分组多于一个、且模型列表里有 Maple_AI 时出现。
+ * 切换走账户层 selectGroup：按新分组取推理密钥并重新同步模型，模型列表随后自动更新。
+ * 切换中显示进度，失败显示服务端或系统给出的原因；同一时间只允许一次切换。
+ */
+@Composable
+private fun MapleGroupSwitcher(providerGroups: List<AgentModelProviderGroupUi>) {
+    val account by MapleAccountRepository.state.collectAsStateWithLifecycle()
+    val signedIn = account as? MapleAccountState.SignedIn
+    val visible = signedIn != null &&
+        signedIn.groups.size > 1 &&
+        providerGroups.any { it.providerId == MapleBrand.PROVIDER_ID }
+    // 退出登录时分组切换要收起一段，收起期间保留最后一份账户数据，不会闪空。
+    val retained = rememberRetained(signedIn)
+    val scope = rememberCoroutineScope()
+    val haptics = rememberMapleHaptics()
+    var pending by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+
+    MapleExpand(visible = visible) {
+        val current = retained ?: return@MapleExpand
+        val selected = pending ?: current.selectedGroup
+        val status = when {
+            pending != null -> stringResource(R.string.maple_account_group_switching, pending.orEmpty()) to MapleTone.Accent
+            failure != null -> failure.orEmpty() to MapleTone.Danger
+            current.connectionError != null -> current.connectionError.orEmpty() to MapleTone.Danger
+            else -> null
+        }
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Text(
+                text = stringResource(R.string.maple_account_picker_group),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                current.groups.forEach { group ->
+                    ChoiceChip(
+                        text = if (group.automatic) {
+                            stringResource(R.string.maple_account_group_option_auto, group.name)
+                        } else {
+                            stringResource(R.string.maple_account_group_option, group.name, formatRatio(group.ratio))
+                        },
+                        selected = group.name == selected,
+                        enabled = pending == null,
+                        onClick = {
+                            if (pending == null && group.name != selected) {
+                                pending = group.name
+                                failure = null
+                                scope.launch {
+                                    val result = MapleAccountRepository.selectGroup(group.name)
+                                    pending = null
+                                    when (result) {
+                                        is MapleResult.Success -> haptics.confirm()
+                                        is MapleResult.Failure -> {
+                                            failure = result.message
+                                            haptics.reject()
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            MapleExpand(visible = status != null) {
+                val shown = rememberRetained(status)
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MapleCrossfade(state = pending != null) { busy ->
+                        if (busy) {
+                            InfiniteProgressIndicator(
+                                size = 14.dp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = shown?.first.orEmpty(),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = (shown?.second ?: MapleTone.Neutral).color(),
+                    )
+                }
+            }
+        }
+    }
+}

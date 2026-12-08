@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.characters
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,16 +33,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,13 +52,15 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.roleplay.CharacterMacros
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.ui.components.CharacterAvatar
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.monogramGradient
 import io.github.mangi.eta.ui.components.rememberCharacterImage
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -87,6 +90,7 @@ internal fun CharacterHero(
     val isDark = colors.surface.luminance() < 0.5f
     val image = rememberCharacterImage(profile.avatarPath, HeroAvatarHeight)
     val glowColor = remember(card.name) { monogramGradient(card.name).first() }
+    val haptics = rememberMapleHaptics()
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -169,7 +173,10 @@ internal fun CharacterHero(
                         .size(36.dp)
                         .squircleSurface(colors.surface, 18.dp)
                         .squircleBorder(0.5.dp, colors.outline.copy(alpha = 0.5f), 18.dp)
-                        .clickable(enabled = !busy, onClick = onChangeAvatar),
+                        .clickable(enabled = !busy) {
+                            haptics.click()
+                            onChangeAvatar()
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -192,15 +199,25 @@ internal fun CharacterHero(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                IconButton(onClick = onToggleFavorite, enabled = !busy, minWidth = 36.dp, minHeight = 36.dp) {
-                    Icon(
-                        imageVector = if (card.favorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        contentDescription = stringResource(
-                            if (card.favorite) R.string.character_action_unfavorite else R.string.character_action_favorite,
-                        ),
-                        modifier = Modifier.size(20.dp),
-                        tint = if (card.favorite) FavoriteColor else colors.onSurfaceVariantSummary,
-                    )
+                IconButton(
+                    onClick = {
+                        haptics.toggle(!card.favorite)
+                        onToggleFavorite()
+                    },
+                    enabled = !busy,
+                    minWidth = 36.dp,
+                    minHeight = 36.dp,
+                ) {
+                    MapleCrossfade(state = card.favorite, contentAlignment = Alignment.Center) { favorite ->
+                        Icon(
+                            imageVector = if (favorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            contentDescription = stringResource(
+                                if (favorite) R.string.character_action_unfavorite else R.string.character_action_favorite,
+                            ),
+                            modifier = Modifier.size(20.dp),
+                            tint = if (favorite) FavoriteColor else colors.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
             val creatorByline = card.creator.takeIf(String::isNotBlank)?.let {
@@ -250,17 +267,19 @@ internal fun CharacterHero(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .squircleClip(12.dp)
-                        .clickable(onClick = onReadDescription)
+                        .clickable {
+                            haptics.click()
+                            onReadDescription()
+                        }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
             Spacer(Modifier.height(20.dp))
-            TextButton(
+            MaplePrimaryButton(
                 text = stringResource(R.string.character_action_start_chat),
                 enabled = !busy,
                 onClick = onStart,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
     }
@@ -279,6 +298,7 @@ internal fun GreetingPager(
     onRead: (Int) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val haptics = rememberMapleHaptics()
     val pagerState = rememberPagerState(initialPage = selected.coerceIn(0, greetings.lastIndex)) { greetings.size }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }.collect(onSelect)
@@ -295,7 +315,10 @@ internal fun GreetingPager(
                     .fillMaxWidth()
                     .height(GreetingCardHeight)
                     .squircleSurface(colors.surfaceContainer, 20.dp)
-                    .clickable(enabled = text.isNotBlank()) { onRead(page) }
+                    .clickable(enabled = text.isNotBlank()) {
+                        haptics.click()
+                        onRead(page)
+                    }
                     .padding(16.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +332,7 @@ internal fun GreetingPager(
                     if (greetings.size > 1) {
                         val badge by animateColorAsState(
                             if (page == pagerState.settledPage) colors.primary else Color.Transparent,
+                            animationSpec = MapleMotion.fast(),
                             label = "greeting_selected",
                         )
                         Box(
@@ -363,14 +387,22 @@ private fun PagerDots(count: Int, current: Int) {
     ) {
         repeat(count.coerceAtMost(MaxDots)) { index ->
             val active = index == current.coerceAtMost(MaxDots - 1)
+            // 当前页指示点伸长与变色都走统一节奏，翻页时不跳变。
+            val dotWidth by animateDpAsState(
+                targetValue = if (active) 16.dp else 6.dp,
+                animationSpec = MapleMotion.spatial(),
+                label = "pager_dot_width",
+            )
+            val dotColor by animateColorAsState(
+                targetValue = if (active) colors.primary else colors.onSurfaceVariantSummary.copy(alpha = 0.3f),
+                animationSpec = MapleMotion.fast(),
+                label = "pager_dot_color",
+            )
             Box(
                 modifier = Modifier
                     .height(6.dp)
-                    .width(if (active) 16.dp else 6.dp)
-                    .background(
-                        if (active) colors.primary else colors.onSurfaceVariantSummary.copy(alpha = 0.3f),
-                        CircleShape,
-                    ),
+                    .width(dotWidth)
+                    .background(dotColor, CircleShape),
             )
         }
     }

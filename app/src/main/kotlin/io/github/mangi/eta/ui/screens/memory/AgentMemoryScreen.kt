@@ -1,11 +1,5 @@
 package io.github.mangi.eta.ui.screens.memory
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +47,12 @@ import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.markdown.LazyStaticMarkdown
@@ -61,12 +61,9 @@ import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentMemoryUiState
 import java.text.NumberFormat
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
@@ -103,6 +100,7 @@ internal fun AgentMemoryScreen(
     val currentMode = mode
     val imeVisible = WindowInsets.isImeVisible
     val canClear = !state.isLoading && !state.isSaving && state.draft.isNotEmpty()
+    val haptics = rememberMapleHaptics()
 
     PageScaffold(
         title = stringResource(R.string.ui_memory_b55ff5),
@@ -146,7 +144,10 @@ internal fun AgentMemoryScreen(
                 onDismissFinished = { if (state.notice == null) retainedNotice = null },
             ) {
                 GlassDialogButton(
-                    onClick = { onAction(AgentMemoryAction.DismissNotice) },
+                    onClick = {
+                        haptics.click()
+                        onAction(AgentMemoryAction.DismissNotice)
+                    },
                     role = GlassDialogButtonRole.Normal,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -168,11 +169,7 @@ internal fun AgentMemoryScreen(
                 .imePadding()
                 .navigationBarsPadding(),
         ) {
-            AnimatedVisibility(
-                visible = !imeVisible,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
+            MapleExpand(visible = !imeVisible) {
                 MemorySettingsGroup(state = state, onAction = onAction)
             }
             MemoryDocumentCard(
@@ -199,17 +196,28 @@ private fun MemorySettingsGroup(
     state: AgentMemoryUiState,
     onAction: (AgentMemoryAction) -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
-    ) {
+    SettingsGroupCard(modifier = Modifier.padding(top = 8.dp)) {
         SwitchPreference(
             title = stringResource(R.string.ui_enable_memory_4b69b7),
             summary = stringResource(R.string.ui_after_closing_no_memory_will_be_injected_and_the_mod_db3d23),
             checked = state.enabled,
             enabled = !state.isLoading,
             onCheckedChange = { onAction(AgentMemoryAction.ToggleEnabled(it)) },
+        )
+        // 记忆自动更新：本地开关，运行时由 AgentModelClient 读取并附加说明。
+        var autoUpdate by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateOf(io.github.mangi.eta.config.Prefs.memoryAutoUpdateEnabled())
+        }
+        SwitchPreference(
+            title = stringResource(R.string.data_memory_auto_update),
+            summary = stringResource(
+                if (state.enabled) R.string.data_memory_auto_update_summary else R.string.data_memory_auto_update_needs_memory,
+            ),
+            checked = autoUpdate && state.enabled,
+            enabled = !state.isLoading && state.enabled,
+            onCheckedChange = { checked ->
+                if (io.github.mangi.eta.config.Prefs.setMemoryAutoUpdateEnabled(checked)) autoUpdate = checked
+            },
         )
         BasicComponent(
             title = stringResource(R.string.ui_core_memory_injection_budget_48b5d5),
@@ -271,9 +279,9 @@ private fun MemoryDocumentCard(
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when {
                 state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    InfiniteProgressIndicator(size = 24.dp)
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
                 }
-                else -> Crossfade(targetState = mode, label = "memory_mode") { current ->
+                else -> MapleCrossfade(state = mode) { current ->
                     when (current) {
                         MemoryViewMode.Preview -> MemoryPreview(
                             content = state.draft,
@@ -293,11 +301,15 @@ private fun MemoryDocumentCard(
 
 @Composable
 private fun MemoryPreview(content: String, onStartEditing: () -> Unit) {
+    val haptics = rememberMapleHaptics()
     if (content.isBlank()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(onClick = onStartEditing)
+                .clickable {
+                    haptics.click()
+                    onStartEditing()
+                }
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -374,11 +386,13 @@ private fun MemoryModeSwitch(
     val previewLabel = stringResource(R.string.memory_mode_preview)
     val editLabel = stringResource(R.string.memory_mode_edit)
     val tabs = remember(previewLabel, editLabel) { listOf(previewLabel, editLabel) }
+    val haptics = rememberMapleHaptics()
     GlassSegmentedTabRow(
         tabs = tabs,
         selectedIndex = mode.ordinal,
         onSelect = { index ->
             if (enabled) {
+                if (index != mode.ordinal) haptics.step()
                 onModeChange(MemoryViewMode.entries[index])
             }
         },
@@ -401,11 +415,7 @@ private fun MemorySaveBar(
     onSave: () -> Unit,
 ) {
     val overLimit = state.draftBytes > state.maxBytes
-    AnimatedVisibility(
-        visible = !state.isLoading && (state.hasUnsavedChanges || state.isSaving),
-        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
-    ) {
+    MapleExpand(visible = !state.isLoading && (state.hasUnsavedChanges || state.isSaving)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -431,20 +441,16 @@ private fun MemorySaveBar(
                     maxLines = 2,
                 )
             }
-            TextButton(
+            MapleInlineButton(
                 text = stringResource(R.string.memory_discard),
                 enabled = !state.isSaving,
                 onClick = onDiscard,
-                minHeight = 36.dp,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             )
-            TextButton(
+            MapleInlineButton(
                 text = stringResource(if (state.isSaving) R.string.memory_saving else R.string.memory_save),
                 enabled = state.canSave,
+                primary = true,
                 onClick = onSave,
-                minHeight = 36.dp,
-                insideMargin = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
     }

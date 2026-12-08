@@ -52,14 +52,18 @@ import io.github.mangi.eta.ui.components.StatusWarning
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -83,6 +87,14 @@ internal fun ImageGenSettingsScreen(
     }
     DisposableEffect(store) {
         onDispose { store.cancelActiveTest() }
+    }
+    // 保存与测试的结果都以消息落地：成功消息出现给确认触感，错误消息出现给拒绝触感。
+    val haptics = rememberMapleHaptics()
+    LaunchedEffect(store.statusMessage) {
+        if (store.statusMessage != null) haptics.confirm()
+    }
+    LaunchedEffect(store.errorMessage) {
+        if (store.errorMessage != null) haptics.reject()
     }
 
     val settings = store.settings
@@ -237,24 +249,19 @@ internal fun ImageGenSettingsScreen(
     ) {
         if (store.loading) {
             item(key = "loading") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InfiniteProgressIndicator()
-                }
+                MapleLoadingState(
+                    text = stringResource(R.string.maple_state_loading),
+                    modifier = Modifier.padding(vertical = 28.dp),
+                )
             }
             return@ScaffoldPage
         }
 
         item(key = "enable_card") {
-            Card(
+            SettingsGroupCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 6.dp, bottom = 12.dp),
+                    .padding(top = 6.dp),
             ) {
                 SwitchPreference(
                     title = stringResource(R.string.imagegen_enable_title),
@@ -266,12 +273,7 @@ internal fun ImageGenSettingsScreen(
 
         item(key = "backend_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_service))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
+            SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
                 GlassDropdownPreference(
                     title = stringResource(R.string.imagegen_provider_channel),
                     items = backendList.map { it.displayName() },
@@ -335,16 +337,12 @@ internal fun ImageGenSettingsScreen(
 
         item(key = "connection_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_connection))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
+            SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .mapleAnimateContentSize()
+                        .padding(horizontal = MapleDimens.CardContentPadding, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     TextField(
@@ -473,7 +471,12 @@ internal fun ImageGenSettingsScreen(
                             label = stringResource(R.string.imagegen_field_api_key),
                             visible = apiKeyVisible,
                             trailingIcon = {
-                                IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
+                                IconButton(
+                                    onClick = {
+                                        haptics.click()
+                                        apiKeyVisible = !apiKeyVisible
+                                    },
+                                ) {
                                     Icon(
                                         imageVector = if (apiKeyVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = stringResource(R.string.imagegen_toggle_api_key_visibility),
@@ -488,12 +491,7 @@ internal fun ImageGenSettingsScreen(
 
         item(key = "defaults_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_defaults))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
+            SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
                 GlassDropdownPreference(
                     title = stringResource(R.string.imagegen_default_aspect_ratio),
                     items = ratioList.map { stringResource(it.displayLabelRes) },
@@ -558,11 +556,11 @@ internal fun ImageGenSettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(horizontal = MapleDimens.PageHorizontal)
+                    .padding(bottom = MapleDimens.GroupSpacing),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(
+                MapleSecondaryButton(
                     text = stringResource(
                         if (store.testing) R.string.imagegen_action_testing else R.string.imagegen_action_test,
                     ),
@@ -570,32 +568,26 @@ internal fun ImageGenSettingsScreen(
                     enabled = !store.testing && !store.saving,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                MaplePrimaryButton(
                     text = stringResource(
                         if (store.saving) R.string.imagegen_action_saving else R.string.imagegen_action_save_config,
                     ),
                     onClick = store::save,
                     enabled = !store.saving && !store.testing,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.weight(1f),
                 )
             }
         }
 
-        item(key = "gallery_section") {
-            SmallTitle(text = stringResource(R.string.imagegen_section_local_images))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = stringResource(R.string.imagegen_open_gallery),
-                    summary = gallerySummary,
-                    onClick = onOpenGallery,
-                )
-            }
+        settingsGroup(key = "gallery_section", titleRes = R.string.imagegen_section_local_images) {
+            ArrowPreference(
+                title = stringResource(R.string.imagegen_open_gallery),
+                summary = gallerySummary,
+                onClick = {
+                    haptics.click()
+                    onOpenGallery()
+                },
+            )
         }
     }
 }
@@ -608,11 +600,13 @@ private fun ImageGenFeedbackBlock(
     val error = store.errorMessage
     val status = store.statusMessage
     val previewRecord = store.testPreviewRecord
+    val haptics = rememberMapleHaptics()
     if (error == null && status == null && previewRecord == null) return
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .mapleAnimateContentSize()
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -647,7 +641,10 @@ private fun ImageGenFeedbackBlock(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(previewCardBg)
-                    .clickable { onPreviewTestImage(previewRecord.filePath) }
+                    .clickable {
+                        haptics.click()
+                        onPreviewTestImage(previewRecord.filePath)
+                    }
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -186,7 +186,7 @@ internal data class ImageGenRuntimeConfig(
 }
 
 /**
- * 各生图渠道的尺寸与比例映射规则（依据 2026 官方接口规范）。
+ * 各生图服务的尺寸与比例映射规则（依据 2026 官方接口规范）。
  */
 internal object ImageGenSizeMapper {
     fun openAiSize(aspectRatio: ImageGenAspectRatio, model: String): String {

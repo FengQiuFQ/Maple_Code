@@ -11,8 +11,9 @@ import io.github.mangi.eta.agent.auth.ProviderCredentialBinding
 import io.github.mangi.eta.agent.auth.ProviderLoginPrompt
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 
-/** 仅由 Eta 主进程初始化和访问；调用方在 I/O 线程执行，不将返回的令牌写入配置。 */
+/** 仅由 Maple_Code 主进程初始化和访问；调用方在 I/O 线程执行，不将返回的令牌写入配置。 */
 internal object ProviderCredentialRepository {
     @Volatile private var sessions: ProviderCredentialSessions? = null
 
@@ -47,7 +48,7 @@ internal object ProviderCredentialRepository {
             "oauth_not_initialized",
             AppStrings.get(
                 R.string.repo_err_auth_service_not_ready,
-                "登录服务尚未就绪，请重新打开 Eta",
+                "登录服务尚未就绪，请重新打开 ${MapleBrand.APP_NAME}",
             ),
         )
 }

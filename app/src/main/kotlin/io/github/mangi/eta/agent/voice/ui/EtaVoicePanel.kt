@@ -2,12 +2,8 @@ package io.github.mangi.eta.agent.voice.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -86,6 +82,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.getValue
@@ -101,9 +98,6 @@ internal data class EtaVoiceUiState(
     val messages: List<AgentChatMessageUi> = emptyList(),
     val phase: EtaVoicePhase = EtaVoicePhase.READY,
 )
-
-private val AssistantEnterEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
-private val AssistantExitEasing = CubicBezierEasing(0.30f, 0f, 1f, 1f)
 
 @Composable
 internal fun EtaVoicePanel(
@@ -145,23 +139,23 @@ internal fun EtaVoicePanel(
 
     val exitProgress by animateFloatAsState(
         targetValue = if (exitRequested) 1f else 0f,
-        animationSpec = tween(210, easing = AssistantExitEasing),
+        animationSpec = MapleMotion.exit(),
         label = "assistant_exit",
     )
     val hasMessages = state.messages.isNotEmpty()
     val sheetScrimMix by animateFloatAsState(
         targetValue = if (hasMessages) 1f else 0f,
-        animationSpec = tween(240, easing = LinearOutSlowInEasing),
+        animationSpec = MapleMotion.standard(),
         label = "assistant_sheet_scrim_mix",
     )
     val voiceCushionAlpha by animateFloatAsState(
         targetValue = if (contentVisible && speech.active && !hasMessages) 1f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = MapleMotion.standard(),
         label = "assistant_voice_cushion",
     )
     val textCushionAlpha by animateFloatAsState(
         targetValue = if (contentVisible && !speech.active && !hasMessages) 1f else 0f,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        animationSpec = MapleMotion.standard(),
         label = "assistant_text_cushion",
     )
     val imeInsets = WindowInsets.ime
@@ -169,29 +163,17 @@ internal fun EtaVoicePanel(
 
     LaunchedEffect(Unit) {
         delay(50)
-        scrimProgress.animateTo(1f, tween(240, easing = LinearOutSlowInEasing))
+        scrimProgress.animateTo(1f, MapleMotion.standard())
     }
 
     LaunchedEffect(contentVisible) {
         if (!contentVisible) return@LaunchedEffect
         coroutineScope {
             launch {
-                entryAlpha.animateTo(
-                    1f,
-                    tween(
-                        durationMillis = if (recognitionEnabled == false) 210 else 180,
-                        easing = FastOutSlowInEasing,
-                    ),
-                )
+                entryAlpha.animateTo(1f, MapleMotion.standard())
             }
             launch {
-                entryProgress.animateTo(
-                    1f,
-                    tween(
-                        durationMillis = if (recognitionEnabled == false) 250 else 210,
-                        easing = AssistantEnterEasing,
-                    ),
-                )
+                entryProgress.animateTo(1f, MapleMotion.spatial())
             }
         }
         // 焦点会主动唤起 IME；必须等显现和位移都结束，不能在仍透明时交出输入焦点。
@@ -398,16 +380,12 @@ private fun BoxScope.AssistantPanel(
     }
     val sheetBackgroundAlpha = animateFloatAsState(
         targetValue = if (hasMessages) 1f else 0f,
-        animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing),
+        animationSpec = MapleMotion.standard(),
         label = "assistant_sheet_background",
     )
     val messageRevealProgress = animateFloatAsState(
         targetValue = if (hasMessages) 1f else 0f,
-        animationSpec = if (hasMessages) {
-            tween(durationMillis = 210, delayMillis = 45, easing = AssistantEnterEasing)
-        } else {
-            tween(durationMillis = 110, easing = FastOutSlowInEasing)
-        },
+        animationSpec = if (hasMessages) MapleMotion.standard() else MapleMotion.exit(),
         label = "assistant_message_reveal",
     )
     val visibleSheetHeightPx = if (hasMessages || sheetHeightPx > 0.5f) {
@@ -879,12 +857,12 @@ private fun DragHandle(
     )
     val handleColor by animateColorAsState(
         targetValue = if (handoffReady) colors.accent else colors.tertiary,
-        animationSpec = tween(160),
+        animationSpec = MapleMotion.fast(),
         label = "assistant_handle_color",
     )
     val hintAlpha by animateFloatAsState(
         targetValue = if (handoffProgress > 0.18f) 1f else 0f,
-        animationSpec = tween(140),
+        animationSpec = MapleMotion.fast(),
         label = "assistant_handoff_hint_alpha",
     )
     Box(

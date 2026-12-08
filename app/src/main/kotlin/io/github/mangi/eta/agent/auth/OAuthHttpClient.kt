@@ -4,6 +4,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import okhttp3.FormBody
@@ -28,7 +29,7 @@ internal class OAuthHttpClient(private val client: OkHttpClient = defaultClient(
     }
 
     private fun execute(request: Request, controller: AgentRunController): OAuthHttpResponse {
-        val call = client.newCall(request.newBuilder().header("Accept", "application/json").header("User-Agent", "Eta").build())
+        val call = client.newCall(request.newBuilder().header("Accept", "application/json").header("User-Agent", MapleBrand.USER_AGENT).build())
         val binding = controller.register(call::cancel)
         try {
             controller.throwIfCancelled()

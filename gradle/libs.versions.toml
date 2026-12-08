@@ -17,12 +17,15 @@ intellijMarkdown = "0.7.18"
 ratex = "0.1.16"
 datastore = "1.3.0"
 okhttp = "5.5.1"
+# Bouncy Castle License (MIT 风格，与 GPL-3.0 兼容)：云同步口令派生用 Argon2id。
+bouncycastle = "1.81"
 nimbusJoseJwt = "10.10"
 jsoup = "1.24.1"
 desugarJdkLibs = "2.1.5"
 kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 hiddenApiBypass = "6.2"
+shizuku = "13.1.5"
 room = "2.8.5"
 junit = "4.13.2"
 json = "20260814"
@@ -54,6 +57,8 @@ activity-compose = { group = "androidx.activity", name = "activity-compose", ver
 intellij-markdown = { group = "org.jetbrains", name = "markdown", version.ref = "intellijMarkdown" }
 ratex-android = { group = "io.github.erweixin", name = "ratex-android", version.ref = "ratex" }
 hidden-api-bypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version.ref = "hiddenApiBypass" }
+shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
+shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
@@ -61,6 +66,7 @@ room-compiler = { group = "androidx.room", name = "room-compiler", version.ref =
 room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref = "okhttp" }
+bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 nimbus-jose-jwt = { group = "com.nimbusds", name = "nimbus-jose-jwt", version.ref = "nimbusJoseJwt" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugarJdkLibs" }

@@ -47,13 +47,15 @@ import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.components.PageBottomSpacer
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.AgentToolsUiState
 import io.github.mangi.eta.ui.model.ToolGroupUi
 import io.github.mangi.eta.ui.model.projectToolGroups
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -127,6 +129,7 @@ fun AgentToolsScreen(
     }
 
     val capabilities = rememberDeviceCapabilities()
+    val haptics = rememberMapleHaptics()
     var showAll by rememberSaveable { mutableStateOf(false) }
     var selectedGroupId by rememberSaveable { mutableStateOf(ALL_GROUP_FILTER) }
     val currentListState = rememberLazyListState()
@@ -164,6 +167,7 @@ fun AgentToolsScreen(
                 ),
                 selectedIndex = pagerState.targetPage,
                 onSelect = { index ->
+                    if (index != pagerState.targetPage) haptics.step()
                     showAll = index == 1
                     coroutineScope.launch { pagerState.springAnimateToPage(index) }
                 },
@@ -233,15 +237,14 @@ fun AgentToolsScreen(
                 }
                 if (pageFilterId == ALL_GROUP_FILTER) {
                     item(key = "capability-discovery") {
-                        Card(
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .padding(top = 4.dp, bottom = 8.dp),
-                        ) {
+                        SettingsGroupCard(modifier = mapleAnimateItem().padding(top = 4.dp)) {
                             ArrowPreference(
                                 title = stringResource(R.string.capability_enhancements),
                                 summary = stringResource(R.string.capability_enhancements_summary),
-                                onClick = { onAction(AgentToolsAction.OpenEnhancements) },
+                                onClick = {
+                                    haptics.click()
+                                    onAction(AgentToolsAction.OpenEnhancements)
+                                },
                             )
                         }
                     }
@@ -251,7 +254,7 @@ fun AgentToolsScreen(
                     val allEnabled = enabledCount == group.tools.size
                     item(key = "${group.id}-title") {
                         Row(
-                            modifier = Modifier
+                            modifier = mapleAnimateItem()
                                 .fillMaxWidth()
                                 .padding(end = 20.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -274,6 +277,7 @@ fun AgentToolsScreen(
                         PreferenceGroupItem(
                             isFirst = index == 0,
                             isLast = index == group.tools.lastIndex,
+                            modifier = mapleAnimateItem(),
                         ) {
                             ToolSwitchRow(
                                 tool = tool,
@@ -316,6 +320,7 @@ private fun ToolCategoryFilterStrip(
         }
     }
 
+    val haptics = rememberMapleHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -359,7 +364,10 @@ private fun ToolCategoryFilterStrip(
                         indication = null,
                         enabled = true,
                         role = Role.Tab,
-                        onClick = { onSelectGroup(key) },
+                        onClick = {
+                            if (!selected) haptics.step()
+                            onSelectGroup(key)
+                        },
                     )
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
@@ -388,6 +396,8 @@ internal fun GroupBatchTogglePill(
 ) {
     val label = stringResource(if (allEnabled) R.string.ui_misc_disable_all else R.string.ui_misc_enable_all)
     val source = remember { MutableInteractionSource() }
+    // 批量开关等同于一次切换，用与开关一致的波形；调用方不再另加触感。
+    val haptics = rememberMapleHaptics()
     val textColor = when {
         !enabled -> MiuixTheme.colorScheme.disabledOnSecondaryVariant
         allEnabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -401,7 +411,10 @@ internal fun GroupBatchTogglePill(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onToggleAll,
+                onClick = {
+                    haptics.toggle(!allEnabled)
+                    onToggleAll()
+                },
             )
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,

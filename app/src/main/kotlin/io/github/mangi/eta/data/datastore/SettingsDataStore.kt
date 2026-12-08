@@ -176,6 +176,8 @@ internal object SettingsDataStore {
         booleanPreferencesKey("appearance_predictive_back_enabled")
     private val APPEARANCE_HAPTIC_FEEDBACK_ENABLED =
         booleanPreferencesKey("appearance_haptic_feedback_enabled")
+    private val APPEARANCE_INTERFACE_SCALE_PERCENT =
+        intPreferencesKey("appearance_interface_scale_percent")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -365,6 +367,9 @@ internal object SettingsDataStore {
             swipeDismissEnabled = this[APPEARANCE_SWIPE_DISMISS_ENABLED] ?: true,
             predictiveBackEnabled = this[APPEARANCE_PREDICTIVE_BACK_ENABLED] ?: true,
             hapticFeedbackEnabled = this[APPEARANCE_HAPTIC_FEEDBACK_ENABLED] ?: true,
+            interfaceScalePercent = AppearanceSettings.clampInterfaceScale(
+                this[APPEARANCE_INTERFACE_SCALE_PERCENT] ?: AppearanceSettings.DEFAULT_INTERFACE_SCALE,
+            ),
         ),
     )
 
@@ -378,5 +383,6 @@ internal object SettingsDataStore {
         this[APPEARANCE_SWIPE_DISMISS_ENABLED] = settings.swipeDismissEnabled
         this[APPEARANCE_PREDICTIVE_BACK_ENABLED] = settings.predictiveBackEnabled
         this[APPEARANCE_HAPTIC_FEEDBACK_ENABLED] = settings.hapticFeedbackEnabled
+        this[APPEARANCE_INTERFACE_SCALE_PERCENT] = AppearanceSettings.clampInterfaceScale(settings.interfaceScalePercent)
     }
 }

@@ -11,9 +11,8 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.RoundedCorner
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -120,10 +119,7 @@ internal fun EtaAssistantEdgeGlow(
 
     val opacity by animateFloatAsState(
         targetValue = if (active || !firstWakeComplete) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (active || !firstWakeComplete) 140 else 260,
-            easing = FastOutSlowInEasing,
-        ),
+        animationSpec = if (active || !firstWakeComplete) MapleMotion.fast() else MapleMotion.standard(),
         label = "assistant_edge_glow",
     )
     var seconds by remember { mutableFloatStateOf(0f) }

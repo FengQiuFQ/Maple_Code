@@ -1,4 +1,4 @@
-name: Eta Build
+name: Maple_Code Build
 
 on:
   push:
@@ -95,10 +95,10 @@ jobs:
       - name: 验证并整理 APK
         id: apk
         run: |
-          # 文件名由 Gradle 按 versionName 生成，例如 Eta-vX.Y.Z.apk、Eta-vX.Y.Z-debug+<sha>.apk
+          # 文件名由 Gradle 按 versionName 生成，例如 MapleCode-vX.Y.Z.apk、MapleCode-vX.Y.Z-debug+<sha>.apk
           shopt -s nullglob
-          debug_apks=(app/build/outputs/apk/debug/Eta-v*.apk)
-          release_apks=(app/build/outputs/apk/release/Eta-v*.apk)
+          debug_apks=(app/build/outputs/apk/debug/MapleCode-v*.apk)
+          release_apks=(app/build/outputs/apk/release/MapleCode-v*.apk)
           apksigner_path="$(find "$ANDROID_HOME/build-tools" \
             -type f -name apksigner | sort -V | tail -n 1)"
 
@@ -158,20 +158,50 @@ jobs:
     steps:
       # 未压缩上传的 Artifact 以文件名命名。文件名不经 job outputs 传递：
       # 输出值只要包含任一 Secret 的子串就会被 Actions 整体丢弃，下载步骤随之退化为下载全部产物。
-      # 标签已在构建 job 中校验等于 v<versionName>，Gradle 产物名为 Eta-v<versionName>.apk，可直接由标签推导。
+      # 标签已在构建 job 中校验等于 v<versionName>，Gradle 产物名为 MapleCode-v<versionName>.apk，可直接由标签推导。
       - name: 下载 Release APK
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
-          name: Eta-${{ github.ref_name }}.apk
+          name: MapleCode-${{ github.ref_name }}.apk
           path: ${{ runner.temp }}/release
+
+      # 应用内更新读取 releases/latest/download/update.json：字段与客户端 AppUpdateChecker.parseManifest 一致，
+      # 另附签名证书摘要便于核对。草稿发布后它才成为 latest，客户端随之看到新版本。
+      - name: 生成更新清单
+        env:
+          APK_PATH: ${{ runner.temp }}/release/MapleCode-${{ github.ref_name }}.apk
+          MANIFEST_PATH: ${{ runner.temp }}/release/update.json
+        run: |
+          set -euo pipefail
+          apksigner_path="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [[ -z "$apksigner_path" ]]; then
+            echo "::error::未找到 apksigner。"
+            exit 1
+          fi
+          cert_sha256="$("$apksigner_path" verify --print-certs "$APK_PATH" \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          if [[ -z "$cert_sha256" ]]; then
+            echo "::error::无法读取 Release APK 的签名证书。"
+            exit 1
+          fi
+          jq -n \
+            --arg version "${GITHUB_REF_NAME#v}" \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/MapleCode-${GITHUB_REF_NAME}.apk" \
+            --argjson size "$(stat -c %s "$APK_PATH")" \
+            --arg sha256 "$(sha256sum "$APK_PATH" | cut -d ' ' -f 1)" \
+            --arg cert "$cert_sha256" \
+            '{version: $version, url: $url, size: $size, sha256: $sha256, signing_cert_sha256: $cert}' \
+            > "$MANIFEST_PATH"
+          cat "$MANIFEST_PATH"
 
       # 只建草稿：草稿不会出现在 releases/latest，App 内更新检查要等维护者手动发布后才可见
       - name: 创建 Release 草稿
         env:
           GH_TOKEN: ${{ github.token }}
-          APK_PATH: ${{ runner.temp }}/release/Eta-${{ github.ref_name }}.apk
+          APK_PATH: ${{ runner.temp }}/release/MapleCode-${{ github.ref_name }}.apk
+          MANIFEST_PATH: ${{ runner.temp }}/release/update.json
         run: >-
-          gh release create "$GITHUB_REF_NAME" "$APK_PATH"
+          gh release create "$GITHUB_REF_NAME" "$APK_PATH" "$MANIFEST_PATH"
           --repo "$GITHUB_REPOSITORY"
           --draft
           --verify-tag

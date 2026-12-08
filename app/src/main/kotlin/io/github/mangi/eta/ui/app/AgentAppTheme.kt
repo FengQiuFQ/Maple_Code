@@ -15,6 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import io.github.mangi.eta.data.model.AppearanceAccentColor
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
@@ -103,7 +107,14 @@ fun AgentAppTheme(
             // 关闭触感时整棵界面树（含 MIUIX 组件自带的触感）统一静默，开关只在这一处生效。
             val platformHaptics = LocalHapticFeedback.current
             val haptics = if (appearance.hapticFeedbackEnabled) platformHaptics else SilentHapticFeedback
+            // 界面缩放在根部统一生效：只放大密度，sp 经密度换算，文字与布局按同一比例缩放，并保留系统的非线性字号曲线。
+            val baseDensity = LocalDensity.current
+            val scale = AppearanceSettings.clampInterfaceScale(appearance.interfaceScalePercent) / 100f
+            val density = remember(baseDensity, scale) {
+                if (scale == 1f) baseDensity else InterfaceScaledDensity(baseDensity, scale)
+            }
             CompositionLocalProvider(
+                LocalDensity provides density,
                 LocalContentColor provides themedColors.onBackground,
                 LocalAppearanceSettings provides appearance,
                 LocalHapticFeedback provides haptics,
@@ -173,6 +184,27 @@ fun AgentAppTheme(
             }
         }
     }
+}
+
+/**
+ * 按界面缩放比例放大的密度。dp 与 sp 之间的换算仍交给系统密度（含 Android 14 起的非线性字号），
+ * 因此 sp 先换成 dp、再按放大后的密度换成像素，文字与布局一起缩放，不会叠加两次。
+ */
+internal class InterfaceScaledDensity(
+    private val base: Density,
+    private val scale: Float,
+) : Density {
+    override val density: Float = base.density * scale
+    override val fontScale: Float = base.fontScale
+
+    override fun Dp.toSp(): TextUnit = with(base) { this@toSp.toSp() }
+
+    override fun TextUnit.toDp(): Dp = with(base) { this@toDp.toDp() }
+
+    override fun equals(other: Any?): Boolean =
+        other is InterfaceScaledDensity && other.base == base && other.scale == scale
+
+    override fun hashCode(): Int = 31 * base.hashCode() + scale.hashCode()
 }
 
 private fun AppearancePaletteStyle.toMiuixPaletteStyle(): ThemePaletteStyle = when (this) {

@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.scheduled
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,9 +39,18 @@ import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,6 +77,7 @@ internal fun ScheduledTaskDetailScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberMapleHaptics()
     val task by remember(context, taskId) { ScheduledTaskRepository.observeTask(taskId, context) }
         .collectAsStateWithLifecycle(initialValue = null)
     val runs by remember(context, taskId) { ScheduledTaskRepository.observeRuns(taskId, limit = 50, context = context) }
@@ -104,24 +115,30 @@ internal fun ScheduledTaskDetailScreen(
                     ScheduledTaskRunner.triggerManualRun(context, taskId)
                 }
                 when (res) {
-                    ScheduledTaskRunner.ManualTriggerResult.Started ->
+                    ScheduledTaskRunner.ManualTriggerResult.Started -> {
+                        haptics.confirm()
                         Toast.makeText(
                             context,
                             resources.getString(R.string.scheduled_toast_manual_started),
                             Toast.LENGTH_SHORT,
                         ).show()
-                    ScheduledTaskRunner.ManualTriggerResult.AlreadyRunning ->
+                    }
+                    ScheduledTaskRunner.ManualTriggerResult.AlreadyRunning -> {
+                        haptics.reject()
                         Toast.makeText(
                             context,
                             resources.getString(R.string.scheduled_toast_already_running),
                             Toast.LENGTH_SHORT,
                         ).show()
-                    ScheduledTaskRunner.ManualTriggerResult.NotFound ->
+                    }
+                    ScheduledTaskRunner.ManualTriggerResult.NotFound -> {
+                        haptics.reject()
                         Toast.makeText(
                             context,
                             resources.getString(R.string.scheduled_toast_task_not_found),
                             Toast.LENGTH_SHORT,
                         ).show()
+                    }
                 }
             }
         }
@@ -152,6 +169,7 @@ internal fun ScheduledTaskDetailScreen(
             withContext(Dispatchers.IO) {
                 ScheduledTaskRepository.updateMemo(taskId, "", context = context)
             }
+            haptics.confirm()
             Toast.makeText(
                 context,
                 resources.getString(R.string.scheduled_toast_memo_cleared),
@@ -178,11 +196,9 @@ internal fun ScheduledTaskDetailScreen(
     ) {
         if (currentTask == null) {
             item(key = "missing") {
-                Text(
-                    text = stringResource(R.string.scheduled_detail_missing),
-                    fontSize = 14.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(24.dp),
+                ListEmptyState(
+                    title = stringResource(R.string.scheduled_detail_missing),
+                    modifier = mapleAnimateItem(),
                 )
             }
         } else {
@@ -193,92 +209,76 @@ internal fun ScheduledTaskDetailScreen(
                     nowMs = nowMs,
                     onRunOrStop = onRunOrStop,
                     onToggleEnabled = onToggleEnabled,
+                    modifier = mapleAnimateItem(),
                 )
             }
-            item(key = "prompt_section") {
-                SmallTitle(text = stringResource(R.string.scheduled_detail_section_config))
-            }
-            item(key = "prompt_card") {
-                Card(
+            settingsGroup(key = "prompt_card", titleRes = R.string.scheduled_detail_section_config) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
+                        .padding(horizontal = MapleDimens.CardContentPadding, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = currentTask.prompt,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.scheduled_detail_model_meta,
-                                modelDisplay,
-                                ScheduledTaskUiFormatting.deliveryBadge(currentTask.deliveryMode),
-                                stringResource(
-                                    if (currentTask.showRunningNotification) {
-                                        R.string.scheduled_progress_badge_show_full
-                                    } else {
-                                        R.string.scheduled_progress_badge_silent
-                                    },
-                                ),
+                    Text(
+                        text = currentTask.prompt,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.scheduled_detail_model_meta,
+                            modelDisplay,
+                            ScheduledTaskUiFormatting.deliveryBadge(currentTask.deliveryMode),
+                            stringResource(
+                                if (currentTask.showRunningNotification) {
+                                    R.string.scheduled_progress_badge_show_full
+                                } else {
+                                    R.string.scheduled_progress_badge_silent
+                                },
                             ),
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.scheduled_detail_capabilities_meta,
-                                buildCapabilitiesSummary(currentTask),
-                            ),
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                        ),
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.scheduled_detail_capabilities_meta,
+                            buildCapabilitiesSummary(currentTask),
+                        ),
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                 }
             }
             if (currentTask.memo.isNotBlank()) {
-                item(key = "memo_section") {
-                    SmallTitle(text = stringResource(R.string.scheduled_detail_memo_title))
-                }
-                item(key = "memo_card") {
-                    Card(
+                settingsGroup(key = "memo_card", titleRes = R.string.scheduled_detail_memo_title) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
+                            .padding(horizontal = MapleDimens.CardContentPadding, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = currentTask.memo,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 8,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            TextButton(
-                                text = stringResource(R.string.scheduled_action_clear_memo),
-                                onClick = { showClearMemoConfirm = true },
-                            )
-                        }
+                        Text(
+                            text = currentTask.memo,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 8,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        MapleInlineButton(
+                            text = stringResource(R.string.scheduled_action_clear_memo),
+                            onClick = { showClearMemoConfirm = true },
+                        )
                     }
                 }
             }
             item(key = "history_section") {
-                SmallTitle(text = stringResource(R.string.scheduled_detail_section_timeline))
+                SmallTitle(
+                    text = stringResource(R.string.scheduled_detail_section_timeline),
+                    modifier = mapleAnimateItem(),
+                )
             }
             if (runs.isEmpty()) {
                 item(key = "history_empty") {
@@ -286,7 +286,7 @@ internal fun ScheduledTaskDetailScreen(
                         text = stringResource(R.string.scheduled_detail_timeline_empty),
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                        modifier = mapleAnimateItem().padding(horizontal = 24.dp, vertical = 8.dp),
                     )
                 }
             } else {
@@ -297,64 +297,68 @@ internal fun ScheduledTaskDetailScreen(
                         isLive = runIsLive,
                         nowMs = nowMs,
                         onOpenConversation = {
+                            haptics.click()
                             onOpenRun(run, currentTask, runIsLive)
                         },
+                        modifier = mapleAnimateItem(),
                     )
                 }
             }
             item(key = "danger_zone") {
                 Box(
-                    modifier = Modifier
+                    modifier = mapleAnimateItem()
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                        .padding(horizontal = MapleDimens.PageHorizontal, vertical = 16.dp),
                 ) {
                     TextButton(
                         text = stringResource(R.string.scheduled_action_delete_task),
                         modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = MapleDimens.ButtonCorner,
+                        minHeight = MapleDimens.ButtonHeight,
                         colors = ButtonDefaults.textButtonColors(
                             textColor = MiuixTheme.colorScheme.error,
                         ),
-                        onClick = { showDeleteConfirm = true },
+                        onClick = {
+                            haptics.click()
+                            showDeleteConfirm = true
+                        },
                     )
                 }
             }
         }
     }
 
-    if (showDeleteConfirm) {
-        GlassDialog(
-            show = true,
-            title = stringResource(R.string.scheduled_action_delete_task),
-            summary = stringResource(
-                R.string.scheduled_delete_dialog_message,
-                currentTask?.name.orEmpty(),
-            ),
-            backdrop = currentGlassOverlayBackdrop(),
-            onDismissRequest = { showDeleteConfirm = false },
-        ) {
-            DialogActions(
-                confirmText = stringResource(R.string.action_delete),
-                destructive = true,
-                onCancel = { showDeleteConfirm = false },
-                onConfirm = onConfirmDelete,
-            )
-        }
+    // 弹窗常驻组合、由 show 控制显隐，关闭时能播放退出动画。
+    GlassDialog(
+        show = showDeleteConfirm,
+        title = stringResource(R.string.scheduled_action_delete_task),
+        summary = stringResource(
+            R.string.scheduled_delete_dialog_message,
+            currentTask?.name.orEmpty(),
+        ),
+        backdrop = currentGlassOverlayBackdrop(),
+        onDismissRequest = { showDeleteConfirm = false },
+    ) {
+        DialogActions(
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onCancel = { showDeleteConfirm = false },
+            onConfirm = onConfirmDelete,
+        )
     }
-    if (showClearMemoConfirm) {
-        GlassDialog(
-            show = true,
-            title = stringResource(R.string.scheduled_clear_memo_dialog_title),
-            summary = stringResource(R.string.scheduled_clear_memo_dialog_message),
-            backdrop = currentGlassOverlayBackdrop(),
-            onDismissRequest = { showClearMemoConfirm = false },
-        ) {
-            DialogActions(
-                confirmText = stringResource(R.string.scheduled_action_clear),
-                destructive = true,
-                onCancel = { showClearMemoConfirm = false },
-                onConfirm = onConfirmClearMemo,
-            )
-        }
+    GlassDialog(
+        show = showClearMemoConfirm,
+        title = stringResource(R.string.scheduled_clear_memo_dialog_title),
+        summary = stringResource(R.string.scheduled_clear_memo_dialog_message),
+        backdrop = currentGlassOverlayBackdrop(),
+        onDismissRequest = { showClearMemoConfirm = false },
+    ) {
+        DialogActions(
+            confirmText = stringResource(R.string.scheduled_action_clear),
+            destructive = true,
+            onCancel = { showClearMemoConfirm = false },
+            onConfirm = onConfirmClearMemo,
+        )
     }
 }
 
@@ -365,7 +369,9 @@ private fun TaskControlCard(
     nowMs: Long,
     onRunOrStop: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberMapleHaptics()
     val scheduleText = ScheduledTaskScheduleCalculator.describeSchedule(task.schedule)
     val nextText = if (task.enabled && task.nextRunAt != null) {
         stringResource(
@@ -378,16 +384,15 @@ private fun TaskControlCard(
         stringResource(R.string.scheduled_status_currently_paused)
     }
 
-    Card(
-        modifier = Modifier
+    SettingsGroupCard(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
+            .padding(top = 8.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(MapleDimens.CardContentPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
@@ -396,22 +401,29 @@ private fun TaskControlCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onSurface,
             )
-            Text(
-                text = nextText,
-                fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+            MapleCrossfade(state = nextText) { line ->
+                Text(
+                    text = line,
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             TextButton(
                 text = if (isRunning) stringResource(R.string.scheduled_action_stop)
                 else stringResource(R.string.scheduled_action_run_now),
                 modifier = Modifier.fillMaxWidth(),
+                cornerRadius = MapleDimens.ButtonCorner,
+                minHeight = MapleDimens.ButtonHeight,
                 colors = if (isRunning) {
                     ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
                 } else {
                     ButtonDefaults.textButtonColorsPrimary()
                 },
-                onClick = onRunOrStop,
+                onClick = {
+                    haptics.click()
+                    onRunOrStop()
+                },
             )
         }
         SwitchPreference(
@@ -435,13 +447,19 @@ private fun RunTimelineItem(
     isLive: Boolean,
     nowMs: Long,
     onOpenConversation: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val canOpen = !run.archiveConversationKey.isNullOrBlank() &&
         (isLive || (run.status != ScheduledTaskRunStatus.RUNNING && run.status != ScheduledTaskRunStatus.SKIPPED))
-    val dotColor = ScheduledTaskUiFormatting.statusDotColor(
-        status = run.status,
-        runningNow = isLive,
-        autoDisabled = false,
+    // 运行结束时圆点从运行色过渡到结果色。
+    val dotColor by animateColorAsState(
+        targetValue = ScheduledTaskUiFormatting.statusDotColor(
+            status = run.status,
+            runningNow = isLive,
+            autoDisabled = false,
+        ),
+        animationSpec = MapleMotion.fast(),
+        label = "scheduled_run_dot",
     )
     val headline = buildString {
         append(ScheduledTaskUiFormatting.statusLabel(run.status, runningNow = isLive))
@@ -453,9 +471,9 @@ private fun RunTimelineItem(
     val timeText = ScheduledTaskUiFormatting.formatTimestamp(run.startedAt, nowMs)
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = MapleDimens.PageHorizontal, vertical = 4.dp),
     ) {
         BasicComponent(
             onClick = if (canOpen) onOpenConversation else null,

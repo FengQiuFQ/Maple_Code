@@ -123,7 +123,7 @@ private suspend fun streamDoubao(
         fun payload(event: Int, text: String? = null) = JSONObject().put("user", user).put("event", event)
             .put("namespace", "BidirectionalTTS").put("req_params", params(text)).toString()
         val sessionStarted = CompletableDeferred<Unit>()
-        // 读取必须与发送并行：音频到达很快，消息通道写满会被当作背压失败断开。
+        // 读取必须与发送并行：音频到达很快，消息队列写满会被当作背压失败断开。
         val sender = launch {
             sessionStarted.await()
             chunks.forEach { socket.binary(DoubaoTtsCodec.encode(DoubaoTtsCodec.TASK_REQUEST, sessionId, payload(DoubaoTtsCodec.TASK_REQUEST, it))) }

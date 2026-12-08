@@ -19,6 +19,7 @@ internal fun SpeechOssScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val store = remember { SpeechSettingsStore(context, scope) }
     SpeechLifecycle { store.stop() }
+    SpeechResultHaptics(store)
     val settings = store.settings
 
     ScaffoldPage(

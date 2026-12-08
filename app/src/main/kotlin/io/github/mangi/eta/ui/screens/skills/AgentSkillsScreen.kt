@@ -2,18 +2,16 @@ package io.github.mangi.eta.ui.screens.skills
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -22,16 +20,18 @@ import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.model.AgentSkillsAction
 import io.github.mangi.eta.ui.model.AgentSkillsUiState
 import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.canDeleteUserSkill
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -52,6 +52,12 @@ fun AgentSkillsScreen(
     var retainedNotice by remember { mutableStateOf(state.notice) }
     if (state.notice != null) retainedNotice = state.notice
     val operationPending = state.isImporting || state.busySkillId != null
+    val haptics = rememberMapleHaptics()
+    // 安装、替换、删除的结果都以通知弹出，弹出时按成败给出确认或拒绝触感。
+    LaunchedEffect(state.notice) {
+        val notice = state.notice ?: return@LaunchedEffect
+        if (notice.isError) haptics.reject() else haptics.confirm()
+    }
     val zipPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -131,7 +137,10 @@ fun AgentSkillsScreen(
                 onDismissFinished = { if (state.notice == null) retainedNotice = null },
             ) {
                 GlassDialogButton(
-                    onClick = { onAction(AgentSkillsAction.DismissNotice) },
+                    onClick = {
+                        haptics.click()
+                        onAction(AgentSkillsAction.DismissNotice)
+                    },
                     role = if (activeNotice?.isError == true) {
                         GlassDialogButtonRole.Normal
                     } else {
@@ -147,97 +156,73 @@ fun AgentSkillsScreen(
             }
         },
     ) {
-        item(key = "zip-import") {
-            SmallTitle(stringResource(R.string.ui_install_087db6))
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = if (state.isImporting) stringResource(R.string.skills_checking_package) else stringResource(R.string.skills_import_zip),
-                    summary = if (state.isImporting) {
-                        stringResource(R.string.skills_installing_package)
-                    } else {
-                        stringResource(R.string.skills_choose_package)
-                    },
-                    endActions = {
-                        if (state.isImporting) {
-                            InfiniteProgressIndicator(size = 20.dp)
-                        }
-                    },
-                    enabled = !operationPending,
-                    onClick = openZipPicker,
-                )
-            }
+        settingsGroup(key = "zip-import", titleRes = R.string.ui_install_087db6) {
+            ArrowPreference(
+                title = if (state.isImporting) stringResource(R.string.skills_checking_package) else stringResource(R.string.skills_import_zip),
+                summary = if (state.isImporting) {
+                    stringResource(R.string.skills_installing_package)
+                } else {
+                    stringResource(R.string.skills_choose_package)
+                },
+                endActions = {
+                    if (state.isImporting) {
+                        InfiniteProgressIndicator(size = 20.dp)
+                    }
+                },
+                enabled = !operationPending,
+                onClick = {
+                    haptics.click()
+                    openZipPicker()
+                },
+            )
         }
 
         if (builtinInstalled.isNotEmpty()) {
-            item(key = "builtin") {
-                SmallTitle(stringResource(R.string.ui_built_in_skills_1ceedf))
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    builtinInstalled.forEach { skill ->
-                        key(skill.id) {
-                            SkillSwitchRow(
-                                skill = skill,
-                                enabled = !operationPending,
-                                onToggle = { enabled ->
-                                    onAction(AgentSkillsAction.ToggleSkill(skill.id, enabled))
-                                },
-                            )
-                        }
+            settingsGroup(key = "builtin", titleRes = R.string.ui_built_in_skills_1ceedf) {
+                builtinInstalled.forEach { skill ->
+                    key(skill.id) {
+                        SkillSwitchRow(
+                            skill = skill,
+                            enabled = !operationPending,
+                            onToggle = { enabled ->
+                                onAction(AgentSkillsAction.ToggleSkill(skill.id, enabled))
+                            },
+                        )
                     }
                 }
             }
         }
 
         if (userInstalled.isNotEmpty()) {
-            item(key = "user") {
-                SmallTitle(stringResource(R.string.ui_user_skills_748e7f))
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    userInstalled.forEach { skill ->
-                        key(skill.id) {
-                            SkillSwitchRow(
-                                skill = skill,
-                                enabled = !operationPending,
-                                onToggle = { enabled ->
-                                    onAction(AgentSkillsAction.ToggleSkill(skill.id, enabled))
-                                },
-                                onDelete = { deleteTarget = skill },
-                            )
-                        }
+            settingsGroup(key = "user", titleRes = R.string.ui_user_skills_748e7f) {
+                userInstalled.forEach { skill ->
+                    key(skill.id) {
+                        SkillSwitchRow(
+                            skill = skill,
+                            enabled = !operationPending,
+                            onToggle = { enabled ->
+                                onAction(AgentSkillsAction.ToggleSkill(skill.id, enabled))
+                            },
+                            onDelete = { deleteTarget = skill },
+                        )
                     }
                 }
             }
         }
 
         if (removed.isNotEmpty()) {
-            item(key = "removed") {
-                SmallTitle(stringResource(R.string.ui_removed_4e5c49))
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    removed.forEach { skill ->
-                        key(skill.id) {
-                            BasicComponent(
-                                title = skill.name,
-                                summary = stringResource(R.string.ui_click_to_reinstall_dc60de),
-                                enabled = !operationPending,
-                                onClick = {
-                                    onAction(AgentSkillsAction.ReinstallBuiltin(skill.id))
-                                },
-                            )
-                        }
+            settingsGroup(key = "removed", titleRes = R.string.ui_removed_4e5c49) {
+                removed.forEach { skill ->
+                    key(skill.id) {
+                        BasicComponent(
+                            title = skill.name,
+                            summary = stringResource(R.string.ui_click_to_reinstall_dc60de),
+                            enabled = !operationPending,
+                            onClick = {
+                                haptics.click()
+                                onAction(AgentSkillsAction.ReinstallBuiltin(skill.id))
+                            },
+                        )
                     }
                 }
             }
@@ -245,12 +230,10 @@ fun AgentSkillsScreen(
 
         if (state.skills.isEmpty() && state.isLoading) {
             item(key = "loading") {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InfiniteProgressIndicator(size = 24.dp)
-                }
+                MapleLoadingState(
+                    text = stringResource(R.string.maple_state_loading),
+                    modifier = mapleAnimateItem(),
+                )
             }
         }
         if (state.skills.isEmpty() && !state.isLoading) {
@@ -259,10 +242,12 @@ fun AgentSkillsScreen(
                     title = stringResource(R.string.ui_no_skills_installed_yet_4e960f),
                     summary = stringResource(R.string.skills_choose_package),
                     icon = Icons.Rounded.FolderZip,
+                    modifier = mapleAnimateItem(),
                     action = {
-                        TextButton(
+                        MapleInlineButton(
                             text = stringResource(R.string.skills_import_zip),
                             enabled = !operationPending,
+                            primary = true,
                             onClick = openZipPicker,
                         )
                     },

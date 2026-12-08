@@ -1,11 +1,14 @@
 package io.github.mangi.eta.core
 
+import io.github.mangi.eta.BuildConfig
+
 internal object ModuleConfig {
-    const val TAG = "Eta"
+    const val TAG = "MapleCode"
     const val HOT_PATH_LOG_WINDOW_MS = 60_000L
 
     const val GOOGLE_PACKAGE = "com.google.android.googlequicksearchbox"
-    const val ETA_PACKAGE = "io.github.mangi.eta"
+    // 应用包名随 applicationId 走；类名仍在 io.github.mangi.eta 命名空间下。
+    const val ETA_PACKAGE = BuildConfig.APPLICATION_ID
     const val COLOROS_MEMORY_PACKAGE = "com.oplus.aimemory"
     const val XIAOAI_PACKAGE = "com.miui.voiceassist"
     const val XIAOMI_LAUNCHER_PACKAGE = "com.miui.home"
