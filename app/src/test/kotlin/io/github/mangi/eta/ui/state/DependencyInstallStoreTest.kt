@@ -73,7 +73,7 @@ class DependencyInstallStoreTest {
         synchronized(installers) { installers.getOrPut(id) { FakeInstaller(id) } }
 
     @Test
-    fun successfulInstallReportsRealProgressThenInstalled() = runBlocking {
+    fun successfulInstallReportsRealProgressThenInstalled(): Unit = runBlocking {
         val store = store()
         val gate = CompletableDeferred<Unit>()
         installer(base).behavior = { log, progress ->
@@ -97,6 +97,7 @@ class DependencyInstallStoreTest {
         assertTrue(log.contains(context.getString(R.string.maple_dependencies_log_start, base.value)))
         assertTrue(base.value in store.logsAvailable.value)
         eventually { File(logDirectory, "${base.value}.log").takeIf { it.isFile && it.readText().contains("rootfs.tar.gz") } }
+        Unit
     }
 
     @Test
@@ -110,6 +111,39 @@ class DependencyInstallStoreTest {
         val failed = eventually { store.state(base) as? DependencyInstallState.Failed }
         assertEquals(DependencyInstallState.Failed(DependencyInstallStage.DOWNLOADING, reason), failed)
         assertTrue(store.logText(base).contains(reason))
+    }
+
+    @Test
+    fun successWithoutAReadyInstallationBecomesVerificationFailure() = runBlocking {
+        val store = store()
+        installer(base).becomesReadyOnSuccess = false
+        installer(base).behavior = { _, _ -> DependencyInstallOutcome.Succeeded("3.24") }
+
+        store.install(base)
+
+        val reason = context.getString(
+            R.string.maple_dependencies_reason_not_ready,
+            context.getString(base.target.titleRes),
+        )
+        assertEquals(
+            DependencyInstallState.Failed(DependencyInstallStage.VERIFYING, reason),
+            eventually { store.state(base) as? DependencyInstallState.Failed },
+        )
+        assertTrue(store.logText(base).contains(reason))
+    }
+
+    @Test
+    fun successfulInstallationUsesTheVersionFromItsReadinessProbe() = runBlocking {
+        val store = store()
+        installer(base).probeOverride = { DependencyProbe.Ready("3.24.1") }
+        installer(base).behavior = { _, _ -> DependencyInstallOutcome.Succeeded(null) }
+
+        store.install(base)
+
+        assertEquals(
+            DependencyInstallState.Installed("3.24.1"),
+            eventually { store.state(base) as? DependencyInstallState.Installed },
+        )
     }
 
     @Test
@@ -363,6 +397,7 @@ class DependencyInstallStoreTest {
 
         gate.complete(Unit)
         eventually { store.state(tools) as? DependencyInstallState.Installed }
+        Unit
     }
 
     @Test
@@ -388,6 +423,7 @@ class DependencyInstallStoreTest {
     private inner class FakeInstaller(private val id: DependencyTargetId) : DependencyInstaller {
         @Volatile var ready = false
         @Volatile var version: String? = null
+        @Volatile var becomesReadyOnSuccess = true
         @Volatile override var requiresForeground = true
         @Volatile var probeOverride: (() -> DependencyProbe)? = null
         @Volatile var behavior: suspend (InstallLogSink, suspend (DependencyInstallProgress) -> Unit) -> DependencyInstallOutcome =
@@ -401,7 +437,12 @@ class DependencyInstallStoreTest {
             onProgress: suspend (DependencyInstallProgress) -> Unit,
         ): DependencyInstallOutcome {
             executed += id
-            return behavior(log, onProgress)
+            val outcome = behavior(log, onProgress)
+            if (outcome is DependencyInstallOutcome.Succeeded && becomesReadyOnSuccess) {
+                ready = true
+                version = outcome.version
+            }
+            return outcome
         }
     }
 }

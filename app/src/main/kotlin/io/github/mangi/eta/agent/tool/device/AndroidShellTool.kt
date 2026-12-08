@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.tool.device
 import io.github.mangi.eta.agent.device.privileged.PrivilegedBackend
 import io.github.mangi.eta.agent.device.privileged.PrivilegedIdentity
 import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
+import io.github.mangi.eta.agent.runtime.AgentRunController
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -63,8 +64,10 @@ internal object AndroidShellTool {
         return Parsed.Ok(Request(command, timeout.coerceIn(1, MAX_TIMEOUT_SECONDS)))
     }
 
-    fun execute(backend: PrivilegedBackend, identity: PrivilegedIdentity, request: Request): JSONObject {
-        val result = backend.exec(request.command, request.timeoutSeconds * 1_000L, MAX_OUTPUT_BYTES)
+    fun execute(backend: PrivilegedBackend, identity: PrivilegedIdentity, request: Request, controller: AgentRunController? = null): JSONObject {
+        controller?.throwIfCancelled()
+        val result = backend.exec(request.command, request.timeoutSeconds * 1_000L, MAX_OUTPUT_BYTES, controller)
+        controller?.throwIfCancelled()
         val json = JSONObject()
             .put("ok", result.ok)
             .put("identity", identityLabel(identity))

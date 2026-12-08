@@ -30,6 +30,7 @@
     <string name="maple_dependencies_reason_timeout">指令未在 %1$d 秒內完成</string>
     <string name="maple_dependencies_reason_start">安裝程序無法啟動</string>
     <string name="maple_dependencies_reason_stopped">安裝已停止</string>
+    <string name="maple_dependencies_reason_not_ready">%1$s 未通過安裝就緒檢查</string>
     <string name="maple_dependencies_reason_unexpected">意外錯誤：%1$s</string>
     <string name="maple_dependencies_reason_stage_failed">%1$s失敗</string>
     <string name="maple_dependencies_reason_proot_missing">目前安裝的 Maple_Code 缺少 PRoot 執行檔案</string>

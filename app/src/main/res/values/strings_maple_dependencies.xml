@@ -30,6 +30,7 @@
     <string name="maple_dependencies_reason_timeout">Command did not finish within %1$d seconds</string>
     <string name="maple_dependencies_reason_start">The installer process could not start</string>
     <string name="maple_dependencies_reason_stopped">Installation stopped</string>
+    <string name="maple_dependencies_reason_not_ready">%1$s did not pass the installation readiness check</string>
     <string name="maple_dependencies_reason_unexpected">Unexpected error: %1$s</string>
     <string name="maple_dependencies_reason_stage_failed">%1$s failed</string>
     <string name="maple_dependencies_reason_proot_missing">PRoot runtime files are missing from this installation of Maple_Code</string>

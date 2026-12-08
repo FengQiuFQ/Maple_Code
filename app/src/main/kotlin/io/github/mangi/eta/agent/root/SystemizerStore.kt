@@ -323,7 +323,7 @@ internal object SystemizerStore {
     ) {
         val packageName = target.packageName(context)
         val moduleId = SystemizerModule.moduleId(packageName)
-        val workDir = File(context.cacheDir, "systemizer")
+        val workDir = File(File(context.cacheDir, "systemizer"), moduleId)
         val zip = File(workDir, "$moduleId.zip")
         fun fail(reason: String, log: String = "") {
             publish(target) {

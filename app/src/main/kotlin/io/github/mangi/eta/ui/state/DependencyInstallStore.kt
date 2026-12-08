@@ -261,12 +261,30 @@ internal class DependencyInstallStore(
         }
         try {
             val outcome = withContext(ioDispatcher) {
-                installer.install(sink) { progress ->
+                val installed = installer.install(sink) { progress ->
                     if (progress.stage != stage) {
                         stage = progress.stage
                         logBook.append(key, appContext.getString(R.string.maple_dependencies_log_stage, stageLabel(stage)))
                     }
                     updateInstalling(id) { previous -> previous.withProgress(progress, startedAt) }
+                }
+                if (installed !is DependencyInstallOutcome.Succeeded) return@withContext installed
+                if (stage != DependencyInstallStage.VERIFYING) {
+                    stage = DependencyInstallStage.VERIFYING
+                    logBook.append(key, appContext.getString(R.string.maple_dependencies_log_stage, stageLabel(stage)))
+                    updateInstalling(id) { previous ->
+                        previous.withProgress(DependencyInstallProgress(stage), startedAt)
+                    }
+                }
+                when (val probe = installer.probe()) {
+                    is DependencyProbe.Ready -> installed.copy(version = probe.version ?: installed.version)
+                    DependencyProbe.Missing -> DependencyInstallOutcome.Failed(
+                        DependencyInstallStage.VERIFYING,
+                        appContext.getString(
+                            R.string.maple_dependencies_reason_not_ready,
+                            appContext.getString(id.target.titleRes),
+                        ),
+                    )
                 }
             }
             when (outcome) {

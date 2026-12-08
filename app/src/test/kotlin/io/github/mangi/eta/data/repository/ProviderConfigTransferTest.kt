@@ -77,4 +77,22 @@ class ProviderConfigTransferTest {
         val plan = ProviderConfigTransfer.plan(emptyList(), ProviderTransferFile(providers = listOf(ProviderTransferEntry(maple))))
         assertEquals(ProviderImportAction.SkipManaged, plan.single().action)
     }
+
+    @Test
+    fun matchingNameAndAddressDoNotMergeIntoManagedMaple() {
+        val managed = local.copy(id = BuiltinProviders.MAPLE_AI_ID, apiKey = "")
+        val imported = local.copy(id = "imported")
+        val plan = ProviderConfigTransfer.plan(
+            listOf(managed),
+            ProviderTransferFile(providers = listOf(ProviderTransferEntry(imported))),
+        )
+
+        assertEquals(ProviderImportAction.Add, plan.single().action)
+    }
+
+    @Test
+    fun identityKeepsPathCaseWhileIgnoringSchemeAndHostCase() {
+        assertTrue(ProviderConfigTransfer.sameIdentity(local, local.copy(baseUrl = "HTTPS://API.EXAMPLE.COM/v1")))
+        assertFalse(ProviderConfigTransfer.sameIdentity(local, local.copy(baseUrl = "https://api.example.com/V1")))
+    }
 }

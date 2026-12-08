@@ -8,6 +8,7 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import java.io.BufferedInputStream
@@ -19,8 +20,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
-import java.net.Socket
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -72,15 +71,13 @@ internal object LocalChatServer {
     private var acceptThread: Thread? = null
     private var workers = Executors.newFixedThreadPool(MAX_CONNECTIONS)
 
-    @Volatile
-    private var token: String = ""
+    private var session: LocalServerSession? = null
 
     fun isRunning(): Boolean = mutableState.value.status is LocalServerStatus.Running
 
     fun start(config: LocalServerConfig) {
         synchronized(lock) {
             stopLocked(updateStatus = false)
-            token = config.token
             mutableState.update { it.copy(status = LocalServerStatus.Starting) }
             val socket = try {
                 ServerSocket().apply {
@@ -98,9 +95,11 @@ internal object LocalChatServer {
                 return
             }
             serverSocket = socket
+            val currentSession = LocalServerSession(config.token)
+            session = currentSession
             if (workers.isShutdown) workers = Executors.newFixedThreadPool(MAX_CONNECTIONS)
             val pool = workers
-            acceptThread = Thread({ acceptLoop(socket, pool) }, "maple-local-server").apply {
+            acceptThread = Thread({ acceptLoop(socket, pool, currentSession) }, "maple-local-server").apply {
                 isDaemon = true
                 start()
             }
@@ -128,23 +127,40 @@ internal object LocalChatServer {
         runCatching { serverSocket?.close() }
         serverSocket = null
         acceptThread = null
+        session?.stop()
+        session = null
         workers.shutdownNow()
         runCatching { workers.awaitTermination(1, TimeUnit.SECONDS) }
         if (updateStatus) mutableState.update { it.copy(status = LocalServerStatus.Stopped) }
     }
 
-    private fun acceptLoop(socket: ServerSocket, pool: java.util.concurrent.ExecutorService) {
+    private fun acceptLoop(socket: ServerSocket, pool: java.util.concurrent.ExecutorService, session: LocalServerSession) {
         while (!socket.isClosed) {
             val client = try {
                 socket.accept()
             } catch (_: IOException) {
                 break
             }
-            runCatching { pool.execute { handle(client) } }.onFailure { runCatching { client.close() } }
+            val connection = session.accept(client) ?: continue
+            runCatching {
+                pool.execute {
+                    try {
+                        connection.controller.throwIfCancelled()
+                        handle(connection, session)
+                    } catch (_: AgentRunCancelledException) {
+                        // 服务停止时，请求已随本代连接一起取消。
+                    } catch (_: IOException) {
+                        // 客户端断开，或服务停止关闭了连接。
+                    } finally {
+                        session.finish(connection)
+                    }
+                }
+            }.onFailure { session.finish(connection) }
         }
     }
 
-    private fun handle(client: Socket) {
+    private fun handle(connection: LocalServerSession.Connection, session: LocalServerSession) {
+        val client = connection.socket
         val started = System.currentTimeMillis()
         val remote = client.inetAddress?.hostAddress.orEmpty()
         client.use { socket ->
@@ -163,7 +179,7 @@ internal object LocalChatServer {
                 writeJson(output, 200, JSONObject())
                 return
             }
-            if (!tokenMatches(request.bearerToken)) {
+            if (!session.tokenMatches(request.bearerToken)) {
                 writeError(output, 401, "Missing or wrong bearer token", "authentication_error")
                 log(remote, request.method, request.path, 401, started)
                 return
@@ -174,7 +190,7 @@ internal object LocalChatServer {
                     log(remote, request.method, request.path, 200, started)
                 }
                 request.path == "/v1/chat/completions" && request.method == "POST" ->
-                    chatCompletion(request, output, remote, started)
+                    chatCompletion(request, output, remote, started, connection.controller)
                 request.path == "/v1/models" || request.path == "/v1/chat/completions" -> {
                     writeError(output, 405, "Method not allowed", "invalid_request_error")
                     log(remote, request.method, request.path, 405, started)
@@ -185,12 +201,6 @@ internal object LocalChatServer {
                 }
             }
         }
-    }
-
-    private fun tokenMatches(candidate: String?): Boolean {
-        val expected = token
-        if (expected.isEmpty() || candidate.isNullOrEmpty()) return false
-        return MessageDigest.isEqual(expected.toByteArray(), candidate.toByteArray())
     }
 
     private fun modelList(): JSONObject {
@@ -220,7 +230,13 @@ internal object LocalChatServer {
             ?.let { (provider, model) -> RuntimeConfigRepository.buildRuntimeConfig(provider, model) }
     }
 
-    private fun chatCompletion(request: LocalHttpRequest, output: OutputStream, remote: String, started: Long) {
+    private fun chatCompletion(
+        request: LocalHttpRequest,
+        output: OutputStream,
+        remote: String,
+        started: Long,
+        controller: AgentRunController,
+    ) {
         val body = runCatching { JSONObject(request.body) }.getOrNull()
         if (body == null) {
             writeError(output, 400, "Request body is not JSON", "invalid_request_error")
@@ -241,7 +257,7 @@ internal object LocalChatServer {
             log(remote, request.method, request.path, 404, started, modelName)
             return
         }
-        val controller = AgentRunController()
+        controller.throwIfCancelled()
         val providerRequest = ProviderRequest(
             config = config.copy(hostedWebSearchEnabled = false),
             messages = messages,

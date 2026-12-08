@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.mcp
 
 import android.content.Context
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
@@ -53,16 +54,17 @@ internal object McpStdioProcessPool {
 
     private class Entry(
         val server: McpServerSetting,
-        val fingerprint: String,
+        val generation: McpStdioLifecycle.Generation,
+        val state: McpStdioSessionState,
         val process: Process,
         val connection: McpStdioConnection,
         val protocolVersion: String,
-        val startedAt: Long,
     ) {
-        @Volatile var lastUsedAt: Long = startedAt
         @Volatile var stopping: Boolean = false
         val exitHandled = AtomicBoolean(false)
     }
+
+    private data class LaunchEnvironment(val distribution: LinuxDistribution, val rootfsPath: String)
 
     /** 正在使用的连接与协商出的协议版本。 */
     class Lease internal constructor(val connection: McpStdioConnection, val protocolVersion: String)
@@ -73,7 +75,7 @@ internal object McpStdioProcessPool {
     private val supervisor = ShellProcessSupervisor()
     private val entries = ConcurrentHashMap<String, Entry>()
     private val locks = ConcurrentHashMap<String, Any>()
-    private val restartCounts = ConcurrentHashMap<String, Int>()
+    private val lifecycles = ConcurrentHashMap<String, McpStdioLifecycle>()
     private val stderrTails = ConcurrentHashMap<String, ArrayDeque<String>>()
     private val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "mcp-stdio-pool").apply { isDaemon = true }
@@ -99,18 +101,18 @@ internal object McpStdioProcessPool {
     /** 取得（必要时启动）服务器进程，在其连接上执行 [block]。同步阻塞，调用方负责放到后台线程。 */
     fun <T> use(server: McpServerSetting, block: (Lease) -> T): T {
         val entry = acquire(server)
-        entry.lastUsedAt = System.currentTimeMillis()
         try {
             return block(Lease(entry.connection, entry.protocolVersion))
         } finally {
-            entry.lastUsedAt = System.currentTimeMillis()
+            synchronized(lockFor(server.id)) {
+                entry.state.endUse(System.currentTimeMillis())
+            }
         }
     }
 
     /** 手动停止：结束进程，状态写为“已停止”。 */
     fun stop(serverId: String) {
         synchronized(lockFor(serverId)) {
-            restartCounts.remove(serverId)
             stopLocked(serverId, idle = false)
         }
     }
@@ -118,7 +120,6 @@ internal object McpStdioProcessPool {
     /** 手动重启：清零重启计数后重新启动并握手。同步阻塞。 */
     fun restart(server: McpServerSetting) {
         synchronized(lockFor(server.id)) {
-            restartCounts.remove(server.id)
             stopLocked(server.id, idle = false)
             startLocked(server)
         }
@@ -126,11 +127,13 @@ internal object McpStdioProcessPool {
 
     /** 删除服务器时调用：停止进程、清掉状态与日志。 */
     fun forget(serverId: String) {
-        stop(serverId)
-        McpConnectionStatusStore.clear(serverId)
-        stderrTails.remove(serverId)
-        runCatching { logFile(serverId)?.delete() }
-        bumpLogRevision(serverId)
+        synchronized(lockFor(serverId)) {
+            stopLocked(serverId, idle = false)
+            McpConnectionStatusStore.clear(serverId)
+            stderrTails.remove(serverId)
+            runCatching { logFile(serverId)?.delete() }
+            bumpLogRevision(serverId)
+        }
     }
 
     fun readLog(serverId: String): String {
@@ -158,23 +161,32 @@ internal object McpStdioProcessPool {
 
     private fun acquire(server: McpServerSetting): Entry {
         synchronized(lockFor(server.id)) {
-            val context = appContext ?: throw McpStdioException(notReadyMessage())
-            val distribution = LinuxEnvironmentSettingsRepository.current(context)
+            val environment = launchEnvironment()
             val config = server.stdio ?: throw McpStdioException(invalidConfigMessage())
-            val fingerprint = McpStdioConfigs.fingerprint(config, distribution.wireName)
+            val fingerprint = McpStdioConfigs.fingerprint(config, environment.distribution.wireName)
             val existing = entries[server.id]
-            if (existing != null && existing.connection.isOpen && existing.fingerprint == fingerprint) return existing
-            if (existing != null) stopLocked(server.id, idle = false, report = false)
-            return startLocked(server)
+            val entry = if (existing != null && existing.connection.isOpen &&
+                existing.state.canReuse(fingerprint, environment.rootfsPath)
+            ) {
+                existing
+            } else {
+                if (existing != null) stopLocked(server.id, idle = false, report = false)
+                startLocked(server, environment = environment)
+            }
+            entry.state.beginUse(System.currentTimeMillis())
+            return entry
         }
     }
 
-    private fun startLocked(server: McpServerSetting): Entry {
-        val context = appContext ?: throw McpStdioException(notReadyMessage())
+    private fun startLocked(
+        server: McpServerSetting,
+        generation: McpStdioLifecycle.Generation = lifecycleFor(server.id).beginGeneration(),
+        environment: LaunchEnvironment = launchEnvironment(),
+    ): Entry {
         val config = server.stdio ?: throw McpStdioException(invalidConfigMessage())
         if (McpStdioConfigs.validate(config).isNotEmpty()) throw McpStdioException(invalidConfigMessage())
-        val distribution = LinuxEnvironmentSettingsRepository.current(context)
-        val rootfs = LinuxEnvironmentPaths.rootfsDir(context, distribution).absolutePath
+        val distribution = environment.distribution
+        val rootfs = environment.rootfsPath
         if (!LinuxEnvironmentPaths.rootfsReady(rootfs)) {
             val failure = McpStdioException(
                 AppStrings.get(
@@ -187,12 +199,12 @@ internal object McpStdioProcessPool {
         }
         McpConnectionStatusStore.update(server.id, McpConnectionStatus.Connecting)
         appendLog(server.id, "--- start: " + McpStdioConfigs.describeForLog(config))
-        val environment = distribution.terminalEnvironment
+        val terminalEnvironment = distribution.terminalEnvironment
         val process = supervisor.startShellProcess(
-            identity = TerminalRuntime.defaultIdentity(environment, rootfs),
+            identity = TerminalRuntime.defaultIdentity(terminalEnvironment, rootfs),
             command = McpStdioConfigs.launchScript(config),
             mergeStderr = false,
-            environment = environment,
+            environment = terminalEnvironment,
             linuxRootfsPath = rootfs,
             linuxSharedMounts = SharedFolderMounts.current(),
         ) ?: run {
@@ -252,17 +264,21 @@ internal object McpStdioProcessPool {
         }
         val entry = Entry(
             server = server,
-            fingerprint = McpStdioConfigs.fingerprint(config, distribution.wireName),
+            generation = generation,
+            state = McpStdioSessionState(
+                configuration = McpStdioConfigs.fingerprint(config, distribution.wireName),
+                rootfsPath = rootfs,
+                startedAt = System.currentTimeMillis(),
+            ),
             process = process,
             connection = connection,
             protocolVersion = protocolVersion,
-            startedAt = System.currentTimeMillis(),
         )
         holder[0] = entry
         entries[server.id] = entry
-        // 握手期间进程已经退出时，读线程不会再回调；这里补一次。
+        // 握手完成前退出的进程按启动失败清理，由调用方决定是否重试。
         if (!connection.isOpen) {
-            onExited(entry)
+            stopLocked(server.id, idle = false, report = false, invalidate = false)
             throw McpStdioException(exitedMessage(), stderrTail(server.id, FAILURE_TAIL_LINES))
         }
         McpConnectionStatusStore.markConnected(server.id)
@@ -271,19 +287,35 @@ internal object McpStdioProcessPool {
 
     private fun onExited(entry: Entry) {
         val serverId = entry.server.id
-        if (entry.stopping || !entry.exitHandled.compareAndSet(false, true)) return
-        entries.remove(serverId, entry)
+        synchronized(lockFor(serverId)) {
+            if (entry.stopping || !lifecycleFor(serverId).isCurrent(entry.generation) ||
+                !entry.exitHandled.compareAndSet(false, true) || !entries.remove(serverId, entry)
+            ) return
+        }
         runCatching { supervisor.terminateAndReap(entry.process) }
         supervisor.unregisterProcess(entry.process)
         runCatching { Thread.sleep(200) }
-        appendLog(serverId, "--- process exited")
-        if (System.currentTimeMillis() - entry.startedAt >= STABLE_RUN_MS) restartCounts.remove(serverId)
-        scheduleRestart(entry.server, exitedMessage())
+        synchronized(lockFor(serverId)) {
+            if (!lifecycleFor(serverId).isCurrent(entry.generation)) return
+            appendLog(serverId, "--- process exited")
+            scheduleRestart(
+                entry.server,
+                entry.generation,
+                exitedMessage(),
+                stableRun = System.currentTimeMillis() - entry.state.startedAt >= STABLE_RUN_MS,
+            )
+        }
     }
 
     /** 崩溃后按退避重启；超过次数时标记失败并附上最后几行 stderr。 */
-    private fun scheduleRestart(server: McpServerSetting, reason: String) {
-        val attempt = restartCounts.merge(server.id, 1) { previous, increment -> previous + increment } ?: 1
+    private fun scheduleRestart(
+        server: McpServerSetting,
+        generation: McpStdioLifecycle.Generation,
+        reason: String,
+        stableRun: Boolean = false,
+    ) {
+        val retry = lifecycleFor(server.id).nextRetry(generation, stableRun) ?: return
+        val attempt = retry.attempt
         if (attempt > MAX_RESTARTS) {
             McpConnectionStatusStore.update(
                 server.id,
@@ -296,11 +328,11 @@ internal object McpStdioProcessPool {
         val task = Runnable {
             synchronized(lockFor(server.id)) {
                 // 期间已被手动停止、重启或按需启动时不再重复。
-                if (!entries.containsKey(server.id) && restartCounts[server.id] == attempt) {
+                if (!entries.containsKey(server.id) && lifecycleFor(server.id).isCurrent(retry)) {
                     try {
-                        startLocked(server)
+                        startLocked(server, generation)
                     } catch (failure: IOException) {
-                        scheduleRestart(server, McpFailureText.describe(failure))
+                        scheduleRestart(server, generation, McpFailureText.describe(failure))
                     }
                 }
             }
@@ -308,7 +340,8 @@ internal object McpStdioProcessPool {
         scheduler.schedule(task, delayMs, TimeUnit.MILLISECONDS)
     }
 
-    private fun stopLocked(serverId: String, idle: Boolean, report: Boolean = true) {
+    private fun stopLocked(serverId: String, idle: Boolean, report: Boolean = true, invalidate: Boolean = true) {
+        if (invalidate) lifecycleFor(serverId).beginGeneration()
         val entry = entries.remove(serverId)
         if (entry != null) {
             entry.stopping = true
@@ -323,13 +356,15 @@ internal object McpStdioProcessPool {
     }
 
     private fun stopIdle() {
-        val now = System.currentTimeMillis()
         entries.values.toList().forEach { entry ->
-            if (entry.connection.inFlight == 0 && now - entry.lastUsedAt >= IDLE_TIMEOUT_MS) {
-                synchronized(lockFor(entry.server.id)) {
-                    if (entries[entry.server.id] === entry && entry.connection.inFlight == 0) {
-                        stopLocked(entry.server.id, idle = true)
-                    }
+            synchronized(lockFor(entry.server.id)) {
+                if (entries[entry.server.id] === entry && entry.state.isIdle(
+                        now = System.currentTimeMillis(),
+                        timeoutMs = IDLE_TIMEOUT_MS,
+                        inFlight = entry.connection.inFlight,
+                    )
+                ) {
+                    stopLocked(entry.server.id, idle = true)
                 }
             }
         }
@@ -390,6 +425,18 @@ internal object McpStdioProcessPool {
     }
 
     private fun lockFor(serverId: String): Any = locks.getOrPut(serverId) { Any() }
+
+    private fun lifecycleFor(serverId: String): McpStdioLifecycle = lifecycles.getOrPut(serverId) { McpStdioLifecycle() }
+
+    private fun launchEnvironment(): LaunchEnvironment {
+        val context = appContext ?: throw McpStdioException(notReadyMessage())
+        val distribution = LinuxEnvironmentSettingsRepository.current(context)
+        val backend = LinuxEnvironmentSettingsRepository.backend(context, distribution)
+        return LaunchEnvironment(
+            distribution,
+            LinuxEnvironmentPaths.rootfsDir(context, distribution, backend).absolutePath,
+        )
+    }
 
     private fun notReadyMessage(): String =
         AppStrings.get(R.string.maple_mcp_stdio_start_failed, "The server process could not be started.")

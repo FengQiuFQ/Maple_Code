@@ -10,8 +10,12 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -53,6 +57,7 @@ internal class VerifiedArtifactDownloader(
         log: InstallLogSink,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): ArtifactDownloadResult {
+        coroutineContext.ensureActive()
         target.parentFile?.mkdirs()
         if (verify(artifact, target)) {
             log.line("${artifact.fileName}: cached copy verified (sha256)")
@@ -61,34 +66,40 @@ internal class VerifiedArtifactDownloader(
         }
         val candidates = (artifact.preferredUrls + artifact.url + artifact.fallbackUrls).distinct()
         var lastFailure: InstallFailure? = null
-        for ((index, url) in candidates.withIndex()) {
-            var retried = false
-            while (true) {
-                target.delete()
-                log.line("GET $url")
-                val failure = downloadOnce(artifact, target, url, index + 1, onProgress)
-                    ?: run {
-                        log.line("${artifact.fileName}: ${artifact.sizeBytes} bytes, sha256 verified")
-                        return ArtifactDownloadResult.Verified
+        return try {
+            for ((index, url) in candidates.withIndex()) {
+                var retried = false
+                while (true) {
+                    coroutineContext.ensureActive()
+                    target.delete()
+                    log.line("GET $url")
+                    val failure = downloadOnce(artifact, target, url, index + 1, onProgress)
+                        ?: run {
+                            log.line("${artifact.fileName}: ${artifact.sizeBytes} bytes, sha256 verified")
+                            return ArtifactDownloadResult.Verified
+                        }
+                    log.line("  ${failure.failure.logText()}")
+                    lastFailure = failure.failure
+                    // 传输中途断开多半是瞬时网络抖动：同一地址再试一次，比直接换到可能更慢的下一个源更快。
+                    // 连不上、HTTP 错误或校验不符换源处理，不在同一地址上重复等待。
+                    if (failure.interruptedMidTransfer && !retried) {
+                        retried = true
+                        delay(retryDelayMillis)
+                        log.line("  retrying the same source once")
+                        continue
                     }
-                log.line("  ${failure.failure.logText()}")
-                lastFailure = failure.failure
-                // 传输中途断开多半是瞬时网络抖动：同一地址再试一次，比直接换到可能更慢的下一个源更快。
-                // 连不上、HTTP 错误或校验不符换源处理，不在同一地址上重复等待。
-                if (failure.interruptedMidTransfer && !retried) {
-                    retried = true
-                    delay(retryDelayMillis)
-                    log.line("  retrying the same source once")
-                    continue
+                    break
                 }
-                break
             }
+            target.delete()
+            val last = lastFailure ?: InstallFailure.Error("no download source")
+            ArtifactDownloadResult.Failed(
+                if (candidates.size > 1) InstallFailure.AllSourcesFailed(candidates.size, last) else last,
+            )
+        } catch (cancellation: CancellationException) {
+            target.delete()
+            throw cancellation
         }
-        target.delete()
-        val last = lastFailure ?: InstallFailure.Error("no download source")
-        return ArtifactDownloadResult.Failed(
-            if (candidates.size > 1) InstallFailure.AllSourcesFailed(candidates.size, last) else last,
-        )
     }
 
     private class AttemptFailure(val failure: InstallFailure, val interruptedMidTransfer: Boolean = false)
@@ -99,11 +110,21 @@ internal class VerifiedArtifactDownloader(
         url: String,
         attempt: Int,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
-    ): AttemptFailure? {
+    ): AttemptFailure? = coroutineScope {
         val request = Request.Builder().url(url).get().build()
+        val call = httpClient.newCall(request)
+        // 同时覆盖等待响应头与阻塞读取正文，停止安装时立即关闭网络调用。
+        val cancellationWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
         var bytesRead = 0L
-        return try {
-            httpClient.newCall(request).execute().use { response ->
+        try {
+            coroutineContext.ensureActive()
+            call.execute().use { response ->
                 if (!response.isSuccessful) {
                     logger.warn(
                         "Verified artifact action=download id=${artifact.id} attempt=$attempt " +
@@ -162,6 +183,7 @@ internal class VerifiedArtifactDownloader(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (throwable: Throwable) {
+            coroutineContext.ensureActive()
             logger.warn(
                 "Verified artifact action=download id=${artifact.id} attempt=$attempt outcome=failed " +
                     "errorType=${throwable.safeLogType()}",
@@ -170,6 +192,8 @@ internal class VerifiedArtifactDownloader(
                 InstallFailure.Network(url, throwable.asInstallFailure().message),
                 interruptedMidTransfer = throwable is IOException && bytesRead > 0L,
             )
+        } finally {
+            cancellationWatcher.cancel()
         }
     }
 

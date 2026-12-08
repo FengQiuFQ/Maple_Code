@@ -107,8 +107,8 @@ class AgentModelRetryTest {
         assertEquals(3, result.round)
         assertEquals(listOf(7_000L, AgentModelFailure.MAX_RETRY_AFTER_MS), delays)
 
-        assertEquals(30_000L, AgentModelFailure.parseRetryAfter("Wed, 07 Dec 2026 00:00:30 GMT", nowMs = DEC_7_2026_UTC))
-        assertNull(AgentModelFailure.parseRetryAfter("Wed, 07 Dec 2026 00:00:00 GMT", nowMs = DEC_7_2026_UTC + 1))
+        assertEquals(30_000L, AgentModelFailure.parseRetryAfter("Mon, 07 Dec 2026 00:00:30 GMT", nowMs = DEC_7_2026_UTC))
+        assertNull(AgentModelFailure.parseRetryAfter("Mon, 07 Dec 2026 00:00:00 GMT", nowMs = DEC_7_2026_UTC + 1))
         assertNull(AgentModelFailure.parseRetryAfter("soon"))
         assertNull(AgentModelFailure.parseRetryAfter("0"))
     }

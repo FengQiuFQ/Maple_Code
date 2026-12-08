@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.device.privileged
 import android.content.Context
 import android.content.pm.PackageManager
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
+import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.root.describeRootFailure
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -16,10 +17,21 @@ internal class RootPrivilegedBackend(private val context: Context) : PrivilegedB
 
     override fun identity(): PrivilegedIdentity? = if (isReady()) PrivilegedIdentity(kind, 0) else null
 
-    override fun exec(command: String, timeoutMs: Long, maxOutputBytes: Int): PrivilegedShellResult {
-        val result = BoundedRootCommandExecutor(AndroidAgentLogger).use {
-            it.execute(command, timeoutMillis = timeoutMs, maxOutputBytes = maxOutputBytes)
+    override fun exec(command: String, timeoutMs: Long, maxOutputBytes: Int, controller: AgentRunController?): PrivilegedShellResult {
+        controller?.throwIfCancelled()
+        val result = BoundedRootCommandExecutor(AndroidAgentLogger, maxTimeoutMillis = 60_000L).use { executor ->
+            val binding = controller?.register { executor.close() }
+            try {
+                controller?.throwIfCancelled()
+                executor.execute(command, timeoutMillis = timeoutMs, maxOutputBytes = maxOutputBytes)
+            } catch (failure: Exception) {
+                controller?.throwIfCancelled()
+                throw failure
+            } finally {
+                binding?.close()
+            }
         }
+        controller?.throwIfCancelled()
         val executed = result.errorCode.isBlank()
         return PrivilegedShellResult(
             exitCode = if (executed && !result.timedOut) result.exitCode else null,
@@ -81,7 +93,8 @@ internal class ShizukuPrivilegedBackend(private val context: Context) : Privileg
         }
     }
 
-    override fun exec(command: String, timeoutMs: Long, maxOutputBytes: Int): PrivilegedShellResult {
+    override fun exec(command: String, timeoutMs: Long, maxOutputBytes: Int, controller: AgentRunController?): PrivilegedShellResult {
+        controller?.throwIfCancelled()
         if (!isReady()) {
             return PrivilegedShellResult(null, "", "", timedOut = false, truncated = false, error = NOT_READY)
         }
@@ -100,7 +113,7 @@ internal class ShizukuPrivilegedBackend(private val context: Context) : Privileg
             val reason = (failure.cause ?: failure).message ?: failure.javaClass.simpleName
             return PrivilegedShellResult(null, "", "", timedOut = false, truncated = false, error = reason)
         }
-        return BoundedProcessReader.run(process, timeoutMs, maxOutputBytes)
+        return BoundedProcessReader.run(process, timeoutMs, maxOutputBytes, controller)
     }
 
     companion object {

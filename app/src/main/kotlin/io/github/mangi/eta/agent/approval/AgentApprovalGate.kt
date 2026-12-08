@@ -106,7 +106,7 @@ internal class AgentApprovalGate(
             )
             if (choice == null || choice == ApprovalChoice.CANCEL) return declined(choice == null)
         }
-        val json = AndroidShellTool.execute(backend, identity, request)
+        val json = AndroidShellTool.execute(backend, identity, request, controller)
         return AgentModelClient.ToolResult(json.toString(), command = request.command)
     }
 

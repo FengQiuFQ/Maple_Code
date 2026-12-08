@@ -17,6 +17,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class BoundedRootCommandExecutor(
     private val logger: AgentLogger,
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
+    private val maxTimeoutMillis: Long = MAX_TIMEOUT_MS,
+    private val startProcess: (String) -> Process = { script ->
+        ProcessBuilder("su", "-c", script).redirectErrorStream(false).start()
+    },
 ) : AutoCloseable {
     private val activeProcesses = ConcurrentHashMap.newKeySet<Process>()
     private val closed = AtomicBoolean(false)
@@ -32,13 +36,12 @@ internal class BoundedRootCommandExecutor(
         if (!rootAvailable()) return Result.failed("ROOT_REQUIRED")
         val envelope = RootCommandEnvelope(command)
         val process = runCatching {
-            ProcessBuilder("su", "-c", envelope.script)
-                .redirectErrorStream(false)
-                .start()
+            startProcess(envelope.script)
         }.getOrElse {
             return Result.failed("ROOT_UNAVAILABLE")
         }
         if (!activeProcesses.add(process) || closed.get()) {
+            activeProcesses.remove(process)
             terminate(process)
             return Result.failed("ROOT_EXECUTOR_CLOSED")
         }
@@ -59,7 +62,7 @@ internal class BoundedRootCommandExecutor(
                 null
             } else ioPool.submit { process.outputStream.use { it.write(input) } }
             val completed = runCatching {
-                process.waitFor(timeoutMillis.coerceIn(500L, MAX_TIMEOUT_MS), TimeUnit.MILLISECONDS)
+                process.waitFor(timeoutMillis.coerceIn(500L, maxTimeoutMillis), TimeUnit.MILLISECONDS)
             }.getOrDefault(false)
             if (!completed) {
                 terminate(process)
@@ -70,6 +73,7 @@ internal class BoundedRootCommandExecutor(
             val stderr = stderrRead ?: BoundedOutput.EMPTY
             val rootOutput = envelope.inspect(stderr.text)
             val inputWritten = inputFuture == null || runCatching { inputFuture.get(IO_JOIN_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.isSuccess
+            if (closed.get()) return Result.failed("ROOT_EXECUTOR_CLOSED")
             if (stderrRead != null && rootOutput.denied(completed)) {
                 RootAccess.markDenied()
                 logger.warn("Agent root access outcome=denied code=ROOT_REQUIRED")

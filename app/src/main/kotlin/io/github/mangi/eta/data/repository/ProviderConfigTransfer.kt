@@ -12,9 +12,11 @@ import io.github.mangi.eta.data.model.withApiKey
 import io.github.mangi.eta.data.model.withId
 import io.github.mangi.eta.data.model.withModels
 import io.github.mangi.eta.data.provider.BuiltinProviders
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
 internal data class ProviderTransferEntry(
@@ -110,7 +112,9 @@ internal object ProviderConfigTransfer {
                 return@map ProviderImportItem(entry, ProviderImportAction.SkipManaged)
             }
             val target = existing.firstOrNull { it.id !in claimed && it.isBuiltIn && it.id == provider.id }
-                ?: existing.firstOrNull { it.id !in claimed && sameIdentity(it, provider) }
+                ?: existing.firstOrNull {
+                    it.id != BuiltinProviders.MAPLE_AI_ID && it.id !in claimed && sameIdentity(it, provider)
+                }
             if (target == null) return@map ProviderImportItem(entry, ProviderImportAction.Add)
             claimed += target.id
             val knownModels = target.models.mapTo(hashSetOf()) { it.modelId.trim().lowercase() }
@@ -135,8 +139,10 @@ internal object ProviderConfigTransfer {
             normalizeUrl(a.baseUrl) == normalizeUrl(b.baseUrl) &&
             a.name.trim().equals(b.name.trim(), ignoreCase = true)
 
-    internal fun normalizeUrl(url: String): String =
-        url.trim().trimEnd('/').lowercase()
+    internal fun normalizeUrl(url: String): String {
+        val trimmed = url.trim().trimEnd('/')
+        return trimmed.toHttpUrlOrNull()?.toString()?.trimEnd('/') ?: trimmed
+    }
 
     data class ApplyResult(val added: Int, val merged: Int, val skipped: Int)
 
@@ -147,6 +153,12 @@ internal object ProviderConfigTransfer {
         var skipped = 0
         items.forEach { item ->
             val incoming = item.entry.provider
+            if (incoming.id == BuiltinProviders.MAPLE_AI_ID ||
+                (item.action as? ProviderImportAction.Merge)?.targetId == BuiltinProviders.MAPLE_AI_ID
+            ) {
+                skipped += 1
+                return@forEach
+            }
             when (val action = item.action) {
                 ProviderImportAction.Add -> {
                     val models = incoming.models.map { it.copy(id = ProviderRepository.newId(), isBuiltIn = false) }
@@ -162,19 +174,23 @@ internal object ProviderConfigTransfer {
                     added += 1
                 }
                 is ProviderImportAction.Merge -> {
-                    val target = ProviderRepository.providerById(action.targetId)
+                    val target = ProviderRepository.mutationMutex.withLock {
+                        val stored = ProviderRepository.providerById(action.targetId) ?: return@withLock null
+                        val known = stored.models.mapTo(hashSetOf()) { it.modelId.trim().lowercase() }
+                        val startOrder = (stored.models.maxOfOrNull(Model::sortOrder) ?: -1) + 1
+                        val extra = incoming.models
+                            .filter { known.add(it.modelId.trim().lowercase()) }
+                            .mapIndexed { index, model ->
+                                model.copy(id = ProviderRepository.newId(), isBuiltIn = false, sortOrder = startOrder + index)
+                            }
+                        if (extra.isNotEmpty()) ProviderRepository.replaceModels(stored.id, stored.models + extra)
+                        stored.withModels(stored.models + extra)
+                    }
                     if (target == null) {
                         skipped += 1
                         return@forEach
                     }
-                    val known = target.models.mapTo(hashSetOf()) { it.modelId.trim().lowercase() }
-                    val startOrder = (target.models.maxOfOrNull(Model::sortOrder) ?: -1) + 1
-                    val extra = incoming.models
-                        .filter { it.modelId.trim().lowercase() !in known }
-                        .mapIndexed { index, model ->
-                            model.copy(id = ProviderRepository.newId(), isBuiltIn = false, sortOrder = startOrder + index)
-                        }
-                    var updated = target.withModels(target.models + extra)
+                    var updated = target
                     if (action.fillsApiKey) updated = updated.withApiKey(incoming.apiKey)
                     ProviderRepository.updateProvider(updated)
                     if (action.newBackupKeys > 0) {

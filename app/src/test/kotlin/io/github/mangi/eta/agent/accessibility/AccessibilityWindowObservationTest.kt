@@ -147,13 +147,15 @@ class AccessibilityWindowObservationTest {
         clipboard.setPrimaryClip(ClipData.newPlainText("original", "原内容"))
         var setTextCalls = 0
         var pastedClip: String? = null
+        // 窗口读取会复制节点；共享编辑器内容让副本也能读回粘贴结果。
+        val editorText = StringBuilder("前缀")
         val root = AccessibilityNodeInfo().apply {
             packageName = "editor.app"
             isEditable = true
             isFocused = true
             isEnabled = true
             isVisibleToUser = true
-            text = "前缀"
+            text = editorText
             setTextSelection(2, 2)
         }
         shadowOf(root).setOnPerformActionListener { action, _ ->
@@ -164,7 +166,7 @@ class AccessibilityWindowObservationTest {
                 }
                 AccessibilityNodeInfo.ACTION_PASTE -> {
                     pastedClip = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                    root.text = "前缀" + pastedClip.orEmpty()
+                    editorText.append(pastedClip.orEmpty())
                     true
                 }
                 else -> false
