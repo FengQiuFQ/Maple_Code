@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,7 @@ internal fun ConversationShareScreen(
     onImport: (SharedChatDocument) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
     @Suppress("DEPRECATION")
@@ -91,14 +93,14 @@ internal fun ConversationShareScreen(
             try {
                 val text = withContext(Dispatchers.IO) {
                     val stream = context.contentResolver.openInputStream(uri)
-                        ?: error(context.getString(R.string.data_transfer_open_failed))
+                        ?: error(resources.getString(R.string.data_transfer_open_failed))
                     stream.use { it.readBytes().toString(Charsets.UTF_8) }
                 }
                 ConversationShareCodec.parse(text)
                     .onSuccess { pendingImport = it }
                     .onFailure {
                         haptics.reject()
-                        importError = context.getString(R.string.data_share_import_invalid, it.message ?: it.javaClass.simpleName)
+                        importError = resources.getString(R.string.data_share_import_invalid, it.message ?: it.javaClass.simpleName)
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -230,8 +232,8 @@ internal fun ConversationShareScreen(
                             reload += 1
                         }
                         is MapleAppResult.Failure -> revokeError = result.message
-                        MapleAppResult.SignedOut -> revokeError = context.getString(R.string.data_share_link_signed_out)
-                        is MapleAppResult.Unavailable -> revokeError = context.getString(R.string.data_share_link_unavailable)
+                        MapleAppResult.SignedOut -> revokeError = resources.getString(R.string.data_share_link_signed_out)
+                        is MapleAppResult.Unavailable -> revokeError = resources.getString(R.string.data_share_link_unavailable)
                     }
                     revoking = false
                 }

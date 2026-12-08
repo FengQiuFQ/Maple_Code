@@ -7,11 +7,11 @@
     <string name="maple_account_device_reopen">重新開啟瀏覽器</string>
     <string name="maple_account_device_denied">本次瀏覽器登入已被拒絕，可重新發起登入</string>
     <string name="maple_account_device_expired">本次登入已過期，請重新發起瀏覽器登入</string>
-    <string name="maple_account_device_invalid">Maple_AI 傳回的裝置登入資訊不完整</string>
+    <string name="maple_account_device_invalid">%1$s 傳回的裝置登入資訊不完整</string>
     <string name="maple_account_token_verification_title">驗證帳戶</string>
     <string name="maple_account_token_verification_password_summary">輸入帳戶密碼，為本機接入模型。</string>
     <string name="maple_account_token_verification_code_summary">輸入驗證器中的驗證碼或備用碼，為本機接入模型。</string>
     <string name="maple_account_token_method_password">帳戶密碼</string>
     <string name="maple_account_token_method_code">驗證器</string>
-    <string name="maple_account_token_verification_unavailable">此帳戶目前沒有可用的驗證方式。請在 Maple_AI 帳戶安全設定中配置後重試。</string>
+    <string name="maple_account_token_verification_unavailable">此帳戶目前沒有可用的驗證方式。請在 %1$s 帳戶安全設定中配置後重試。</string>
 </resources>

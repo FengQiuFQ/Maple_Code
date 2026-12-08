@@ -25,6 +25,12 @@ class PhoneSkillFormatTest {
     }
 
     @Test
+    fun acceptsLeadingByteOrderMark() {
+        val parsed = PhoneSkillFormat.parse("\uFEFF" + PhoneSkillFormat.render(sample))
+        assertEquals(PhoneSkillFormat.Parsed.Ok(sample), parsed)
+    }
+
+    @Test
     fun rejectsBadNameAndMissingSections() {
         val badName = PhoneSkillFormat.render(sample.copy(name = "Send-Report"))
         assertEquals(PhoneSkillFormat.Parsed.Invalid(PhoneSkillFormat.Problem.BAD_NAME), PhoneSkillFormat.parse(badName))

@@ -8,5 +8,5 @@
     <string name="maple_account_proof_denied">本次瀏覽器驗證已被拒絕，可重新發起驗證</string>
     <string name="maple_account_proof_expired">本次驗證已過期，請重新發起瀏覽器驗證</string>
     <string name="maple_account_proof_cancelled">本次瀏覽器驗證已取消，可重新發起驗證</string>
-    <string name="maple_account_proof_invalid">Maple_AI 回傳的瀏覽器驗證資訊不完整</string>
+    <string name="maple_account_proof_invalid">%1$s 回傳的瀏覽器驗證資訊不完整</string>
 </resources>

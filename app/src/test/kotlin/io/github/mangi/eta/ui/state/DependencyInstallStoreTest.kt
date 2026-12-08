@@ -84,7 +84,10 @@ class DependencyInstallStoreTest {
         }
 
         assertTrue(store.install(base))
-        val installing = eventually { store.state(base) as? DependencyInstallState.Installing }
+        val installing = eventually {
+            (store.state(base) as? DependencyInstallState.Installing)
+                ?.takeIf { it.stage == DependencyInstallStage.DOWNLOADING }
+        }
         assertEquals(DependencyInstallState.Installing(DependencyInstallStage.DOWNLOADING, 1_024, 4_096), installing)
         assertEquals(0.25f, installing.fraction)
         assertEquals(base, store.activeId.value)
@@ -97,7 +100,7 @@ class DependencyInstallStoreTest {
         assertTrue(log.contains(context.getString(R.string.maple_dependencies_log_start, base.value)))
         assertTrue(base.value in store.logsAvailable.value)
         eventually { File(logDirectory, "${base.value}.log").takeIf { it.isFile && it.readText().contains("rootfs.tar.gz") } }
-        Unit
+        return@runBlocking
     }
 
     @Test
@@ -255,16 +258,17 @@ class DependencyInstallStoreTest {
     @Test
     fun withoutForegroundOnlyTargetsThatNeedItFail() = runBlocking<Unit> {
         val store = store(foregroundAvailable = false)
+        val independent = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE)
         installer(base).requiresForeground = true
-        installer(tools).requiresForeground = false
-        installer(tools).behavior = { _, _ -> DependencyInstallOutcome.Succeeded(null) }
+        installer(independent).requiresForeground = false
+        installer(independent).behavior = { _, _ -> DependencyInstallOutcome.Succeeded(null) }
 
         store.install(base)
         val failed = eventually { store.state(base) as? DependencyInstallState.Failed }
         assertEquals(context.getString(R.string.capability_background_failed), failed.reason)
 
-        store.install(tools)
-        val installed = eventually { store.state(tools) as? DependencyInstallState.Installed }
+        store.install(independent)
+        val installed = eventually { store.state(independent) as? DependencyInstallState.Installed }
         assertEquals(null, installed.version)
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,6 +58,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun LocalServerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptics = rememberMapleHaptics()
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -114,7 +116,7 @@ internal fun LocalServerScreen(onBack: () -> Unit) {
                         @Suppress("DEPRECATION")
                         clipboard.setText(AnnotatedString(baseUrls.first()))
                         haptics.confirm()
-                        copiedMessage = context.getString(R.string.data_local_server_url_copied, baseUrls.first())
+                        copiedMessage = resources.getString(R.string.data_local_server_url_copied, baseUrls.first())
                     }
                 } else {
                     null
@@ -159,7 +161,7 @@ internal fun LocalServerScreen(onBack: () -> Unit) {
                             onClick = {
                                 @Suppress("DEPRECATION")
                                 clipboard.setText(AnnotatedString(config.token))
-                                copiedMessage = context.getString(R.string.data_local_server_token_copied)
+                                copiedMessage = resources.getString(R.string.data_local_server_token_copied)
                             },
                         )
                     }
@@ -279,7 +281,7 @@ internal fun LocalServerScreen(onBack: () -> Unit) {
                     val port = portState.text.toString().trim().toIntOrNull()
                     if (port == null || port !in LocalServerSettings.MIN_PORT..LocalServerSettings.MAX_PORT) {
                         haptics.reject()
-                        portError = context.getString(
+                        portError = resources.getString(
                             R.string.data_local_server_port_summary,
                             LocalServerSettings.MIN_PORT,
                             LocalServerSettings.MAX_PORT,

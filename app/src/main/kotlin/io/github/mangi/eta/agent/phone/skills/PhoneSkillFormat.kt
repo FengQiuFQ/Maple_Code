@@ -68,7 +68,7 @@ internal object PhoneSkillFormat {
 
     fun parse(text: String): Parsed {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return Parsed.Invalid(Problem.TOO_LARGE)
-        val normalized = text.replace("\r\n", "\n").trimStart('﻿')
+        val normalized = text.replace("\r\n", "\n").trimStart('\uFEFF')
         if (!normalized.startsWith("---")) return Parsed.Invalid(Problem.NO_FRONTMATTER)
         val end = normalized.indexOf("\n---", startIndex = 3)
         if (end <= 0) return Parsed.Invalid(Problem.NO_FRONTMATTER)

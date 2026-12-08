@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -81,6 +82,7 @@ fun PermissionHealthScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
     val enhancementHistory = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
     val framework = rememberFrameworkPreferences(enhancementHistory)
@@ -134,9 +136,9 @@ fun PermissionHealthScreen(
                 val failureMessage = when (result.status) {
                     AccessibilityProtectionClient.ControlStatus.APPLIED -> null
                     AccessibilityProtectionClient.ControlStatus.UNAVAILABLE ->
-                        context.getString(R.string.accessibility_protection_unavailable)
+                        resources.getString(R.string.accessibility_protection_unavailable)
                     AccessibilityProtectionClient.ControlStatus.REJECTED ->
-                        context.getString(R.string.accessibility_protection_rejected)
+                        resources.getString(R.string.accessibility_protection_rejected)
                 }
                 if (failureMessage != null) {
                     Toast.makeText(

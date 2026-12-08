@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -99,6 +100,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit = {}) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val store = remember(context.applicationContext) { WorkspaceFileStore(context) }
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
@@ -160,11 +162,11 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
             publish(
                 TransferReport(
                     title = when {
-                        imported == results.size -> context.resources.getQuantityString(
+                        imported == results.size -> resources.getQuantityString(
                             R.plurals.maple_system_workspace_imported_all, imported, imported,
                         )
-                        imported == 0 -> context.getString(R.string.maple_system_workspace_imported_none)
-                        else -> context.getString(R.string.maple_system_workspace_imported_partial, imported, results.size)
+                        imported == 0 -> resources.getString(R.string.maple_system_workspace_imported_none)
+                        else -> resources.getString(R.string.maple_system_workspace_imported_partial, imported, results.size)
                     },
                     results = results,
                 ),
@@ -180,7 +182,7 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
             progress = TransferProgress(0, 1, name, exporting = true)
             val result = try {
                 store.exportFile(source, uri)
-                TransferResult(name, ok = true, detail = context.getString(R.string.maple_system_workspace_export_done))
+                TransferResult(name, ok = true, detail = resources.getString(R.string.maple_system_workspace_export_done))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -192,14 +194,14 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
                 TransferResult(
                     name,
                     ok = false,
-                    detail = if (removed) context.getString(R.string.maple_system_workspace_export_removed, reason) else reason,
+                    detail = if (removed) resources.getString(R.string.maple_system_workspace_export_removed, reason) else reason,
                 )
             } finally {
                 progress = null
             }
             publish(
                 TransferReport(
-                    title = context.getString(
+                    title = resources.getString(
                         if (result.ok) R.string.maple_system_workspace_exported else R.string.maple_system_workspace_export_failed,
                     ),
                     results = listOf(result),
@@ -241,9 +243,9 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
         }
         if (!opened) {
             haptics.reject()
-            accessError = context.getString(
+            accessError = resources.getString(
                 R.string.maple_system_workspace_access_open_failed,
-                failure?.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.maple_system_reason_io_unknown),
+                failure?.message?.takeIf { it.isNotBlank() } ?: resources.getString(R.string.maple_system_reason_io_unknown),
             )
         }
     }

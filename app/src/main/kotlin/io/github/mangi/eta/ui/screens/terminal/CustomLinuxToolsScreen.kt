@@ -20,7 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -113,7 +113,7 @@ private data class ToolDraft(
  */
 @Composable
 internal fun CustomLinuxToolsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val haptics = rememberMapleHaptics()
     val coroutineScope = rememberCoroutineScope()
     val tools by CustomLinuxTools.tools.collectAsStateWithLifecycle()
@@ -153,7 +153,7 @@ internal fun CustomLinuxToolsScreen(onBack: () -> Unit) {
                 closeEditor()
             } else {
                 haptics.reject()
-                saveError = context.getString(R.string.maple_custom_tools_save_failed)
+                saveError = resources.getString(R.string.maple_custom_tools_save_failed)
             }
         }
     }

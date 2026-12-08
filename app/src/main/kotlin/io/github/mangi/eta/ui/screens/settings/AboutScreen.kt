@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -241,6 +242,7 @@ private fun openInstallPermission(context: Context): String? = try {
 @Composable
 private fun InstallPermissionRow() {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptics = rememberMapleHaptics()
     var error by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -253,7 +255,7 @@ private fun InstallPermissionRow() {
             },
             onClick = {
                 error = openInstallPermission(context)?.let {
-                    context.getString(R.string.maple_update_open_failed, it)
+                    resources.getString(R.string.maple_update_open_failed, it)
                 }
                 if (error != null) haptics.reject()
             },
@@ -335,6 +337,7 @@ internal fun AppUpdateDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val state by store.state.collectAsStateWithLifecycle()
     val canInstall = rememberCanRequestInstalls()
     var openError by remember { mutableStateOf<String?>(null) }
@@ -405,7 +408,7 @@ internal fun AppUpdateDialog(
                             actionText = stringResource(R.string.maple_update_permission_action),
                             onAction = {
                                 openError = openInstallPermission(context)?.let {
-                                    context.getString(R.string.maple_update_open_failed, it)
+                                    resources.getString(R.string.maple_update_open_failed, it)
                                 }
                             },
                         )
@@ -490,6 +493,7 @@ private fun UpdateDialogActions(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val later = stringResource(R.string.maple_update_later)
     val install = stringResource(R.string.maple_update_install)
     when (state) {
@@ -522,7 +526,7 @@ private fun UpdateDialogActions(
             onCancel = onDismiss,
             onConfirm = {
                 onOpenError(
-                    store.openConfirmation(context)?.let { context.getString(R.string.maple_update_open_failed, it) },
+                    store.openConfirmation(context)?.let { resources.getString(R.string.maple_update_open_failed, it) },
                 )
             },
             modifier = modifier,

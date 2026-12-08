@@ -24,7 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
@@ -58,7 +58,7 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
  */
 @Composable
 internal fun BlockedPathsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
     var rules by remember { mutableStateOf<List<String>?>(null) }
@@ -78,7 +78,7 @@ internal fun BlockedPathsScreen(onBack: () -> Unit) {
                 haptics.confirm()
                 onSaved()
             } else {
-                saveError = context.getString(R.string.maple_system_blocked_save_failed)
+                saveError = resources.getString(R.string.maple_system_blocked_save_failed)
                 haptics.reject()
             }
         }

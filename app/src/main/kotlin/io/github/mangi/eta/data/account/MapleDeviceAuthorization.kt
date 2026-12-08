@@ -265,5 +265,5 @@ internal class MapleDeviceAuthController(
 private object MapleDeviceMessages {
     fun denied() = AppStrings.get(R.string.maple_account_device_denied, "本次浏览器登录已被拒绝，可重新发起登录")
     fun expired() = AppStrings.get(R.string.maple_account_device_expired, "本次登录已过期，请重新发起浏览器登录")
-    fun invalid() = AppStrings.get(R.string.maple_account_device_invalid, "Maple_AI 返回的设备登录信息不完整")
+    fun invalid() = AppStrings.get(R.string.maple_account_device_invalid, "%s 返回的设备登录信息不完整", MapleBrand.SERVICE_NAME)
 }

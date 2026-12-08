@@ -103,6 +103,10 @@ internal fun MapleAccountScreen(
         if (awaiting) topUpStore.checkResult()
         onPauseOrDispose { }
     }
+    // 未决订单转入既有结果卡，收起充值面板以展示真实核对状态。
+    LaunchedEffect(topUpStore.check) {
+        if (topUpStore.check != null) showTopUp = false
+    }
 
     val openLink: (String) -> Unit = { url ->
         val error = openMapleLink(context, url)
@@ -131,7 +135,10 @@ internal fun MapleAccountScreen(
     // 服务端没有开启在线充值时，“充值”一行照旧打开网站钱包；其余情况（含读取中、读取失败）打开面板。
     val openTopUp: () -> Unit = {
         val info = (topUpStore.load as? MapleTopUpLoad.Ready)?.info
-        if (info != null && !info.onlineAvailable) {
+        if (topUpStore.hasUnresolvedOrder) {
+            showTopUp = false
+            topUpStore.checkResult(fromUser = true)
+        } else if (info != null && !info.onlineAvailable) {
             openLink(websiteTopUpUrl(info))
         } else {
             if (topUpStore.load is MapleTopUpLoad.Failed) topUpStore.reload(fromUser = false)

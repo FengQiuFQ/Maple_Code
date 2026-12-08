@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
@@ -247,6 +248,7 @@ internal fun ChatShareSheet(
     onDismissFinished: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
     @Suppress("DEPRECATION")
@@ -282,7 +284,7 @@ internal fun ChatShareSheet(
                 throw cancelled
             } catch (throwable: Throwable) {
                 finish(
-                    context.getString(R.string.data_share_failed, throwable.message ?: throwable.javaClass.simpleName),
+                    resources.getString(R.string.data_share_failed, throwable.message ?: throwable.javaClass.simpleName),
                     MapleTone.Danger,
                 )
             }
@@ -378,9 +380,9 @@ internal fun ChatShareSheet(
                 ) {
                     runShare("image") {
                         val height = layer.size.height
-                        if (height <= 0) error(context.getString(R.string.data_share_image_not_ready))
+                        if (height <= 0) error(resources.getString(R.string.data_share_image_not_ready))
                         if (height > MAX_IMAGE_HEIGHT_PX) {
-                            return@runShare context.getString(R.string.data_share_image_too_long, height, MAX_IMAGE_HEIGHT_PX) to MapleTone.Danger
+                            return@runShare resources.getString(R.string.data_share_image_too_long, height, MAX_IMAGE_HEIGHT_PX) to MapleTone.Danger
                         }
                         val bitmap = layer.toImageBitmap().asAndroidBitmap()
                         val file = withContext(Dispatchers.IO) {
@@ -473,14 +475,14 @@ internal fun ChatShareSheet(
                                 linkUrl = result.value.url
                                 @Suppress("DEPRECATION")
                                 clipboard.setText(AnnotatedString(result.value.url))
-                                context.getString(R.string.data_share_link_done, result.value.url) to MapleTone.Positive
+                                resources.getString(R.string.data_share_link_done, result.value.url) to MapleTone.Positive
                             }
                             MapleAppResult.SignedOut ->
-                                context.getString(R.string.data_share_link_signed_out) to MapleTone.Warning
+                                resources.getString(R.string.data_share_link_signed_out) to MapleTone.Warning
                             is MapleAppResult.Unavailable ->
-                                context.getString(R.string.data_share_link_unavailable) to MapleTone.Warning
+                                resources.getString(R.string.data_share_link_unavailable) to MapleTone.Warning
                             is MapleAppResult.Failure ->
-                                context.getString(R.string.data_share_failed, result.message) to MapleTone.Danger
+                                resources.getString(R.string.data_share_failed, result.message) to MapleTone.Danger
                         }
                     }
                 }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -115,6 +116,7 @@ internal fun ColumnScope.SystemizerTargetBlock(
     state: SystemizerState,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
     var showInstall by remember { mutableStateOf(false) }
@@ -250,7 +252,7 @@ internal fun ColumnScope.SystemizerTargetBlock(
                 showReboot = false
                 scope.launch {
                     rebootError = SystemizerStore.reboot(context)?.let { reason ->
-                        context.getString(R.string.maple_system_reboot_failed, reason)
+                        resources.getString(R.string.maple_system_reboot_failed, reason)
                     }
                 }
             },

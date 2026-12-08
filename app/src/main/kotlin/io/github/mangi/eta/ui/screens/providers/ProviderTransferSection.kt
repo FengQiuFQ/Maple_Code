@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.EtaApp
@@ -51,6 +52,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun ProviderTransferSection() {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
     var showExport by remember { mutableStateOf(false) }
@@ -63,7 +65,7 @@ internal fun ProviderTransferSection() {
 
     fun fail(reason: String?) {
         haptics.reject()
-        message = context.getString(R.string.provider_error, reason ?: context.getString(R.string.maple_state_failed)) to MapleTone.Danger
+        message = resources.getString(R.string.provider_error, reason ?: resources.getString(R.string.maple_state_failed)) to MapleTone.Danger
     }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ProviderConfigTransfer.MIME_TYPE)) { uri ->
@@ -80,12 +82,12 @@ internal fun ProviderTransferSection() {
                         includeKeys = withKeys,
                     )
                     val stream = context.contentResolver.openOutputStream(uri, "wt")
-                        ?: error(context.getString(R.string.data_transfer_open_failed))
+                        ?: error(resources.getString(R.string.data_transfer_open_failed))
                     stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
                     ProviderConfigTransfer.parse(text).getOrThrow().providers.size
                 }
                 haptics.confirm()
-                message = context.getString(
+                message = resources.getString(
                     if (withKeys) R.string.data_provider_export_done_keys else R.string.data_provider_export_done,
                     count,
                 ) to MapleTone.Positive
@@ -106,16 +108,16 @@ internal fun ProviderTransferSection() {
             try {
                 val text = withContext(Dispatchers.IO) {
                     val stream = context.contentResolver.openInputStream(uri)
-                        ?: error(context.getString(R.string.data_transfer_open_failed))
+                        ?: error(resources.getString(R.string.data_transfer_open_failed))
                     stream.use { it.readBytes().toString(Charsets.UTF_8) }
                 }
                 val file = ProviderConfigTransfer.parse(text).getOrElse {
-                    fail(context.getString(R.string.data_provider_import_invalid, it.message ?: it.javaClass.simpleName))
+                    fail(resources.getString(R.string.data_provider_import_invalid, it.message ?: it.javaClass.simpleName))
                     return@launch
                 }
                 val plan = ProviderConfigTransfer.plan(ProviderRepository.allProviders(), file)
                 if (plan.isEmpty()) {
-                    fail(context.getString(R.string.data_provider_import_empty))
+                    fail(resources.getString(R.string.data_provider_import_empty))
                 } else {
                     message = null
                     preview = plan
@@ -225,7 +227,7 @@ internal fun ProviderTransferSection() {
                             val result = ProviderConfigTransfer.apply(items)
                             RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                             haptics.confirm()
-                            message = context.getString(
+                            message = resources.getString(
                                 R.string.data_provider_import_done,
                                 result.added,
                                 result.merged,

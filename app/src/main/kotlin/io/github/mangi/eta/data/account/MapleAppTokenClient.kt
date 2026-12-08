@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.account
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.share.MapleAppHttpResponse
 import java.security.GeneralSecurityException
 import kotlinx.serialization.json.JsonArray
@@ -126,7 +127,8 @@ internal class MapleAppTokenClient(private val api: MapleAccountApi) {
 
     private fun unavailableVerification() = AppStrings.get(
         R.string.maple_account_token_verification_unavailable,
-        "该账户当前没有可用的验证方式。请在 Maple_AI 账户安全设置中配置后重试",
+        "该账户当前没有可用的验证方式。请在 %s 账户安全设置中配置后重试",
+        MapleBrand.SERVICE_NAME,
     )
 
     private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull

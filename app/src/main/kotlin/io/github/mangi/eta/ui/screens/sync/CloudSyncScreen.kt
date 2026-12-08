@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +51,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
     val state by CloudSyncRepository.state.collectAsStateWithLifecycle()
@@ -232,9 +234,9 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                 onConfirm = {
                     val text = passphrase.text.toString()
                     when {
-                        text.length < 8 -> unlockError = context.getString(R.string.data_sync_passphrase_short)
+                        text.length < 8 -> unlockError = resources.getString(R.string.data_sync_passphrase_short)
                         firstSetup && text != confirm.text.toString() ->
-                            unlockError = context.getString(R.string.data_sync_passphrase_mismatch)
+                            unlockError = resources.getString(R.string.data_sync_passphrase_mismatch)
                         else -> scope.launch {
                             unlocking = true
                             val error = CloudSyncRepository.unlock(text.toCharArray())
@@ -245,8 +247,8 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                             } else {
                                 haptics.reject()
                                 unlockError = when (error) {
-                                    "wrong_passphrase" -> context.getString(R.string.data_sync_passphrase_wrong)
-                                    else -> context.getString(R.string.data_sync_error, error)
+                                    "wrong_passphrase" -> resources.getString(R.string.data_sync_passphrase_wrong)
+                                    else -> resources.getString(R.string.data_sync_error, error)
                                 }
                             }
                         }
@@ -276,7 +278,7 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                             showDelete = false
                             CloudSyncRepository.refresh()
                         } else {
-                            deleteError = context.getString(R.string.data_sync_error, error)
+                            deleteError = resources.getString(R.string.data_sync_error, error)
                         }
                     }
                 },

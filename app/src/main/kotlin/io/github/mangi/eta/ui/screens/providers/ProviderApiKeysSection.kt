@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +61,7 @@ internal fun ProviderApiKeysSection(
     enabled: Boolean,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMapleHaptics()
     val ring by ProviderKeyRingRepository.state.collectAsStateWithLifecycle()
@@ -176,16 +178,16 @@ internal fun ProviderApiKeysSection(
                         ) {
                             ProviderKeyRingRepository.AddResult.Added -> {
                                 haptics.confirm()
-                                message = context.getString(R.string.data_provider_key_added) to MapleTone.Positive
+                                message = resources.getString(R.string.data_provider_key_added) to MapleTone.Positive
                                 showAdd = false
                             }
                             ProviderKeyRingRepository.AddResult.Duplicate -> {
                                 haptics.reject()
-                                addError = context.getString(R.string.data_provider_key_duplicate)
+                                addError = resources.getString(R.string.data_provider_key_duplicate)
                             }
                             ProviderKeyRingRepository.AddResult.Blank -> {
                                 haptics.reject()
-                                addError = context.getString(R.string.data_provider_key_blank)
+                                addError = resources.getString(R.string.data_provider_key_blank)
                             }
                         }
                     }
@@ -262,7 +264,7 @@ internal fun ProviderApiKeysSection(
                         val id = active.entryId ?: return@DialogActions
                         scope.launch {
                             ProviderKeyRingRepository.removeKey(provider.id, id)
-                            message = context.getString(R.string.data_provider_key_removed) to MapleTone.Neutral
+                            message = resources.getString(R.string.data_provider_key_removed) to MapleTone.Neutral
                             inspecting = null
                         }
                     },

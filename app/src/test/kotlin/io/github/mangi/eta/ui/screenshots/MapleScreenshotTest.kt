@@ -8,6 +8,7 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -32,10 +33,12 @@ import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.screens.settings.SystemEntrySettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.InstallLogScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
+import io.github.mangi.eta.ui.state.DependencyInstallStore
 import io.github.mangi.eta.ui.state.DependencyTarget
 import io.github.mangi.eta.ui.state.DependencyTargetId
 import java.io.File
 import java.time.Duration
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -47,6 +50,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.util.ReflectionHelpers
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /**
  * 主要界面的明暗截图。没有真机和模拟器时用 Robolectric 原生图形渲染出位图，供评审和 PR 说明使用。
@@ -54,10 +59,16 @@ import org.robolectric.util.ReflectionHelpers
  * 默认跳过；需要出图时运行：
  * `./gradlew :app:testDebugUnitTest --tests "*MapleScreenshotTest*" -Pmaple.screenshots.dir=<输出目录>`
  *
- * 渲染走软件画布：毛玻璃等依赖硬件 RenderEffect 的效果会退化为纯色，布局、文字、颜色与间距与真机一致。
+ * 渲染走软件画布：测试专用 shadow 将 MIUIX 的 Shader 能力标记为不可用，使用其软件回退。
+ * 截图用于检查真实页面的布局、文字与明暗主题；硬件毛玻璃、阴影与 squircle 曲线仍需在设备上验收。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = EtaApp::class, sdk = [36], qualifiers = "zh-rCN-w392dp-h850dp-xxhdpi")
+@Config(
+    application = EtaApp::class,
+    sdk = [36],
+    qualifiers = "zh-rCN-w392dp-h850dp-xxhdpi",
+    shadows = [SoftwareRuntimeShaderSupportShadow::class],
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class MapleScreenshotTest {
@@ -81,8 +92,11 @@ class MapleScreenshotTest {
         val outputDir = System.getProperty(OUTPUT_PROPERTY)?.takeIf { it.isNotBlank() }?.let(::File)
         assumeTrue("set -P$OUTPUT_PROPERTY=<dir> to render screenshots", outputDir != null)
         val directory = requireNotNull(outputDir).apply { mkdirs() }
+        assertFalse("Software screenshots must use MIUIX's non-Shader rendering path", isRuntimeShaderSupported())
 
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).apply {
+            get().setTheme(R.style.Theme_Eta)
+        }.setup().visible()
         val activity = controller.get()
         val runtimeService = RuntimeServiceTestHost(activity.application)
         val looper = shadowOf(Looper.getMainLooper())
@@ -109,10 +123,14 @@ class MapleScreenshotTest {
                     AgentAppTheme(
                         appearance = AppearanceSettings(
                             themeMode = if (currentDark) AppearanceThemeMode.DARK else AppearanceThemeMode.LIGHT,
+                            progressiveBlurEnabled = false,
                         ),
                     ) {
-                        SurfaceContent(currentSurface, activity)
-                        SideEffect { renderedVariant = currentSurface to currentDark }
+                        // SDK 36 支持 RuntimeShader API，但 Canvas(Bitmap) 仍是软件画布。
+                        CompositionLocalProvider(LocalSquircleEnabled provides false) {
+                            SurfaceContent(currentSurface, activity)
+                            SideEffect { renderedVariant = currentSurface to currentDark }
+                        }
                     }
                 }
             }
@@ -122,12 +140,21 @@ class MapleScreenshotTest {
                     dark = darkMode
                     val file = File(directory, "${target.fileName}-${if (darkMode) "dark" else "light"}.png")
                     runCatching {
+                        if (target == Surface.InstallLog) {
+                            val log = DependencyInstallStore.get(activity).log(installLogTarget)
+                            val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+                            while (log.value == null && System.nanoTime() < deadline) {
+                                looper.idle()
+                                Thread.sleep(5)
+                            }
+                            check(log.value != null) { "Install log state did not finish loading" }
+                        }
                         settle(activity, looper)
                         check(renderedVariant == (target to darkMode)) {
                             "Expected ${target.name} (dark=$darkMode), composed $renderedVariant"
                         }
                         capture(activity.window.decorView, file)
-                    }.onFailure { failures += "${file.name}: ${it.javaClass.simpleName}: ${it.message}" }
+                    }.onFailure { failures += "${file.name}: ${it.stackTraceToString()}" }
                 }
             }
         } finally {
@@ -154,7 +181,7 @@ class MapleScreenshotTest {
             Surface.Providers -> ModelProviderListScreen(onNavigate = {}, onBack = {})
             Surface.LinuxEnvironment -> LinuxEnvironmentScreen(context = activity, onNavigate = {}, onBack = {})
             Surface.InstallLog -> InstallLogScreen(
-                targetId = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE).value,
+                targetId = installLogTarget.value,
                 onBack = {},
             )
             Surface.SystemEntry -> SystemEntrySettingsScreen(context = activity, onNavigate = {}, onBack = {})
@@ -207,6 +234,8 @@ class MapleScreenshotTest {
     private companion object {
         const val OUTPUT_PROPERTY = "maple.screenshots.dir"
         const val SETTLE_FRAMES = 75
+
+        val installLogTarget = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE)
 
         val backgroundRunPermissionState = FakeAgentUiStates.permissionHealth.let { state ->
             val notification = state.items.single { it.id == "notification" }

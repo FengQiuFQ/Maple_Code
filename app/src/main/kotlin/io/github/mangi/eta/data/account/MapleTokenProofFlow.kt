@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.account
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.share.MapleAppHttpResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -252,5 +253,5 @@ private object MapleProofMessages {
     fun denied() = AppStrings.get(R.string.maple_account_proof_denied, "本次模型接入验证已被拒绝，请重新发起验证")
     fun expired() = AppStrings.get(R.string.maple_account_proof_expired, "本次模型接入验证已过期，请重新发起验证")
     fun cancelled() = AppStrings.get(R.string.maple_account_proof_cancelled, "本次模型接入验证已取消，可重新发起验证")
-    fun invalid() = AppStrings.get(R.string.maple_account_proof_invalid, "Maple_AI 返回的模型接入验证信息不完整")
+    fun invalid() = AppStrings.get(R.string.maple_account_proof_invalid, "%s 返回的模型接入验证信息不完整", MapleBrand.SERVICE_NAME)
 }

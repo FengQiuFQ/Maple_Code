@@ -18,7 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
@@ -70,7 +70,7 @@ internal fun MapleAccountOAuthScreen(
         MapleOAuthPhase.Completing, MapleOAuthPhase.Done -> OAuthView.Completing
         is MapleOAuthPhase.Failed -> OAuthView.Failed
     }
-    val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val currentRequest by rememberUpdatedState(request)
     val callbacks = remember(store) {
         MapleWebCallbacks(
@@ -87,7 +87,7 @@ internal fun MapleAccountOAuthScreen(
                         MapleOAuthNavigation.Allowed -> false
                         MapleOAuthNavigation.Blocked -> {
                             val host = Uri.parse(target).host?.takeIf { it.isNotBlank() } ?: target.substringBefore(':')
-                            store.failOAuth(context.getString(R.string.maple_account_oauth_blocked, host))
+                            store.failOAuth(resources.getString(R.string.maple_account_oauth_blocked, host))
                             true
                         }
                     }

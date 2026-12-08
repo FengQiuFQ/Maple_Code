@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.account
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.share.MapleAppHttpResponse
 import java.io.IOException
 import java.util.Collections
@@ -529,6 +530,6 @@ class MapleTokenProofFlowTest {
             200, """{"success":false,"message":"","code":"APP_TOKEN_PROOF_${error.uppercase()}","data":{"error":"$error","interval":$interval}}""",
         )
         fun expiredMessage() = AppStrings.get(R.string.maple_account_proof_expired, "本次模型接入验证已过期，请重新发起验证")
-        fun invalidMessage() = AppStrings.get(R.string.maple_account_proof_invalid, "Maple_AI 返回的模型接入验证信息不完整")
+        fun invalidMessage() = AppStrings.get(R.string.maple_account_proof_invalid, "%s 返回的模型接入验证信息不完整", MapleBrand.SERVICE_NAME)
     }
 }
