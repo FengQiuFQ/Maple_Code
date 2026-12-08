@@ -178,8 +178,8 @@ internal object PhoneSkillDrafts {
             .take(MAX_DRAFTS)
 
     private fun save(list: List<PhoneSkillDraft>) {
+        checkNotNull(file).writeText(encode(list))
         mutable.value = list
-        runCatching { file?.writeText(encode(list)) }
     }
 
     private fun encode(list: List<PhoneSkillDraft>): String = JSONArray().also { array ->

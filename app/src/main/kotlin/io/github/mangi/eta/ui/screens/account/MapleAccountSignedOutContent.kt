@@ -15,8 +15,13 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -28,8 +33,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.MapleBrand
-import io.github.mangi.eta.data.account.MapleAccountRepository
-import io.github.mangi.eta.data.account.MapleDeviceLoginProvider
 import io.github.mangi.eta.data.account.MapleRegisterRequest
 import io.github.mangi.eta.data.account.MapleServiceStatus
 import io.github.mangi.eta.ui.components.DialogActions
@@ -40,6 +43,7 @@ import io.github.mangi.eta.ui.components.maple.MapleBanner
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
@@ -51,6 +55,7 @@ import io.github.mangi.eta.ui.components.maple.MapleWordmark
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.navigation.AppRoute
+import kotlinx.coroutines.flow.drop
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -62,8 +67,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val FormPadding = MapleDimens.CardContentPadding
 
 /**
- * 未登录：品牌头 + 登录 / 注册。表单是否可用由服务端公开配置决定，
- * 配置读到之前不展示表单，避免先显示再被“只能走网页”替换掉。
+ * 未登录：品牌头 + 原生登录 / 注册；开启人机验证时仅在提交前显示验证面板。
  */
 @Composable
 internal fun MapleAccountSignedOutContent(
@@ -76,6 +80,22 @@ internal fun MapleAccountSignedOutContent(
     LaunchedEffect(store) {
         store.loadStatus()
         store.resumeCooldown()
+    }
+    LaunchedEffect(store, fields) {
+        snapshotFlow {
+            listOf(
+                fields.signInUsername.text.toString(), fields.signInPassword.text.toString(),
+                fields.registerUsername.text.toString(), fields.registerPassword.text.toString(),
+                fields.registerConfirm.text.toString(), fields.registerEmail.text.toString(),
+                fields.registerCode.text.toString(), fields.registerInvite.text.toString(),
+            )
+        }.drop(1).collect { store.cancelNativeAction() }
+    }
+    DisposableEffect(store, fields) {
+        onDispose {
+            store.cancelNativeAction()
+            fields.clearSecrets()
+        }
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         AuthHeaderCard()
@@ -107,6 +127,7 @@ internal fun MapleAccountSignedOutContent(
             }
         }
     }
+    MapleHumanVerificationDialog(store)
 }
 
 @Composable
@@ -139,27 +160,7 @@ private fun AuthForms(
     onOpenLink: (String) -> Unit,
     onNavigate: (AppRoute) -> Unit,
 ) {
-    if (status.humanVerificationRequired) {
-        // 浏览器完成登录验证，账户层领取应用的独立会话；原有网站、密钥和第三方入口保留。
-        Column(modifier = Modifier.fillMaxWidth()) {
-            WebOnlyNotice(
-                message = stringResource(R.string.maple_account_web_only),
-                linkError = linkError,
-                onOpenLink = onOpenLink,
-                onManualKey = { onNavigate(AppRoute.ModelProviders) },
-                modifier = Modifier.padding(top = FormPadding),
-                browserSignIn = true,
-                enabled = !store.busy,
-            )
-            OAuthSection(
-                status = status,
-                enabled = !store.busy,
-                onNavigate = onNavigate,
-                modifier = Modifier.padding(bottom = FormPadding),
-            )
-        }
-        return
-    }
+    var showOtherSignIn by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -181,7 +182,7 @@ private fun AuthForms(
                     status = status,
                     store = store,
                     fields = fields,
-                    linkError = null,
+                    linkError = linkError,
                     onOpenLink = onOpenLink,
                     onNavigate = onNavigate,
                 )
@@ -189,23 +190,31 @@ private fun AuthForms(
                     status = status,
                     store = store,
                     fields = fields,
-                    linkError = null,
+                    linkError = linkError,
                     onOpenLink = onOpenLink,
                 )
             }
         }
-        MapleDeviceLoginSection(
-            enabled = !store.busy,
-            linkError = linkError,
-            onOpenLink = onOpenLink,
-            modifier = Modifier.padding(horizontal = FormPadding).padding(top = MapleDimens.GroupSpacing),
-        )
         OAuthSection(status = status, enabled = !store.busy, onNavigate = onNavigate)
+        MapleInlineButton(
+            text = stringResource(R.string.maple_account_native_other_sign_in),
+            onClick = { showOtherSignIn = !showOtherSignIn },
+            enabled = !store.busy,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = MapleDimens.GroupSpacing),
+        )
+        MapleExpand(visible = showOtherSignIn) {
+            MapleDeviceLoginSection(
+                enabled = !store.busy,
+                linkError = linkError,
+                onOpenLink = onOpenLink,
+                modifier = Modifier.padding(horizontal = FormPadding).padding(top = MapleDimens.GroupSpacing),
+            )
+        }
     }
 }
 
 /**
- * 第三方登录：只列出服务端 /api/status 开启的提供方；GitHub 复用系统浏览器设备授权。
+ * 第三方登录：只列出服务端开启的提供方，统一进入应用内授权页。
  * 新用户经第三方授权后由服务端直接建号，所以登录与注册两个标签下都提供。
  */
 @Composable
@@ -231,13 +240,7 @@ private fun OAuthSection(
         providers.forEach { provider ->
             MapleSecondaryButton(
                 text = stringResource(R.string.maple_account_oauth_continue, provider.name),
-                onClick = {
-                    if (provider.id == MapleDeviceLoginProvider.GitHub.id) {
-                        MapleAccountRepository.startDeviceLogin(MapleDeviceLoginProvider.GitHub)
-                    } else {
-                        onNavigate(AppRoute.MapleAccountOAuth(providerId = provider.id))
-                    }
-                },
+                onClick = { onNavigate(AppRoute.MapleAccountOAuth(providerId = provider.id)) },
                 enabled = enabled,
                 modifier = Modifier
                     .padding(top = MapleDimens.GroupSpacing)
@@ -304,7 +307,7 @@ private fun SignInForm(
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val passwordFocus = remember { FocusRequester() }
-    val busy = store.signingIn
+    val busy = store.busy
     val canSubmit = fields.signInUsername.text.isNotBlank() && fields.signInPassword.text.isNotEmpty()
     val submit: () -> Unit = {
         if (canSubmit) {
@@ -345,7 +348,7 @@ private fun SignInForm(
             text = stringResource(R.string.maple_action_sign_in),
             onClick = submit,
             enabled = canSubmit,
-            loading = busy,
+            loading = store.signingIn,
             modifier = Modifier
                 .padding(top = MapleDimens.GroupSpacing)
                 .padding(horizontal = FormPadding)
@@ -379,7 +382,7 @@ private fun RegisterForm(
     val emailFocus = remember { FocusRequester() }
     val codeFocus = remember { FocusRequester() }
     val inviteFocus = remember { FocusRequester() }
-    val busy = store.registering
+    val busy = store.busy
     val canSubmit = fields.registerUsername.text.isNotBlank() &&
         fields.registerPassword.text.isNotEmpty() &&
         fields.registerConfirm.text.isNotEmpty() &&
@@ -489,7 +492,7 @@ private fun RegisterForm(
             text = stringResource(R.string.maple_account_register_submit),
             onClick = submit,
             enabled = canSubmit,
-            loading = busy,
+            loading = store.registering,
             modifier = Modifier
                 .padding(top = MapleDimens.GroupSpacing)
                 .padding(horizontal = FormPadding)
@@ -519,10 +522,7 @@ private fun SendCodeButton(
     )
 }
 
-/**
- * 应用内无法完成时的说明与去处：打开 Maple_AI 网站；[onManualKey] 不为空时
- * 再给出到模型提供商手动填写密钥的入口。
- */
+/** 服务端关闭原生表单时保留网站与手动密钥入口。 */
 @Composable
 private fun WebOnlyNotice(
     message: String,
@@ -530,8 +530,6 @@ private fun WebOnlyNotice(
     onOpenLink: (String) -> Unit,
     onManualKey: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    browserSignIn: Boolean = false,
-    enabled: Boolean = true,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -540,30 +538,15 @@ private fun WebOnlyNotice(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(horizontal = FormPadding),
         )
-        if (browserSignIn) {
-            MapleDeviceLoginSection(
-                enabled = enabled,
-                linkError = linkError,
-                onOpenLink = onOpenLink,
-                primary = true,
-                modifier = Modifier.padding(horizontal = FormPadding).padding(top = MapleDimens.GroupSpacing),
-            )
-            MapleInlineButton(
-                text = stringResource(R.string.maple_account_open_website),
-                onClick = { onOpenLink(MapleBrand.ACCOUNT_BASE_URL) },
-                modifier = Modifier.padding(horizontal = FormPadding),
-            )
-        } else {
-            MaplePrimaryButton(
-                text = stringResource(R.string.maple_account_open_website),
-                onClick = { onOpenLink(MapleBrand.ACCOUNT_BASE_URL) },
-                modifier = Modifier
-                    .padding(top = MapleDimens.GroupSpacing)
-                    .padding(horizontal = FormPadding)
-                    .fillMaxWidth(),
-            )
-            MapleInlineError(message = linkError)
-        }
+        MaplePrimaryButton(
+            text = stringResource(R.string.maple_account_open_website),
+            onClick = { onOpenLink(MapleBrand.ACCOUNT_BASE_URL) },
+            modifier = Modifier
+                .padding(top = MapleDimens.GroupSpacing)
+                .padding(horizontal = FormPadding)
+                .fillMaxWidth(),
+        )
+        MapleInlineError(message = linkError)
         if (onManualKey != null) {
             MapleArrowPreference(
                 title = stringResource(R.string.maple_account_manual_key),

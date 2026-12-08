@@ -67,9 +67,8 @@ internal object PhoneSkillLearning {
         val key = conversationId ?: task.runId
         mutableDrafting.value = mutableDrafting.value + key
         worker.execute {
-            val result = runCatching { draft(config, steps, taskPrompt) }
-            mutableDrafting.value = mutableDrafting.value - key
-            result.onSuccess { skill ->
+            try {
+                val skill = draft(config, steps, taskPrompt)
                 PhoneSkillDrafts.add(
                     app,
                     PhoneSkillDraft(
@@ -82,9 +81,11 @@ internal object PhoneSkillLearning {
                     ),
                 )
                 mutableDraftErrors.value = mutableDraftErrors.value - key
-            }.onFailure { failure ->
+            } catch (failure: Exception) {
                 AndroidAgentLogger.warn("Phone skill draft failed: ${failure.javaClass.simpleName}")
                 mutableDraftErrors.value = mutableDraftErrors.value + (key to (failure.message ?: failure.javaClass.simpleName))
+            } finally {
+                mutableDrafting.value = mutableDrafting.value - key
             }
         }
     }

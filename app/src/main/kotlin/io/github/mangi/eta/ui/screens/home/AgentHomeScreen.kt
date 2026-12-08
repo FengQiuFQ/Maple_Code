@@ -38,6 +38,7 @@ internal fun AgentHomeScreen(
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
+    onOpenPhoneSkills: () -> Unit = {},
 ) {
     // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
     key(chatConversationCompositionKey(conversationKey)) {
@@ -114,6 +115,8 @@ internal fun AgentHomeScreen(
                     showModelSetup = modelPickerState.isLoaded && modelPickerState.providerGroups.isEmpty(),
                     onOpenMapleAccount = { onAction(AgentHomeAction.OpenMapleAccount) },
                     onOpenModelProviders = { onAction(AgentHomeAction.OpenModelProviders) },
+                    conversationId = conversationKey,
+                    onOpenPhoneSkills = onOpenPhoneSkills,
                 )
             }
         }

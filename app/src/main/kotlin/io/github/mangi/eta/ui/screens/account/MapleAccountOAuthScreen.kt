@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,7 +42,7 @@ private enum class OAuthView { Loading, Web, Completing, Failed }
  * 第三方登录（应用内网页）：取 state → 打开提供方授权页 → 拦下回到 Maple_AI 站点的回调 →
  * 交给账户层换会话。会话的保存方式与密码登录完全相同；需要两步验证时弹出同一个验证弹窗。
  *
- * 网页只允许停留在授权页所在的站点，跳到其他站点即中止并说明被拦的站点；
+ * 网页只允许停留在明确列出的授权主机，跳到其他站点即中止并说明被拦的站点；
  * 证书错误、加载失败、HTTP 错误都以真实原因展示，重试会重新取一次 state。
  */
 @Composable
@@ -57,6 +58,9 @@ internal fun MapleAccountOAuthScreen(
 
     MapleFeedbackEffect(store.feedback)
     LaunchedEffect(store, providerId) { store.startOAuth(providerId) }
+    DisposableEffect(store, providerId) {
+        onDispose { store.cancelOAuth() }
+    }
     // 登录完成（含两步验证之后）回到账户页，账户页随状态显示已登录。
     LaunchedEffect(store.oauth, accountState) {
         if (store.oauth == MapleOAuthPhase.Done && accountState is MapleAccountState.SignedIn) back()
@@ -68,7 +72,7 @@ internal fun MapleAccountOAuthScreen(
         MapleOAuthPhase.Starting -> OAuthView.Loading
         is MapleOAuthPhase.Authorizing -> OAuthView.Web
         MapleOAuthPhase.Completing, MapleOAuthPhase.Done -> OAuthView.Completing
-        is MapleOAuthPhase.Failed -> OAuthView.Failed
+        is MapleOAuthPhase.Failed, MapleOAuthPhase.Cancelled -> OAuthView.Failed
     }
     val resources by rememberUpdatedState(LocalResources.current)
     val currentRequest by rememberUpdatedState(request)
@@ -105,6 +109,7 @@ internal fun MapleAccountOAuthScreen(
             ?: stringResource(R.string.maple_route_account_oauth),
         onBack = onBack,
         overlay = {
+            MapleHumanVerificationDialog(store, onCancel = store::cancelOAuth)
             MapleTwoFactorDialog(
                 show = store.twoFactorVisible,
                 store = store,
@@ -147,7 +152,11 @@ internal fun MapleAccountOAuthScreen(
                     }
                     OAuthView.Failed -> StateCard {
                         MapleErrorState(
-                            message = (phase as? MapleOAuthPhase.Failed)?.message.orEmpty(),
+                            message = if (phase == MapleOAuthPhase.Cancelled) {
+                                stringResource(R.string.maple_account_native_oauth_cancelled)
+                            } else {
+                                (phase as? MapleOAuthPhase.Failed)?.message.orEmpty()
+                            },
                             title = stringResource(R.string.maple_account_oauth_failed),
                             onAction = {
                                 progress = 0

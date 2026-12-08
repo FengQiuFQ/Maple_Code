@@ -59,6 +59,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleErrorState
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
@@ -72,6 +73,7 @@ import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.model.PermissionHealthUiState
 import io.github.mangi.eta.ui.screens.permissions.tone
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -103,7 +105,6 @@ internal fun PhoneControlScreen(
     LaunchedEffect(Unit) {
         PhoneControlSettingsStore.init(context)
         ApprovalSettingsStore.init(context)
-        PhoneSkillDrafts.init(context)
     }
     when (page) {
         PhonePages.RESTRICTIONS -> PhoneRestrictionsPage(context, onBack)
@@ -135,7 +136,20 @@ private fun PhoneControlMainPage(
     var showConsent by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var readResult by remember { mutableStateOf<ScreenReadResult?>(null) }
+    var draftLoadError by remember { mutableStateOf<String?>(null) }
     val liveAvailable = remember(settings) { PhoneTaskNotifier.liveUpdateAvailable(context) || !settings.useLiveUpdate }
+
+    fun loadDrafts() = scope.launch {
+        draftLoadError = null
+        try {
+            withContext(Dispatchers.IO) { PhoneSkillDrafts.init(context) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            draftLoadError = failure.message ?: failure.javaClass.simpleName
+        }
+    }
+    LaunchedEffect(context) { loadDrafts() }
 
     ScaffoldPage(title = stringResource(R.string.maple_phone_ui_title), onBack = onBack) {
         settingsGroup(key = "phone_master") {
@@ -290,6 +304,11 @@ private fun PhoneControlMainPage(
             )
         }
 
+        if (draftLoadError != null) {
+            item(key = "phone_drafts_error") {
+                MapleErrorState(message = draftLoadError.orEmpty(), onAction = { loadDrafts() })
+            }
+        }
         settingsGroup(key = "phone_more", titleRes = R.string.maple_phone_ui_group_more) {
             MapleArrowPreference(
                 title = stringResource(R.string.maple_phone_ui_connection),

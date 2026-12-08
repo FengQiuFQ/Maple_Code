@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
@@ -201,6 +202,8 @@ class MapleScreenshotTest {
     /** 推进约 1.2 秒的帧，让进入动画、异步加载与弹簧都落定。 */
     private fun settle(activity: ComponentActivity, looper: org.robolectric.shadows.ShadowLooper) {
         repeat(SETTLE_FRAMES) {
+            // 显式发出状态通知，避免跨 Robolectric 测试类依赖全局通知协程的旧 Looper。
+            Snapshot.sendApplyNotifications()
             looper.idleFor(Duration.ofMillis(16))
             measureAndLayout(activity.window.decorView, activity)
         }

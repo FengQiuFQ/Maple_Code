@@ -27,6 +27,8 @@ class MapleAccountWireTest {
         assertTrue(status.emailVerificationRequired)
         assertTrue(status.checkInEnabled)
         assertFalse(status.humanVerificationRequired)
+        assertFalse(status.turnstileEnabled)
+        assertFalse(status.capEnabled)
         assertTrue(status.defaultUseAutoGroup)
         assertFalse(status.passwordLoginEncryptionEnabled)
     }
@@ -57,7 +59,18 @@ class MapleAccountWireTest {
         )
 
         assertTrue(status.humanVerificationRequired)
+        assertFalse(status.turnstileEnabled)
+        assertTrue(status.capEnabled)
         assertFalse(status.registerEnabled)
+    }
+
+    @Test
+    fun statusKeepsBothHumanVerificationProviderFlags() {
+        val status = MapleAccountWire.status(obj("""{"turnstile_check":true,"cap_check":true}"""))
+
+        assertTrue(status.humanVerificationRequired)
+        assertTrue(status.turnstileEnabled)
+        assertTrue(status.capEnabled)
     }
 
     @Test

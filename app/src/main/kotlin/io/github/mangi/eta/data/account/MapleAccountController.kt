@@ -153,7 +153,7 @@ internal class MapleAccountController(
         false
     }
 
-    suspend fun signIn(username: String, password: String): MapleSignInResult =
+    suspend fun signIn(username: String, password: String, humanVerification: MapleHumanVerificationTokens? = null): MapleSignInResult =
         exclusive(onCancelled = ::signInCancelled) {
             challenge = null
             signInAttempt("sign-in") {
@@ -163,7 +163,7 @@ internal class MapleAccountController(
                 // 新的登录从干净的 Cookie 开始，旧会话的 Cookie 不能混进新账户。
                 api.cookieJar.clear()
                 try {
-                    loginResult(api.login(username.trim(), password, status.passwordLoginEncryptionEnabled), status)
+                    loginResult(api.login(username.trim(), password, status.passwordLoginEncryptionEnabled, humanVerification), status)
                 } catch (failure: MapleApiException) {
                     if (previous != null && session === previous) {
                         api.cookieJar.restore(api.accountUrl, previous.cookies)
@@ -198,19 +198,19 @@ internal class MapleAccountController(
             }
         }
 
-    suspend fun sendVerificationCode(email: String): MapleResult<Unit> =
-        attempt("verification code") { api.sendVerificationCode(email.trim()) }
+    suspend fun sendVerificationCode(email: String, humanVerification: MapleHumanVerificationTokens? = null): MapleResult<Unit> =
+        attempt("verification code") { api.sendVerificationCode(email.trim(), humanVerification) }
 
     /**
      * 第三方登录第一步：按最新的服务状态找到提供方，取 state 并拼出授权页地址。
      * 不改动会话，不占锁；状态取最新的，服务端刚关掉的提供方不会再被打开。
      */
-    suspend fun startOAuthSignIn(providerId: String): MapleResult<MapleOAuthRequest> =
+    suspend fun startOAuthSignIn(providerId: String, humanVerification: MapleHumanVerificationTokens? = null): MapleResult<MapleOAuthRequest> =
         attempt("oauth start") {
             val status = fetchStatus()
             val provider = status.oauthProviders.firstOrNull { it.id == providerId }
                 ?: throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.oauthUnavailable(providerId))
-            val (state, expiresAt) = api.oauthState(provider.id)
+            val (state, expiresAt) = api.oauthState(provider.id, humanVerification)
             MapleOAuthFlow.request(provider, status, state, expiresAt)
         }
 
@@ -285,7 +285,7 @@ internal class MapleAccountController(
             null
         }
 
-    suspend fun register(request: MapleRegisterRequest): MapleResult<Unit> =
+    suspend fun register(request: MapleRegisterRequest, humanVerification: MapleHumanVerificationTokens? = null): MapleResult<Unit> =
         attempt("register") {
             api.register(
                 request.copy(
@@ -294,6 +294,7 @@ internal class MapleAccountController(
                     verificationCode = request.verificationCode.trim(),
                     inviteCode = request.inviteCode.trim(),
                 ),
+                humanVerification,
             )
         }
 

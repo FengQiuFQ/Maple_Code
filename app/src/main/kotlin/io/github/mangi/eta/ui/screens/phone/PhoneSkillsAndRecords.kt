@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,6 +59,8 @@ import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.settingsGroup
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,37 +83,74 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
     var actionError by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     var overwrite by remember { mutableStateOf<OverwriteRequest?>(null) }
+    var working by remember { mutableStateOf(false) }
     val problemText = problemLabels()
+    val resources = LocalResources.current
 
     fun reload() = scope.launch {
         loadError = null
-        runCatching { withContext(Dispatchers.IO) { PhoneSkillLedger.init(context); PhoneSkillLearning.listInstalled(context, refresh = true) } }
-            .onSuccess { installed = it }
-            .onFailure { loadError = it.message ?: it.javaClass.simpleName }
+        try {
+            installed = withContext(Dispatchers.IO) {
+                PhoneSkillDrafts.init(context)
+                PhoneSkillLedger.init(context)
+                PhoneSkillLearning.listInstalled(context, refresh = true)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            loadError = failure.message ?: failure.javaClass.simpleName
+        }
     }
 
-    fun installMarkdown(markdown: String, draftId: String?, allowOverwrite: Boolean) = scope.launch {
+    fun installMarkdown(markdown: String, draftId: String?, allowOverwrite: Boolean, onSaved: () -> Unit = {}) {
+        if (working) return
         actionError = null
-        when (val parsed = PhoneSkillFormat.parse(markdown)) {
-            is PhoneSkillFormat.Parsed.Invalid -> actionError = problemText(parsed.problem)
-            is PhoneSkillFormat.Parsed.Ok -> {
-                val result = runCatching {
-                    withContext(Dispatchers.IO) { PhoneSkillLearning.install(context, parsed.skill, allowOverwrite) }
-                }
-                result.onSuccess {
+        val parsed = PhoneSkillFormat.parse(markdown)
+        if (parsed is PhoneSkillFormat.Parsed.Invalid) {
+            actionError = problemText(parsed.problem)
+            return
+        }
+        val skill = (parsed as PhoneSkillFormat.Parsed.Ok).skill
+        working = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    PhoneSkillLearning.install(context, skill, allowOverwrite)
                     draftId?.let { PhoneSkillDrafts.remove(context, it) }
-                    reload()
-                }.onFailure { failure ->
-                    val error = (failure as? PhoneSkillLearning.InstallException)?.error
-                    if (error == PhoneSkillLearning.InstallError.EXISTS) {
-                        overwrite = OverwriteRequest(markdown, draftId, parsed.skill.name)
-                    } else {
-                        actionError = when (error) {
-                            PhoneSkillLearning.InstallError.NOT_PHONE_SKILL -> context.getString(R.string.maple_phone_ui_skill_name_taken)
-                            else -> failure.cause?.message ?: failure.message ?: failure.javaClass.simpleName
-                        }
+                }
+                onSaved()
+                reload()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val error = (failure as? PhoneSkillLearning.InstallException)?.error
+                if (error == PhoneSkillLearning.InstallError.EXISTS) {
+                    overwrite = OverwriteRequest(markdown, draftId, skill.name)
+                } else {
+                    actionError = when (error) {
+                        PhoneSkillLearning.InstallError.NOT_PHONE_SKILL -> resources.getString(R.string.maple_phone_ui_skill_name_taken)
+                        else -> failure.cause?.message ?: failure.message ?: failure.javaClass.simpleName
                     }
                 }
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    fun discardDraft(draft: PhoneSkillDraft) {
+        if (working) return
+        working = true
+        actionError = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { PhoneSkillDrafts.remove(context, draft.id) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                actionError = failure.message ?: failure.javaClass.simpleName
+            } finally {
+                working = false
             }
         }
     }
@@ -131,7 +171,6 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        PhoneSkillDrafts.init(context)
         reload()
     }
 
@@ -149,9 +188,11 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
                 summary = stringResource(R.string.maple_phone_ui_skill_import_summary),
                 startAction = { SettingsIcon(Icons.Rounded.FileOpen) },
                 onClick = { importer.launch(arrayOf("text/markdown", "text/plain", "application/octet-stream")) },
+                enabled = !working,
             )
         }
         item(key = "skills_action_error") {
+            if (working) MapleLoadingState(text = stringResource(R.string.maple_phone_chat_working))
             MapleExpand(visible = actionError != null) { MapleInlineError(message = actionError.orEmpty()) }
         }
         settingsGroup(key = "skills_drafts", titleRes = R.string.maple_phone_ui_group_drafts) {
@@ -166,7 +207,8 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
                     draft = draft,
                     onKeep = { installMarkdown(draft.markdown, draft.id, allowOverwrite = false) },
                     onEdit = { editing = EditTarget(draft.id, draft.markdown) },
-                    onDiscard = { PhoneSkillDrafts.remove(context, draft.id) },
+                    onDiscard = { discardDraft(draft) },
+                    enabled = !working,
                 )
             }
         }
@@ -233,13 +275,14 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
         show = target != null,
         backdrop = backdrop,
         title = stringResource(R.string.maple_phone_ui_skill_edit),
-        onDismissRequest = { editing = null },
+        onDismissRequest = { if (!working) editing = null },
     ) { _ ->
         Column(modifier = Modifier.padding(bottom = MapleDimens.GroupSpacing)) {
             TextField(state = editorState, modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 460.dp))
             Spacer(Modifier.width(0.dp).padding(top = MapleDimens.GroupSpacing))
             MaplePrimaryButton(
                 text = stringResource(R.string.maple_phone_ui_skill_save),
+                loading = working,
                 onClick = {
                     val markdown = editorState.text.toString()
                     val current = target ?: return@MaplePrimaryButton
@@ -247,12 +290,27 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
                         is PhoneSkillFormat.Parsed.Invalid -> actionError = problemText(parsed.problem)
                         is PhoneSkillFormat.Parsed.Ok -> {
                             if (current.draftId != null) {
-                                PhoneSkillDrafts.replace(context, current.draftId, markdown, parsed.skill.title, parsed.skill.name)
+                                working = true
+                                actionError = null
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            PhoneSkillDrafts.replace(context, current.draftId, markdown, parsed.skill.title, parsed.skill.name)
+                                        }
+                                        editing = null
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        actionError = failure.message ?: failure.javaClass.simpleName
+                                    } finally {
+                                        working = false
+                                    }
+                                }
                             } else {
-                                installMarkdown(markdown, null, allowOverwrite = parsed.skill.name == current.installedId)
+                                installMarkdown(markdown, null, allowOverwrite = parsed.skill.name == current.installedId) {
+                                    editing = null
+                                }
                             }
-                            actionError = null
-                            editing = null
                         }
                     }
                 },
@@ -274,7 +332,9 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
             onConfirm = {
                 val request = overwrite
                 overwrite = null
-                if (request != null) installMarkdown(request.markdown, request.draftId, allowOverwrite = true)
+                if (request != null) installMarkdown(request.markdown, request.draftId, allowOverwrite = true) {
+                    editing = null
+                }
             },
         )
     }
@@ -317,41 +377,98 @@ internal fun PhoneSkillDraftRow(
     onKeep: () -> Unit,
     onEdit: () -> Unit,
     onDiscard: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val created = DateFormat.getMediumDateFormat(androidx.compose.ui.platform.LocalContext.current).format(draft.createdAtEpochMs)
     BasicComponent(
         title = draft.title.ifBlank { draft.name },
         summary = stringResource(R.string.maple_phone_ui_draft_summary, draft.name, created),
         bottomAction = {
-            Row(modifier = Modifier.padding(top = 6.dp)) {
-                MapleInlineButton(text = stringResource(R.string.maple_phone_ui_draft_keep), onClick = onKeep, primary = true)
-                Spacer(Modifier.width(8.dp))
-                MapleInlineButton(text = stringResource(R.string.maple_phone_ui_skill_edit), onClick = onEdit)
-                Spacer(Modifier.width(8.dp))
-                MapleInlineButton(text = stringResource(R.string.maple_phone_ui_draft_discard), onClick = onDiscard)
+            Row(modifier = Modifier.padding(top = MapleDimens.InlineButtonPadding.calculateTopPadding())) {
+                MapleInlineButton(text = stringResource(R.string.maple_phone_ui_draft_keep), onClick = onKeep, primary = true, enabled = enabled)
+                Spacer(Modifier.width(MapleDimens.IconEndPadding))
+                MapleInlineButton(text = stringResource(R.string.maple_phone_ui_skill_edit), onClick = onEdit, enabled = enabled)
+                Spacer(Modifier.width(MapleDimens.IconEndPadding))
+                MapleInlineButton(text = stringResource(R.string.maple_phone_ui_draft_discard), onClick = onDiscard, enabled = enabled)
             }
         },
     )
 }
 
-/** 对话里的“已整理成手机技能草稿”卡；需要由对话页按会话 id 挂载。 */
+/** 当前对话的技能草稿，继续使用技能管理页编辑和现有技能存储。 */
 @Composable
 internal fun PhoneSkillDraftCard(conversationId: String, context: Context, onOpenSkills: () -> Unit) {
     val drafts by PhoneSkillDrafts.drafts.collectAsStateWithLifecycle()
     val drafting by PhoneSkillLearning.drafting.collectAsStateWithLifecycle()
-    val mine = drafts.filter { it.conversationId == conversationId }
-    if (mine.isEmpty() && conversationId !in drafting) return
-    SettingsGroupCard {
-        if (conversationId in drafting) {
-            MapleLoadingState(text = stringResource(R.string.maple_phone_ui_drafting))
+    val draftErrors by PhoneSkillLearning.draftErrors.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val haptics = rememberMapleHaptics()
+    val resources = LocalResources.current
+    val problemText = problemLabels()
+    var working by remember(conversationId) { mutableStateOf(false) }
+    var actionError by remember(conversationId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(context) {
+        try {
+            withContext(Dispatchers.IO) { PhoneSkillDrafts.init(context) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            actionError = failure.message ?: failure.javaClass.simpleName
         }
-        mine.forEach { draft ->
-            PhoneSkillDraftRow(
-                draft = draft,
-                onKeep = { runCatching { PhoneSkillLearning.keepDraft(context, draft) } },
-                onEdit = onOpenSkills,
-                onDiscard = { PhoneSkillDrafts.remove(context, draft.id) },
-            )
+    }
+    fun updateDraft(draft: PhoneSkillDraft, keep: Boolean) {
+        if (working) return
+        if (keep) {
+            val parsed = PhoneSkillFormat.parse(draft.markdown)
+            if (parsed is PhoneSkillFormat.Parsed.Invalid) {
+                actionError = problemText(parsed.problem)
+                haptics.reject()
+                return
+            }
+        }
+        working = true
+        actionError = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (keep) PhoneSkillLearning.keepDraft(context, draft)
+                    else PhoneSkillDrafts.remove(context, draft.id)
+                }
+                haptics.confirm()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                actionError = when ((failure as? PhoneSkillLearning.InstallException)?.error) {
+                    PhoneSkillLearning.InstallError.EXISTS -> resources.getString(R.string.maple_phone_chat_exists)
+                    PhoneSkillLearning.InstallError.NOT_PHONE_SKILL -> resources.getString(R.string.maple_phone_ui_skill_name_taken)
+                    else -> failure.cause?.message ?: failure.message ?: failure.javaClass.simpleName
+                }
+                haptics.reject()
+            } finally {
+                working = false
+            }
+        }
+    }
+    val mine = drafts.filter { it.conversationId == conversationId }
+    val error = actionError ?: draftErrors[conversationId]
+    MapleExpand(visible = mine.isNotEmpty() || conversationId in drafting || working || error != null) {
+        SettingsGroupCard {
+            if (conversationId in drafting) {
+                MapleLoadingState(text = stringResource(R.string.maple_phone_ui_drafting))
+            }
+            if (working) {
+                MapleLoadingState(text = stringResource(R.string.maple_phone_chat_working))
+            }
+            mine.forEach { draft ->
+                PhoneSkillDraftRow(
+                    draft = draft,
+                    onKeep = { updateDraft(draft, keep = true) },
+                    onEdit = onOpenSkills,
+                    onDiscard = { updateDraft(draft, keep = false) },
+                    enabled = !working,
+                )
+            }
+            MapleInlineError(message = error)
         }
     }
 }

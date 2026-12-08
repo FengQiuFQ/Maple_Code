@@ -24,6 +24,8 @@ internal class MapleAccountServerFixture : AutoCloseable {
         val cookie: String?,
         val body: String,
         val securityProof: String? = null,
+        val turnstileToken: String? = null,
+        val capToken: String? = null,
     )
 
     data class Reply(val status: Int, val body: String, val headers: List<Pair<String, String>> = emptyList())
@@ -50,6 +52,8 @@ internal class MapleAccountServerFixture : AutoCloseable {
                 cookie = exchange.requestHeaders.getFirst("Cookie"),
                 body = exchange.requestBody.readBytes().toString(Charsets.UTF_8),
                 securityProof = exchange.requestHeaders.getFirst("X-Security-Proof"),
+                turnstileToken = exchange.requestHeaders.getFirst("X-Turnstile-Token"),
+                capToken = exchange.requestHeaders.getFirst("X-Cap-Token"),
             )
             requests += seen
             val reply = routes["${seen.method} ${seen.path}"]?.invoke(seen)

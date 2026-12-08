@@ -65,6 +65,7 @@ import io.github.mangi.eta.ui.screens.settings.AboutScreen
 import io.github.mangi.eta.ui.screens.settings.BackgroundRunSettingsScreen
 import io.github.mangi.eta.ui.screens.phone.PhoneApprovalDialogHost
 import io.github.mangi.eta.ui.screens.phone.PhoneControlScreen
+import io.github.mangi.eta.ui.screens.phone.PhonePages
 import io.github.mangi.eta.ui.screens.settings.OpenSourceLicensesScreen
 import io.github.mangi.eta.ui.screens.settings.SystemEntrySettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.InstallLogScreen
@@ -612,6 +613,7 @@ fun AgentAppRoot(
                                 conversationLoadFailed = agentState.conversationLoadFailed,
                                 historyLoadState = agentState.historyLoadState,
                                 isDrawerOpen = conversationPaneOpen,
+                                onOpenPhoneSkills = { pushRoute(AppRoute.PhoneControl(PhonePages.SKILLS)) },
                             )
                         }
                     }

@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +105,7 @@ import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.screens.phone.PhoneSkillDraftCard
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import io.github.mangi.eta.ui.model.branchMessageOutline
@@ -199,6 +201,8 @@ internal fun AgentChatBody(
     showModelSetup: Boolean = false,
     onOpenMapleAccount: () -> Unit = {},
     onOpenModelProviders: () -> Unit = {},
+    conversationId: String? = null,
+    onOpenPhoneSkills: () -> Unit = {},
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
         AgentConversationRevisionReducer.visibleMessagesForEdit(
@@ -340,6 +344,8 @@ internal fun AgentChatBody(
             showModelSetup = showModelSetup,
             onOpenMapleAccount = onOpenMapleAccount,
             onOpenModelProviders = onOpenModelProviders,
+            conversationId = conversationId,
+            onOpenPhoneSkills = onOpenPhoneSkills,
             modifier = modifier,
         )
         }
@@ -407,6 +413,8 @@ private fun AgentChatScaffold(
     showModelSetup: Boolean,
     onOpenMapleAccount: () -> Unit,
     onOpenModelProviders: () -> Unit,
+    conversationId: String?,
+    onOpenPhoneSkills: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val chatBackdrop = rememberGlassBackdrop()
@@ -539,6 +547,8 @@ private fun AgentChatScaffold(
                     historyLoadState = historyLoadState,
                     onLoadEarlierMessages = onLoadEarlierMessages,
                     onHistoryViewportChanged = onHistoryViewportChanged,
+                    conversationId = conversationId,
+                    onOpenPhoneSkills = onOpenPhoneSkills,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -574,6 +584,8 @@ internal fun AgentConversationMessages(
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
+    conversationId: String? = null,
+    onOpenPhoneSkills: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 上一版条目只作复用比对，不参与组合观察。
@@ -606,6 +618,7 @@ internal fun AgentConversationMessages(
     // 首个片段到达前空白回答会被过滤，列表尾部仍是用户消息：此时显示真实的等待状态。
     val awaitingFirstOutput = isStreaming && !assistantOverlay && visibleMessages.lastOrNull() is UserMessageUi
     val haptics = rememberMapleHaptics()
+    val context = LocalContext.current
     // 流式消息的渲染会话按 id 提升到列表层持有：item 滚出视口被 LazyColumn 销毁后，
     // 滑回时复用同一解析会话与打字机进度，避免整段内容重新解析并重放显现动画。
     val streamingMarkdownCache = remember { StreamingMarkdownStateCache() }
@@ -949,6 +962,13 @@ internal fun AgentConversationMessages(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         MapleExpand(visible = awaitingFirstOutput) {
                             AwaitingFirstOutputRow()
+                        }
+                        if (!assistantOverlay && conversationId != null) {
+                            PhoneSkillDraftCard(
+                                conversationId = conversationId,
+                                context = context,
+                                onOpenSkills = onOpenPhoneSkills,
+                            )
                         }
                         Spacer(
                             modifier = Modifier

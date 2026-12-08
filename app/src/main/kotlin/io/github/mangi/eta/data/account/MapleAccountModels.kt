@@ -53,7 +53,7 @@ data class MapleServiceStatus(
     /** 注册是否需要邮箱验证码。 */
     val emailVerificationRequired: Boolean,
     val checkInEnabled: Boolean,
-    /** 登录或注册是否需要人机验证；为 true 时应用内无法直接完成，需要走网页。 */
+    /** 登录、注册或发验证码前是否需要完成应用内人机验证。 */
     val humanVerificationRequired: Boolean,
     /** 新密钥默认使用 auto 分组；为 true 且账户可用 auto 时，登录后的推理接入默认选它。 */
     val defaultUseAutoGroup: Boolean = false,
@@ -66,6 +66,8 @@ data class MapleServiceStatus(
      * 为空时退回 Maple_AI 账户站点。
      */
     val serverAddress: String = "",
+    val turnstileEnabled: Boolean = false,
+    val capEnabled: Boolean = false,
 ) {
     companion object {
         /** 服务状态尚未取到时用于格式化的缺省值，与 Maple_AI 当前配置一致。 */

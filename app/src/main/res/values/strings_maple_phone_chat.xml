@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_phone_chat_working">Updating phone skill…</string>
+    <string name="maple_phone_chat_exists">A phone skill with this name already exists. Tap Edit to open phone skills.</string>
+</resources>

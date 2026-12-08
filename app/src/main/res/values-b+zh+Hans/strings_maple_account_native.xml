@@ -1,0 +1,13 @@
+<resources>
+    <string name="maple_account_native_other_sign_in">其他登录方式</string>
+    <string name="maple_account_native_oauth_cancelled">登录已取消，点击重试重新登录。</string>
+    <string name="maple_account_native_check_title">完成验证</string>
+    <string name="maple_account_native_check_summary">在此完成验证后，继续提交本次操作。</string>
+    <string name="maple_account_native_check_loading">正在加载验证</string>
+    <string name="maple_account_native_check_expired">验证已过期，点击重试开始新的验证。</string>
+    <string name="maple_account_native_check_failed">验证未完成，点击重试重新验证。</string>
+    <string name="maple_account_native_check_unsupported">更新 Android System WebView 后即可在此完成验证。</string>
+    <string name="maple_account_native_check_load_failed">验证页面加载失败：%1$s</string>
+    <string name="maple_account_native_check_http_failed">验证页面返回 HTTP %1$d。</string>
+    <string name="maple_account_native_check_ssl_failed">验证页面证书校验失败。</string>
+</resources>

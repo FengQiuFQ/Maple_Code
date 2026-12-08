@@ -13,14 +13,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleFailureKind
+import io.github.mangi.eta.data.account.MapleHumanVerification
+import io.github.mangi.eta.data.account.MapleHumanVerificationRequest
+import io.github.mangi.eta.data.account.MapleHumanVerificationResult
+import io.github.mangi.eta.data.account.MapleHumanVerificationScope
+import io.github.mangi.eta.data.account.MapleHumanVerificationTokens
 import io.github.mangi.eta.data.account.MapleOAuthRequest
 import io.github.mangi.eta.data.account.MapleRegisterRequest
 import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.data.account.MapleServiceStatus
 import io.github.mangi.eta.data.account.MapleSignInResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -28,7 +36,14 @@ import kotlinx.coroutines.launch
 
 internal enum class MapleAuthTab { SignIn, Register }
 
-/** 服务端公开配置的读取结果：决定登录、注册表单是否可用，以及是否只能走网页。 */
+internal sealed interface MapleHumanVerificationFailure {
+    data object Expired : MapleHumanVerificationFailure
+    data object Rejected : MapleHumanVerificationFailure
+    data object Unsupported : MapleHumanVerificationFailure
+    data class Loading(val message: String) : MapleHumanVerificationFailure
+}
+
+/** 服务端公开配置的读取结果：决定登录、注册表单是否可用。 */
 internal sealed interface MapleStatusLoad {
     data object Loading : MapleStatusLoad
 
@@ -48,6 +63,8 @@ internal sealed interface MapleOAuthPhase {
 
     data object Done : MapleOAuthPhase
 
+    data object Cancelled : MapleOAuthPhase
+
     data class Failed(val message: String) : MapleOAuthPhase
 }
 
@@ -55,9 +72,8 @@ internal sealed interface MapleOAuthPhase {
  * 未登录页的表单状态：服务配置、登录、两步验证、注册与验证码倒计时。
  *
  * - 每个动作进行中时再次触发直接忽略，连点不会重复请求。
- * - 请求本身由账户层在应用级作用域里执行，离开页面或旋转屏幕不会让登录停在一半；
- *   结果通过 [MapleAccountRepository.state] 回到界面。
- * - 口令不经过这里保存，只在提交那一刻读取。
+ * - 验证中的操作只在本页内存里，离开、修改表单或取消时结束；已发出的账户请求不重放。
+ * - 口令只随本次操作传给账户层，不进入可保存状态。
  * - 当前标签、两步验证弹窗与验证码冷却截止时间可保存，旋转屏幕后原样恢复。
  */
 @Stable
@@ -67,6 +83,17 @@ internal class MapleAuthStore(
     twoFactorPending: Boolean = false,
     codeCooldownUntilMillis: Long = 0L,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val readStatus: suspend (Boolean) -> MapleResult<MapleServiceStatus> = {
+        MapleAccountRepository.serviceStatus(forceRefresh = it)
+    },
+    private val signInRequest: suspend (String, String, MapleHumanVerificationTokens?) -> MapleSignInResult =
+        { username, password, proof -> MapleAccountRepository.signIn(username, password, proof) },
+    private val sendCodeRequest: suspend (String, MapleHumanVerificationTokens?) -> MapleResult<Unit> =
+        { email, proof -> MapleAccountRepository.sendVerificationCode(email, proof) },
+    private val registerRequest: suspend (MapleRegisterRequest, MapleHumanVerificationTokens?) -> MapleResult<Unit> =
+        { request, proof -> MapleAccountRepository.register(request, proof) },
+    private val oauthRequest: suspend (String, MapleHumanVerificationTokens?) -> MapleResult<MapleOAuthRequest> =
+        { providerId, proof -> MapleAccountRepository.startOAuthSignIn(providerId, proof) },
 ) {
     private val events = MutableSharedFlow<MapleFeedback>(extraBufferCapacity = FEEDBACK_BUFFER)
     val feedback: SharedFlow<MapleFeedback> = events.asSharedFlow()
@@ -113,14 +140,31 @@ internal class MapleAuthStore(
     /** 第三方登录页的进度；只在内存里，页面重建时重新开始一次授权。 */
     var oauth by mutableStateOf<MapleOAuthPhase>(MapleOAuthPhase.Starting)
         private set
+    private var startingOAuth by mutableStateOf(false)
 
+    var humanVerification by mutableStateOf<MapleHumanVerificationRequest?>(null)
+        private set
+    var humanVerificationFailure by mutableStateOf<MapleHumanVerificationFailure?>(null)
+        private set
+    var retryingHumanVerification by mutableStateOf(false)
+        private set
+
+    private var nativeAuthJob: Job? = null
+    private var verificationRetryJob: Job? = null
+    private var pendingProof: CompletableDeferred<MapleHumanVerificationTokens?>? = null
     private var statusJob: Job? = null
     private var oauthJob: Job? = null
     private var cooldownJob: Job? = null
 
-    val busy: Boolean get() = signingIn || registering || verifying
+    val busy: Boolean get() = signingIn || registering || sendingCode || verifying || startingOAuth
 
     fun selectTab(target: MapleAuthTab) {
+        if (target == tab) return
+        if (humanVerification != null) {
+            cancelNativeAction()
+            tab = target
+            return
+        }
         if (busy) return
         tab = target
     }
@@ -132,7 +176,7 @@ internal class MapleAuthStore(
         val retry = status is MapleStatusLoad.Failed
         status = MapleStatusLoad.Loading
         statusJob = scope.launch {
-            status = when (val result = MapleAccountRepository.serviceStatus(forceRefresh = force)) {
+            status = when (val result = readStatus(force)) {
                 is MapleResult.Success -> MapleStatusLoad.Ready(result.value)
                 is MapleResult.Failure -> {
                     if (retry) emit(MapleFeedback.Reject)
@@ -144,13 +188,21 @@ internal class MapleAuthStore(
 
     fun signIn(username: String, password: String) {
         val name = username.trim()
-        if (signingIn || name.isEmpty() || password.isEmpty()) return
+        if (busy || name.isEmpty() || password.isEmpty()) return
         signingIn = true
         signInError = null
         registeredUsername = null
-        scope.launch {
+        nativeAuthJob = scope.launch {
             try {
-                when (val result = MapleAccountRepository.signIn(name, password)) {
+                val proof = when (val result = awaitHumanVerification(MapleHumanVerificationScope.Login)) {
+                    is MapleResult.Success -> result.value
+                    is MapleResult.Failure -> {
+                        signInError = result.message
+                        emit(MapleFeedback.Reject)
+                        return@launch
+                    }
+                }
+                when (val result = signInRequest(name, password, proof)) {
                     MapleSignInResult.Success -> emit(MapleFeedback.Confirm)
                     MapleSignInResult.TwoFactorRequired -> {
                         twoFactorError = null
@@ -217,19 +269,40 @@ internal class MapleAuthStore(
         }
     }
 
-    /** 第三方登录第一步：向服务端取 state 与授权页地址。重试也走这里，每次都是新的 state。 */
+    /** 第三方登录先完成本次 login 验证，再向服务端申请一次 state。 */
     fun startOAuth(providerId: String) {
-        if (oauthJob?.isActive == true) return
+        if (busy || oauthJob?.isActive == true) return
+        startingOAuth = true
         oauth = MapleOAuthPhase.Starting
         oauthJob = scope.launch {
-            oauth = when (val result = MapleAccountRepository.startOAuthSignIn(providerId)) {
-                is MapleResult.Success -> MapleOAuthPhase.Authorizing(result.value)
-                is MapleResult.Failure -> {
-                    emit(MapleFeedback.Reject)
-                    MapleOAuthPhase.Failed(result.message)
+            try {
+                val proof = when (val result = awaitHumanVerification(MapleHumanVerificationScope.Login)) {
+                    is MapleResult.Success -> result.value
+                    is MapleResult.Failure -> {
+                        oauth = MapleOAuthPhase.Failed(result.message)
+                        emit(MapleFeedback.Reject)
+                        return@launch
+                    }
                 }
+                val result = oauthRequest(providerId, proof)
+                currentCoroutineContext().ensureActive()
+                oauth = when (result) {
+                    is MapleResult.Success -> MapleOAuthPhase.Authorizing(result.value)
+                    is MapleResult.Failure -> {
+                        emit(MapleFeedback.Reject)
+                        MapleOAuthPhase.Failed(result.message)
+                    }
+                }
+            } finally {
+                startingOAuth = false
             }
         }
+    }
+
+    fun cancelOAuth() {
+        cancelNativeAction()
+        oauthJob?.cancel()
+        if (oauth != MapleOAuthPhase.Done) oauth = MapleOAuthPhase.Cancelled
     }
 
     /** 网页被拦下的回调地址交给账户层；结果与密码登录一致（成功、两步验证、失败）。 */
@@ -263,13 +336,21 @@ internal class MapleAuthStore(
 
     fun sendCode(email: String) {
         val address = email.trim()
-        if (sendingCode || cooldownSeconds > 0 || address.isEmpty()) return
+        if (busy || cooldownSeconds > 0 || address.isEmpty()) return
         sendingCode = true
         codeError = null
         codeSentTo = null
-        scope.launch {
+        nativeAuthJob = scope.launch {
             try {
-                when (val result = MapleAccountRepository.sendVerificationCode(address)) {
+                val proof = when (val result = awaitHumanVerification(MapleHumanVerificationScope.Email)) {
+                    is MapleResult.Success -> result.value
+                    is MapleResult.Failure -> {
+                        codeError = result.message
+                        emit(MapleFeedback.Reject)
+                        return@launch
+                    }
+                }
+                when (val result = sendCodeRequest(address, proof)) {
                     is MapleResult.Success -> {
                         codeSentTo = address
                         cooldownUntilMillis = clock() + CODE_COOLDOWN_MILLIS
@@ -315,7 +396,8 @@ internal class MapleAuthStore(
         mismatchMessage: String,
         onRegistered: (String) -> Unit,
     ) {
-        if (registering) return
+        if (busy) return
+        if (request.username.isBlank() || request.password.isEmpty() || confirmPassword.isEmpty()) return
         if (request.password != confirmPassword) {
             registerError = mismatchMessage
             emit(MapleFeedback.Reject)
@@ -323,9 +405,17 @@ internal class MapleAuthStore(
         }
         registering = true
         registerError = null
-        scope.launch {
+        nativeAuthJob = scope.launch {
             try {
-                when (val result = MapleAccountRepository.register(request)) {
+                val proof = when (val result = awaitHumanVerification(MapleHumanVerificationScope.Register)) {
+                    is MapleResult.Success -> result.value
+                    is MapleResult.Failure -> {
+                        registerError = result.message
+                        emit(MapleFeedback.Reject)
+                        return@launch
+                    }
+                }
+                when (val result = registerRequest(request, proof)) {
                     is MapleResult.Success -> {
                         val name = request.username.trim()
                         registeredUsername = name
@@ -344,6 +434,101 @@ internal class MapleAuthStore(
                 registering = false
             }
         }
+    }
+
+    /** 每个实际提交动作先读最新配置；凭证只唤醒等待它的这一次操作。 */
+    private suspend fun awaitHumanVerification(
+        action: MapleHumanVerificationScope,
+    ): MapleResult<MapleHumanVerificationTokens?> {
+        val result = readStatus(true)
+        currentCoroutineContext().ensureActive()
+        val service = when (result) {
+            is MapleResult.Success -> result.value.also { status = MapleStatusLoad.Ready(it) }
+            is MapleResult.Failure -> return result
+        }
+        if (!service.humanVerificationRequired && !service.turnstileEnabled && !service.capEnabled) {
+            return MapleResult.Success(null)
+        }
+        val waiting = CompletableDeferred<MapleHumanVerificationTokens?>()
+        pendingProof = waiting
+        humanVerificationFailure = null
+        humanVerification = MapleHumanVerification.createRequest(service, action, clock)
+        try {
+            return MapleResult.Success(waiting.await())
+        } finally {
+            if (pendingProof === waiting) {
+                pendingProof = null
+                humanVerification = null
+                humanVerificationFailure = null
+                verificationRetryJob?.cancel()
+                retryingHumanVerification = false
+            }
+        }
+    }
+
+    fun receiveHumanVerification(
+        request: MapleHumanVerificationRequest,
+        sourceOrigin: String,
+        isMainFrame: Boolean,
+        message: String,
+    ) {
+        if (humanVerification != request || humanVerificationFailure != null || retryingHumanVerification) return
+        when (val result = MapleHumanVerification.parseMessage(request, sourceOrigin, isMainFrame, message, clock)) {
+            is MapleHumanVerificationResult.Verified -> {
+                // 先关掉当前回执入口，再唤醒操作；重复或延迟消息没有可消费的请求。
+                humanVerification = null
+                pendingProof?.complete(result.tokens)
+            }
+            MapleHumanVerificationResult.Expired -> humanVerificationFailure = MapleHumanVerificationFailure.Expired
+            is MapleHumanVerificationResult.Failed -> humanVerificationFailure = MapleHumanVerificationFailure.Rejected
+            MapleHumanVerificationResult.Invalid -> Unit
+        }
+    }
+
+    fun failHumanVerification(
+        request: MapleHumanVerificationRequest,
+        failure: MapleHumanVerificationFailure,
+    ) {
+        if (humanVerification == request && !retryingHumanVerification) humanVerificationFailure = failure
+    }
+
+    fun retryHumanVerification() {
+        val oldRequest = humanVerification ?: return
+        val waiting = pendingProof ?: return
+        if (retryingHumanVerification || !waiting.isActive) return
+        retryingHumanVerification = true
+        verificationRetryJob = scope.launch {
+            try {
+                when (val result = readStatus(true)) {
+                    is MapleResult.Failure -> humanVerificationFailure = MapleHumanVerificationFailure.Loading(result.message)
+                    is MapleResult.Success -> {
+                        if (humanVerification != oldRequest || pendingProof !== waiting) return@launch
+                        val service = result.value
+                        status = MapleStatusLoad.Ready(service)
+                        humanVerificationFailure = null
+                        if (!service.humanVerificationRequired && !service.turnstileEnabled && !service.capEnabled) {
+                            humanVerification = null
+                            waiting.complete(null)
+                        } else {
+                            humanVerification = MapleHumanVerification.createRequest(service, oldRequest.scope, clock)
+                        }
+                    }
+                }
+            } finally {
+                retryingHumanVerification = false
+            }
+        }
+    }
+
+    /** 修改字段、切换表单、离开页面或切换账户时撤销本页等待中的动作。 */
+    fun cancelNativeAction() {
+        verificationRetryJob?.cancel()
+        pendingProof?.cancel()
+        pendingProof = null
+        humanVerification = null
+        humanVerificationFailure = null
+        retryingHumanVerification = false
+        nativeAuthJob?.cancel()
     }
 
     private fun emit(event: MapleFeedback) {

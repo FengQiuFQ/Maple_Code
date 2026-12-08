@@ -276,6 +276,8 @@ internal object MapleAccountWire {
             passwordLoginEncryptionEnabled = data.flag("password_login_encryption_enabled") ?: false,
             oauthProviders = oauthProviders(data),
             serverAddress = data.text("server_address")?.trim()?.removeSuffix("/").orEmpty(),
+            turnstileEnabled = data.flag("turnstile_check") ?: false,
+            capEnabled = data.flag("cap_check") ?: false,
         )
     }
 

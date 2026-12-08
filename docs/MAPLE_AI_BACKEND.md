@@ -36,7 +36,7 @@
 - 当前所属站点关闭邮箱验证时接受空 email；输入非空时验证格式。其他注册开关及邀请策略独立生效。
 - 邮箱码为 `[0-9a-f]{6}`，默认有效 10 分钟，最多 5 次错误，消费即失效。发送限流为同 IP 30 秒最多 2 次；没有固定同邮箱 60 秒合同。已注册邮箱返回一致成功响应，但不新签码。
 - Turnstile 使用 `X-Turnstile-Token`（兼容 query `turnstile`），Cap 使用 `X-Cap-Token`。缺失、失败、服务不可用分别为 `HUMAN_CHECK_REQUIRED/FAILED/UNAVAILABLE`，现有分支保留 HTTP 200 失败响应。
-- 浏览器设备登录可完成网站人机验证、通行密钥和第三方登录；协议见 3.1。
+- 原生登录、注册与邮箱验证码表单始终保留；需要人机验证时在应用内打开专用验证面板，协议见 4.5。设备登录保留为用户主动选择的其他登录方式，协议见 3.1。
 
 ### 1.2 登录、挑战与会话续期
 
@@ -423,13 +423,13 @@ Content-Type: application/json
 | Kotlin / APK | JDK 25、SDK 37.2、Gradle Wrapper 下，`compileDebugKotlin` 与 `assembleDebug` 已通过，生成 Debug APK。未执行签名发布或安装升级。 |
 | Lint | `lintDebug` 已通过。修正 47 处配置感知资源读取与 1 处源码内 BOM 字符表达，不增加抑制或基线，不调整页面几何。 |
 | Windows 定向回归 | `focused-final-04`：265 项，264 通过、0 失败、1 项按默认配置跳过。覆盖账户、设备登录、浏览器 proof、支付、分享同步、安装状态、取消、MCP、本地聊天接口、配置导入、模型目录、无障碍、主题与会话状态。跳过项为需显式输出目录的截图测试，另行执行。另一次 Runtime、恢复、会话及 UI 宿主定向共 167 项全部通过，包含新增的 3 项真实 Messenger 无响应取消回归；各轮覆盖有重叠，不累加为独立测试总数。 |
-| Linux 全量 | 提交 `21d53c6`：2547 项，2544 通过、1 项浏览器进程断言失败、2 项跳过。`4aad08b` 修正该断言后，三组会话状态测试出现 28 项等待超时。`078ef65` 隔离共享连接并修复恢复取消后：2550 项，2544 通过、4 项失败、2 项跳过，原 28 项超时未再出现，Lint 与 Debug APK 通过；剩余为 3 项测试未登记真实绑定导致解绑回调组件名为空，以及 1 项测试在选择写入前读取磁盘快照。现补齐实际绑定与解绑断言、等待数据库选择事务，全部功能断言和原期限保留；本地相关 34 项通过。最终全量以修正后提交的 PR Check 为准，不将定向通过等同全量通过。CI 与本地统一两个工作线程、Kotlin 进程内编译，未为 Windows 的 POSIX / AtomicFile 差异调整 Android 生产语义。 |
-| 设备登录 / GitHub | code 申请及真实 pending 响应已核对；客户端通过系统浏览器设备授权接线，支持取消、重开及身份隔离。正式站当前 GitHub OAuth 关闭、Client ID 未配置，待配置 OAuth App 凭据后执行真实 GitHub 往返。 |
+| Linux 全量 | 基线提交 `bf09268`，Actions `47991462077`：2550 项，2548 通过、0 失败、2 项按配置跳过；Kotlin、Lint 与 Debug APK 通过。已下载并汇总测试 XML。三阶段恢复取消回归使用真实绑定、解绑与 Messenger；标题回归等待数据库选择事务提交，保留原功能断言与期限。原生账户与手机操控补充改动在此基线之后，按新提交单独验收。CI 与本地统一两个工作线程、Kotlin 进程内编译。 |
+| 设备登录 / GitHub | code 申请及真实 pending 响应已核对。正式站 GitHub OAuth 凭据已配置启用，独立读取 `/api/status` 确认 `github_oauth=true` 及公开 Client ID 已配置；私密值未写入仓库或构建产物。默认 GitHub 入口改为应用内 OAuth 页，设备授权只保留在其他登录方式；客户端真实 GitHub 往返仍待设备验收。 |
 | token.create | 密码、2FA、纯 Passkey 浏览器桥接具有协议回归，验证原始 ensure 请求字节、会话与 proof 绑定。服务端已回传合入、部署及独立真实链路验证；本应用的真实浏览器和认证器往返尚未执行。 |
 | 分享 / 同步 | 真实会话传输、续期、分享标题与地址、同步分页、冲突、墓碑、首次恢复及账户隔离已接线并通过协议回归。客户端同步内容仍限模型服务商和长期记忆；未执行真实账户分享与多端同步业务验收。 |
 | 支付 | 固定支付返回地址、失败优先级、已创建订单保留、原单精确核对及重复点击防重下单已通过回归；核对结果展示沿用既有结果卡。未执行实际扣款与到账验收；未决订单仍为页面 Store 生命周期，未新增进程级持久化。 |
 | 安装 / Runtime | 安装后实际探测、真实阶段、失败与取消隔离，以及 Root / Shizuku 命令取消具有回归。恢复流程在真实 Messenger 查询未回复时的取消完成断言已先失败、后通过；三处查询增加可中断等待，并分别覆盖首次 completed、active、terminal completed 阶段，验证取消后不继续查询。此修复不等同证明 Linux 共享测试状态超时的唯一根因。未在真实 Android Linux、Root 或 Shizuku 环境执行安装与操控。 |
-| 界面 | 独立截图任务已生成 11 个页面的 22 张明暗截图，保留真实页面和硬失败断言。截图使用 SDK 36 的软件画布与 MIUIX 自身回退，硬件毛玻璃、阴影及 squircle 曲线不属于该验证；未执行真机触控或硬件渲染验收。 |
+| 界面 | 本轮独立截图任务已生成 28 张明暗截图：原有 11 个页面、原生登录与注册、注册滚动到底的实际折叠标题。两份失败文件均为空，完整视觉复核未发现明确裁切、错位或重叠。截图使用 SDK 36 的软件画布与 MIUIX 自身回退；硬件毛玻璃、阴影、键盘及真机触控尚未验收。 |
 
 本地日志与脱敏报告位于忽略目录 `work/verification/`；Linux 全量报告由 PR Check 上传，保留 7 天。APK 默认输出为 `app/build/outputs/apk/debug/MapleCode-v1.0.0-debug.apk`。源码复核已修正设备登录、浏览器验证和支付反馈问题，未重设计现有 MIUIX 页面或改变按钮尺寸与间距。
 
@@ -442,6 +442,41 @@ Content-Type: application/json
 1. **固定依赖镜像**：可托管客户端固定版本的 Debian rootfs、uv、jadx、Apktool、smali/baksmali。需确认 HTTPS 地址规则、版本清单、实际文件大小与 SHA-256；Range 能力可另行约定。当前沿已有下载来源与校验，未声明 Maple_AI 镜像已上线。
 2. **企业 SSO 内嵌导航**：当前没有统一多域允许清单。若继续提供内嵌 OAuth 网页，需明确公开配置字段、精确允许域及跳转合同；系统浏览器设备登录已有合同。
 3. **浏览器发钥验证**：3.2.1 的合同与客户端实现已完成；服务端已回传合入、部署及独立真实验证结果，应用浏览器往返仍待执行。现有设备审批仍只签发独立登录会话。
-4. **GitHub 浏览器登录提示**：客户端 GitHub 按钮复用设备授权，在校验过的 `/device?code=…` 后追加 `provider=github`；设备 code/token 接口保持现有请求体。网站接收提示、传入登录页并保留设备回跳，复用现有人机验证与 GitHub OAuth；提示不作为身份或审批证据，已有会话仍展示待审批账户，未知提示忽略。网站改动已回传合入与部署，正式启用还需 OAuth App Client ID / Secret，回调为 `https://mapleai.dev/oauth/github`。凭据仅保存在仓库外，未写入源码、文档或构建产物。
+4. **GitHub 登录**：正式 OAuth App 凭据已配置并启用，回调为 `https://mapleai.dev/oauth/github`。默认入口使用应用内 OAuth，沿用 `/api/oauth/state` 与原生账户请求交换授权码；回调固定为账户 HTTPS 来源、443 端口、精确路径与本轮唯一 state/code，不使用 `server_address` 扩展信任范围。网站设备登录提示 `provider=github` 继续供主动选择设备授权的流程使用，不作为身份或审批证据。私密凭据保存在仓库外，未写入源码、文档或构建产物。
 
 后续新增需求追加在本节，注明触发场景、现有接口的实际缺口及期望请求/返回；分享、同步和 GitHub 更新不再列为等待后端新增接口的项目。
+
+### 4.5 原生账户与应用内人机验证
+
+设置第一项为 Maple_AI 账户；服务商列表保留固定 Maple_AI 内置入口，两处都进入同一账户页。注册、登录、邮箱码与两步验证码由原生 MIUIX 表单处理，密码和账户会话不传给网页。登录成功沿用既有本机密钥与模型目录接入流程。
+
+提交登录、注册、发送邮箱码或申请 OAuth state 前读取最新公开配置；需要验证时打开以下固定来源专页，只承载所选验证组件。OAuth state 使用 login scope，授权码交换不再携带这份已消费凭证：
+
+```text
+GET https://mapleai.dev/app/human-check?scope=login|register|email&nonce=<32 字节 base64url，无填充，共 43 字符>
+```
+
+服务端 `/api/status` 返回所选验证配置：Turnstile 优先于 Cap，同时保存两个开关不代表叠加两轮挑战。专页只读取公开配置，不加载账户资料、登录会话或应用推理密钥。Android 使用 `WebViewCompat.addWebMessageListener`，对象名 `MapleHumanVerification`，允许来源精确为账户 HTTPS 来源，只接收主框架消息。
+
+验证成功的消息格式：
+
+```json
+{
+  "type": "maple.human.verified",
+  "version": 1,
+  "nonce": "<本次 nonce>",
+  "scope": "login",
+  "turnstile_token": "<所选组件 token，未启用时为空>",
+  "cap_token": "<所选组件 token，未启用时为空>"
+}
+```
+
+过期消息使用 `type=maple.human.expired`，保留 `version/nonce/scope` 与两个空 token 字段；失败消息使用 `type=maple.human.error` 并附 `code`，两个 token 同样为空，不携带旧凭证。客户端兼容不含 token 字段的最少形式，拒绝仅出现一个 token 字段或任何非空失败 token。客户端检查来源、主框架、版本、nonce、scope、消息大小与本地 120 秒期限；token 每个最多 8192 个可打印 ASCII 字符，消息最多 32768 UTF-8 字节。
+
+凭证仅在内存中单次消费，通过 `X-Turnstile-Token` 或 `X-Cap-Token` 交给现有登录、注册、邮箱码或 OAuth state 接口；不进入 URL、日志或持久状态。取消、修改字段、切换标签、离开页面与身份变化会结束等待。验证重试重新读取配置并生成新 nonce；已经发出的账户 POST 不自动重放。
+
+本次已集中提交后端配合项：专页与消息合同、Turnstile header/query 冲突处理、GitHub state/code 的无浏览器 Cookie 交换、原生 Passkey 的 RP、证书 origin 与 assetlinks 合同。专页和后端的测试、发布及真实往返结果各自记录；原生 Passkey 需要账户服务接受精确 Android 签名来源并提供对应域名关联，当前客户端尚未接入此能力。
+
+2026-12-08 07:05 UTC 独立读取正式站：`/app/human-check` 返回 HTTP 200、`no-store`、专用验证 CSP 和独立 `human-check` 脚本入口；桌面应用内浏览器实际显示缺少原生桥接时的应用内打开提示，未加载普通账户网站外壳。`/api/status` 确认 GitHub OAuth 与 Turnstile 已启用。此项只证明专页已上线并可加载，未执行真实 Android 验证凭证消费或 GitHub 往返。
+
+本轮最终源码定向回归 `native-auth-final06`：242 项全部通过，覆盖账户传输、原生验证 Store、内置服务商入口、手机技能及暂停状态投影；其中 5 项手机草稿测试包含真实文件写入失败与管理页反馈。`compileDebugKotlin`、`lintDebug` 和 `assembleDebug` 均已通过；新提交的 Linux 全量检查结果以 PR 的实际 Actions 报告记录。

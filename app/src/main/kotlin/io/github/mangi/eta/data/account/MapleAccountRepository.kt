@@ -80,9 +80,9 @@ object MapleAccountRepository {
     suspend fun hasUsableModelSelection(): Boolean = controller?.hasUsableModelSelection() ?: false
 
     /** 密码登录。成功后自动拉取用户信息，并在后台完成推理接入（进度与结果见 [state]）。 */
-    suspend fun signIn(username: String, password: String): MapleSignInResult {
+    suspend fun signIn(username: String, password: String, humanVerification: MapleHumanVerificationTokens? = null): MapleSignInResult {
         cancelDeviceLogin()
-        return controller?.signIn(username, password)
+        return controller?.signIn(username, password, humanVerification)
             ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
     }
 
@@ -92,20 +92,20 @@ object MapleAccountRepository {
             ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
 
     /** 向邮箱发送注册验证码。 */
-    suspend fun sendVerificationCode(email: String): MapleResult<Unit> =
-        controller?.sendVerificationCode(email) ?: notInitialized()
+    suspend fun sendVerificationCode(email: String, humanVerification: MapleHumanVerificationTokens? = null): MapleResult<Unit> =
+        controller?.sendVerificationCode(email, humanVerification) ?: notInitialized()
 
     /** 注册。成功后不自动登录，由界面带着用户名回到登录。 */
-    suspend fun register(request: MapleRegisterRequest): MapleResult<Unit> =
-        controller?.register(request) ?: notInitialized()
+    suspend fun register(request: MapleRegisterRequest, humanVerification: MapleHumanVerificationTokens? = null): MapleResult<Unit> =
+        controller?.register(request, humanVerification) ?: notInitialized()
 
     /**
      * 第三方登录第一步：取 state 并给出授权页地址。[providerId] 取自
      * [MapleServiceStatus.oauthProviders]；服务端已关闭该提供方时返回失败。
      */
-    suspend fun startOAuthSignIn(providerId: String): MapleResult<MapleOAuthRequest> {
+    suspend fun startOAuthSignIn(providerId: String, humanVerification: MapleHumanVerificationTokens? = null): MapleResult<MapleOAuthRequest> {
         cancelDeviceLogin()
-        return controller?.startOAuthSignIn(providerId) ?: notInitialized()
+        return controller?.startOAuthSignIn(providerId, humanVerification) ?: notInitialized()
     }
 
     /**

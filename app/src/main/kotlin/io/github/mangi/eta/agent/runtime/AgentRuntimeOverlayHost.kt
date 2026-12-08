@@ -168,7 +168,12 @@ internal class AgentRuntimeOverlayHost(
     var overlayState: AgentOverlayState
         get() = state.value
         set(value) {
+            val wasPaused = state.value.phase == AgentOverlayPhase.PAUSED
             state.value = value
+            // 暂停与继续本身没有手机操作记录，也要立即同步操控页与系统通知。
+            if (wasPaused != (value.phase == AgentOverlayPhase.PAUSED)) {
+                onPhoneTask(PhoneTaskMonitor.active.value, ApprovalSettingsStore.settings.value.lifted)
+            }
         }
 
     val virtualDisplayActive: Boolean
@@ -194,7 +199,15 @@ internal class AgentRuntimeOverlayHost(
             combine(PhoneTaskMonitor.active, ApprovalSettingsStore.settings) { task, approval -> task to approval.lifted }
                 .collect { (task, lifted) -> onPhoneTask(task, lifted) }
         }
-        scope.launch { PhoneControlSettingsStore.settings.collect { phoneSettings.value = it } }
+        scope.launch {
+            PhoneControlSettingsStore.settings.collect { next ->
+                val presentationChanged = phoneSettings.value.useLiveUpdate != next.useLiveUpdate
+                phoneSettings.value = next
+                if (presentationChanged) {
+                    onPhoneTask(PhoneTaskMonitor.active.value, ApprovalSettingsStore.settings.value.lifted)
+                }
+            }
+        }
     }
 
     fun detachAndDestroy() {
@@ -517,6 +530,8 @@ internal class AgentRuntimeOverlayHost(
 
     private fun onPhoneTask(task: PhoneTaskState?, lifted: Set<LiftableRestriction>) {
         if (task == null) {
+            PhoneTaskMonitor.setPaused(false)
+            PhoneTaskNotifier.cancelLive(serviceContext)
             phoneInfo.value = null
             removeBallWindow()
             return
@@ -536,7 +551,7 @@ internal class AgentRuntimeOverlayHost(
             recent = task.recent,
             lifted = lifted,
         )
-        val paused = state.value.phase == AgentOverlayPhase.PAUSED
+        val paused = task.ended == null && state.value.phase == AgentOverlayPhase.PAUSED
         PhoneTaskMonitor.setPaused(paused)
         if (task.ended == null && PhoneTaskNotifier.liveUpdateAvailable(serviceContext)) {
             // 进度在系统的实时活动里：不再显示悬浮胶囊或小球，只留边缘光。
@@ -545,6 +560,10 @@ internal class AgentRuntimeOverlayHost(
             PhoneTaskNotifier.updateLive(serviceContext, task, action, paused)
             removeCapsuleOnly()
             removeBallWindow()
+        } else {
+            PhoneTaskNotifier.cancelLive(serviceContext)
+            // 只在当前已显示氛围光时恢复胶囊；前台隐藏的浮窗不由模式切换重新创建。
+            if (task.ended == null && glowView != null) showAmbient()
         }
         val end = task.ended ?: return
         if (lastEndedRunId == task.runId) return

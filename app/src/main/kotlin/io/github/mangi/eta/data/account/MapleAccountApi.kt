@@ -91,7 +91,12 @@ internal class MapleAccountApi(
         if (failure.httpStatus == HTTP_NOT_FOUND) null else throw failure
     }
 
-    suspend fun login(username: String, password: String, encryptPassword: Boolean): MapleLoginOutcome {
+    suspend fun login(
+        username: String,
+        password: String,
+        encryptPassword: Boolean,
+        humanVerification: MapleHumanVerificationTokens? = null,
+    ): MapleLoginOutcome {
         val key = if (encryptPassword) loginKey() else null
         val sealed = key?.let { sealPassword(password, it) }
         val body = buildJsonObject {
@@ -103,7 +108,7 @@ internal class MapleAccountApi(
                 put("password", password)
             }
         }
-        return outcome(request(POST, "api/user/login", body = body), fallback = null)
+        return outcome(request(POST, "api/user/login", body = body, humanVerification = humanVerification), fallback = null)
     }
 
     /** 新式流程提交到 login/verify 并带 flow_token；旧式流程提交到 login/2fa，靠 Cookie 中的待验证会话。 */
@@ -211,11 +216,11 @@ internal class MapleAccountApi(
             request(POST, "api/user/checkin", body = EMPTY_BODY, credentials = credentials).data(),
         )
 
-    suspend fun sendVerificationCode(email: String) {
-        request(GET, "api/verification", query = mapOf("email" to email))
+    suspend fun sendVerificationCode(email: String, humanVerification: MapleHumanVerificationTokens? = null) {
+        request(GET, "api/verification", query = mapOf("email" to email), humanVerification = humanVerification)
     }
 
-    suspend fun register(registration: MapleRegisterRequest) {
+    suspend fun register(registration: MapleRegisterRequest, humanVerification: MapleHumanVerificationTokens? = null) {
         val body = buildJsonObject {
             put("username", registration.username)
             put("password", registration.password)
@@ -223,16 +228,18 @@ internal class MapleAccountApi(
             put("verification_code", registration.verificationCode)
             if (registration.inviteCode.isNotBlank()) put("aff_code", registration.inviteCode)
         }
-        request(POST, "api/user/register", body = body)
+        request(POST, "api/user/register", body = body, humanVerification = humanVerification)
     }
 
     /** 第三方登录第一步：取 state。登录意图的 state 不绑定会话，十分钟内有效。 */
-    suspend fun oauthState(provider: String): Pair<String, Long> {
+    suspend fun oauthState(provider: String, humanVerification: MapleHumanVerificationTokens? = null): Pair<String, Long> {
         val body = buildJsonObject {
             put("provider", provider)
             put("intent", OAUTH_INTENT_LOGIN)
         }
-        return MapleAccountWire.oauthFlow(request(POST, "api/oauth/state", body = body).dataObject())
+        return MapleAccountWire.oauthFlow(
+            request(POST, "api/oauth/state", body = body, humanVerification = humanVerification).dataObject(),
+        )
     }
 
     /**
@@ -362,12 +369,23 @@ internal class MapleAccountApi(
         authorize: Boolean = true,
         payment: Boolean = false,
         retryable: Boolean = false,
+        humanVerification: MapleHumanVerificationTokens? = null,
     ): JsonObject {
         val url = baseUrl.newBuilder()
             .addPathSegments(path)
             .apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
         val builder = requestBuilder(url, credentials, authorize)
+        if (humanVerification != null) {
+            require((method == POST && path in setOf("api/user/login", "api/user/register", "api/oauth/state")) ||
+                (method == GET && path == "api/verification"))
+            if (humanVerification.turnstileToken.isNotEmpty()) {
+                builder.header("X-Turnstile-Token", humanVerification.turnstileToken)
+            }
+            if (humanVerification.capToken.isNotEmpty()) {
+                builder.header("X-Cap-Token", humanVerification.capToken)
+            }
+        }
         if (method == GET) {
             builder.get()
         } else {

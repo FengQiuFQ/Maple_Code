@@ -136,6 +136,93 @@ class MapleAccountControllerTest {
     }
 
     @Test
+    fun signInProofReachesOnlyLoginAndIsNotSavedWithTheSession() = runBlocking {
+        controller.start().join()
+        val proof = MapleHumanVerificationTokens("turnstile-once", "cap-once")
+
+        assertEquals(MapleSignInResult.Success, controller.signIn("  maple ", "secret", proof))
+        controller.connectJob!!.join()
+
+        val login = server.seen("POST", "/api/user/login").single()
+        assertEquals(proof.turnstileToken, login.turnstileToken)
+        assertEquals(proof.capToken, login.capToken)
+        server.requests.filter { it.path != "/api/user/login" }.forEach {
+            assertNull(it.turnstileToken)
+            assertNull(it.capToken)
+        }
+        val saved = Json.encodeToString(MapleStoredSession.serializer(), store.stored!!)
+        assertFalse(saved.contains(proof.turnstileToken))
+        assertFalse(saved.contains(proof.capToken))
+        assertFalse(saved.contains("secret"))
+    }
+
+    @Test
+    fun codeAndRegistrationProofPreserveExistingInputNormalization() = runBlocking {
+        server.ok("GET", "/api/verification", "null")
+        server.ok("POST", "/api/user/register", "null")
+        val proof = MapleHumanVerificationTokens("turnstile-once", "cap-once")
+
+        assertEquals(MapleResult.Success(Unit), controller.sendVerificationCode(" m@example.com ", proof))
+        assertEquals(
+            MapleResult.Success(Unit),
+            controller.register(MapleRegisterRequest(" maple ", " secret ", " m@example.com ", " 123456 ", " AFF1 "), proof),
+        )
+
+        val code = server.seen("GET", "/api/verification").single()
+        assertEquals(mapOf("email" to "m@example.com"), code.query)
+        val registration = server.seen("POST", "/api/user/register").single()
+        val body = Json.parseToJsonElement(registration.body).jsonObject
+        assertEquals("maple", body["username"]!!.jsonPrimitive.content)
+        assertEquals(" secret ", body["password"]!!.jsonPrimitive.content)
+        assertEquals("m@example.com", body["email"]!!.jsonPrimitive.content)
+        assertEquals("123456", body["verification_code"]!!.jsonPrimitive.content)
+        assertEquals("AFF1", body["aff_code"]!!.jsonPrimitive.content)
+        for (seen in listOf(code, registration)) {
+            assertEquals(proof.turnstileToken, seen.turnstileToken)
+            assertEquals(proof.capToken, seen.capToken)
+        }
+        assertNull(store.stored)
+    }
+
+    @Test
+    fun oauthProofReachesOnlyStateAndExchangeKeepsTheExistingSessionAndModelPath() = runBlocking {
+        server.ok(
+            "GET", "/api/status",
+            """{"github_oauth":true,"github_client_id":"Iv1.client","turnstile_check":true}""",
+        )
+        server.ok("POST", "/api/oauth/state", """{"flow_token":"flow-1","expires_at":4102444800}""")
+        server.ok("GET", "/api/oauth/github", signed("at-1"))
+        controller.start().join()
+        val proof = MapleHumanVerificationTokens("turnstile-once", "cap-once")
+
+        val request = (controller.startOAuthSignIn("github", proof) as MapleResult.Success).value
+
+        val stateRequest = server.seen("POST", "/api/oauth/state").single()
+        assertEquals(proof.turnstileToken, stateRequest.turnstileToken)
+        assertEquals(proof.capToken, stateRequest.capToken)
+        assertEquals(MapleAccountState.SignedOut, state.value)
+        assertNull(store.stored)
+        assertEquals(
+            MapleSignInResult.Success,
+            controller.completeOAuthSignIn(request, "https://mapleai.dev/oauth/github?code=code-1&state=flow-1"),
+        )
+        controller.connectJob!!.join()
+
+        assertEquals(1, server.seen("POST", "/api/oauth/state").size)
+        assertEquals(1, server.seen("GET", "/api/oauth/github").size)
+        server.requests.filter { it.path != "/api/oauth/state" }.forEach {
+            assertNull(it.turnstileToken)
+            assertNull(it.capToken)
+        }
+        val signedIn = state.value as MapleAccountState.SignedIn
+        assertEquals("maple", signedIn.user.username)
+        assertEquals(2, signedIn.connection!!.modelCount)
+        val saved = Json.encodeToString(MapleStoredSession.serializer(), store.stored!!)
+        assertFalse(saved.contains(proof.turnstileToken))
+        assertFalse(saved.contains(proof.capToken))
+    }
+
+    @Test
     fun disabledKeyIsReportedInsteadOfCreatingAnother() = runBlocking {
         account.tokens += token(id = 42, name = TOKEN_NAME, group = "auto", status = 2)
         controller.start().join()

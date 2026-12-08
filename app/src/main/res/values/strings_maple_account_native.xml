@@ -1,0 +1,13 @@
+<resources>
+    <string name="maple_account_native_other_sign_in">Other sign-in options</string>
+    <string name="maple_account_native_oauth_cancelled">Sign-in was cancelled. Tap Retry to start again.</string>
+    <string name="maple_account_native_check_title">Verify to continue</string>
+    <string name="maple_account_native_check_summary">Complete the verification here to submit this action.</string>
+    <string name="maple_account_native_check_loading">Loading verification</string>
+    <string name="maple_account_native_check_expired">Verification expired. Tap Retry to start a new verification.</string>
+    <string name="maple_account_native_check_failed">Verification did not complete. Tap Retry to start again.</string>
+    <string name="maple_account_native_check_unsupported">Update Android System WebView to complete verification here.</string>
+    <string name="maple_account_native_check_load_failed">Verification page failed to load: %1$s</string>
+    <string name="maple_account_native_check_http_failed">Verification page returned HTTP %1$d.</string>
+    <string name="maple_account_native_check_ssl_failed">Verification page certificate validation failed.</string>
+</resources>

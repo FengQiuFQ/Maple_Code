@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.account
 
 import io.github.mangi.eta.core.MapleBrand
+import java.net.URI
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -19,15 +20,8 @@ internal object MapleOAuthFlow {
     private const val GITHUB = "github"
     private const val CALLBACK_PREFIX = "/oauth/"
 
-    /**
-     * 回调页所在的站点。提供方后台登记的回调地址就是服务端配置的站点地址（server_address），
-     * 网页前端用自身的 origin 拼 redirect_uri；应用取 server_address 的 origin，没有配置时用 Maple_AI 账户站点。
-     */
-    fun redirectOrigin(status: MapleServiceStatus): HttpUrl {
-        val configured = status.serverAddress.toHttpUrlOrNull()
-        val base = configured ?: MapleBrand.ACCOUNT_BASE_URL.toHttpUrl()
-        return requireNotNull(base.resolve("/"))
-    }
+    /** 账户回调只属于固定账户站点，不接受公开配置扩展其来源。 */
+    private fun redirectOrigin(): HttpUrl = MapleBrand.ACCOUNT_BASE_URL.toHttpUrl()
 
     fun request(
         provider: MapleOAuthProvider,
@@ -36,9 +30,13 @@ internal object MapleOAuthFlow {
         expiresAtSeconds: Long,
     ): MapleOAuthRequest {
         val endpoint = provider.authorizationEndpoint.toHttpUrlOrNull()
-            ?.takeIf { it.isHttps }
+            ?.takeIf {
+                it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.fragment == null &&
+                    (provider.id != GITHUB ||
+                        (it.host == "github.com" && it.port == 443 && it.encodedPath == "/login/oauth/authorize"))
+            }
             ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.oauthUnavailable(provider.name))
-        val origin = redirectOrigin(status)
+        val origin = redirectOrigin()
         val callbackPath = CALLBACK_PREFIX + provider.id
         // 与网页前端一致：参数用“设置”语义，授权页地址里已有的同名参数被替换。
         val authorize = endpoint.newBuilder().apply {
@@ -56,9 +54,13 @@ internal object MapleOAuthFlow {
             providerName = provider.name,
             authorizeUrl = authorize.toString(),
             state = state,
-            callbackHosts = setOf(origin.host, MapleBrand.ACCOUNT_BASE_URL.toHttpUrl().host),
+            callbackHosts = setOf(origin.host),
             callbackPath = callbackPath,
-            allowedHostSuffixes = setOf(siteOf(endpoint.host)),
+            allowedHostSuffixes = if (provider.id == "linuxdo" && endpoint.host == "connect.linux.do") {
+                setOf("connect.linux.do", "linux.do")
+            } else {
+                setOf(endpoint.host)
+            },
             expiresAtSeconds = expiresAtSeconds,
         )
     }
@@ -70,21 +72,24 @@ internal object MapleOAuthFlow {
         else -> MapleOAuthNavigation.Blocked
     }
 
-    /** 是否为本次登录的回调地址：Maple_AI 站点上的 /oauth/{provider}。 */
-    fun isCallback(request: MapleOAuthRequest, url: String): Boolean {
-        val parsed = url.toHttpUrlOrNull() ?: return false
-        return parsed.host in request.callbackHosts && parsed.encodedPath.trimEnd('/') == request.callbackPath
+    /** 回调地址和唯一的 state、code 或 error 都必须属于本次授权。 */
+    fun isCallback(request: MapleOAuthRequest, url: String): Boolean = try {
+        callbackParameters(request, url)
+        true
+    } catch (failure: MapleApiException) {
+        false
     }
 
     /**
-     * 网页里允许打开的地址：https，且属于授权页所在的站点（含子域名，例如授权页跳到同站的登录页）。
-     * 其余地址一律拦下并告诉用户被拦的是哪个站点。
+     * 网页只在授权来源的精确主机和端口导航。已知提供方的跨主机登录另行明确列出，
+     * 不从公共后缀推导信任其他主机。
      */
     fun isAllowedNavigation(request: MapleOAuthRequest, url: String): Boolean {
         val parsed = url.toHttpUrlOrNull() ?: return false
-        if (!parsed.isHttps) return false
-        val host = parsed.host
-        return request.allowedHostSuffixes.any { site -> host == site || host.endsWith(".$site") }
+        val endpoint = request.authorizeUrl.toHttpUrlOrNull() ?: return false
+        if (!parsed.isHttps || parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+        if (parsed.port != endpoint.port || parsed.host == redirectOrigin().host) return false
+        return parsed.host in request.allowedHostSuffixes
     }
 
     /**
@@ -92,28 +97,37 @@ internal object MapleOAuthFlow {
      * 提供方给出 error（例如用户拒绝授权）时照样交给服务端，由服务端消耗这次 state 并给出原因。
      */
     fun callbackParameters(request: MapleOAuthRequest, url: String): Map<String, String> {
+        if (!runCatching { URI(url).rawUserInfo == null }.getOrDefault(false)) {
+            throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.oauthNoCode())
+        }
         val parsed = url.toHttpUrlOrNull()
             ?: throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.oauthNoCode())
-        val state = parsed.queryParameter("state")
+        val origin = redirectOrigin()
+        if (parsed.scheme != origin.scheme || parsed.host != origin.host || parsed.port != origin.port ||
+            parsed.username.isNotEmpty() || parsed.password.isNotEmpty() || parsed.fragment != null ||
+            parsed.encodedPath != request.callbackPath
+        ) {
+            throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.oauthNoCode())
+        }
+        val state = parsed.queryParameterValues("state").singleOrNull()
         if (state != request.state) {
             throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.oauthStateMismatch())
         }
-        val code = parsed.queryParameter("code")?.takeIf { it.isNotBlank() }
-        val error = parsed.queryParameter("error")?.takeIf { it.isNotBlank() }
-        if (code == null && error == null) {
+        val codes = parsed.queryParameterValues("code")
+        val errors = parsed.queryParameterValues("error")
+        val descriptions = parsed.queryParameterValues("error_description")
+        val code = codes.singleOrNull()?.takeIf { it.isNotBlank() }
+        val error = errors.singleOrNull()?.takeIf { it.isNotBlank() }
+        if (codes.size > 1 || errors.size > 1 || descriptions.size > 1 ||
+            (codes.isNotEmpty() && errors.isNotEmpty()) || (code == null && error == null)
+        ) {
             throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.oauthNoCode())
         }
         return buildMap {
             put("state", request.state)
             code?.let { put("code", it) }
             error?.let { put("error", it) }
-            parsed.queryParameter("error_description")?.takeIf { it.isNotBlank() }?.let { put("error_description", it) }
+            descriptions.singleOrNull()?.takeIf { it.isNotBlank() }?.let { put("error_description", it) }
         }
-    }
-
-    /** 主机名所在的站点：取最后两段（connect.linux.do → linux.do）；不足两段时就是它自己。 */
-    private fun siteOf(host: String): String {
-        val labels = host.split('.')
-        return if (labels.size <= 2) host else labels.takeLast(2).joinToString(".")
     }
 }
