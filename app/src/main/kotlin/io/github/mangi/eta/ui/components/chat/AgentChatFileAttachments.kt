@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -75,6 +78,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.icon.glass.GridView
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
@@ -191,9 +195,11 @@ internal fun AgentAttachmentPickerButton(
     onAttachFolder: (String) -> Unit,
     onAttachFilePath: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onAttachApp: ((AttachedApp) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var showPopup by remember { mutableStateOf(false) }
+    var showAppPicker by remember { mutableStateOf(false) }
     var showPathDialog by remember { mutableStateOf(false) }
     val pathInputState = remember { TextFieldState() }
     var buttonTopPx by remember { mutableFloatStateOf(0f) }
@@ -229,7 +235,7 @@ internal fun AgentAttachmentPickerButton(
         stringResource(R.string.attachment_file),
         stringResource(R.string.attachment_folder),
         stringResource(R.string.attachment_enter_path),
-    )
+    ) + listOfNotNull(stringResource(R.string.data_app_attach).takeIf { onAttachApp != null })
     val onSelectOption: (Int) -> Unit = { index ->
         when (index) {
             0 -> photoPicker.launch(
@@ -241,6 +247,7 @@ internal fun AgentAttachmentPickerButton(
                 pathInputState.clearText()
                 showPathDialog = true
             }
+            4 -> showAppPicker = true
         }
     }
 
@@ -251,29 +258,40 @@ internal fun AgentAttachmentPickerButton(
         measuredHeightPx = measuredPopupHeightPx,
     )
     Box(modifier = modifier) {
-        IconButton(
-            onClick = { showPopup = true },
-            minWidth = 34.dp,
-            minHeight = 34.dp,
+        // 按钮与玻璃锚点仍是 34.dp、布局位置不变；外圈居中扩到 40.dp 接住落在按钮边缘外的点按，
+        // 用手势而非 clickable，避免多出一个无障碍节点，也不改按压视觉。
+        Box(
             modifier = Modifier
-                .glassPopupAnchor(
-                    anchor = popupAnchor,
-                    cornerRadius = 17.dp,
-                )
-                .onGloballyPositioned {
-                    val bounds = it.boundsInWindow()
-                    buttonTopPx = bounds.top
-                    buttonBottomPx = bounds.bottom
-                },
+                .size(34.dp)
+                .wrapContentSize(unbounded = true)
+                .size(40.dp)
+                .pointerInput(Unit) { detectTapGestures { showPopup = true } },
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = MiuixIcons.Glass.Add,
-                contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
+            IconButton(
+                onClick = { showPopup = true },
+                minWidth = 34.dp,
+                minHeight = 34.dp,
                 modifier = Modifier
-                    .size(23.dp)
-                    .glassPopupAnchorContent(popupAnchor),
-                tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-            )
+                    .glassPopupAnchor(
+                        anchor = popupAnchor,
+                        cornerRadius = 17.dp,
+                    )
+                    .onGloballyPositioned {
+                        val bounds = it.boundsInWindow()
+                        buttonTopPx = bounds.top
+                        buttonBottomPx = bounds.bottom
+                    },
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Glass.Add,
+                    contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
+                    modifier = Modifier
+                        .size(23.dp)
+                        .glassPopupAnchorContent(popupAnchor),
+                    tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                )
+            }
         }
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
         val optionIcons = remember {
@@ -282,6 +300,7 @@ internal fun AgentAttachmentPickerButton(
                 MiuixIcons.Glass.File,
                 MiuixIcons.Glass.FolderOutline,
                 MiuixIcons.Glass.Edit,
+                MiuixIcons.Glass.GridView,
             )
         }
         TopLayer {
@@ -314,6 +333,17 @@ internal fun AgentAttachmentPickerButton(
                 }
             }
         }
+    }
+
+    if (onAttachApp != null) {
+        AppPickerSheet(
+            show = showAppPicker,
+            onDismiss = { showAppPicker = false },
+            onPick = { app ->
+                showAppPicker = false
+                onAttachApp(app)
+            },
+        )
     }
 
     GlassDialog(

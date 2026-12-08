@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -43,6 +44,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -130,6 +133,8 @@ import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -403,24 +408,32 @@ private fun UserMessageBubble(
     val visiblePrompt = remember(message.content) {
         AgentFileReferencePromptCodec.parse(message.content)
     }
+    // 附加的应用信息以尾部块写在请求里；气泡只显示用户写的请求，应用以卡片显示。
+    val appPrompt = remember(visiblePrompt.request) { AppContextPromptCodec.parse(visiblePrompt.request) }
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
-    val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
+    val hasTextBubble = visiblePrompt.references.isNotEmpty() || appPrompt.request.isNotBlank() || appPrompt.apps.isNotEmpty()
     val canCopy = message.content.isNotBlank()
     val bubbleContent: @Composable () -> Unit = {
         if (visiblePrompt.references.isNotEmpty()) {
             SentFileReferenceFlow(
                 references = visiblePrompt.references,
                 modifier = Modifier.padding(
-                    bottom = if (visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
+                    bottom = if (appPrompt.request.isNotBlank() || appPrompt.apps.isNotEmpty()) 8.dp else 0.dp,
                 ),
             )
         }
-        if (visiblePrompt.request.isNotBlank()) {
+        if (appPrompt.apps.isNotEmpty()) {
+            AttachedAppFlow(
+                apps = appPrompt.apps,
+                modifier = Modifier.padding(bottom = if (appPrompt.request.isNotBlank()) 8.dp else 0.dp),
+            )
+        }
+        if (appPrompt.request.isNotBlank()) {
             SelectionContainer {
                 Text(
-                    text = visiblePrompt.request,
+                    text = appPrompt.request,
                     style = MiuixTheme.textStyles.body1.copy(
                         lineHeight = 23.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
@@ -485,6 +498,16 @@ private fun UserMessageBubble(
                                 onDelete()
                             },
                         )
+                        LocalChatSelection.current?.let { selection ->
+                            MessageTooltipAction(
+                                icon = Icons.Rounded.CheckCircleOutline,
+                                label = stringResource(R.string.data_share_select),
+                                onClick = {
+                                    tooltipState.dismiss()
+                                    selection.startWith(message.id)
+                                },
+                            )
+                        }
                     }
                 }
             },
@@ -929,8 +952,8 @@ private fun AgentMessageBlock(
             visible = !message.isStreaming &&
                 message.sources.isNotEmpty() &&
                 revealComplete,
-            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
+            enter = fadeIn(MapleMotion.standard()) + expandVertically(MapleMotion.spatial(), expandFrom = Alignment.Top),
+            exit = fadeOut(MapleMotion.exit()) + shrinkVertically(MapleMotion.spatial(), shrinkTowards = Alignment.Top),
         ) {
             MessageSourcesPill(
                 messageId = message.id,
@@ -945,8 +968,8 @@ private fun AgentMessageBlock(
                 !message.isStreaming &&
                 message.content.isNotBlank() &&
                 revealComplete,
-            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
+            enter = fadeIn(MapleMotion.standard()) + expandVertically(MapleMotion.spatial(), expandFrom = Alignment.Top),
+            exit = fadeOut(MapleMotion.exit()) + shrinkVertically(MapleMotion.spatial(), shrinkTowards = Alignment.Top),
         ) {
             Row(
                 modifier = Modifier
@@ -1001,6 +1024,16 @@ private fun AgentMessageBlock(
                             enabled = messageActionsEnabled,
                         )
                     }
+                    LocalChatSelection.current?.let { selection ->
+                        TooltipBox(text = stringResource(R.string.data_share_action), enabled = messageActionsEnabled) {
+                            AnswerActionButton(
+                                icon = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.data_share_action),
+                                onClick = { selection.startWith(message.id) },
+                                enabled = messageActionsEnabled,
+                            )
+                        }
+                    }
                     if (showBranchAction) {
                         TooltipBox(text = stringResource(R.string.conversation_branch)) {
                             AnswerActionButton(
@@ -1036,9 +1069,12 @@ private fun AgentMessageBlock(
 private val ChatCardCorner = 12.dp
 private const val ChatCardOutlineAlpha = 0.5f
 
-/** 回答操作按钮的紧凑触控尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
+/** 回答操作按钮的布局尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
 internal val AnswerActionSize = 28.dp
 private val AnswerActionCenterOffset = 6.dp
+
+/** 可点区域：在 28.dp 布局格内居中外扩到 40.dp，手指够得着，但行距、对齐与图标大小都不变。 */
+private val AnswerActionTouchSize = 40.dp
 
 /** 回答下方的轻量操作：图标显式着色，因此禁用态需要自己换成禁用色，否则看起来仍可点。 */
 @Composable
@@ -1053,6 +1089,9 @@ internal fun AnswerActionButton(
     Box(
         modifier = Modifier
             .size(AnswerActionSize)
+            // 布局仍只占 28.dp；其后的可点盒按 40.dp 测量并居中放置，超出部分向四周溢出。
+            .wrapContentSize(unbounded = true)
+            .size(AnswerActionTouchSize)
             .clip(RoundedCornerShape(8.dp))
             .clickable(
                 interactionSource = interactionSource,
@@ -1129,6 +1168,7 @@ internal fun ThinkingRow(
     // null 表示跟随思考生命周期；用户点过之后只认手动选择。
     var manualExpanded by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
     val onExpandItem = LocalOnChatItemExpand.current
+    val thinkingHaptics = rememberMapleHaptics()
     val streamingState = retainedStreamingState ?: if (message.isStreaming) {
         remember(message.id) { StreamingMarkdownState() }
     } else {
@@ -1172,6 +1212,7 @@ internal fun ThinkingRow(
                 .clickable {
                     // 尾部窗口下点击视为要看全文，保持展开并放开高度限制。
                     val expanding = (tailWindow && expanded) || !expanded
+                    thinkingHaptics.click()
                     if (expanding) onExpandItem()
                     manualExpanded = expanding
                 }

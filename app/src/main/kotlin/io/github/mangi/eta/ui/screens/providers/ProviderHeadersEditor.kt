@@ -26,6 +26,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.SecureTextField
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.SettingsIcon
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -59,8 +65,13 @@ internal fun ProviderHeadersSection(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
 ) {
+    val haptics = rememberMapleHaptics()
     ProviderSection(title = stringResource(R.string.provider_i18n_custom_headers)) {
-        val chevronRotation by animateFloatAsState(if (expanded) 180f else 0f)
+        val chevronRotation by animateFloatAsState(
+            targetValue = if (expanded) 180f else 0f,
+            animationSpec = MapleMotion.standard(),
+            label = "headers_chevron",
+        )
         val headersCountTitle = if (headers.isEmpty()) {
             stringResource(R.string.provider_i18n_headers_unset)
         } else {
@@ -80,40 +91,50 @@ internal fun ProviderHeadersSection(
                     modifier = Modifier.rotate(chevronRotation),
                 )
             },
-            onClick = { onExpandedChange(!expanded) },
+            onClick = {
+                haptics.click()
+                onExpandedChange(!expanded)
+            },
         )
-        if (expanded) {
-            headers.forEach { row ->
-                key(row.id) {
-                    ProviderHeaderRow(
-                        row = row,
-                        onNameChange = { value ->
-                            onHeadersChange(headers.map {
-                                if (it.id == row.id) it.copy(header = it.header.copy(name = value)) else it
-                            })
-                        },
-                        onValueChange = { value ->
-                            onHeadersChange(headers.map {
-                                if (it.id == row.id) it.copy(header = it.header.copy(value = value)) else it
-                            })
-                        },
-                        onRemove = { onHeadersChange(headers.filterNot { it.id == row.id }) },
-                    )
+        MapleExpand(visible = expanded) {
+            // 增删请求头时卡片高度平滑过渡。
+            Column(modifier = Modifier.mapleAnimateContentSize()) {
+                headers.forEach { row ->
+                    key(row.id) {
+                        ProviderHeaderRow(
+                            row = row,
+                            onNameChange = { value ->
+                                onHeadersChange(headers.map {
+                                    if (it.id == row.id) it.copy(header = it.header.copy(name = value)) else it
+                                })
+                            },
+                            onValueChange = { value ->
+                                onHeadersChange(headers.map {
+                                    if (it.id == row.id) it.copy(header = it.header.copy(value = value)) else it
+                                })
+                            },
+                            onRemove = {
+                                haptics.click()
+                                onHeadersChange(headers.filterNot { it.id == row.id })
+                            },
+                        )
+                    }
                 }
+                BasicComponent(
+                    title = addHeaderTitle,
+                    titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
+                    startAction = {
+                        SettingsIcon(
+                            icon = Icons.Rounded.Add,
+                            tint = MiuixTheme.colorScheme.primary,
+                        )
+                    },
+                    onClick = {
+                        haptics.click()
+                        onHeadersChange(headers + ProviderHeaderDraft())
+                    },
+                )
             }
-            BasicComponent(
-                title = addHeaderTitle,
-                titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
-                startAction = {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                },
-                onClick = { onHeadersChange(headers + ProviderHeaderDraft()) },
-            )
         }
     }
 }
@@ -130,8 +151,9 @@ private fun ProviderHeaderRow(
     var visible by remember(row.id) { mutableStateOf(false) }
     val nameLabel = stringResource(R.string.provider_i18n_header_name)
     val valueLabel = stringResource(R.string.provider_i18n_header_value)
+    val haptics = rememberMapleHaptics()
     Row(
-        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+        modifier = Modifier.padding(start = MapleDimens.CardContentPadding, top = 12.dp, bottom = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
@@ -149,7 +171,12 @@ private fun ProviderHeaderRow(
                 label = valueLabel,
                 visible = visible,
                 trailingIcon = {
-                    IconButton(onClick = { visible = !visible }) {
+                    IconButton(
+                        onClick = {
+                            haptics.click()
+                            visible = !visible
+                        },
+                    ) {
                         Icon(
                             imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                             contentDescription = if (visible) {

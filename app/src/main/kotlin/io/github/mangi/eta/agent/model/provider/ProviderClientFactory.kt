@@ -18,6 +18,11 @@ internal object ProviderClientFactory {
                 else -> OpenAiChatCompletionsProvider
             }
         }
+        // 配置了备用 API Key 的服务商在请求层轮换密钥；没有备用密钥时返回原客户端。
+        return KeyRotationPolicy.wrap(baseClient(config), config)
+    }
+
+    private fun baseClient(config: AgentModelClient.ModelConfig): AgentProviderClient {
         return when (config.providerType) {
             ProviderTypes.OPENAI_COMPATIBLE -> when (config.openAiEndpointMode) {
                 OpenAiEndpointMode.RESPONSES -> OpenAiResponsesProvider

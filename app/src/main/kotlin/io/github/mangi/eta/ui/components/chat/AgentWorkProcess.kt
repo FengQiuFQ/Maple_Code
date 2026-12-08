@@ -6,17 +6,11 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -79,6 +73,8 @@ import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -105,6 +101,7 @@ internal fun AgentWorkProcess(
     // null 表示自动模式；用户点过之后只认手动选择。
     var manualExpanded by rememberSaveable(id) { mutableStateOf<Boolean?>(null) }
     val onExpandItem = LocalOnChatItemExpand.current
+    val haptics = rememberMapleHaptics()
 
     // 以“是否仍是本轮末尾的工作过程”判定收起，而不是 running：思考结束到工具开始之间
     // running 会短暂为 false，按它收起会造成反复开合。展开态在组合期同步推导，与正文
@@ -121,6 +118,7 @@ internal fun AgentWorkProcess(
             working = active || running,
             expanded = bodyVisible,
             onClick = {
+                haptics.click()
                 val nextExpanded = !bodyVisible
                 if (nextExpanded) onExpandItem()
                 manualExpanded = nextExpanded
@@ -479,7 +477,7 @@ internal fun ExpandChevron(
 ) {
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = MapleMotion.spatial(),
         label = "expand_chevron",
     )
     Icon(
@@ -505,18 +503,7 @@ private val WorkDoneIconSize: Dp = 13.5.dp
  */
 internal val LocalOnChatItemExpand = staticCompositionLocalOf<() -> Unit> { {} }
 
-internal val ExpandDownEnter: EnterTransition = fadeIn(tween(160)) + expandVertically(
-    animationSpec = spring(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow,
-    ),
-    expandFrom = Alignment.Top,
-)
+// 展开/收起与全应用同一套规格：高度走可打断的无过冲弹簧，内容稍后淡入。
+internal val ExpandDownEnter: EnterTransition = MapleMotion.ExpandIn
 
-internal val CollapseUpExit: ExitTransition = fadeOut(tween(120)) + shrinkVertically(
-    animationSpec = spring(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow,
-    ),
-    shrinkTowards = Alignment.Top,
-)
+internal val CollapseUpExit: ExitTransition = MapleMotion.CollapseOut

@@ -50,6 +50,7 @@ internal object ProviderRepository {
     fun init(context: Context) {
         applicationContext = context.applicationContext
         ProviderCredentialRepository.init(context)
+        ProviderKeyRingRepository.init(context)
     }
 
     fun cachedProviders(): List<ProviderSetting> = cachedProviders
@@ -119,6 +120,7 @@ internal object ProviderRepository {
             val provider = providerById(id) ?: return@withLock false
             if (provider.isBuiltIn) return@withLock false
             forgetCredentials(id)
+            ProviderKeyRingRepository.forget(id)
             dao().deleteProvider(id)
             true
         }

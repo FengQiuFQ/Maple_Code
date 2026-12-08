@@ -2,8 +2,6 @@ package io.github.mangi.eta.ui.screens.providers
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -35,6 +33,13 @@ import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.formatCompactTokenCount
 import io.github.mangi.eta.ui.navigation.AppRoute
 import java.text.DateFormat
@@ -42,12 +47,11 @@ import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -76,6 +80,7 @@ internal fun CommunityCatalogScreen(
     }
 
     LaunchedEffect(Unit) { store.openCatalog() }
+    val haptics = rememberMapleHaptics()
 
     ScaffoldPage(
         title = stringResource(R.string.catalog_i18n_title),
@@ -99,7 +104,7 @@ internal fun CommunityCatalogScreen(
                 label = stringResource(R.string.catalog_i18n_search_providers),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = MapleDimens.PageHorizontal, vertical = 8.dp),
             )
         }
 
@@ -119,22 +124,38 @@ internal fun CommunityCatalogScreen(
                     ),
                     summary = catalog?.let { catalogSummary(it) },
                 )
-                if (store.refreshing) {
-                    BasicComponent(title = stringResource(R.string.catalog_i18n_updating_online))
+                // 在线更新、更新失败、本地读取失败三行随真实状态展开收起，不硬切。
+                MapleExpand(visible = store.refreshing) {
+                    BasicComponent(
+                        title = stringResource(R.string.catalog_i18n_updating_online),
+                        endActions = { InfiniteProgressIndicator(size = 20.dp) },
+                    )
                 }
-                store.refreshError?.let { error ->
+                val refreshError = store.refreshError
+                MapleExpand(visible = refreshError != null) {
                     BasicComponent(
                         title = stringResource(R.string.catalog_i18n_update_failed),
-                        summary = if (catalog != null) {
-                            stringResource(R.string.catalog_i18n_update_failed_fallback, error)
-                        } else {
-                            error
+                        titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+                        summary = refreshError?.let { error ->
+                            if (catalog != null) {
+                                stringResource(R.string.catalog_i18n_update_failed_fallback, error)
+                            } else {
+                                error
+                            }
+                        },
+                        endActions = {
+                            MapleInlineButton(
+                                text = stringResource(R.string.maple_action_retry),
+                                onClick = store::refresh,
+                                enabled = !store.loading && !store.refreshing,
+                            )
                         },
                     )
                 }
-                if (store.loadError && catalog == null) {
+                MapleExpand(visible = store.loadError && catalog == null) {
                     BasicComponent(
                         title = stringResource(R.string.catalog_i18n_local_load_failed),
+                        titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
                         summary = stringResource(R.string.catalog_i18n_local_load_failed_summary),
                     )
                 }
@@ -163,6 +184,7 @@ internal fun CommunityCatalogScreen(
                 PreferenceGroupItem(
                     isFirst = index == 0,
                     isLast = index == providers.lastIndex,
+                    modifier = mapleAnimateItem(),
                 ) {
                     val modelsCountText = pluralStringResource(
                         R.plurals.catalog_i18n_importable_models_count,
@@ -172,7 +194,10 @@ internal fun CommunityCatalogScreen(
                     ArrowPreference(
                         title = provider.name,
                         summary = "${provider.baseUrl}\n$modelsCountText",
-                        onClick = { onNavigate(AppRoute.CommunityCatalogProvider(provider.id)) },
+                        onClick = {
+                            haptics.click()
+                            onNavigate(AppRoute.CommunityCatalogProvider(provider.id))
+                        },
                     )
                 }
             }
@@ -208,6 +233,7 @@ internal fun CommunityCatalogProviderScreen(
         if (selection == null && provider != null) selection = provider
     }
     val canImport = provider != null && selectedIds.isNotEmpty() && !importInFlight && !store.importing
+    val haptics = rememberMapleHaptics()
     val onImport: () -> Unit = {
         val chosen = provider
         if (chosen != null && !importInFlight) {
@@ -216,12 +242,15 @@ internal fun CommunityCatalogProviderScreen(
             scope.launch {
                 try {
                     val addedId = store.importProvider(chosen, selectedIds.toSet())
+                    haptics.confirm()
                     onImported(addedId)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: IllegalArgumentException) {
+                    haptics.reject()
                     importErrorRes = R.string.catalog_i18n_selection_expired
                 } catch (_: Throwable) {
+                    haptics.reject()
                     importErrorRes = R.string.catalog_i18n_save_provider_failed
                 } finally {
                     importInFlight = false
@@ -234,14 +263,11 @@ internal fun CommunityCatalogProviderScreen(
         title = provider?.name ?: stringResource(R.string.catalog_i18n_select_models),
         onBack = onBack,
         actions = {
-            TextButton(
+            MapleInlineButton(
                 text = stringResource(R.string.catalog_i18n_import_count, selectedIds.size),
                 enabled = canImport,
                 onClick = onImport,
-                minWidth = 0.dp,
-                minHeight = 32.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                primary = true,
             )
         },
     ) {
@@ -279,15 +305,12 @@ internal fun CommunityCatalogProviderScreen(
                 }
             }
         }
-        importErrorRes?.let { errorRes ->
-            item(key = "import_error") {
-                Text(
-                    text = stringResource(errorRes),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
-                )
-            }
+        item(key = "import_error") {
+            // 导入失败的原因留在原位，出现与消失都走统一展开动效。
+            MapleInlineError(
+                message = importErrorRes?.let { stringResource(it) },
+                modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal),
+            )
         }
         item(key = "model_search") {
             InputField(
@@ -299,7 +322,7 @@ internal fun CommunityCatalogProviderScreen(
                 label = stringResource(R.string.catalog_i18n_search_models),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = MapleDimens.PageHorizontal)
                     .padding(top = 4.dp, bottom = 8.dp),
             )
         }
@@ -335,6 +358,7 @@ internal fun CommunityCatalogProviderScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = !store.importing) {
+                                haptics.click()
                                 selectedIds = if (allVisibleSelected) {
                                     ArrayList(selectedIds.filterNot { it in visibleIds })
                                 } else {
@@ -355,6 +379,7 @@ internal fun CommunityCatalogProviderScreen(
                 PreferenceGroupItem(
                     isFirst = index == 0,
                     isLast = index == filteredModels.lastIndex,
+                    modifier = mapleAnimateItem(),
                 ) {
                     val contextLabel = stringResource(
                         R.string.catalog_i18n_context_tokens,
@@ -387,12 +412,10 @@ internal fun CommunityCatalogProviderScreen(
 
 @Composable
 private fun CatalogLoadingState() {
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        InfiniteProgressIndicator(size = 28.dp)
-    }
+    MapleLoadingState(
+        text = stringResource(R.string.catalog_i18n_loading_local),
+        modifier = Modifier.padding(vertical = 20.dp),
+    )
 }
 
 @Composable

@@ -2,7 +2,6 @@
 
 package io.github.mangi.eta.ui.screens.providers
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,6 +44,7 @@ import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.withId
 import io.github.mangi.eta.data.model.withModels
 import io.github.mangi.eta.data.provider.BuiltinProviders
@@ -53,12 +53,19 @@ import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.catalog.RemoteModelFetcher
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PageBottomSpacer
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.ScaffoldPage
-import io.github.mangi.eta.ui.components.StatusError
-import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.MapleTone
+import io.github.mangi.eta.ui.components.maple.color
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.providerBrandDisplayName
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.navigation.NewProviderType
@@ -132,14 +139,20 @@ internal fun ModelProviderDetailScreen(
             onBack = onBack,
         ) {
             item(key = "missing_provider") {
-                Column(
-                    modifier = Modifier.fillParentMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    modifier = Modifier.fillParentMaxSize(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(stringResource(R.string.ui_provider_does_not_exist_83cee6))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    TextButton(text = stringResource(R.string.ui_return_11d024), onClick = onBack)
+                    ListEmptyState(
+                        title = stringResource(R.string.ui_provider_does_not_exist_83cee6),
+                        action = {
+                            MapleInlineButton(
+                                text = stringResource(R.string.ui_return_11d024),
+                                onClick = onBack,
+                                primary = true,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -160,7 +173,12 @@ internal fun ModelProviderDetailScreen(
             },
         )
     }
-    val title = if (isNew) stringResource(R.string.page_create_new_provider_36cab9) else providerDisplayName
+    val title = if (isNew) {
+        stringResource(R.string.page_create_new_provider_36cab9)
+    } else {
+        providerBrandDisplayName(initial.id, providerDisplayName)
+    }
+    val haptics = rememberMapleHaptics()
     val tabs = listOf(
         stringResource(R.string.page_configuration_d7d7ce),
         stringResource(R.string.page_model_98fd0c),
@@ -197,6 +215,7 @@ internal fun ModelProviderDetailScreen(
                     tabs = tabs,
                     selectedIndex = pagerState.targetPage,
                     onSelect = { index ->
+                        if (index != pagerState.targetPage) haptics.step()
                         currentTab = index
                         scope.launch { pagerState.springAnimateToPage(index) }
                     },
@@ -311,19 +330,26 @@ private fun ProviderConfigTab(
         val prompt = loginState.prompt
         if (prompt != null && prompt.userCode == null) openBrowser()
     }
+    val haptics = rememberMapleHaptics()
+    // 失败文案统一由 provider_error 包装，取它的前缀判断结果语义，不依赖单独的“失败”词条。
+    val errorPrefix = stringResource(R.string.provider_error, "")
     val onTestConnection: () -> Unit = {
+        haptics.click()
         val validationError = validateProviderDraft(context, draft)
         if (validationError != null) {
+            haptics.reject()
             testStatus = context.getString(R.string.provider_error, validationError)
         } else {
             scope.launch {
                 isWorking = true
                 testStatus = context.getString(R.string.page_testing_f43705)
                 try {
-                    testStatus = testConnection(
+                    val result = testConnection(
                         context,
                         draft.toProvider(provider),
                     )
+                    testStatus = result
+                    if (result.startsWith(errorPrefix)) haptics.reject() else haptics.confirm()
                 } finally {
                     isWorking = false
                 }
@@ -333,6 +359,7 @@ private fun ProviderConfigTab(
     val onSaveOrCreate: () -> Unit = {
         val validationError = validateProviderDraft(context, draft)
         if (validationError != null) {
+            haptics.reject()
             status = context.getString(R.string.provider_error, validationError)
         } else {
             scope.launch {
@@ -358,6 +385,7 @@ private fun ProviderConfigTab(
                             EtaApp.serviceInstance,
                         )
                         status = context.getString(R.string.capability_provider_created)
+                        haptics.confirm()
                         creationCommitted = true
                         onCreated(added.id)
                     } else {
@@ -372,10 +400,12 @@ private fun ProviderConfigTab(
                             !built.isEnabled -> context.getString(R.string.page_saved_provider_not_enabled_7afa54)
                             else -> context.getString(R.string.capability_provider_saved)
                         }
+                        haptics.confirm()
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (throwable: Throwable) {
+                    haptics.reject()
                     status = context.getString(
                         R.string.provider_error,
                         throwable.message ?: context.getString(R.string.provider_save_failed),
@@ -438,6 +468,15 @@ private fun ProviderConfigTab(
             }
         }
 
+        if (!isNew && provider.id != BuiltinProviders.MAPLE_AI_ID && draft.authMode == ProviderAuthModes.API_KEY) {
+            item(key = "api_keys") {
+                ProviderApiKeysSection(
+                    provider = draft.toProvider(provider),
+                    enabled = !isWorking && !loginState.isBusy,
+                )
+            }
+        }
+
         providerHeadersEditor(
             headers = draft.headers,
             expanded = headersExpanded,
@@ -461,8 +500,8 @@ private fun ProviderConfigTab(
                 useLabelAsPlaceholder = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(horizontal = MapleDimens.PageHorizontal)
+                    .padding(bottom = MapleDimens.GroupSpacing),
             )
         }
 
@@ -482,43 +521,54 @@ private fun ProviderConfigTab(
                     R.string.page_remove_provider_9f848f
                 },
             )
-            val failPrefix = stringResource(R.string.page_fail_3e3c80)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = MapleDimens.PageHorizontal)
                     .padding(top = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TextButton(
+                MaplePrimaryButton(
                     text = saveText,
                     enabled = !isWorking && !loginState.isBusy && !creationCommitted,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = onSaveOrCreate,
                 )
                 if (!isNew) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(MapleDimens.GroupSpacing))
                     TextButton(
                         text = removeText,
                         enabled = !isWorking && !loginState.isBusy,
                         modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = MapleDimens.ButtonCorner,
+                        minHeight = MapleDimens.ButtonHeight,
                         colors = ButtonDefaults.textButtonColors(
                             textColor = MiuixTheme.colorScheme.error,
                         ),
                         onClick = {
+                            haptics.click()
                             if (provider.isBuiltIn) showResetDialog = true else showDeleteDialog = true
                         },
                     )
                 }
-                status?.let { message ->
-                    Text(
-                        text = message,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (message.startsWith(failPrefix)) StatusError else StatusSuccess,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                // 保存结果与失败原因在同一位置切换，失败用危险色、成功用正向色。
+                MapleCrossfade(
+                    state = status,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) { message ->
+                    if (message != null) {
+                        val tone = if (message.startsWith(errorPrefix)) MapleTone.Danger else MapleTone.Positive
+                        Text(
+                            text = message,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = tone.color(),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -528,7 +578,10 @@ private fun ProviderConfigTab(
         }
     }
 
-    val providerDisplayName = BuiltinProviders.defaultNameRes(provider.id, provider.name)?.let { stringResource(it) } ?: provider.name
+    val providerDisplayName = providerBrandDisplayName(
+        providerId = provider.id,
+        fallback = BuiltinProviders.defaultNameRes(provider.id, provider.name)?.let { stringResource(it) } ?: provider.name,
+    )
     val deleteConfirmText = stringResource(if (isWorking) R.string.page_deleting_6f941d else R.string.page_delete_3755f5)
     val onConfirmDelete: () -> Unit = {
         scope.launch {
@@ -609,16 +662,25 @@ private fun ProviderConfigTab(
     }
 }
 
-private suspend fun testConnection(
+internal suspend fun testConnection(
     context: android.content.Context,
     provider: ProviderSetting,
 ): String {
+    // 连接测试记录真实往返耗时：成功时附上延迟，失败时给出服务端或系统返回的原因。
+    val startedAt = System.nanoTime()
+    fun elapsedMs(): Long = (System.nanoTime() - startedAt) / 1_000_000
     if (provider is GeminiProviderSetting && provider.isVertexAi) {
         val selectedModelId = RuntimeConfigRepository.cachedSelectedModelId()
             ?.takeIf { selected -> provider.models.any { it.id == selected && it.isEnabled } }
             ?: provider.id.takeIf(String::isNotBlank)?.let { SettingsDataStore.selectedModelIdForProvider(it) }
         return RemoteModelFetcher.testVertexConnection(provider, preferredModelId = selectedModelId)
-            .map { modelId -> context.getString(R.string.provider_i18n_vertex_test_ok, modelId) }
+            .map { modelId ->
+                context.getString(
+                    R.string.data_provider_test_latency,
+                    context.getString(R.string.provider_i18n_vertex_test_ok, modelId),
+                    elapsedMs(),
+                )
+            }
             .getOrElse { throwable ->
                 context.getString(
                     R.string.provider_error,
@@ -627,7 +689,13 @@ private suspend fun testConnection(
             }
     }
     return RemoteModelFetcher.fetch(provider)
-        .map { context.resources.getQuantityString(R.plurals.provider_models_fetched, it.size, it.size) }
+        .map {
+            context.getString(
+                R.string.data_provider_test_latency,
+                context.resources.getQuantityString(R.plurals.provider_models_fetched, it.size, it.size),
+                elapsedMs(),
+            )
+        }
         .getOrElse { throwable ->
             context.getString(
                 R.string.provider_error,

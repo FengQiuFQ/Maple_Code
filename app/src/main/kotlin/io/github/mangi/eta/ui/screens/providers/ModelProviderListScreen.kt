@@ -3,11 +3,9 @@ package io.github.mangi.eta.ui.screens.providers
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.runtime.Composable
@@ -34,14 +32,19 @@ import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.SettingsIcon
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.providerBrandDisplayName
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.navigation.NewProviderType
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -67,9 +70,13 @@ internal fun ModelProviderListScreen(
         RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
     }
 
+    val haptics = rememberMapleHaptics()
     val displayNames = providers.associate { provider ->
         val nameRes = BuiltinProviders.defaultNameRes(provider.id, provider.name)
-        provider.id to (if (nameRes != null) stringResource(nameRes) else provider.name)
+        provider.id to providerBrandDisplayName(
+            providerId = provider.id,
+            fallback = if (nameRes != null) stringResource(nameRes) else provider.name,
+        )
     }
     val filteredProviders = remember(providers, searchQuery, displayNames) {
         val query = searchQuery.trim()
@@ -108,7 +115,7 @@ internal fun ModelProviderListScreen(
                 label = stringResource(R.string.ui_search_provider_74e049),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = MapleDimens.PageHorizontal)
                     .padding(top = 8.dp, bottom = 4.dp),
             )
         }
@@ -119,21 +126,15 @@ internal fun ModelProviderListScreen(
                     title = stringResource(R.string.catalog_i18n_title),
                     summary = stringResource(R.string.catalog_i18n_entry_summary),
                     startAction = {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .size(24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TravelExplore,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
-                        }
+                        SettingsIcon(
+                            icon = Icons.Rounded.TravelExplore,
+                            tint = MiuixTheme.colorScheme.primary,
+                        )
                     },
-                    onClick = { onNavigate(AppRoute.CommunityCatalog) },
+                    onClick = {
+                        haptics.click()
+                        onNavigate(AppRoute.CommunityCatalog)
+                    },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.ui_added_openai_compatible_6bd471),
@@ -141,7 +142,10 @@ internal fun ModelProviderListScreen(
                     startAction = {
                         ProviderBrandIcon(ProviderSourceTypes.OPENAI)
                     },
-                    onClick = { onNavigate(AppRoute.ModelProviderNew(NewProviderType.OpenAiCompatible)) },
+                    onClick = {
+                        haptics.click()
+                        onNavigate(AppRoute.ModelProviderNew(NewProviderType.OpenAiCompatible))
+                    },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.ui_new_anthropic_db6098),
@@ -149,34 +153,37 @@ internal fun ModelProviderListScreen(
                     startAction = {
                         ProviderBrandIcon(ProviderSourceTypes.ANTHROPIC)
                     },
-                    onClick = { onNavigate(AppRoute.ModelProviderNew(NewProviderType.Anthropic)) },
+                    onClick = {
+                        haptics.click()
+                        onNavigate(AppRoute.ModelProviderNew(NewProviderType.Anthropic))
+                    },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.provider_i18n_add_gemini),
                     summary = stringResource(R.string.provider_i18n_add_gemini_summary),
                     startAction = { ProviderBrandIcon(ProviderSourceTypes.GEMINI) },
-                    onClick = { onNavigate(AppRoute.ModelProviderNew(NewProviderType.Gemini)) },
+                    onClick = {
+                        haptics.click()
+                        onNavigate(AppRoute.ModelProviderNew(NewProviderType.Gemini))
+                    },
                 )
             }
         }
 
         item(key = "list_section") {
-            ProviderSection(title = pluralStringResource(R.plurals.provider_configured_count, filteredProviders.size, filteredProviders.size)) {
+            // 搜索过滤会增删行，卡片高度随之平滑过渡。
+            ProviderSection(
+                title = pluralStringResource(R.plurals.provider_configured_count, filteredProviders.size, filteredProviders.size),
+                modifier = Modifier.mapleAnimateContentSize(),
+            ) {
                 if (filteredProviders.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (searchQuery.isBlank()) {
-                                stringResource(R.string.provider_empty)
-                            } else {
-                                stringResource(R.string.provider_no_matches)
-                            },
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    ListEmptyState(
+                        title = if (searchQuery.isBlank()) {
+                            stringResource(R.string.provider_empty)
+                        } else {
+                            stringResource(R.string.provider_no_matches)
+                        },
+                    )
                 } else {
                     filteredProviders.forEach { provider ->
                         ProviderListItem(
@@ -199,6 +206,10 @@ internal fun ModelProviderListScreen(
                     }
                 }
             }
+        }
+
+        item(key = "transfer_section") {
+            ProviderTransferSection()
         }
     }
 
@@ -236,11 +247,23 @@ private fun ProviderListItem(
         stringResource(R.string.ui_built_in_09ceea).takeIf { provider.isBuiltIn },
         stringResource(R.string.ui_disabled_0fe5a9).takeIf { !provider.isEnabled },
     ).joinToString(" · ")
+    val haptics = rememberMapleHaptics()
 
     BasicComponent(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onOpen, onLongClick = onDelete)
+            .combinedClickable(
+                onClick = {
+                    haptics.click()
+                    onOpen()
+                },
+                onLongClick = onDelete?.let { delete ->
+                    {
+                        haptics.longPress()
+                        delete()
+                    }
+                },
+            )
             .graphicsLayer { alpha = opacity },
         startAction = { ProviderIcon(provider) },
         endActions = {

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 思考强度拉条 -->
+    <string name="maple_chat_effort_sheet_title">思考强度</string>
+    <string name="maple_chat_effort_name_off">关闭</string>
+    <string name="maple_chat_effort_name_default">默认</string>
+    <string name="maple_chat_effort_name_minimal">极简</string>
+    <string name="maple_chat_effort_name_low">低</string>
+    <string name="maple_chat_effort_name_medium">中</string>
+    <string name="maple_chat_effort_name_high">高</string>
+    <string name="maple_chat_effort_name_xhigh">超高</string>
+    <string name="maple_chat_effort_name_max">最高</string>
+    <string name="maple_chat_effort_name_ultra">Ultra</string>
+    <string name="maple_chat_effort_desc_off">不做推理，直接作答。</string>
+    <string name="maple_chat_effort_desc_default">使用模型自身的推理设置。</string>
+    <string name="maple_chat_effort_desc_minimal">作答前只做最少的推理。</string>
+    <string name="maple_chat_effort_desc_low">推理简短，回复更快。</string>
+    <string name="maple_chat_effort_desc_medium">推理深度与速度兼顾。</string>
+    <string name="maple_chat_effort_desc_high">遇到难题时推理更久。</string>
+    <string name="maple_chat_effort_desc_xhigh">为复杂任务延长推理。</string>
+    <string name="maple_chat_effort_desc_max">使用模型最大的推理预算。</string>
+    <string name="maple_chat_effort_desc_ultra">最高思考强度并开启子代理：先规划，把相互独立的部分并行交给子代理，逐项核验后再作答。</string>
+
+    <!-- 首页：没有可用模型时的接入引导 -->
+    <string name="maple_chat_setup_title">还没有可用的模型</string>
+    <string name="maple_chat_setup_signed_out">登录 %1$s 即可使用其模型，也可以添加自己的模型服务商。</string>
+    <string name="maple_chat_setup_sign_in">登录 %1$s</string>
+    <string name="maple_chat_setup_add_provider">添加模型服务商</string>
+    <string name="maple_chat_setup_connection_failed">已登录 %1$s，但接入模型失败：%2$s</string>
+    <string name="maple_chat_setup_connecting">正在接入 %1$s 模型</string>
+    <string name="maple_chat_setup_signed_in_no_models">已登录 %1$s，还没有启用的模型。</string>
+    <string name="maple_chat_setup_open_account">打开 %1$s 账户</string>
+
+    <!-- 消息流 -->
+    <string name="maple_chat_waiting_first_token">正在等待模型响应</string>
+    <string name="maple_chat_output_show_all">展开全部</string>
+    <string name="maple_chat_output_show_less">收起</string>
+</resources>

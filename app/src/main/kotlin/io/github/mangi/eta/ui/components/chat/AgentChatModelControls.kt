@@ -1,11 +1,16 @@
 package io.github.mangi.eta.ui.components.chat
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -79,14 +84,25 @@ internal fun AgentContextUsageButton(
     }
 
     Box(modifier = modifier) {
-        IconButton(
-            onClick = { showPopover = !showPopover },
-            minWidth = 34.dp,
-            minHeight = 34.dp,
-            modifier = Modifier.glassPopupAnchor(anchor = popupAnchor, cornerRadius = 17.dp),
+        // 按钮与玻璃锚点仍是 34.dp、布局位置不变；外圈居中扩到 40.dp 接住落在按钮边缘外的点按，
+        // 用手势而非 clickable，避免多出一个无障碍节点，也不改按压视觉。
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .wrapContentSize(unbounded = true)
+                .size(40.dp)
+                .pointerInput(Unit) { detectTapGestures { showPopover = !showPopover } },
+            contentAlignment = Alignment.Center,
         ) {
-            Box(modifier = Modifier.glassPopupAnchorContent(popupAnchor)) {
-                indicatorContent()
+            IconButton(
+                onClick = { showPopover = !showPopover },
+                minWidth = 34.dp,
+                minHeight = 34.dp,
+                modifier = Modifier.glassPopupAnchor(anchor = popupAnchor, cornerRadius = 17.dp),
+            ) {
+                Box(modifier = Modifier.glassPopupAnchorContent(popupAnchor)) {
+                    indicatorContent()
+                }
             }
         }
         ContextUsageStatsPopoverPopup(

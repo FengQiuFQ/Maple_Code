@@ -23,21 +23,24 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.repository.catalog.RemoteModelCatalog
+import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassOverlayFieldBackgroundColor
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.ModelSearchQuery
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -130,14 +133,11 @@ private fun RemoteModelImportContent(
             val toggleText = stringResource(
                 if (allVisibleSelected) R.string.page_select_none_ba20eb else R.string.page_select_all_3e44b2,
             )
-            TextButton(
+            MapleInlineButton(
                 text = toggleText,
                 onClick = toggleAll,
                 enabled = visible.isNotEmpty(),
-                minWidth = 0.dp,
-                minHeight = 32.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                primary = true,
             )
         }
         InputField(
@@ -161,14 +161,9 @@ private fun RemoteModelImportContent(
         ) {
             if (visible.isEmpty()) {
                 item(key = "empty") {
-                    Text(
-                        text = stringResource(R.string.page_no_matching_model_found_ae7e96),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 48.dp),
+                    ListEmptyState(
+                        title = stringResource(R.string.page_no_matching_model_found_ae7e96),
+                        modifier = mapleAnimateItem(),
                     )
                 }
             }
@@ -180,17 +175,17 @@ private fun RemoteModelImportContent(
                     onToggle = {
                         onSelectionChange(if (checked) selected - model.modelId else selected + model.modelId)
                     },
+                    modifier = mapleAnimateItem(),
                 )
             }
         }
-        TextButton(
+        MaplePrimaryButton(
             text = confirmText,
             onClick = { onConfirm(selected) },
             enabled = selected.isNotEmpty(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = MapleDimens.CardContentPadding)
                 .padding(top = 8.dp, bottom = 12.dp),
         )
     }
@@ -201,14 +196,20 @@ private fun RemoteModelRow(
     model: Model,
     checked: Boolean,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val name = model.displayName.ifBlank { model.modelId }
+    val haptics = rememberMapleHaptics()
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .squircleSurface(color = Color.Transparent, cornerRadius = 12.dp)
-            .clickable(onClick = onToggle)
+            .clickable {
+                // 勾选框自带触感；点整行时补上同样的点按反馈。
+                haptics.click()
+                onToggle()
+            }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

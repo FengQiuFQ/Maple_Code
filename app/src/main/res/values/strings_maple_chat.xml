@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 思考强度拉条 -->
+    <string name="maple_chat_effort_sheet_title">Reasoning effort</string>
+    <string name="maple_chat_effort_name_off">Off</string>
+    <string name="maple_chat_effort_name_default">Default</string>
+    <string name="maple_chat_effort_name_minimal">Minimal</string>
+    <string name="maple_chat_effort_name_low">Low</string>
+    <string name="maple_chat_effort_name_medium">Medium</string>
+    <string name="maple_chat_effort_name_high">High</string>
+    <string name="maple_chat_effort_name_xhigh">Extra high</string>
+    <string name="maple_chat_effort_name_max">Max</string>
+    <string name="maple_chat_effort_name_ultra">Ultra</string>
+    <string name="maple_chat_effort_desc_off">Answers directly, without a reasoning pass.</string>
+    <string name="maple_chat_effort_desc_default">Uses the model\'s own reasoning setting.</string>
+    <string name="maple_chat_effort_desc_minimal">Reasons as little as possible before answering.</string>
+    <string name="maple_chat_effort_desc_low">Short reasoning, faster replies.</string>
+    <string name="maple_chat_effort_desc_medium">Balances reasoning depth and speed.</string>
+    <string name="maple_chat_effort_desc_high">Reasons longer on hard problems.</string>
+    <string name="maple_chat_effort_desc_xhigh">Extended reasoning for complex tasks.</string>
+    <string name="maple_chat_effort_desc_max">Uses the model\'s largest reasoning budget.</string>
+    <string name="maple_chat_effort_desc_ultra">Highest reasoning effort with sub-agents on: plans first, splits independent work across sub-agents, verifies each result, then answers.</string>
+
+    <!-- 首页：没有可用模型时的接入引导 -->
+    <string name="maple_chat_setup_title">No model available yet</string>
+    <string name="maple_chat_setup_signed_out">Sign in to %1$s to use its models, or add a model provider of your own.</string>
+    <string name="maple_chat_setup_sign_in">Sign in to %1$s</string>
+    <string name="maple_chat_setup_add_provider">Add model provider</string>
+    <string name="maple_chat_setup_connection_failed">Signed in to %1$s, but connecting its models failed: %2$s</string>
+    <string name="maple_chat_setup_connecting">Connecting %1$s models</string>
+    <string name="maple_chat_setup_signed_in_no_models">Signed in to %1$s. No model is enabled yet.</string>
+    <string name="maple_chat_setup_open_account">Open %1$s account</string>
+
+    <!-- 消息流 -->
+    <string name="maple_chat_waiting_first_token">Waiting for the model to respond</string>
+    <string name="maple_chat_output_show_all">Show all</string>
+    <string name="maple_chat_output_show_less">Show less</string>
+</resources>

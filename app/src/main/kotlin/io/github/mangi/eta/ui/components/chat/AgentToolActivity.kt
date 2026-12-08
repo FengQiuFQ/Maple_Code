@@ -70,6 +70,8 @@ import io.github.mangi.eta.ui.components.StatusRunning
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -138,6 +140,7 @@ internal fun ToolActivityRow(
     }
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
     val onExpandItem = LocalOnChatItemExpand.current
+    val haptics = rememberMapleHaptics()
     // 只有「当前浏览器」条目订阅实时会话快照，避免每个工具行都跟随快照重组。
     val browser = LocalAgentBrowserSession.current
     val browserSnapshot = if (showBrowserShortcut && browser != null) {
@@ -172,6 +175,7 @@ internal fun ToolActivityRow(
                 .then(
                     if (hasDetail) {
                         Modifier.clickable {
+                            haptics.click()
                             val nextExpanded = !expanded
                             if (nextExpanded) onExpandItem()
                             expanded = nextExpanded
@@ -261,6 +265,7 @@ internal fun ToolGroupRow(
 ) {
     var expanded by rememberSaveable(group.key) { mutableStateOf(false) }
     val onExpandItem = LocalOnChatItemExpand.current
+    val haptics = rememberMapleHaptics()
     val running = group.running
     val latest = group.calls.last()
     val title = toolDisplayName(group.toolName) + " · " +
@@ -282,6 +287,7 @@ internal fun ToolGroupRow(
                 .heightIn(min = WorkRowHeight)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable {
+                    haptics.click()
                     val nextExpanded = !expanded
                     if (nextExpanded) onExpandItem()
                     expanded = nextExpanded
@@ -370,26 +376,11 @@ private fun ToolActivityDetail(
         }
         val result = message.resultSummary?.takeIf(String::isNotBlank)
         if (result != null) {
-            SelectionContainer {
-                Text(
-                    text = result,
-                    style = if (message.isTerminalTool()) {
-                        MiuixTheme.textStyles.footnote2.copy(fontFamily = EtaMonospace)
-                    } else {
-                        MiuixTheme.textStyles.footnote2
-                    },
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = MAX_RESULT_LINES,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .squircleSurface(
-                            color = MiuixTheme.colorScheme.surfaceContainer,
-                            cornerRadius = 10.dp,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
+            ToolResultText(
+                id = message.id,
+                result = result,
+                monospace = message.isTerminalTool(),
+            )
         }
         if (showBrowserShortcut) {
             browserSnapshot?.takeIf { it.available }?.let { snapshot ->
@@ -402,6 +393,72 @@ private fun ToolActivityDetail(
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     minHeight = 36.dp,
                     textStyle = MiuixTheme.textStyles.body2,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 工具输出默认只露出前 [MAX_RESULT_LINES] 行；超出时给出“展开全部 / 收起”。
+ * 展开状态按条目身份保存，滚出视口或重建后保持；展开前先解除跟底，列表不会被拽走。
+ */
+@Composable
+private fun ToolResultText(
+    id: String,
+    result: String,
+    monospace: Boolean,
+) {
+    var showAll by rememberSaveable(id) { mutableStateOf(false) }
+    var overflowing by remember(id, result) { mutableStateOf(false) }
+    val onExpandItem = LocalOnChatItemExpand.current
+    val haptics = rememberMapleHaptics()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleSurface(
+                color = MiuixTheme.colorScheme.surfaceContainer,
+                cornerRadius = 10.dp,
+            )
+            .mapleAnimateContentSize(),
+    ) {
+        SelectionContainer {
+            Text(
+                text = result,
+                style = if (monospace) {
+                    MiuixTheme.textStyles.footnote2.copy(fontFamily = EtaMonospace)
+                } else {
+                    MiuixTheme.textStyles.footnote2
+                },
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = if (showAll) Int.MAX_VALUE else MAX_RESULT_LINES,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layout ->
+                    if (!showAll) overflowing = layout.hasVisualOverflow
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+        if (overflowing || showAll) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp)
+                    .clickable {
+                        haptics.click()
+                        if (!showAll) onExpandItem()
+                        showAll = !showAll
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (showAll) R.string.maple_chat_output_show_less else R.string.maple_chat_output_show_all,
+                    ),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
                 )
             }
         }
@@ -544,6 +601,7 @@ private fun ToolCommandBlock(
 ) {
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
+    val haptics = rememberMapleHaptics()
     var copied by remember(command) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -583,6 +641,7 @@ private fun ToolCommandBlock(
                 onClick = {
                     @Suppress("DEPRECATION")
                     clipboardManager.setText(AnnotatedString(command))
+                    haptics.confirm()
                     copied = true
                 },
                 minWidth = 32.dp,

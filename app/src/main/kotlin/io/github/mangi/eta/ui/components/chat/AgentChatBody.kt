@@ -1,9 +1,15 @@
 package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -11,9 +17,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +48,6 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,6 +99,13 @@ import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import io.github.mangi.eta.ui.model.branchMessageOutline
 import io.github.mangi.eta.ui.model.latestContextUsage
 import io.github.mangi.eta.ui.components.SpeechAutoReadAloud
@@ -115,9 +124,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.glassPress
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -188,6 +194,11 @@ internal fun AgentChatBody(
     isDrawerOpen: Boolean = false,
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
+    ultraMode: Boolean = false,
+    onUltraModeChange: (Boolean) -> Unit = {},
+    showModelSetup: Boolean = false,
+    onOpenMapleAccount: () -> Unit = {},
+    onOpenModelProviders: () -> Unit = {},
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
         AgentConversationRevisionReducer.visibleMessagesForEdit(
@@ -245,8 +256,18 @@ internal fun AgentChatBody(
         }
     }
 
+    val selection = remember { ChatSelectionState() }
+    selection.orderedMessages = visibleMessages
+    val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = selectionBackState,
+        isBackEnabled = selection.active,
+        onBackCompleted = { selection.exit() },
+    )
+
     SpeechPlaybackHost {
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
+        CompositionLocalProvider(LocalChatSelection provides selection) {
         AgentChatScaffold(
             visibleMessages = visibleMessages,
             hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
@@ -314,8 +335,14 @@ internal fun AgentChatBody(
             onLoadEarlierMessages = onLoadEarlierMessages,
             onHistoryViewportChanged = onHistoryViewportChanged,
             topInset = topInset,
+            ultraMode = ultraMode,
+            onUltraModeChange = onUltraModeChange,
+            showModelSetup = showModelSetup,
+            onOpenMapleAccount = onOpenMapleAccount,
+            onOpenModelProviders = onOpenModelProviders,
             modifier = modifier,
         )
+        }
     }
 }
 
@@ -375,6 +402,11 @@ private fun AgentChatScaffold(
     onLoadEarlierMessages: () -> Unit,
     onHistoryViewportChanged: (Boolean) -> Unit,
     topInset: Dp,
+    ultraMode: Boolean,
+    onUltraModeChange: (Boolean) -> Unit,
+    showModelSetup: Boolean,
+    onOpenMapleAccount: () -> Unit,
+    onOpenModelProviders: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val chatBackdrop = rememberGlassBackdrop()
@@ -389,6 +421,18 @@ private fun AgentChatScaffold(
             bottom = 0.dp,
         ),
         bottomBar = {
+            val selection = LocalChatSelection.current
+            val selecting = selection?.active == true
+            var showShareSheet by remember { mutableStateOf(false) }
+            var shareMessages by remember { mutableStateOf<List<AgentChatMessageUi>>(emptyList()) }
+            val inputAlpha by animateFloatAsState(
+                targetValue = if (selecting) 0f else 1f,
+                animationSpec = MapleMotion.standard(),
+                label = "chat_input_alpha",
+            )
+            // 多选时输入栏保持组合（草稿与附件不丢），只淡出并让出点按；选择栏叠在上面。
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+            Box(modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = inputAlpha }) {
             AgentChatBottomBar(
                 input = input,
                 imeAvoidanceEnabled = !isDrawerOpen,
@@ -421,7 +465,35 @@ private fun AgentChatScaffold(
                 onAttachFilePath = onAttachFilePath,
                 onRemoveFileReference = onRemoveFileReference,
                 onCancelMessageEdit = onCancelMessageEdit,
+                ultraMode = ultraMode,
+                onUltraModeChange = onUltraModeChange,
             )
+            if (selecting) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .pointerInput(Unit) { detectTapGestures { } },
+                )
+            }
+            }
+            if (selection != null) {
+                MapleExpand(visible = selecting) {
+                    ChatSelectionBar(
+                        selection = selection,
+                        onShare = {
+                            shareMessages = selection.selectedMessages()
+                            showShareSheet = shareMessages.isNotEmpty()
+                        },
+                    )
+                }
+                ChatShareSheet(
+                    show = showShareSheet,
+                    messages = shareMessages,
+                    onDismiss = { showShareSheet = false },
+                    onDismissFinished = { selection.exit() },
+                )
+            }
+            }
         },
     ) { innerPadding ->
         val bottomPadding = innerPadding.calculateBottomPadding()
@@ -434,6 +506,9 @@ private fun AgentChatScaffold(
                 EmptyChatState(
                     showSuggestions = showEmptySuggestions,
                     onSuggestionClick = onSuggestionClick,
+                    showModelSetup = showModelSetup,
+                    onOpenMapleAccount = onOpenMapleAccount,
+                    onOpenModelProviders = onOpenModelProviders,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = topInset, bottom = bottomPadding),
@@ -520,6 +595,17 @@ internal fun AgentConversationMessages(
     val branchMessageIds = remember(visibleMessages, isStreaming) {
         ConversationBranchBoundary.eligibleMessageIds(visibleMessages.branchMessageOutline(), running = isStreaming)
     }
+    // 本轮以失败、中断、停止或空结果收尾时，在这条状态消息下给出重新生成入口；
+    // 角色对话的重写只针对角色回复，状态消息不提供。
+    val isRoleplayChat = LocalRoleplayChat.current != null
+    val retryNoticeId = remember(visibleMessages, isStreaming, isRoleplayChat) {
+        (visibleMessages.lastOrNull() as? SystemNoticeMessageUi)
+            ?.takeIf { !isStreaming && !isRoleplayChat && it.code in RetryableNoticeCodes }
+            ?.id
+    }
+    // 首个片段到达前空白回答会被过滤，列表尾部仍是用户消息：此时显示真实的等待状态。
+    val awaitingFirstOutput = isStreaming && !assistantOverlay && visibleMessages.lastOrNull() is UserMessageUi
+    val haptics = rememberMapleHaptics()
     // 流式消息的渲染会话按 id 提升到列表层持有：item 滚出视口被 LazyColumn 销毁后，
     // 滑回时复用同一解析会话与打字机进度，避免整段内容重新解析并重放显现动画。
     val streamingMarkdownCache = remember { StreamingMarkdownStateCache() }
@@ -803,7 +889,7 @@ internal fun AgentConversationMessages(
                     contentType = { it.contentType() },
                 ) { entry ->
                     val itemModifier = Modifier.animateItem(
-                        fadeInSpec = tween(durationMillis = 180),
+                        fadeInSpec = MapleMotion.standard(),
                         placementSpec = null,
                         // 历史轮次被编辑、删除或重新生成时必须立即退出；退出动画会让已从
                         // 状态中裁掉的旧消息继续绘制，并与同位置的新流式消息短暂重叠。
@@ -812,6 +898,7 @@ internal fun AgentConversationMessages(
                     when (entry) {
                         is AgentTimelineEntry.Message -> {
                             val message = entry.message
+                            ChatSelectableRow(message = message, modifier = itemModifier) {
                             ChatMessageItem(
                                 message = message,
                                 assistantOverlay = assistantOverlay,
@@ -827,9 +914,9 @@ internal fun AgentConversationMessages(
                                     message.characterEditable || message.id in finalResultMessageIds,
                                 showMessageActions = !assistantOverlay && (
                                     message.id in finalResultMessageIds ||
+                                        message.id == retryNoticeId ||
                                         (message is AgentMessageUi && message.characterEditable)
                                     ),
-                                messageActionsEnabled = messageActionsEnabled,
                                 showBranchAction = !assistantOverlay && message.id in branchMessageIds,
                                 onBranchMessage = onBranchMessage,
                                 isEditing = message.id == editTargetMessageId,
@@ -838,8 +925,9 @@ internal fun AgentConversationMessages(
                                 onRegenerateMessage = onRegenerateMessage,
                                 onSelectReplyCandidate = onSelectReplyCandidate,
                                 onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
-                                modifier = itemModifier,
+                                messageActionsEnabled = messageActionsEnabled && LocalChatSelection.current?.active != true,
                             )
+                            }
                         }
 
                         is AgentTimelineEntry.WorkProcess -> {
@@ -857,11 +945,17 @@ internal fun AgentConversationMessages(
                     }
                 }
                 item(key = ChatBottomSentinelKey) {
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp),
-                    )
+                    // 等待行放在底部哨兵条目内：跟底距离按哨兵底边计算，条目索引保持不变。
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        MapleExpand(visible = awaitingFirstOutput) {
+                            AwaitingFirstOutputRow()
+                        }
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp),
+                        )
+                    }
                 }
             }
 
@@ -870,10 +964,11 @@ internal fun AgentConversationMessages(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = bottomInset + 8.dp),
-                enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
-                exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
+                enter = fadeIn(MapleMotion.fast()) + scaleIn(MapleMotion.spatial(), initialScale = 0.82f),
+                exit = fadeOut(MapleMotion.exit()) + scaleOut(MapleMotion.spatial(), targetScale = 0.86f),
             ) {
                 val scrollToBottom: () -> Unit = {
+                    haptics.click()
                     suppressAutoReanchor = false
                     onBottomAnchorChanged(true)
                     coroutineScope.launch {
@@ -894,6 +989,35 @@ internal fun AgentConversationMessages(
                 }
             }
         }
+    }
+}
+
+/** 本轮以这些状态收尾时，状态消息下提供重新生成。 */
+private val RetryableNoticeCodes = setOf(
+    SystemNoticeCode.RuntimeFailed,
+    SystemNoticeCode.EmptyResult,
+    SystemNoticeCode.Interrupted,
+    SystemNoticeCode.Stopped,
+)
+
+/** 已发送、模型尚未返回任何内容时的等待行，与回答正文同一左边距。 */
+@Composable
+private fun AwaitingFirstOutputRow() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AITypingIndicator()
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = stringResource(R.string.maple_chat_waiting_first_token),
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1066,6 +1190,8 @@ private fun AgentChatBottomBar(
     onAttachFilePath: (String) -> Unit,
     onRemoveFileReference: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
+    ultraMode: Boolean,
+    onUltraModeChange: (Boolean) -> Unit,
 ) {
     val surface = MiuixTheme.colorScheme.surface
     val bottomBarInsets = rememberFloatingBottomBarInsets(
@@ -1130,6 +1256,8 @@ private fun AgentChatBottomBar(
                 onCancelMessageEdit = onCancelMessageEdit,
                 glassBackdrop = glassBackdrop,
                 modifier = Modifier.fillMaxWidth(),
+                ultraMode = ultraMode,
+                onUltraModeChange = onUltraModeChange,
             )
         }
     }
@@ -1176,6 +1304,9 @@ internal fun shouldRequestInitialBottom(
 private fun EmptyChatState(
     showSuggestions: Boolean,
     onSuggestionClick: (String) -> Unit,
+    showModelSetup: Boolean,
+    onOpenMapleAccount: () -> Unit,
+    onOpenModelProviders: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val character = LocalRoleplayChat.current
@@ -1253,21 +1384,28 @@ private fun EmptyChatState(
                 Spacer(modifier = Modifier.height(26.dp))
             }
 
+            // 没有可用模型时，示例提问发出去只会失败；这里换成接入引导。
+            val setupVisible = showModelSetup && !isCharacterConversation
+            MapleExpand(visible = setupVisible) {
+                AgentModelSetupCard(
+                    onOpenMapleAccount = onOpenMapleAccount,
+                    onOpenModelProviders = onOpenModelProviders,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+
             AnimatedVisibility(
-                visible = showSuggestions && !isCharacterConversation,
+                visible = showSuggestions && !isCharacterConversation && !setupVisible,
                 enter = fadeIn(
-                    animationSpec = tween(durationMillis = 220)
+                    animationSpec = MapleMotion.standard(),
                 ) + slideInVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
+                    animationSpec = MapleMotion.spatial(),
                     initialOffsetY = { it / 3 },
                 ),
                 exit = fadeOut(
-                    animationSpec = tween(durationMillis = 130)
+                    animationSpec = MapleMotion.exit(),
                 ) + slideOutVertically(
-                    animationSpec = tween(durationMillis = 180),
+                    animationSpec = MapleMotion.spatial(),
                     targetOffsetY = { it / 4 },
                 ),
             ) {
@@ -1299,50 +1437,41 @@ private fun SuggestionCard(
     modifier: Modifier = Modifier,
 ) {
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
-    val fill = ink.copy(alpha = if (isDark) 0.055f else 0.028f)
-    val border = ink.copy(alpha = if (isDark) 0.10f else 0.065f)
-    val interactionSource = remember { MutableInteractionSource() }
-    val shapeModifier = Modifier
-        .glassPress(interactionSource)
-        .squircleSurface(color = fill, cornerRadius = 15.dp)
-        .squircleBorder(width = 0.5.dp, color = border, cornerRadius = 15.dp)
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = onClick,
-        )
-    Row(
-        modifier = modifier
-            .then(shapeModifier)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    // MIUIX 卡片自带下沉按压反馈；点按触感走统一的 click 语义。
+    Card(
+        modifier = modifier,
+        cornerRadius = 15.dp,
+        insideMargin = PaddingValues(12.dp),
+        pressFeedbackType = PressFeedbackType.Sink,
+        onClick = rememberHapticClick(onClick),
     ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = item.icon,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = MiuixTheme.colorScheme.primary,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = MiuixTheme.colorScheme.primary,
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = item.title,
+                style = MiuixTheme.textStyles.body2.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = item.title,
-            style = MiuixTheme.textStyles.body2.copy(
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
