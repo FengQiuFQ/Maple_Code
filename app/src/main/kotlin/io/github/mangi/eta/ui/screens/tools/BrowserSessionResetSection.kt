@@ -2,7 +2,7 @@ package io.github.mangi.eta.ui.screens.tools
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CookieOff
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +53,7 @@ internal fun BrowserSessionResetSection() {
                     else -> stringResource(R.string.data_browser_reset_summary)
                 },
                 enabled = state != ResetState.Running,
-                startAction = { SettingsIcon(Icons.Rounded.CookieOff) },
+                startAction = { SettingsIcon(Icons.Rounded.RestartAlt) },
                 endActions = {
                     when (state) {
                         ResetState.Running -> StatusText(stringResource(R.string.data_browser_reset_running), MapleTone.Accent)

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screenshots
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -7,16 +8,20 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.ui.app.AgentAppRoot
 import io.github.mangi.eta.ui.app.AgentAppTheme
+import io.github.mangi.eta.ui.app.RuntimeServiceTestHost
+import io.github.mangi.eta.ui.preview.FakeAgentUiStates
 import io.github.mangi.eta.ui.screens.account.MapleAccountScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderListScreen
 import io.github.mangi.eta.ui.screens.settings.AboutScreen
@@ -27,8 +32,11 @@ import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.screens.settings.SystemEntrySettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.InstallLogScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
+import io.github.mangi.eta.ui.state.DependencyTarget
+import io.github.mangi.eta.ui.state.DependencyTargetId
 import java.io.File
 import java.time.Duration
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,25 +84,35 @@ class MapleScreenshotTest {
 
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         val activity = controller.get()
+        val runtimeService = RuntimeServiceTestHost(activity.application)
         val looper = shadowOf(Looper.getMainLooper())
         val appInfo = activity.application.applicationInfo
         val previousLocaleConfig = ReflectionHelpers.getField<Int>(appInfo, "localeConfigRes")
+        val onboardingPreferences = activity.getSharedPreferences("maple_onboarding", Context.MODE_PRIVATE)
+        val hadOfferedPreference = onboardingPreferences.contains("offered")
+        val previousOffered = onboardingPreferences.getBoolean("offered", false)
 
         var surface by mutableStateOf(Surface.Home)
         var dark by mutableStateOf(false)
+        var renderedVariant: Pair<Surface, Boolean>? = null
         val failures = mutableListOf<String>()
 
         try {
+            // 首页截图固定在主页，测试后恢复首次引导标记。
+            onboardingPreferences.edit().putBoolean("offered", true).apply()
             // Robolectric 的 ApplicationInfo 未载入 Manifest 引用的语言资源。
             ReflectionHelpers.setField(appInfo, "localeConfigRes", R.xml.locales_config)
             activity.setContent {
                 key(surface, dark) {
+                    val currentSurface = surface
+                    val currentDark = dark
                     AgentAppTheme(
                         appearance = AppearanceSettings(
-                            themeMode = if (dark) AppearanceThemeMode.DARK else AppearanceThemeMode.LIGHT,
+                            themeMode = if (currentDark) AppearanceThemeMode.DARK else AppearanceThemeMode.LIGHT,
                         ),
                     ) {
-                        SurfaceContent(surface, activity)
+                        SurfaceContent(currentSurface, activity)
+                        SideEffect { renderedVariant = currentSurface to currentDark }
                     }
                 }
             }
@@ -105,15 +123,26 @@ class MapleScreenshotTest {
                     val file = File(directory, "${target.fileName}-${if (darkMode) "dark" else "light"}.png")
                     runCatching {
                         settle(activity, looper)
+                        check(renderedVariant == (target to darkMode)) {
+                            "Expected ${target.name} (dark=$darkMode), composed $renderedVariant"
+                        }
                         capture(activity.window.decorView, file)
                     }.onFailure { failures += "${file.name}: ${it.javaClass.simpleName}: ${it.message}" }
                 }
             }
         } finally {
             controller.pause().stop().destroy()
+            runtimeService.close()
             ReflectionHelpers.setField(appInfo, "localeConfigRes", previousLocaleConfig)
+            onboardingPreferences.edit().apply {
+                if (hadOfferedPreference) putBoolean("offered", previousOffered) else remove("offered")
+            }.apply()
         }
         File(directory, "failures.txt").writeText(failures.joinToString("\n"))
+        assertTrue(
+            "Screenshot rendering failed:\n${failures.joinToString("\n")}",
+            failures.isEmpty(),
+        )
     }
 
     @Composable
@@ -124,9 +153,18 @@ class MapleScreenshotTest {
             Surface.Account -> MapleAccountScreen(onNavigate = {}, onBack = {})
             Surface.Providers -> ModelProviderListScreen(onNavigate = {}, onBack = {})
             Surface.LinuxEnvironment -> LinuxEnvironmentScreen(context = activity, onNavigate = {}, onBack = {})
-            Surface.InstallLog -> InstallLogScreen(targetId = "base", onBack = {})
+            Surface.InstallLog -> InstallLogScreen(
+                targetId = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE).value,
+                onBack = {},
+            )
             Surface.SystemEntry -> SystemEntrySettingsScreen(context = activity, onNavigate = {}, onBack = {})
-            Surface.BackgroundRun -> BackgroundRunSettingsScreen(context = activity, onNavigate = {}, onBack = {})
+            Surface.BackgroundRun -> BackgroundRunSettingsScreen(
+                context = activity,
+                permissionState = backgroundRunPermissionState,
+                onOpenPermission = {},
+                onNavigate = {},
+                onBack = {},
+            )
             Surface.Appearance -> AppearanceSettingsScreen(onBack = {})
             Surface.About -> AboutScreen(context = activity, onNavigate = {}, onBack = {})
             Surface.Licenses -> OpenSourceLicensesScreen(onBack = {})
@@ -156,7 +194,11 @@ class MapleScreenshotTest {
         val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
         try {
             decor.draw(Canvas(bitmap))
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            file.outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                    "PNG compression failed: ${file.name}"
+                }
+            }
         } finally {
             bitmap.recycle()
         }
@@ -165,5 +207,13 @@ class MapleScreenshotTest {
     private companion object {
         const val OUTPUT_PROPERTY = "maple.screenshots.dir"
         const val SETTLE_FRAMES = 75
+
+        val backgroundRunPermissionState = FakeAgentUiStates.permissionHealth.let { state ->
+            val notification = state.items.single { it.id == "notification" }
+            state.copy(
+                items = state.items + notification.copy(id = "notifications") +
+                    notification.copy(id = "notification_history"),
+            )
+        }
     }
 }
