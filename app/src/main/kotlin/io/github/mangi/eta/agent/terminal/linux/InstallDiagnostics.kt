@@ -3,12 +3,12 @@ package io.github.mangi.eta.agent.terminal.linux
 import android.content.Context
 import android.net.ConnectivityManager
 import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
-import java.net.InetAddress
 import java.net.UnknownHostException
 import okhttp3.Dns
 

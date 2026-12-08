@@ -334,16 +334,8 @@ internal class LinuxApkAnalysisInstaller(
             apkeditor -version || exit 87
             cstool arm64 c0035fd6 1000 || exit 88
             file_editor --help >/dev/null || exit 89
-            ${if (distribution == LinuxDistribution.DEBIAN) DEBIAN_VERIFY_SCRIPT else ""}
-            cat > /${AlpineEnvironmentPaths.APK_ANALYSIS_MARKER} <<'ETA_APK_ANALYSIS_EOF'
-            profile=${AlpineEnvironmentPaths.APK_ANALYSIS_REVISION}
-            jadx=$JADX_VERSION
-            apktool=$APKTOOL_VERSION
-            apkeditor=$APKEDITOR_VERSION
-            smali=$SMALI_VERSION
-            ETA_APK_ANALYSIS_EOF
-            chmod 0644 /${AlpineEnvironmentPaths.APK_ANALYSIS_MARKER} || exit 86
-        """.trimIndent()
+        """.trimIndent() + "\n" +
+            (if (distribution == LinuxDistribution.DEBIAN) DEBIAN_VERIFY_SCRIPT else "") + "\n" + MARKER_SCRIPT
         val result = InstallerShellRunner.run(
             command = command,
             timeoutSeconds = VERIFY_TIMEOUT_SECONDS,
@@ -552,6 +544,18 @@ internal class LinuxApkAnalysisInstaller(
             /usr/bin/python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("probe", b"maple"); z.close()' "${'$'}maple_probe/input.apk" || exit 94
             zipalign 4 "${'$'}maple_probe/input.apk" "${'$'}maple_probe/aligned.apk" || exit 95
             zipalign -c 4 "${'$'}maple_probe/aligned.apk" || exit 96
+        """.trimIndent()
+
+        // 多行脚本分别 trim 后再拼接，避免中间脚本的缩进改变 heredoc 结束行。
+        internal val MARKER_SCRIPT = """
+            cat > /${AlpineEnvironmentPaths.APK_ANALYSIS_MARKER} <<'ETA_APK_ANALYSIS_EOF'
+            profile=${AlpineEnvironmentPaths.APK_ANALYSIS_REVISION}
+            jadx=$JADX_VERSION
+            apktool=$APKTOOL_VERSION
+            apkeditor=$APKEDITOR_VERSION
+            smali=$SMALI_VERSION
+            ETA_APK_ANALYSIS_EOF
+            chmod 0644 /${AlpineEnvironmentPaths.APK_ANALYSIS_MARKER} || exit 86
         """.trimIndent()
 
         private fun javaJarWrapper(fileName: String): String =

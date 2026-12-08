@@ -109,6 +109,17 @@ class LinuxApkAnalysisInstallerTest {
     }
 
     @Test
+    fun completionMarkerHeredocRemainsUnindentedAfterNativeChecks() {
+        val script = LinuxApkAnalysisInstaller.DEBIAN_VERIFY_SCRIPT + "\n" + LinuxApkAnalysisInstaller.MARKER_SCRIPT
+        assertTrue(script.lines().contains("ETA_APK_ANALYSIS_EOF"))
+        assertTrue(script.lines().contains("profile=${AlpineEnvironmentPaths.APK_ANALYSIS_REVISION}"))
+        assertTrue(script.lines().contains("apkeditor=${LinuxApkAnalysisInstaller.APKEDITOR_ARTIFACT.version}"))
+        val process = ProcessBuilder("sh", "-n").start()
+        process.outputStream.use { it.write(script.toByteArray()) }
+        assertEquals(0, process.waitFor())
+    }
+
+    @Test
     fun downloaderUsesPinnedFallbackAfterOfficialEndpointFails() = runBlocking {
         val requestedHosts = mutableListOf<String>()
         val client = OkHttpClient.Builder()
