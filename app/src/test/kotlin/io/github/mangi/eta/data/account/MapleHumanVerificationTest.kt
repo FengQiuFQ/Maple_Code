@@ -65,6 +65,32 @@ class MapleHumanVerificationTest {
     }
 
     @Test
+    fun backgroundPresentationIsExplicitAndKeepsTheBoundUrl() {
+        val background = request.copy(background = true)
+        val url = MapleHumanVerification.verificationUrl(background).toHttpUrl()
+        assertEquals(setOf("scope", "nonce", "presentation"), url.queryParameterNames)
+        assertEquals("background", url.queryParameter("presentation"))
+        assertEquals(nonce, url.queryParameter("nonce"))
+        assertEquals("login", url.queryParameter("scope"))
+    }
+
+    @Test
+    fun interactionIsNonterminalAndUsesTheSameStrictIdentityAndExpiryChecks() {
+        val interaction = event("maple.human.interaction")
+        assertEquals(MapleHumanVerificationResult.InteractionRequired, parse(message = interaction))
+        assertEquals(MapleHumanVerificationResult.Invalid, parse(message = interaction, source = "https://example.invalid"))
+        assertEquals(MapleHumanVerificationResult.Invalid, parse(message = interaction, mainFrame = false))
+        assertEquals(MapleHumanVerificationResult.Expired,
+            parse(message = interaction, now = createdAt + MapleHumanVerification.MAX_AGE_MILLIS))
+        for ((key, value) in listOf("nonce" to JsonPrimitive("x".repeat(43)), "scope" to JsonPrimitive("email"),
+            "version" to JsonPrimitive("1"), "turnstile_token" to JsonPrimitive(""), "extra" to JsonPrimitive(true))) {
+            val fields = Json.parseToJsonElement(interaction).jsonObject + (key to value)
+            assertEquals(key, MapleHumanVerificationResult.Invalid, parse(message = JsonObject(fields).toString()))
+        }
+        assertTrue(parse(message = success()) is MapleHumanVerificationResult.Verified)
+    }
+
+    @Test
     fun legacyAggregateRequirementStillRequiresProof() {
         val challenge = MapleHumanVerification.createRequest(
             MapleServiceStatus.Default.copy(humanVerificationRequired = true),
@@ -274,10 +300,15 @@ class MapleHumanVerificationTest {
             assertEquals(MapleHumanVerificationResult.Invalid, parse(message = success(cap = bad)))
             expectIllegalArgument { MapleHumanVerificationTokens(turnstileToken = bad) }
             expectIllegalArgument { MapleHumanVerificationTokens(capToken = bad) }
+            expectIllegalArgument { MapleHumanVerificationTokens(attestationToken = bad) }
         }
         val tokens = MapleHumanVerificationTokens("secret-turnstile", "secret-cap")
         assertEquals("MapleHumanVerificationTokens(redacted)", tokens.toString())
         assertFalse(MapleHumanVerificationResult.Verified(tokens).toString().contains("secret"))
+        val device = MapleHumanVerificationTokens(attestationToken = "secret-device")
+        assertFalse(device.toString().contains("secret"))
+        expectIllegalArgument { MapleHumanVerificationTokens(turnstileToken = "proof", attestationToken = "device") }
+        expectIllegalArgument { MapleHumanVerificationTokens(capToken = "proof", attestationToken = "device") }
     }
 
     @Test

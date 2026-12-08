@@ -29,6 +29,7 @@ class MapleAccountWireTest {
         assertFalse(status.humanVerificationRequired)
         assertFalse(status.turnstileEnabled)
         assertFalse(status.capEnabled)
+        assertFalse(status.androidAttestationEnabled)
         assertTrue(status.defaultUseAutoGroup)
         assertFalse(status.passwordLoginEncryptionEnabled)
     }
@@ -71,6 +72,16 @@ class MapleAccountWireTest {
         assertTrue(status.humanVerificationRequired)
         assertTrue(status.turnstileEnabled)
         assertTrue(status.capEnabled)
+    }
+
+    @Test
+    fun androidAttestationIsOptInAndIndependentFromWebProviders() {
+        assertFalse(MapleAccountWire.status(obj("{}")).androidAttestationEnabled)
+        assertFalse(MapleAccountWire.status(obj("""{"android_attestation_enabled":false}""")).androidAttestationEnabled)
+        val status = MapleAccountWire.status(obj("""{"android_attestation_enabled":true}"""))
+        assertTrue(status.androidAttestationEnabled)
+        assertFalse(status.turnstileEnabled)
+        assertFalse(status.capEnabled)
     }
 
     @Test

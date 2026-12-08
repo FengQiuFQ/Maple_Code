@@ -68,6 +68,7 @@ data class MapleServiceStatus(
     val serverAddress: String = "",
     val turnstileEnabled: Boolean = false,
     val capEnabled: Boolean = false,
+    val androidAttestationEnabled: Boolean = false,
 ) {
     companion object {
         /** 服务状态尚未取到时用于格式化的缺省值，与 Maple_AI 当前配置一致。 */

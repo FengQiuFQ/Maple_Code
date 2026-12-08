@@ -480,3 +480,57 @@ GET https://mapleai.dev/app/human-check?scope=login|register|email&nonce=<32 字
 2026-12-08 07:05 UTC 独立读取正式站：`/app/human-check` 返回 HTTP 200、`no-store`、专用验证 CSP 和独立 `human-check` 脚本入口；桌面应用内浏览器实际显示缺少原生桥接时的应用内打开提示，未加载普通账户网站外壳。`/api/status` 确认 GitHub OAuth 与 Turnstile 已启用。此项只证明专页已上线并可加载，未执行真实 Android 验证凭证消费或 GitHub 往返。
 
 本轮最终源码定向回归 `native-auth-final06`：242 项全部通过，覆盖账户传输、原生验证 Store、内置服务商入口、手机技能及暂停状态投影；其中 5 项手机草稿测试包含真实文件写入失败与管理页反馈。`compileDebugKotlin`、`lintDebug` 和 `assembleDebug` 均已通过；新提交的 Linux 全量检查结果以 PR 的实际 Actions 报告记录。
+
+### 4.6 一次性 Android 硬件证明与后台验证
+
+2026-12-08 与 Maple_AI 冻结 v1 合同。公开配置新增 `android_attestation_enabled`，缺省为 `false`。开启后，每个登录、注册、发送邮箱码、申请 OAuth state 动作各获取一份新证明；OAuth state 使用 `login` scope。不开启长期设备登记、设备指纹、生物识别或多轮验证。
+
+```http
+POST /api/app/attestation/challenge
+Content-Type: application/json
+
+{"version":1,"scope":"login","client_nonce":"<32 字节规范 base64url，无填充>"}
+```
+
+成功 `data={version:1,challenge_id,scope,client_nonce,challenge,expires_at}`。`challenge` 是服务端随机 32 字节的规范 base64url 文本；`expires_at` 为 Unix 秒，挑战有效期 60 秒。客户端核对版本、scope、client_nonce、编码与有效期，使用解码后的原始 challenge 调用 Android Keystore `setAttestationChallenge`。
+
+每轮生成一把临时 P-256 签名密钥，仅接受 TEE 或 StrongBox 的 `KeyInfo.securityLevel`。无用户认证弹窗；在独立硬件工作线程完成后删除本轮 alias。使用 `SHA256withECDSA` 签名以下 UTF-8 文本，各行用 LF 分隔，最后一行无尾换行：
+
+```text
+maple-code-attestation-v1
+<challenge_id>
+<scope>
+<client_nonce>
+<challenge-base64url-text>
+```
+
+```http
+POST /api/app/attestation/verify
+Content-Type: application/json
+
+{"version":1,"challenge_id":"...","scope":"login","client_nonce":"...","certificate_chain":["<leaf-first DER 标准 Base64>"],"signature":"<ECDSA DER 标准 Base64>"}
+```
+
+成功 `data={version:1,scope,client_nonce,token,expires_at}`。服务端负责证书链、硬件级别、持钥签名、随机挑战、包名与应用签名校验，以及信任根轮换、吊销与限流。Root 或未锁 bootloader 不直接作为假设备结论，不叠加厂商与补丁版本门槛。证明只表示本轮硬件证据通过，不表示用户身份或真人操作。
+
+`challenge_id`、`client_nonce`、`challenge` 与 `token` 都是 32 字节的规范无填充 base64url，共 43 字符。证书和签名使用规范标准 Base64；链长 2..8，单张 DER 最多 8192 字节，签名 DER 最多 80 字节。challenge 请求最多 1 KiB，verify 请求最多 64 KiB；客户端发送前检查证据大小与编码。首个 verify 尝试即消费 challenge，包括证据校验失败，不重发原挑战。
+
+challenge／verify 各独立限流 10 次／分钟／IP，IPv6 按 /64。失败为 HTTP 400 `ATTESTATION_FAILED`、HTTP 503 `ATTESTATION_UNAVAILABLE` 或 HTTP 429 `ATTESTATION_RATE_LIMITED`（带 `Retry-After`）；限流存储异常为 HTTP 503 `HUMAN_CHECK_UNAVAILABLE`。最终账户 gate 仍使用 HTTP 200 的失败 envelope，返回 `HUMAN_CHECK_FAILED` 或 `HUMAN_CHECK_UNAVAILABLE`，`verifier=android_attestation`。客户端在本轮 TEE 失败时进入组件验证，不把失败转换成账户成功。
+
+`token` 是有效期 60 秒、原子单次消费的不透明凭证，仅通过 `X-Maple-Attestation` 发送给本轮最终账户请求；与 Turnstile、Cap、external token 互斥。不发送客户端自报 debug 或设备属性。证明请求使用独立账户 API 实例，不携带已有账户会话。证书、签名和 proof 不写日志或持久状态。
+
+客户端整个 TEE 交换预算为 4 秒。硬件不支持、超时或服务端拒绝，转入已有验证组件；没有配置可用组件时结束本次动作并展示重试原因，不提交空验证。取消或修改表单后丢弃迟到结果，不自动重放已经提交的账户动作。
+
+CF 专页沿用 4.5 的 v1 协议，增加可选 `presentation=background`。成功、过期与失败消息格式不变，新增唯一非终态消息：
+
+```json
+{"type":"maple.human.interaction","version":1,"nonce":"<本轮 nonce>","scope":"login"}
+```
+
+该消息必须来自组件真实的 `before-interactive` 回调；客户端执行与终态消息相同的来源、主框架、版本、nonce、scope、期限和字段检查。后台保留非零 WebView 视口，只有要求交互或发生错误时显示原生验证面板。后台到面板交换宿主但保留同一 WebView、DOM 和 nonce，不重新加载挑战。重试才生成新请求；取消、过期与旧请求的消息不提交账户动作。
+
+后台 presentation 仅用于公开 TEE 开关已启用的服务配置；缺少新开关的旧配置保留前台验证，以兼容没有 interaction 消息的旧专页。
+
+本节首先记录已冻结合同，不作为新后端已部署或真机已通过的声明；实际编译、协议回归、生产开关与 Android 设备结果在验收后分别补录。
+
+2026-12-08 客户端独立设备检查：V2505A／Android 17 保留数据覆盖安装 Debug 成功。生产 signer 本地生成硬件材料，链长 5、耗时 149 ms；真实 WebView 的后台视口为 1260×720，转入交互宿主后保持同尺寸、同实例和同一 DOM。该视口检查使用本地合成 HTML，不代表 CF 挑战通过；硬件材料尚未据此宣称生产验链或账户登录通过。

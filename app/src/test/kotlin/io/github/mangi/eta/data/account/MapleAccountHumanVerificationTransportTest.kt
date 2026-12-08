@@ -175,9 +175,62 @@ class MapleAccountHumanVerificationTransportTest {
         }
     }
 
+    @Test
+    fun deviceProofUsesOnlyItsDedicatedHeaderOnTheFourGatedActions() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            server.ok("POST", "/api/user/login", MapleAccountServerFixture.signed("at-1"))
+            server.ok("POST", "/api/user/register", "null")
+            server.ok("GET", "/api/verification", "null")
+            server.ok("POST", "/api/oauth/state", """{"flow_token":"flow-1","expires_at":4102444800}""")
+            server.ok("GET", "/api/oauth/github", MapleAccountServerFixture.signed("at-1"))
+            server.ok("GET", "/api/status", MapleAccountServerFixture.STATUS)
+            server.ok("GET", "/api/user/self", MapleAccountServerFixture.USER)
+            val api = server.api()
+            val device = MapleHumanVerificationTokens(attestationToken = "single-device-proof")
+            api.login("maple", "secret", encryptPassword = false, humanVerification = device)
+            api.register(registration, device)
+            api.sendVerificationCode("m@example.com", device)
+            api.oauthState("github", device)
+            api.oauthLogin("github", mapOf("code" to "code-1", "state" to "flow-1"))
+            api.status()
+            api.self(credentials)
+
+            server.requests.take(4).forEach { seen ->
+                assertEquals(device.attestationToken, seen.attestationToken)
+                assertNull(seen.turnstileToken)
+                assertNull(seen.capToken)
+                assertFalse(seen.body.contains(device.attestationToken))
+                assertFalse(seen.query.toString().contains(device.attestationToken))
+            }
+            server.requests.drop(4).forEach(::assertNoProof)
+        }
+    }
+
+    @Test
+    fun rejectedDeviceProofIsNeverAutomaticallyReplayed() = runBlocking {
+        MapleAccountServerFixture().use { server ->
+            val paths = listOf("POST" to "/api/user/login", "POST" to "/api/user/register",
+                "GET" to "/api/verification", "POST" to "/api/oauth/state")
+            paths.forEach { (method, path) -> server.on(method, path) {
+                MapleAccountServerFixture.Reply(503, """{"success":false,"message":"Verification unavailable"}""")
+            } }
+            val api = server.api()
+            val device = MapleHumanVerificationTokens(attestationToken = "one-use-proof")
+            expectApiFailure { api.login("maple", "secret", encryptPassword = false, humanVerification = device) }
+            expectApiFailure { api.register(registration, device) }
+            expectApiFailure { api.sendVerificationCode("m@example.com", device) }
+            expectApiFailure { api.oauthState("github", device) }
+            paths.forEach { (method, path) ->
+                assertEquals(device.attestationToken, server.seen(method, path).single().attestationToken)
+            }
+            assertEquals(4, server.requests.size)
+        }
+    }
+
     private fun assertProofHeaders(seen: MapleAccountServerFixture.Seen) {
         assertEquals(tokens.turnstileToken, seen.turnstileToken)
         assertEquals(tokens.capToken, seen.capToken)
+        assertNull(seen.attestationToken)
         assertFalse(seen.body.contains(tokens.turnstileToken))
         assertFalse(seen.body.contains(tokens.capToken))
         assertFalse(seen.query.toString().contains(tokens.turnstileToken))
@@ -187,6 +240,7 @@ class MapleAccountHumanVerificationTransportTest {
     private fun assertNoProof(seen: MapleAccountServerFixture.Seen) {
         assertNull(seen.turnstileToken)
         assertNull(seen.capToken)
+        assertNull(seen.attestationToken)
     }
 
     private suspend fun expectApiFailure(action: suspend () -> Unit) {

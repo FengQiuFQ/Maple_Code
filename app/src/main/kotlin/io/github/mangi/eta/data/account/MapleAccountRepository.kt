@@ -31,6 +31,8 @@ object MapleAccountRepository {
     @Volatile
     private var controller: MapleAccountController? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // 独立的无账户 Cookie 客户端；证明请求不携带已有会话。
+    private val deviceAttestation by lazy { MapleDeviceAttestation(MapleAccountApi()) }
     private val deviceAuth by lazy {
         MapleDeviceAuthController(scope = scope, complete = { credentials, cookies ->
             controller?.completeDeviceSignIn(credentials, cookies)
@@ -72,6 +74,9 @@ object MapleAccountRepository {
     /** 服务端公开配置；[forceRefresh] 为 false 时优先用内存缓存。 */
     suspend fun serviceStatus(forceRefresh: Boolean = false): MapleResult<MapleServiceStatus> =
         controller?.serviceStatus(forceRefresh) ?: notInitialized()
+
+    suspend fun verifyDevice(scope: MapleHumanVerificationScope): MapleHumanVerificationTokens? =
+        deviceAttestation.verify(scope)
 
     /**
      * 当前对话模型是否可用：已选中一个启用的模型，且它的服务商不需要密钥或已填好密钥。

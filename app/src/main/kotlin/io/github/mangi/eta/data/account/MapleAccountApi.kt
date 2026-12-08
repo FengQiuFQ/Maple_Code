@@ -56,6 +56,18 @@ internal class MapleAccountApi(
     /** Cookie 归属的站点地址，恢复会话时用于解析保存的 Cookie。 */
     val accountUrl: HttpUrl get() = baseUrl
 
+    suspend fun attestationChallenge(scope: MapleHumanVerificationScope, nonce: String): JsonObject = request(
+        POST, "api/app/attestation/challenge", authorize = false,
+        body = buildJsonObject {
+            put("version", 1)
+            put("scope", scope.wireValue)
+            put("client_nonce", nonce)
+        },
+    ).dataObject()
+
+    suspend fun verifyAttestation(body: JsonObject): JsonObject =
+        request(POST, "api/app/attestation/verify", body = body, authorize = false).dataObject()
+
     /** 固定账户站点内的应用协议入口，保留 409 正文供同步合并或验证流程处理。 */
     suspend fun appRequest(
         credentials: MapleCredentials?,
@@ -384,6 +396,9 @@ internal class MapleAccountApi(
             }
             if (humanVerification.capToken.isNotEmpty()) {
                 builder.header("X-Cap-Token", humanVerification.capToken)
+            }
+            if (humanVerification.attestationToken.isNotEmpty()) {
+                builder.header("X-Maple-Attestation", humanVerification.attestationToken)
             }
         }
         if (method == GET) {

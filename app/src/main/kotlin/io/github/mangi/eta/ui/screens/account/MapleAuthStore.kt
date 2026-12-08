@@ -11,6 +11,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleFailureKind
 import io.github.mangi.eta.data.account.MapleHumanVerification
@@ -94,6 +96,8 @@ internal class MapleAuthStore(
         { request, proof -> MapleAccountRepository.register(request, proof) },
     private val oauthRequest: suspend (String, MapleHumanVerificationTokens?) -> MapleResult<MapleOAuthRequest> =
         { providerId, proof -> MapleAccountRepository.startOAuthSignIn(providerId, proof) },
+    private val verifyDeviceRequest: suspend (MapleHumanVerificationScope) -> MapleHumanVerificationTokens? =
+        MapleAccountRepository::verifyDevice,
 ) {
     private val events = MutableSharedFlow<MapleFeedback>(extraBufferCapacity = FEEDBACK_BUFFER)
     val feedback: SharedFlow<MapleFeedback> = events.asSharedFlow()
@@ -148,6 +152,12 @@ internal class MapleAuthStore(
         private set
     var retryingHumanVerification by mutableStateOf(false)
         private set
+    var humanVerificationInteractionRequired by mutableStateOf(false)
+        private set
+
+    val humanVerificationVisible: Boolean get() = humanVerification?.let {
+        !it.background || humanVerificationInteractionRequired || humanVerificationFailure != null
+    } ?: false
 
     private var nativeAuthJob: Job? = null
     private var verificationRetryJob: Job? = null
@@ -160,7 +170,7 @@ internal class MapleAuthStore(
 
     fun selectTab(target: MapleAuthTab) {
         if (target == tab) return
-        if (humanVerification != null) {
+        if (humanVerification != null || nativeAuthJob?.isActive == true) {
             cancelNativeAction()
             tab = target
             return
@@ -446,13 +456,19 @@ internal class MapleAuthStore(
             is MapleResult.Success -> result.value.also { status = MapleStatusLoad.Ready(it) }
             is MapleResult.Failure -> return result
         }
+        if (service.androidAttestationEnabled) {
+            val proof = verifyDeviceRequest(action)
+            currentCoroutineContext().ensureActive()
+            if (proof != null) return MapleResult.Success(proof)
+        }
         if (!service.humanVerificationRequired && !service.turnstileEnabled && !service.capEnabled) {
-            return MapleResult.Success(null)
+            return if (service.androidAttestationEnabled) verificationFailed() else MapleResult.Success(null)
         }
         val waiting = CompletableDeferred<MapleHumanVerificationTokens?>()
         pendingProof = waiting
         humanVerificationFailure = null
-        humanVerification = MapleHumanVerification.createRequest(service, action, clock)
+        humanVerificationInteractionRequired = false
+        humanVerification = MapleHumanVerification.createRequest(service, action, clock, background = service.androidAttestationEnabled)
         try {
             return MapleResult.Success(waiting.await())
         } finally {
@@ -460,6 +476,7 @@ internal class MapleAuthStore(
                 pendingProof = null
                 humanVerification = null
                 humanVerificationFailure = null
+                humanVerificationInteractionRequired = false
                 verificationRetryJob?.cancel()
                 retryingHumanVerification = false
             }
@@ -479,6 +496,7 @@ internal class MapleAuthStore(
                 humanVerification = null
                 pendingProof?.complete(result.tokens)
             }
+            MapleHumanVerificationResult.InteractionRequired -> humanVerificationInteractionRequired = true
             MapleHumanVerificationResult.Expired -> humanVerificationFailure = MapleHumanVerificationFailure.Expired
             is MapleHumanVerificationResult.Failed -> humanVerificationFailure = MapleHumanVerificationFailure.Rejected
             MapleHumanVerificationResult.Invalid -> Unit
@@ -499,18 +517,37 @@ internal class MapleAuthStore(
         retryingHumanVerification = true
         verificationRetryJob = scope.launch {
             try {
-                when (val result = readStatus(true)) {
+                val result = readStatus(true)
+                currentCoroutineContext().ensureActive()
+                when (result) {
                     is MapleResult.Failure -> humanVerificationFailure = MapleHumanVerificationFailure.Loading(result.message)
                     is MapleResult.Success -> {
                         if (humanVerification != oldRequest || pendingProof !== waiting) return@launch
                         val service = result.value
                         status = MapleStatusLoad.Ready(service)
+                        if (service.androidAttestationEnabled) {
+                            val proof = verifyDeviceRequest(oldRequest.scope)
+                            currentCoroutineContext().ensureActive()
+                            if (humanVerification != oldRequest || pendingProof !== waiting) return@launch
+                            if (proof != null) {
+                                humanVerification = null
+                                waiting.complete(proof)
+                                return@launch
+                            }
+                        }
                         humanVerificationFailure = null
+                        humanVerificationInteractionRequired = false
                         if (!service.humanVerificationRequired && !service.turnstileEnabled && !service.capEnabled) {
-                            humanVerification = null
-                            waiting.complete(null)
+                            if (service.androidAttestationEnabled) {
+                                humanVerificationFailure = MapleHumanVerificationFailure.Rejected
+                            } else {
+                                humanVerification = null
+                                waiting.complete(null)
+                            }
                         } else {
-                            humanVerification = MapleHumanVerification.createRequest(service, oldRequest.scope, clock)
+                            humanVerification = MapleHumanVerification.createRequest(
+                                service, oldRequest.scope, clock, background = service.androidAttestationEnabled,
+                            )
                         }
                     }
                 }
@@ -527,6 +564,7 @@ internal class MapleAuthStore(
         pendingProof = null
         humanVerification = null
         humanVerificationFailure = null
+        humanVerificationInteractionRequired = false
         retryingHumanVerification = false
         nativeAuthJob?.cancel()
     }
@@ -534,6 +572,11 @@ internal class MapleAuthStore(
     private fun emit(event: MapleFeedback) {
         events.tryEmit(event)
     }
+
+    private fun verificationFailed() = MapleResult.Failure(
+        MapleFailureKind.Rejected,
+        AppStrings.get(R.string.maple_account_native_check_failed, "验证未完成，点击重试重新验证。"),
+    )
 
     companion object {
         private const val FEEDBACK_BUFFER = 4

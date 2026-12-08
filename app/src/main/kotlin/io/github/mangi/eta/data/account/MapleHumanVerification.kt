@@ -18,9 +18,11 @@ enum class MapleHumanVerificationScope(val wireValue: String) {
 data class MapleHumanVerificationTokens(
     val turnstileToken: String = "",
     val capToken: String = "",
+    val attestationToken: String = "",
 ) {
     init {
-        require(validHumanToken(turnstileToken) && validHumanToken(capToken))
+        require(validHumanToken(turnstileToken) && validHumanToken(capToken) && validHumanToken(attestationToken))
+        require(attestationToken.isEmpty() || (turnstileToken.isEmpty() && capToken.isEmpty()))
     }
 
     override fun toString(): String = "MapleHumanVerificationTokens(redacted)"
@@ -32,10 +34,12 @@ data class MapleHumanVerificationRequest(
     val turnstileRequired: Boolean,
     val capRequired: Boolean,
     val createdAtMillis: Long,
+    val background: Boolean = false,
 )
 
 sealed interface MapleHumanVerificationResult {
     data class Verified(val tokens: MapleHumanVerificationTokens) : MapleHumanVerificationResult
+    data object InteractionRequired : MapleHumanVerificationResult
     data object Invalid : MapleHumanVerificationResult
     data object Expired : MapleHumanVerificationResult
     data class Failed(val code: String) : MapleHumanVerificationResult
@@ -54,6 +58,7 @@ object MapleHumanVerification {
         scope: MapleHumanVerificationScope,
         clock: () -> Long = System::currentTimeMillis,
         nonceFactory: () -> String = ::newNonce,
+        background: Boolean = false,
     ): MapleHumanVerificationRequest = MapleHumanVerificationRequest(
         nonce = nonceFactory().also { require(noncePattern.matches(it)) },
         scope = scope,
@@ -61,6 +66,7 @@ object MapleHumanVerification {
         turnstileRequired = status.turnstileEnabled || (status.humanVerificationRequired && !status.capEnabled),
         capRequired = status.capEnabled,
         createdAtMillis = clock(),
+        background = background,
     )
 
     fun verificationUrl(request: MapleHumanVerificationRequest): String {
@@ -68,6 +74,7 @@ object MapleHumanVerification {
         return origin.newBuilder().encodedPath(PATH)
             .addQueryParameter("scope", request.scope.wireValue)
             .addQueryParameter("nonce", request.nonce)
+            .apply { if (request.background) addQueryParameter("presentation", "background") }
             .build().toString()
     }
 
@@ -101,6 +108,10 @@ object MapleHumanVerification {
             text("nonce") != request.nonce || text("scope") != request.scope.wireValue
         ) return MapleHumanVerificationResult.Invalid
         val result = when (text("type")) {
+            "maple.human.interaction" -> {
+                if (payload.keys != setOf("type", "version", "nonce", "scope")) return MapleHumanVerificationResult.Invalid
+                MapleHumanVerificationResult.InteractionRequired
+            }
             "maple.human.verified" -> {
                 if (payload.keys != setOf("type", "version", "nonce", "scope", "turnstile_token", "cap_token")) {
                     return MapleHumanVerificationResult.Invalid

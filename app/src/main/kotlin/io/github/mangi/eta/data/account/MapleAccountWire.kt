@@ -278,6 +278,7 @@ internal object MapleAccountWire {
             serverAddress = data.text("server_address")?.trim()?.removeSuffix("/").orEmpty(),
             turnstileEnabled = data.flag("turnstile_check") ?: false,
             capEnabled = data.flag("cap_check") ?: false,
+            androidAttestationEnabled = data.flag("android_attestation_enabled") ?: false,
         )
     }
 

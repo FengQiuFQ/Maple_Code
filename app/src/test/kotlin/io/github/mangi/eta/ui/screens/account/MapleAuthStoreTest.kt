@@ -189,6 +189,158 @@ class MapleAuthStoreTest {
         assertEquals(listOf("maple" to null), signIns)
         assertNull(store.humanVerification)
         assertEquals(listOf(true), statusReads)
+        assertTrue(deviceChecks.isEmpty())
+    }
+
+    @Test
+    fun deviceProofSkipsWebViewAndEachActionGetsItsOwnProof() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        deviceProof = { MapleHumanVerificationTokens(attestationToken = "device-proof-${deviceChecks.size}") }
+        store.signIn("maple", "password")
+        store.sendCode("maple@example.invalid")
+        store.register(registration, registration.password, "mismatch") {}
+        store.startOAuth("github")
+
+        assertEquals(listOf(MapleHumanVerificationScope.Login, MapleHumanVerificationScope.Email,
+            MapleHumanVerificationScope.Register, MapleHumanVerificationScope.Login), deviceChecks)
+        assertEquals("device-proof-1", signIns.single().second?.attestationToken)
+        assertEquals("device-proof-2", sentCodes.single().second?.attestationToken)
+        assertEquals("device-proof-3", registrations.single().second?.attestationToken)
+        assertEquals("device-proof-4", oauthCalls.single().second?.attestationToken)
+        assertNull(store.humanVerification)
+        assertFalse(store.humanVerificationVisible)
+        assertFalse(store.busy)
+        assertEquals(listOf(true, true, true, true), statusReads)
+    }
+
+    @Test
+    fun deviceFailureFallsBackSilentlyUntilTheProviderRequestsInteraction() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        store.signIn("maple", "password")
+        val request = challenge()
+        assertEquals(listOf(MapleHumanVerificationScope.Login), deviceChecks)
+        assertTrue(request.background)
+        assertFalse(store.humanVerificationVisible)
+        interact(request)
+        interact(request)
+        assertTrue(store.humanVerificationVisible)
+        assertEquals(request, store.humanVerification)
+        assertTrue(signIns.isEmpty())
+        verify(request)
+        assertEquals(MapleHumanVerificationTokens("proof"), signIns.single().second)
+        assertFalse(store.humanVerificationVisible)
+    }
+
+    @Test
+    fun webVerificationWithoutInteractionCanCompleteInBackground() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        store.signIn("maple", "password")
+        assertEquals(listOf(MapleHumanVerificationScope.Login), deviceChecks)
+        assertFalse(store.humanVerificationVisible)
+        verify(challenge())
+        assertEquals(1, signIns.size)
+        assertFalse(store.humanVerificationVisible)
+    }
+
+    @Test
+    fun failedBackgroundCheckShowsRetryAndNewRequestResetsInteraction() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        store.signIn("maple", "password")
+        val old = challenge()
+        store.failHumanVerification(old, MapleHumanVerificationFailure.Rejected)
+        assertTrue(store.humanVerificationVisible)
+        store.retryHumanVerification()
+        val fresh = challenge()
+        assertNotEquals(old, fresh)
+        assertFalse(store.humanVerificationVisible)
+        interact(old)
+        assertFalse(store.humanVerificationVisible)
+        interact(fresh)
+        assertTrue(store.humanVerificationVisible)
+        store.cancelNativeAction()
+        interact(fresh)
+        assertFalse(store.humanVerificationVisible)
+        assertTrue(signIns.isEmpty())
+    }
+
+    @Test
+    fun legacyConfigurationKeepsVerificationVisibleWithoutTheInteractionExtension() = fixture {
+        store.signIn("maple", "password")
+        val request = challenge()
+        assertFalse(request.background)
+        assertTrue(store.humanVerificationVisible)
+        assertTrue(deviceChecks.isEmpty())
+        store.failHumanVerification(request, MapleHumanVerificationFailure.Rejected)
+        store.retryHumanVerification()
+        assertFalse(challenge().background)
+        assertTrue(store.humanVerificationVisible)
+    }
+
+    @Test
+    fun retryMayUseNewDeviceProofWithoutReplayingAccountOperation() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        store.signIn("maple", "password")
+        val old = challenge()
+        store.failHumanVerification(old, MapleHumanVerificationFailure.Rejected)
+        deviceProof = { MapleHumanVerificationTokens(attestationToken = "fresh-device-proof") }
+        store.retryHumanVerification()
+        verify(old)
+        assertEquals(2, deviceChecks.size)
+        assertEquals("fresh-device-proof", signIns.single().second?.attestationToken)
+        assertNull(store.humanVerification)
+    }
+
+    @Test
+    fun deviceFailureWithoutConfiguredFallbackNeverSubmitsUnverifiedAction() = fixture {
+        serviceResult = MapleResult.Success(MapleServiceStatus.Default.copy(androidAttestationEnabled = true))
+        store.signIn("maple", "password")
+        assertEquals(listOf(MapleHumanVerificationScope.Login), deviceChecks)
+        assertTrue(signIns.isEmpty())
+        assertNotNull(store.signInError)
+        assertFalse(store.busy)
+        assertNull(store.humanVerification)
+    }
+
+    @Test
+    fun fieldEditAndPageCancellationDiscardLateHardwareProof() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        val reply = CompletableDeferred<MapleHumanVerificationTokens?>()
+        deviceProof = { withContext(NonCancellable) { reply.await() } }
+        store.signIn("maple", "password")
+        assertTrue(store.busy)
+        store.cancelNativeAction()
+        reply.complete(MapleHumanVerificationTokens(attestationToken = "late"))
+        assertTrue(signIns.isEmpty())
+        assertNull(store.humanVerification)
+        assertFalse(store.busy)
+    }
+
+    @Test
+    fun tabSwitchDuringHardwareCheckCancelsTheOldForm() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        val reply = CompletableDeferred<MapleHumanVerificationTokens?>()
+        deviceProof = { withContext(NonCancellable) { reply.await() } }
+        store.signIn("maple", "password")
+        store.selectTab(MapleAuthTab.Register)
+        reply.complete(null)
+        assertEquals(MapleAuthTab.Register, store.tab)
+        assertTrue(signIns.isEmpty())
+        assertNull(store.humanVerification)
+        assertFalse(store.busy)
+    }
+
+    @Test
+    fun oauthCancellationDuringHardwareCheckDiscardsLateProof() = fixture {
+        serviceResult = MapleResult.Success(requiredStatus.copy(androidAttestationEnabled = true))
+        val reply = CompletableDeferred<MapleHumanVerificationTokens?>()
+        deviceProof = { withContext(NonCancellable) { reply.await() } }
+        store.startOAuth("github")
+        store.cancelOAuth()
+        reply.complete(MapleHumanVerificationTokens(attestationToken = "late"))
+        assertEquals(MapleOAuthPhase.Cancelled, store.oauth)
+        assertTrue(oauthCalls.isEmpty())
+        assertNull(store.humanVerification)
+        assertFalse(store.busy)
     }
 
     @Test
@@ -369,6 +521,8 @@ class MapleAuthStoreTest {
         val sentCodes = mutableListOf<Pair<String, MapleHumanVerificationTokens?>>()
         val registrations = mutableListOf<Pair<MapleRegisterRequest, MapleHumanVerificationTokens?>>()
         val oauthCalls = mutableListOf<Pair<String, MapleHumanVerificationTokens?>>()
+        val deviceChecks = mutableListOf<MapleHumanVerificationScope>()
+        var deviceProof: suspend (MapleHumanVerificationScope) -> MapleHumanVerificationTokens? = { null }
         var oauthFailure: MapleResult.Failure? = null
         val store = MapleAuthStore(
             scope = scope,
@@ -381,6 +535,7 @@ class MapleAuthStoreTest {
                 oauthCalls += providerId to proof
                 oauthFailure ?: MapleResult.Success(oauthResponse(providerId, "state-${oauthCalls.size}"))
             },
+            verifyDeviceRequest = { action -> deviceChecks += action; deviceProof(action) },
         )
 
         fun challenge(): MapleHumanVerificationRequest {
@@ -390,6 +545,11 @@ class MapleAuthStoreTest {
 
         fun verify(request: MapleHumanVerificationRequest) {
             store.receiveHumanVerification(request, MapleBrand.ACCOUNT_BASE_URL, true, message(request))
+        }
+
+        fun interact(request: MapleHumanVerificationRequest) {
+            store.receiveHumanVerification(request, MapleBrand.ACCOUNT_BASE_URL, true,
+                """{"type":"maple.human.interaction","version":1,"nonce":"${request.nonce}","scope":"${request.scope.wireValue}"}""")
         }
     }
 
