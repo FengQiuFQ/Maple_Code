@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_account_data_error_network">無法連線 Maple_AI：%1$s</string>
+    <string name="maple_account_data_error_http">Maple_AI 傳回 HTTP %1$d</string>
+    <string name="maple_account_data_error_invalid_response">Maple_AI 傳回的內容無法解析（HTTP %1$d）</string>
+    <string name="maple_account_data_error_response_too_large">Maple_AI 傳回的資料超出上限</string>
+    <string name="maple_account_data_error_request_failed">Maple_AI 未能完成請求</string>
+    <string name="maple_account_data_error_rate_limited">Maple_AI 正在限制本裝置的請求頻率，請稍後重試</string>
+    <string name="maple_account_data_error_not_initialized">Maple_AI 帳戶服務尚未啟動</string>
+    <string name="maple_account_data_error_not_signed_in">未登入 Maple_AI</string>
+    <string name="maple_account_data_error_session_expired">Maple_AI 登入已過期，請重新登入</string>
+    <string name="maple_account_data_error_no_session">Maple_AI 已接受登入，但沒有簽發工作階段</string>
+    <string name="maple_account_data_error_invalid_account">Maple_AI 傳回的帳戶缺少 ID</string>
+    <string name="maple_account_data_error_verification_unsupported">此帳戶要求的登入驗證方式無法在 Maple_Code 內完成，請在 Maple_AI 網站登入</string>
+    <string name="maple_account_data_error_two_factor_expired">驗證步驟已結束，請重新登入</string>
+    <string name="maple_account_data_error_login_encryption">無法用 Maple_AI 提供的公鑰加密密碼</string>
+    <string name="maple_account_data_error_group_unknown">此帳戶不能使用分組 %1$s</string>
+    <string name="maple_account_data_error_token_unusable">Maple_AI 金鑰「%1$s」（分組 %2$s）已停用或過期。請在 Maple_AI 主控台啟用它，或刪除後由 Maple_Code 重新建立</string>
+    <string name="maple_account_data_error_token_missing">Maple_AI 已建立金鑰，但清單中查不到它</string>
+    <string name="maple_account_data_error_key_unusable">Maple_AI 沒有傳回可用的金鑰</string>
+    <string name="maple_account_data_error_no_models">分組 %1$s 下沒有此帳戶可用的對話模型</string>
+    <string name="maple_account_data_error_redeem_code_blank">請輸入兌換碼</string>
+    <string name="maple_account_data_error_provider_missing">Maple_AI 模型服務商不存在</string>
+    <string name="maple_account_data_error_provider_write">無法更新 Maple_AI 模型服務商：%1$s</string>
+    <string name="maple_account_data_error_model_catalog">無法讀取 Maple_AI 模型清單：%1$s</string>
+    <string name="maple_account_data_error_payment_unavailable">Maple_AI 沒有回傳可開啟的付款頁</string>
+    <string name="maple_account_data_error_quote_unavailable">Maple_AI 沒有回傳應付金額</string>
+    <string name="maple_account_data_error_amount_below_minimum">儲值數量不能少於 %1$d</string>
+    <string name="maple_account_data_error_oauth_unavailable">Maple_AI 目前沒有開啟 %1$s 登入</string>
+    <string name="maple_account_data_error_oauth_state_mismatch">授權回呼與本次登入請求不一致，請重新登入</string>
+    <string name="maple_account_data_error_oauth_expired">這次授權已超過 10 分鐘，請重新登入</string>
+    <string name="maple_account_data_error_oauth_no_code">授權頁沒有回傳授權碼</string>
+</resources>

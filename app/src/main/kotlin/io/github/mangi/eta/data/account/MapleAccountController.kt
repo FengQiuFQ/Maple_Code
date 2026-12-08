@@ -1,0 +1,735 @@
+package io.github.mangi.eta.data.account
+
+import io.github.mangi.eta.core.AgentLogger
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.core.safeLogType
+import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.model.ProviderSetting
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * 账户层的实际实现。[MapleAccountRepository] 持有应用里唯一的实例；测试直接构造它，注入本地接口与内存存储。
+ *
+ * 并发约定：
+ * - 会改动会话或 [state] 的操作（恢复、登录、两步验证、刷新、切换分组、推理接入、退出）都在 [mutex] 内串行执行，
+ *   并运行在 [scope] 里：调用方离开页面不会打断它们，退出登录时统一取消。
+ * - 只读操作（用量、签到、兑换）不占锁，直接用当前会话请求；遇到会话失效时才进锁续期。
+ * - [session] 只在锁内替换，读取不加锁；[state] 是界面唯一的数据来源。
+ */
+internal class MapleAccountController(
+    private val state: MutableStateFlow<MapleAccountState>,
+    private val api: MapleAccountApi,
+    private val sessions: MapleSessionStore,
+    private val provider: MapleProviderLink,
+    private val scope: CoroutineScope,
+    private val logger: AgentLogger,
+    private val deviceName: () -> String,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val mutex = Mutex()
+    private val running = mutableSetOf<Deferred<*>>()
+
+    @Volatile
+    private var session: MapleStoredSession? = null
+
+    /** 待完成的两步验证，只在内存里：进程结束即作废，用户重新登录即可。 */
+    private var challenge: MapleTwoFactorChallenge? = null
+
+    @Volatile
+    private var cachedStatus: MapleServiceStatus? = null
+
+    @Volatile
+    private var savedCookieRevision: Long = -1L
+
+    /** 登录后自动发起的推理接入；测试据此等待它结束。 */
+    @Volatile
+    internal var connectJob: Job? = null
+        private set
+
+    /**
+     * 推理接入停在半路时已完成的步骤（密钥记录、明文密钥、写入后的服务商），只在内存里，锁内读写。
+     * 用户点重试时从失败的那一步继续：已建好的密钥不会再建一把，已取到的密钥不会再取一次。
+     */
+    private var connectProgress: ConnectProgress? = null
+
+    /** 读取本机会话：有会话时先用本机快照进入已登录，再到服务端核对；没有会话直接进入未登录。 */
+    fun start(): Job = scope.launch {
+        val restored = mutex.withLock {
+            try {
+                provider.ensureRegistered()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                logger.warn("Maple_AI provider registration failed: ${failure.safeLogType()}")
+            }
+            val stored = try {
+                sessions.read()
+            } catch (failure: Exception) {
+                logger.warn("Maple_AI session read failed: ${failure.safeLogType()}")
+                null
+            }
+            if (stored == null) {
+                state.value = MapleAccountState.SignedOut
+                return@withLock null
+            }
+            api.cookieJar.restore(api.accountUrl, stored.cookies)
+            savedCookieRevision = api.cookieJar.revision
+            stored.status?.let { cachedStatus = it.toModel() }
+            session = stored
+            publish(stored, refreshing = true, refreshError = null, connectionError = null)
+            stored
+        } ?: return@launch
+        // 离线时保留本机快照并给出刷新失败的原因；会话失效时续期，续期失败退回未登录并保留模型服务商。
+        val refreshed = refresh()
+        if (refreshed is MapleResult.Success && session?.connection == null) syncModelConnection()
+    }
+
+    suspend fun serviceStatus(forceRefresh: Boolean): MapleResult<MapleServiceStatus> {
+        if (!forceRefresh) cachedStatus?.let { return MapleResult.Success(it) }
+        return attempt("status") { fetchStatus() }
+    }
+
+    /** 本机读取失败时按“没有可用模型”处理：宁可多显示一次引导，也不让新用户落到无法对话的首页。 */
+    suspend fun hasUsableModelSelection(): Boolean = try {
+        provider.hasUsableSelection()
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: Exception) {
+        logger.warn("Maple_AI model selection check failed: ${failure.safeLogType()}")
+        false
+    }
+
+    suspend fun signIn(username: String, password: String): MapleSignInResult =
+        exclusive(onCancelled = ::signInCancelled) {
+            challenge = null
+            signInAttempt("sign-in") {
+                // 每次登录都取最新配置：是否需要加密口令以服务端当下的设置为准。
+                val status = fetchStatus()
+                val previous = session
+                // 新的登录从干净的 Cookie 开始，旧会话的 Cookie 不能混进新账户。
+                api.cookieJar.clear()
+                try {
+                    loginResult(api.login(username.trim(), password, status.passwordLoginEncryptionEnabled), status)
+                } catch (failure: MapleApiException) {
+                    if (previous != null && session === previous) api.cookieJar.restore(api.accountUrl, previous.cookies)
+                    throw failure
+                }
+            }
+        }
+
+    suspend fun submitTwoFactorCode(code: String): MapleSignInResult =
+        exclusive(onCancelled = ::signInCancelled) {
+            val pending = challenge
+            val nowSeconds = clock() / MILLIS_PER_SECOND
+            if (pending == null || (pending.expiresAt in 1..nowSeconds)) {
+                challenge = null
+                // 验证流程已失效，只能回到登录表单重新开始，与会话失效同类。
+                return@exclusive MapleSignInResult.Failure(
+                    MapleFailureKind.Unauthorized,
+                    MapleAccountMessages.twoFactorExpired(),
+                )
+            }
+            signInAttempt("two-factor") {
+                val status = cachedStatus ?: fetchStatus()
+                try {
+                    loginResult(api.verifyTwoFactor(pending, code.trim()), status)
+                } catch (failure: MapleApiException) {
+                    // 验证码错误时保留本次验证，用户可以直接重输；验证流程本身失效时要求重新登录。
+                    if (failure.kind == MapleFailureKind.Unauthorized) challenge = null
+                    throw failure
+                }
+            }
+        }
+
+    suspend fun sendVerificationCode(email: String): MapleResult<Unit> =
+        attempt("verification code") { api.sendVerificationCode(email.trim()) }
+
+    /**
+     * 第三方登录第一步：按最新的服务状态找到提供方，取 state 并拼出授权页地址。
+     * 不改动会话，不占锁；状态取最新的，服务端刚关掉的提供方不会再被打开。
+     */
+    suspend fun startOAuthSignIn(providerId: String): MapleResult<MapleOAuthRequest> =
+        attempt("oauth start") {
+            val status = fetchStatus()
+            val provider = status.oauthProviders.firstOrNull { it.id == providerId }
+                ?: throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.oauthUnavailable(providerId))
+            val (state, expiresAt) = api.oauthState(provider.id)
+            MapleOAuthFlow.request(provider, status, state, expiresAt)
+        }
+
+    /**
+     * 第三方登录最后一步：核对回调里的 state，把授权码交给服务端换会话。
+     * 与密码登录走同一条落地路径：清空旧 Cookie、两步验证、保存会话、后台推理接入都一样。
+     */
+    suspend fun completeOAuthSignIn(request: MapleOAuthRequest, callbackUrl: String): MapleSignInResult =
+        exclusive(onCancelled = ::signInCancelled) {
+            challenge = null
+            signInAttempt("oauth sign-in") {
+                val nowSeconds = clock() / MILLIS_PER_SECOND
+                if (request.expiresAtSeconds in 1..nowSeconds) {
+                    throw MapleApiException(MapleFailureKind.Unauthorized, MapleAccountMessages.oauthExpired())
+                }
+                val parameters = MapleOAuthFlow.callbackParameters(request, callbackUrl)
+                val status = cachedStatus ?: fetchStatus()
+                val previous = session
+                api.cookieJar.clear()
+                try {
+                    loginResult(api.oauthLogin(request.providerId, parameters), status)
+                } catch (failure: MapleApiException) {
+                    if (previous != null && session === previous) api.cookieJar.restore(api.accountUrl, previous.cookies)
+                    throw failure
+                }
+            }
+        }
+
+    /**
+     * 充值配置。服务端按原始额度（TOKENS）展示时，充值数量按额度计，最低额随之换算。
+     */
+    suspend fun topUpInfo(): MapleResult<MapleTopUpInfo> =
+        attempt("top-up info") {
+            val status = cachedStatus ?: fetchStatus()
+            val tokensPerUnit = if (status.displayInCurrency) null else status.quotaPerUnit
+            withSession(lockHeld = false) { api.topUpInfo(it, tokensPerUnit) }
+        }
+
+    /** 询价；低于该方式的最低数量时不发请求。 */
+    suspend fun topUpQuote(method: MapleTopUpMethod, amount: Long): MapleResult<String> {
+        belowMinimum(method, amount)?.let { return it }
+        return attempt("top-up quote") { withSession(lockHeld = false) { api.topUpQuote(it, method, amount) } }
+    }
+
+    /** 下单。成功只代表支付页已就绪；到账以订单状态与余额为准，界面回到前台时刷新。 */
+    suspend fun createTopUpPayment(method: MapleTopUpMethod, amount: Long): MapleResult<MapleTopUpPayment> {
+        belowMinimum(method, amount)?.let { return it }
+        return attempt("top-up payment") {
+            withSession(lockHeld = false) { api.createTopUpPayment(it, method, amount) }
+        }
+    }
+
+    suspend fun buyTopUpProduct(product: MapleTopUpProduct): MapleResult<MapleTopUpPayment> =
+        attempt("top-up product") { withSession(lockHeld = false) { api.buyTopUpProduct(it, product.productId) } }
+
+    suspend fun topUpOrders(page: Int, pageSize: Int): MapleResult<MapleTopUpOrderPage> {
+        val safePage = page.coerceAtLeast(1)
+        val safeSize = pageSize.coerceIn(1, MAX_PAGE_SIZE)
+        return attempt("top-up orders") { withSession(lockHeld = false) { api.topUpOrders(it, safePage, safeSize) } }
+    }
+
+    private fun belowMinimum(method: MapleTopUpMethod, amount: Long): MapleResult.Failure? =
+        if (amount < method.minAmount) {
+            MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.amountBelowMinimum(method.minAmount))
+        } else {
+            null
+        }
+
+    suspend fun register(request: MapleRegisterRequest): MapleResult<Unit> =
+        attempt("register") {
+            api.register(
+                request.copy(
+                    username = request.username.trim(),
+                    email = request.email.trim(),
+                    verificationCode = request.verificationCode.trim(),
+                    inviteCode = request.inviteCode.trim(),
+                ),
+            )
+        }
+
+    suspend fun refresh(): MapleResult<Unit> =
+        exclusive(onCancelled = { notSignedInFailure() }) { refreshLocked() }
+
+    suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> =
+        exclusive(onCancelled = { notSignedInFailure() }) {
+            val current = session ?: return@exclusive notSignedInFailure()
+            val name = group.trim()
+            if (name.isEmpty() || (current.groups.isNotEmpty() && current.groups.none { it.name == name })) {
+                return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.groupUnknown(name))
+            }
+            commit(current.copy(selectedGroup = name))
+            connectLocked()
+        }
+
+    suspend fun syncModelConnection(): MapleResult<MapleModelConnection> =
+        exclusive(onCancelled = { notSignedInFailure() }) { connectLocked() }
+
+    suspend fun redeem(code: String): MapleResult<Long> {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) {
+            return MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.redeemCodeBlank())
+        }
+        return attempt("redeem") { withSession(lockHeld = false) { api.redeem(it, trimmed) } }
+            .also { if (it is MapleResult.Success) refreshLater() }
+    }
+
+    suspend fun checkInStatus(): MapleResult<MapleCheckInStatus> =
+        attempt("check-in status") { withSession(lockHeld = false) { api.checkInStatus(it, currentMonth()) } }
+
+    suspend fun checkIn(): MapleResult<Long> =
+        attempt("check-in") { withSession(lockHeld = false) { api.checkIn(it) } }
+            .also { if (it is MapleResult.Success) refreshLater() }
+
+    suspend fun usageLogs(page: Int, pageSize: Int): MapleResult<MapleUsagePage> {
+        val safePage = page.coerceAtLeast(1)
+        val safeSize = pageSize.coerceIn(1, MAX_PAGE_SIZE)
+        return attempt("usage logs") { withSession(lockHeld = false) { api.usageLogs(it, safePage, safeSize) } }
+    }
+
+    /**
+     * 退出登录：先取消进行中的登录、刷新与推理接入，再清除本机会话并通知服务端注销。
+     * 通知失败不影响本机退出。[removeProvider] 为 false 时推理密钥留在模型服务商里，推理照常可用。
+     */
+    suspend fun signOut(removeProvider: Boolean) {
+        cancelRunning()
+        // 在应用级作用域里完成：调用方离开页面也不会留下半退出的状态。
+        scope.async {
+            mutex.withLock {
+                val current = session
+                session = null
+                challenge = null
+                connectProgress = null
+                state.value = MapleAccountState.SignedOut
+                clearStoredSession()
+                if (current != null) {
+                    try {
+                        withTimeoutOrNull(LOGOUT_TIMEOUT_MILLIS) { api.logout(current.credentials()) }
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Exception) {
+                        logger.warn("Maple_AI logout failed: ${failure.kindForLog()}")
+                    }
+                }
+                api.cookieJar.clear()
+                savedCookieRevision = api.cookieJar.revision
+                if (removeProvider) {
+                    try {
+                        provider.clear()
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Exception) {
+                        logger.warn("Maple_AI provider clear failed: ${failure.safeLogType()}")
+                    }
+                }
+            }
+        }.await()
+    }
+
+    private suspend fun loginResult(outcome: MapleLoginOutcome, status: MapleServiceStatus): MapleSignInResult =
+        when (outcome) {
+            is MapleLoginOutcome.Signed -> {
+                challenge = null
+                establishSession(outcome.credentials, status)
+                MapleSignInResult.Success
+            }
+            is MapleLoginOutcome.TwoFactor -> {
+                challenge = outcome.challenge
+                MapleSignInResult.TwoFactorRequired
+            }
+            MapleLoginOutcome.VerificationUnsupported -> {
+                challenge = null
+                MapleSignInResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.verificationUnsupported())
+            }
+        }
+
+    /** 登录完成：读取账户与分组、保存会话，然后在后台自动完成推理接入。锁内调用。 */
+    private suspend fun establishSession(credentials: MapleCredentials, status: MapleServiceStatus) {
+        val user = api.self(credentials)
+        // 新的登录从头接入：上一个账户留下的半路进度不能用在这个账户上。
+        connectProgress = null
+        // 分组读不到不影响登录：推理接入退回账户自身分组，下次刷新再补齐。
+        val groups = try {
+            api.groups(credentials)
+        } catch (failure: MapleApiException) {
+            if (failure.kind == MapleFailureKind.Unauthorized) throw failure
+            logger.warn("Maple_AI groups unavailable at sign-in: ${failure.kind}")
+            emptyList()
+        }
+        val established = commit(
+            MapleStoredSession(
+                userId = user.id,
+                accessToken = credentials.accessToken,
+                accessExpiresAt = credentials.accessExpiresAt,
+                sessionId = credentials.sessionId,
+                selectedGroup = chooseGroup(groups, user, status),
+                user = MapleStoredSession.StoredUser.of(user),
+                groups = groups.map { MapleStoredSession.StoredGroup.of(it) },
+                status = MapleStoredSession.StoredStatus.of(status),
+                connection = null,
+            ),
+        )
+        publish(established, refreshing = true, refreshError = null, connectionError = null)
+        logger.info("Maple_AI signed in")
+        connectJob = scope.launch { syncModelConnection() }
+    }
+
+    private suspend fun refreshLocked(): MapleResult<Unit> {
+        val current = session ?: return notSignedInFailure()
+        publish(current, refreshing = true)
+        val result = attempt("refresh") {
+            val status = fetchStatus()
+            val user = withSession(lockHeld = true) { api.self(it) }
+            val groups = withSession(lockHeld = true) { api.groups(it) }
+            val latest = session ?: throw notSignedIn()
+            val updated = commit(
+                latest.copy(
+                    user = MapleStoredSession.StoredUser.of(user),
+                    groups = groups.map { MapleStoredSession.StoredGroup.of(it) },
+                    status = MapleStoredSession.StoredStatus.of(status),
+                    // 用户选过的分组保持不变；即使服务端撤掉了它，也如实展示，由推理接入给出原因。
+                    selectedGroup = latest.selectedGroup.ifBlank { chooseGroup(groups, user, status) },
+                ),
+            )
+            publish(updated, refreshing = false, refreshError = null)
+        }
+        if (result is MapleResult.Failure) {
+            session?.let { publish(it, refreshing = false, refreshError = result.message) }
+        }
+        return result
+    }
+
+    private suspend fun connectLocked(): MapleResult<MapleModelConnection> {
+        val current = session ?: return notSignedInFailure()
+        publish(current, refreshing = true)
+        val result = attempt("model connection") { connect(current) }
+        val latest = session
+        if (latest != null) {
+            when (result) {
+                is MapleResult.Success -> publish(
+                    commit(
+                        latest.copy(
+                            selectedGroup = latest.selectedGroup.ifBlank { result.value.group },
+                            connection = MapleStoredSession.StoredConnection.of(result.value),
+                        ),
+                    ),
+                    refreshing = false,
+                    connectionError = null,
+                )
+                is MapleResult.Failure -> publish(latest, refreshing = false, connectionError = result.message)
+            }
+        }
+        return result
+    }
+
+    /**
+     * 推理接入：取得这台设备的推理密钥，写入内置 Maple_AI 服务商，按密钥实际可用的模型同步目录。
+     * 用户当前没有可用的模型选择时，顺带选中 Maple_AI 的默认模型；已有可用选择时不改动。
+     */
+    private suspend fun connect(start: MapleStoredSession): MapleModelConnection {
+        val group = start.selectedGroup.ifBlank {
+            chooseGroup(
+                start.groups.map { it.toModel() },
+                start.user.toModel(),
+                start.status?.toModel() ?: MapleServiceStatus.Default,
+            )
+        }
+        val tokenName = tokenName()
+        // 同一账户、同一分组、同一密钥名的上次接入停在半路时，从失败的那一步接着做；否则从头开始。
+        var step = connectProgress?.takeIf { it.matches(start.userId, group, tokenName) }
+            // 必须在写入密钥之前判断，否则写入后的 Maple_AI 会让“当前没有可用选择”被误判为已有。
+            ?: ConnectProgress(start.userId, group, tokenName, needsSelection = !providerStep { provider.hasUsableSelection() })
+        connectProgress = step
+        if (step.key == null) {
+            val token = step.token ?: withSession(lockHeld = true) { inferenceToken(it, tokenName, group) }
+            step = step.copy(token = token)
+            connectProgress = step
+            val key = token.plainKey ?: withSession(lockHeld = true) { api.revealTokenKey(it, token.id) }
+            step = step.copy(key = key)
+            connectProgress = step
+        }
+        val key = requireNotNull(step.key)
+        val written = step.written ?: providerStep { provider.writeKey(key) }
+        step = step.copy(written = written)
+        connectProgress = step
+        val models = MapleModelCatalog.prepare(catalogFor(written, group))
+        if (models.isEmpty()) {
+            throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.noModels(group))
+        }
+        val count = providerStep { provider.applyModels(written, models) }
+        if (step.needsSelection) providerStep { provider.selectDefaultModel() }
+        connectProgress = null
+        logger.info("Maple_AI model connection synced: $count models")
+        return MapleModelConnection(
+            providerId = MapleBrand.PROVIDER_ID,
+            group = group,
+            tokenName = tokenName,
+            maskedKey = mask(key),
+            modelCount = count,
+            syncedAtMillis = clock(),
+        )
+    }
+
+    /**
+     * 查找或创建这台设备的推理密钥记录：同名同分组且可用的直接复用，不会每次登录都多出一把密钥。
+     * 同名密钥被停用或已过期时不另建，避免绕过用户在控制台的停用操作，原因交给界面展示。
+     * 创建请求超时而服务端其实已建好时，重试先搜索就能找到它，同样不会多建。
+     */
+    private suspend fun inferenceToken(credentials: MapleCredentials, name: String, group: String): MapleRemoteToken {
+        val nowSeconds = clock() / MILLIS_PER_SECOND
+        // 搜索按关键字模糊匹配，这里再按名称与分组精确筛选。
+        val matching = api.searchTokens(credentials, name).filter { it.name == name && it.group == group }
+        return matching.firstOrNull { it.isUsable(nowSeconds) }
+            ?: if (matching.isNotEmpty()) {
+                throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.tokenUnusable(name, group))
+            } else {
+                // 创建接口通常不回传记录，创建后再查一次拿到 ID。
+                api.createToken(credentials, name, group)
+                    ?: api.searchTokens(credentials, name)
+                        .firstOrNull { it.name == name && it.group == group && it.isUsable(nowSeconds) }
+                    ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.tokenMissing())
+            }
+    }
+
+    /** 优先用推理密钥读取 /models，它与这把密钥实际能用的模型一致；读不到时退回账户的分组模型列表。 */
+    private suspend fun catalogFor(written: ProviderSetting, group: String): List<Model> {
+        val remote = provider.fetchCatalog(written)
+        remote.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        remote.exceptionOrNull()?.let { logger.warn("Maple_AI model list via key failed: ${it.safeLogType()}") }
+        val names = try {
+            withSession(lockHeld = true) { api.userModels(it, group) }
+        } catch (failure: MapleApiException) {
+            if (failure.kind == MapleFailureKind.Unauthorized) throw failure
+            throw MapleApiException(failure.kind, MapleAccountMessages.modelCatalog(failure.message), failure.httpStatus)
+        }
+        return MapleModelCatalog.fromNames(names)
+    }
+
+    /**
+     * 带会话调用账户接口。HTTP 401 时用续期接口换新会话后重试一次；
+     * [lockHeld] 表示调用方已持有 [mutex]（锁不可重入，续期时不能再次加锁）。
+     */
+    private suspend fun <T> withSession(lockHeld: Boolean, call: suspend (MapleCredentials) -> T): T {
+        val current = session ?: throw notSignedIn()
+        val result = try {
+            call(current.credentials())
+        } catch (failure: MapleApiException) {
+            if (failure.kind != MapleFailureKind.Unauthorized) throw failure
+            // 未持锁的调用可能来自主线程；续期要加密落盘，放到应用级作用域里执行。
+            val renewed = if (lockHeld) renew(current) else scope.async { mutex.withLock { renew(current) } }.await()
+            call(renewed)
+        }
+        if (!lockHeld) saveCookiesLater()
+        return result
+    }
+
+    /**
+     * 续期失效的会话。服务端拒绝续期时退出登录，但不动模型服务商里的推理密钥，推理不受影响；
+     * 网络或服务端故障不算失效，保留会话，下次再试。锁内调用。
+     */
+    private suspend fun renew(stale: MapleStoredSession): MapleCredentials {
+        val current = session ?: throw notSignedIn()
+        // 另一个请求已经续期成功，直接用新的凭据。
+        if (current.credentials() != stale.credentials()) return current.credentials()
+        val outcome = try {
+            api.refreshSession(current.credentials())
+        } catch (failure: MapleApiException) {
+            if (failure.kind == MapleFailureKind.Network || failure.kind == MapleFailureKind.Server) throw failure
+            expire()
+            throw MapleApiException(MapleFailureKind.Unauthorized, MapleAccountMessages.sessionExpired())
+        }
+        if (outcome !is MapleLoginOutcome.Signed) {
+            expire()
+            throw MapleApiException(MapleFailureKind.Unauthorized, MapleAccountMessages.sessionExpired())
+        }
+        logger.info("Maple_AI session renewed")
+        return commit(current.withCredentials(outcome.credentials)).credentials()
+    }
+
+    private fun expire() {
+        logger.info("Maple_AI session expired")
+        session = null
+        challenge = null
+        connectProgress = null
+        api.cookieJar.clear()
+        savedCookieRevision = api.cookieJar.revision
+        clearStoredSession()
+        state.value = MapleAccountState.SignedOut
+    }
+
+    /** 替换会话、带上最新 Cookie 并落盘。落盘失败只影响下次启动时的恢复，本次照常使用。锁内调用。 */
+    private fun commit(updated: MapleStoredSession): MapleStoredSession {
+        val revision = api.cookieJar.revision
+        val withCookies = updated.copy(cookies = api.cookieJar.snapshot())
+        session = withCookies
+        savedCookieRevision = revision
+        try {
+            sessions.write(withCookies)
+        } catch (failure: Exception) {
+            logger.warn("Maple_AI session save failed: ${failure.safeLogType()}")
+        }
+        return withCookies
+    }
+
+    private fun clearStoredSession() {
+        try {
+            sessions.clear()
+        } catch (failure: Exception) {
+            logger.warn("Maple_AI session clear failed: ${failure.safeLogType()}")
+        }
+    }
+
+    /** 只读请求不占锁；服务端更新了 Cookie 时在后台进锁落盘。 */
+    private fun saveCookiesLater() {
+        if (api.cookieJar.revision == savedCookieRevision) return
+        scope.launch { mutex.withLock { session?.let { commit(it) } } }
+    }
+
+    /** 兑换、签到改变了余额：在后台刷新账户，界面随 [state] 更新。 */
+    private fun refreshLater() {
+        scope.launch { refresh() }
+    }
+
+    private fun publish(
+        current: MapleStoredSession,
+        refreshing: Boolean,
+        refreshError: String? = signedInState()?.refreshError,
+        connectionError: String? = signedInState()?.connectionError,
+    ) {
+        state.value = MapleAccountState.SignedIn(
+            user = current.user.toModel(),
+            status = current.status?.toModel() ?: cachedStatus ?: MapleServiceStatus.Default,
+            groups = current.groups.map { it.toModel() },
+            selectedGroup = current.selectedGroup,
+            connection = current.connection?.toModel(),
+            connectionError = connectionError,
+            refreshing = refreshing,
+            refreshError = refreshError,
+        )
+    }
+
+    private fun signedInState(): MapleAccountState.SignedIn? = state.value as? MapleAccountState.SignedIn
+
+    private suspend fun fetchStatus(): MapleServiceStatus = api.status().also { cachedStatus = it }
+
+    /**
+     * 在应用级作用域里持锁执行改动会话的操作。调用方被取消时照常传播；
+     * 操作被退出登录取消时，调用方拿到 [onCancelled] 给出的结果。
+     */
+    private suspend fun <T> exclusive(onCancelled: () -> T, block: suspend () -> T): T {
+        val work = scope.async { mutex.withLock { block() } }
+        synchronized(running) { running += work }
+        work.invokeOnCompletion { synchronized(running) { running -= work } }
+        return try {
+            work.await()
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            onCancelled()
+        }
+    }
+
+    private fun cancelRunning() {
+        val works = synchronized(running) { running.toList() }
+        works.forEach { it.cancel() }
+    }
+
+    /** 执行账户请求并转成结果。日志只记录失败类别，不记录原文：原文可能带有账户信息。 */
+    private suspend fun <T> attempt(action: String, block: suspend () -> T): MapleResult<T> = try {
+        MapleResult.Success(block())
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: MapleApiException) {
+        logger.warn("Maple_AI $action failed: ${failure.kind}")
+        MapleResult.Failure(failure.kind, failure.message)
+    } catch (failure: Exception) {
+        logger.warn("Maple_AI $action failed: ${failure.safeLogType()}")
+        MapleResult.Failure(MapleFailureKind.Server, failure.message?.takeIf { it.isNotBlank() } ?: failure.safeLogType())
+    }
+
+    private suspend fun signInAttempt(action: String, block: suspend () -> MapleSignInResult): MapleSignInResult =
+        when (val result = attempt(action) { block() }) {
+            is MapleResult.Success -> result.value
+            is MapleResult.Failure -> MapleSignInResult.Failure(result.kind, result.message)
+        }
+
+    /** 模型服务商的本地写入失败统一转成账户层失败，原因取系统给出的说明。 */
+    private suspend fun <T> providerStep(block: suspend () -> T): T = try {
+        block()
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: MapleApiException) {
+        throw failure
+    } catch (failure: Exception) {
+        logger.warn("Maple_AI provider update failed: ${failure.safeLogType()}")
+        throw MapleApiException(
+            MapleFailureKind.Server,
+            MapleAccountMessages.providerWrite(failure.message?.takeIf { it.isNotBlank() } ?: failure.safeLogType()),
+        )
+    }
+
+    private fun tokenName(): String {
+        val device = deviceName().trim().ifBlank { DEFAULT_DEVICE_NAME }
+        return (MapleBrand.ACCOUNT_TOKEN_NAME_PREFIX + device).take(MAX_TOKEN_NAME_LENGTH).trimEnd()
+    }
+
+    private fun currentMonth(): String =
+        YearMonth.from(Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault())).toString()
+
+    private fun signInCancelled(): MapleSignInResult =
+        MapleSignInResult.Failure(MapleFailureKind.Unauthorized, MapleAccountMessages.notSignedIn())
+
+    private fun notSignedInFailure(): MapleResult.Failure =
+        MapleResult.Failure(MapleFailureKind.Unauthorized, MapleAccountMessages.notSignedIn())
+
+    private fun notSignedIn(): MapleApiException =
+        MapleApiException(MapleFailureKind.Unauthorized, MapleAccountMessages.notSignedIn())
+
+    private fun Exception.kindForLog(): String = (this as? MapleApiException)?.kind?.name ?: safeLogType()
+
+    /** 推理接入的半路进度；[key] 是明文密钥，不进日志。 */
+    private data class ConnectProgress(
+        val userId: Long,
+        val group: String,
+        val tokenName: String,
+        val needsSelection: Boolean,
+        val token: MapleRemoteToken? = null,
+        val key: String? = null,
+        val written: ProviderSetting? = null,
+    ) {
+        fun matches(userId: Long, group: String, tokenName: String): Boolean =
+            this.userId == userId && this.group == group && this.tokenName == tokenName
+
+        override fun toString(): String = "ConnectProgress(redacted)"
+    }
+
+    internal companion object {
+        const val DEFAULT_GROUP = "default"
+        const val DEFAULT_DEVICE_NAME = "Android"
+
+        /** 服务端限制密钥名称长度。 */
+        const val MAX_TOKEN_NAME_LENGTH = 30
+        const val MAX_PAGE_SIZE = 100
+        const val LOGOUT_TIMEOUT_MILLIS = 5_000L
+        private const val MILLIS_PER_SECOND = 1_000L
+        private const val MASK_PREFIX = 7
+        private const val MASK_SUFFIX = 4
+
+        /**
+         * 推理接入默认使用的分组：服务端默认用 auto 且账户可用 auto 时选 auto，
+         * 否则用账户自身分组，再否则取第一个可用分组。
+         */
+        fun chooseGroup(groups: List<MapleAccountGroup>, user: MapleAccountUser, status: MapleServiceStatus): String {
+            val names = groups.map { it.name }
+            return when {
+                status.defaultUseAutoGroup && MapleAccountWire.AUTO_GROUP in names -> MapleAccountWire.AUTO_GROUP
+                user.group.isNotBlank() && (names.isEmpty() || user.group in names) -> user.group
+                names.isNotEmpty() -> names.first()
+                else -> user.group.ifBlank { DEFAULT_GROUP }
+            }
+        }
+
+        /** 只用于展示的脱敏密钥。 */
+        fun mask(key: String): String =
+            if (key.length <= MASK_PREFIX + MASK_SUFFIX + 4) "****" else key.take(MASK_PREFIX) + "****" + key.takeLast(MASK_SUFFIX)
+    }
+}

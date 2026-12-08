@@ -8,11 +8,15 @@ import io.github.mangi.eta.data.account.MapleQuotaFormat
 
 /**
  * 设置主页“Maple_AI 账户”一行的摘要。设置页只调用这里，账户文案集中在账户模块维护。
+ * 未登录时写点进去能做什么；已登录时是名字与余额；启动读取会话时如实说明。
  */
 @Composable
 internal fun mapleAccountSummary(state: MapleAccountState): String = when (state) {
-    MapleAccountState.Restoring -> stringResource(R.string.maple_state_loading)
-    MapleAccountState.SignedOut -> stringResource(R.string.maple_state_signed_out)
-    is MapleAccountState.SignedIn ->
-        "${state.user.displayName.ifBlank { state.user.username }} · ${MapleQuotaFormat.format(state.user.quota, state.status)}"
+    MapleAccountState.Restoring -> stringResource(R.string.maple_account_summary_restoring)
+    MapleAccountState.SignedOut -> stringResource(R.string.maple_account_summary_signed_out)
+    is MapleAccountState.SignedIn -> stringResource(
+        R.string.maple_account_summary_signed_in,
+        state.user.displayName.ifBlank { state.user.username },
+        MapleQuotaFormat.format(state.user.quota, state.status),
+    )
 }

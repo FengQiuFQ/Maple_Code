@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_update_err_manifest_size">The update manifest size is not a positive integer</string>
+    <string name="maple_update_err_manifest_sha256">The update manifest sha256 is not 64 hexadecimal characters</string>
+    <string name="maple_update_none_published">No version has been published yet</string>
+    <string name="maple_update_err_http">Update download failed (HTTP %1$d)</string>
+    <string name="maple_update_err_not_package">The update address returned a web page, not an installation package</string>
+    <string name="maple_update_err_network">Download interrupted: %1$s</string>
+    <string name="maple_update_err_size">The package is %1$d bytes; the manifest says %2$d bytes</string>
+    <string name="maple_update_err_sha256">The package SHA-256 does not match the manifest: %1$s</string>
+    <string name="maple_update_err_storage">Could not save the package: %1$s</string>
+    <string name="maple_update_err_session">Could not write the install session: %1$s</string>
+    <string name="maple_update_err_install_status">The system did not finish the installation (status %1$d)</string>
+    <string name="maple_update_status_downloading">Downloading %1$d%%</string>
+    <string name="maple_update_status_downloading_unknown">Downloading</string>
+    <string name="maple_update_status_ready">Ready to install</string>
+    <string name="maple_update_status_installing">Installing</string>
+    <string name="maple_update_status_confirm">Awaiting confirmation</string>
+    <string name="maple_update_status_download_failed">Download failed</string>
+    <string name="maple_update_status_install_failed">Install failed</string>
+    <string name="maple_update_failed_check">Check failed: %1$s</string>
+    <string name="maple_update_failed_download">Download failed: %1$s</string>
+    <string name="maple_update_failed_install">Install failed: %1$s</string>
+    <string name="maple_update_progress">%1$s of %2$s</string>
+    <string name="maple_update_progress_unknown">%1$s downloaded</string>
+    <string name="maple_update_size">Size %1$s</string>
+    <string name="maple_update_whats_new">What\'s new</string>
+    <string name="maple_update_later">Later</string>
+    <string name="maple_update_background">Hide</string>
+    <string name="maple_update_cancel_download">Cancel download</string>
+    <string name="maple_update_install">Install</string>
+    <string name="maple_update_retry_download">Download again</string>
+    <string name="maple_update_retry_install">Install again</string>
+    <string name="maple_update_open_confirmation">Open installer</string>
+    <string name="maple_update_confirm_summary">Android is waiting for you to confirm the install. Open the installer and tap Install.</string>
+    <string name="maple_update_installing_summary">Handing the package to the system installer</string>
+    <string name="maple_update_permission_title">Allow installing updates</string>
+    <string name="maple_update_permission_summary">Android blocks this install until Install unknown apps is turned on for Maple_Code.</string>
+    <string name="maple_update_permission_off">Not allowed</string>
+    <string name="maple_update_permission_action">Open settings</string>
+    <string name="maple_update_open_failed">Could not open the system page: %1$s</string>
+</resources>

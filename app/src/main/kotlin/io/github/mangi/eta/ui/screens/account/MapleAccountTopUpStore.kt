@@ -1,0 +1,259 @@
+package io.github.mangi.eta.ui.screens.account
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import io.github.mangi.eta.data.account.MapleAccountRepository
+import io.github.mangi.eta.data.account.MapleResult
+import io.github.mangi.eta.data.account.MapleTopUpInfo
+import io.github.mangi.eta.data.account.MapleTopUpMethod
+import io.github.mangi.eta.data.account.MapleTopUpOrder
+import io.github.mangi.eta.data.account.MapleTopUpPayment
+import io.github.mangi.eta.data.account.MapleTopUpProduct
+import io.github.mangi.eta.data.account.MapleTopUpStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+
+/** 充值配置的读取结果。 */
+internal sealed interface MapleTopUpLoad {
+    data object Loading : MapleTopUpLoad
+
+    data class Failed(val message: String) : MapleTopUpLoad
+
+    data class Ready(val info: MapleTopUpInfo) : MapleTopUpLoad
+}
+
+/** 应付金额：随数量与方式变化重新询价，结果只对应发起询价时的那组输入。 */
+internal sealed interface MapleTopUpQuote {
+    data object Idle : MapleTopUpQuote
+
+    data object Loading : MapleTopUpQuote
+
+    data class Ready(val amount: Long, val methodKey: String, val money: String) : MapleTopUpQuote
+
+    data class Failed(val message: String) : MapleTopUpQuote
+}
+
+/** 支付页打开之后、回到应用时核对的结果：最近一笔订单的真实状态。 */
+internal sealed interface MapleTopUpCheck {
+    data object Checking : MapleTopUpCheck
+
+    data class Latest(val order: MapleTopUpOrder?) : MapleTopUpCheck
+
+    data class Failed(val message: String) : MapleTopUpCheck
+}
+
+/**
+ * 账户页的充值状态：配置、选择的方式、询价、下单与回来后的核对。随账户页创建，充值面板与核对卡片共用。
+ *
+ * - 询价随输入去抖，过期的询价结果（输入已变）直接丢弃，不会显示别的数量的价格；
+ * - 下单进行中再次点击直接忽略，不会重复下单；
+ * - 支付在网关页面完成，应用无法得知何时付完：回到应用时刷新余额并读取最近一笔订单，状态以服务端为准。
+ */
+@Stable
+internal class MapleAccountTopUpStore(private val scope: CoroutineScope) {
+    private val events = MutableSharedFlow<MapleFeedback>(extraBufferCapacity = FEEDBACK_BUFFER)
+    val feedback: SharedFlow<MapleFeedback> = events.asSharedFlow()
+
+    var load by mutableStateOf<MapleTopUpLoad>(MapleTopUpLoad.Loading)
+        private set
+    var reloadError by mutableStateOf<String?>(null)
+        private set
+    var selectedKey by mutableStateOf<String?>(null)
+        private set
+    var quote by mutableStateOf<MapleTopUpQuote>(MapleTopUpQuote.Idle)
+        private set
+    var paying by mutableStateOf(false)
+        private set
+
+    /** 正在下单的商品；同一时间只有一笔。 */
+    var buyingProduct by mutableStateOf<String?>(null)
+        private set
+    var payError by mutableStateOf<String?>(null)
+        private set
+    var check by mutableStateOf<MapleTopUpCheck?>(null)
+        private set
+
+    private var loadJob: Job? = null
+    private var quoteJob: Job? = null
+    private var checkJob: Job? = null
+    private var started = false
+
+    val busy: Boolean get() = paying || buyingProduct != null
+
+    fun start() {
+        if (started) return
+        started = true
+        reload(fromUser = false)
+    }
+
+    /** 读取充值配置；已有配置时失败只给出原因，页面内容不清空。 */
+    fun reload(fromUser: Boolean = true) {
+        if (loadJob?.isActive == true) return
+        reloadError = null
+        if (load !is MapleTopUpLoad.Ready) load = MapleTopUpLoad.Loading
+        loadJob = scope.launch {
+            when (val result = MapleAccountRepository.topUpInfo()) {
+                is MapleResult.Success -> {
+                    val info = result.value
+                    load = MapleTopUpLoad.Ready(info)
+                    // 之前选的方式服务端还在就保留，否则选第一种。
+                    if (info.methods.none { it.key == selectedKey }) selectedKey = info.methods.firstOrNull()?.key
+                }
+                is MapleResult.Failure -> {
+                    if (load is MapleTopUpLoad.Ready) reloadError = result.message else load = MapleTopUpLoad.Failed(result.message)
+                    if (fromUser) emit(MapleFeedback.Reject)
+                }
+            }
+        }
+    }
+
+    fun selectMethod(key: String) {
+        if (busy) return
+        selectedKey = key
+        payError = null
+    }
+
+    fun selectedMethod(info: MapleTopUpInfo): MapleTopUpMethod? =
+        info.methods.firstOrNull { it.key == selectedKey } ?: info.methods.firstOrNull()
+
+    /**
+     * 输入变化后询价：先等一小段时间，输入停下来才发请求；新的输入会取消上一次。
+     * 数量为空或低于最低额时不询价，界面直接提示最低额。
+     */
+    fun requestQuote(method: MapleTopUpMethod?, amount: Long?) {
+        quoteJob?.cancel()
+        if (method == null || amount == null || amount < method.minAmount) {
+            quote = MapleTopUpQuote.Idle
+            return
+        }
+        val current = quote
+        if (current is MapleTopUpQuote.Ready && current.amount == amount && current.methodKey == method.key) return
+        quote = MapleTopUpQuote.Loading
+        quoteJob = scope.launch {
+            delay(QUOTE_DEBOUNCE_MILLIS)
+            quote = when (val result = MapleAccountRepository.topUpQuote(method, amount)) {
+                is MapleResult.Success -> MapleTopUpQuote.Ready(amount, method.key, result.value)
+                is MapleResult.Failure -> MapleTopUpQuote.Failed(result.message)
+            }
+        }
+    }
+
+    /** 下单；成功后由界面打开支付页（[onPayment]），并进入“等待支付结果”。 */
+    fun pay(method: MapleTopUpMethod, amount: Long, onPayment: (MapleTopUpPayment) -> Unit) {
+        if (busy) return
+        paying = true
+        payError = null
+        scope.launch {
+            try {
+                when (val result = MapleAccountRepository.createTopUpPayment(method, amount)) {
+                    is MapleResult.Success -> {
+                        check = null
+                        onPayment(result.value)
+                    }
+                    is MapleResult.Failure -> {
+                        payError = result.message
+                        emit(MapleFeedback.Reject)
+                    }
+                }
+            } finally {
+                paying = false
+            }
+        }
+    }
+
+    fun buy(product: MapleTopUpProduct, onPayment: (MapleTopUpPayment) -> Unit) {
+        if (busy) return
+        buyingProduct = product.productId
+        payError = null
+        scope.launch {
+            try {
+                when (val result = MapleAccountRepository.buyTopUpProduct(product)) {
+                    is MapleResult.Success -> {
+                        check = null
+                        onPayment(result.value)
+                    }
+                    is MapleResult.Failure -> {
+                        payError = result.message
+                        emit(MapleFeedback.Reject)
+                    }
+                }
+            } finally {
+                buyingProduct = null
+            }
+        }
+    }
+
+    /** 支付页打不开（没有浏览器等）：原因放在支付按钮下方。 */
+    fun paymentOpenFailed(message: String) {
+        payError = message
+        emit(MapleFeedback.Reject)
+    }
+
+    /**
+     * 从支付页回来：刷新余额，读取最近一笔订单。订单到账给成功触感；
+     * 仍是待支付时如实显示，用户付完后可以再核对一次。
+     */
+    fun checkResult(fromUser: Boolean = false) {
+        if (checkJob?.isActive == true) return
+        check = MapleTopUpCheck.Checking
+        checkJob = scope.launch {
+            // 余额刷新不阻塞订单读取：两者并行，余额由账户状态自己更新。
+            launch { MapleAccountRepository.refresh() }
+            check = when (val result = MapleAccountRepository.topUpOrders(page = 1, pageSize = 1)) {
+                is MapleResult.Success -> {
+                    val latest = result.value.items.firstOrNull()
+                    if (latest?.status == MapleTopUpStatus.Success) emit(MapleFeedback.Confirm)
+                    MapleTopUpCheck.Latest(latest)
+                }
+                is MapleResult.Failure -> {
+                    if (fromUser) emit(MapleFeedback.Reject)
+                    MapleTopUpCheck.Failed(result.message)
+                }
+            }
+        }
+    }
+
+    fun dismissCheck() {
+        checkJob?.cancel()
+        check = null
+    }
+
+    /** 退出登录：上一个账户的充值配置、询价与核对结果一并清掉，下次登录重新读取。 */
+    fun reset() {
+        loadJob?.cancel()
+        quoteJob?.cancel()
+        checkJob?.cancel()
+        started = false
+        load = MapleTopUpLoad.Loading
+        reloadError = null
+        selectedKey = null
+        quote = MapleTopUpQuote.Idle
+        payError = null
+        check = null
+    }
+
+    private fun emit(event: MapleFeedback) {
+        events.tryEmit(event)
+    }
+
+    private companion object {
+        const val FEEDBACK_BUFFER = 4
+        const val QUOTE_DEBOUNCE_MILLIS = 400L
+    }
+}
+
+@Composable
+internal fun rememberMapleAccountTopUpStore(): MapleAccountTopUpStore {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { MapleAccountTopUpStore(scope) }
+}

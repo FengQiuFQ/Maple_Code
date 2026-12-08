@@ -1,6 +1,11 @@
 package io.github.mangi.eta.data.account
 
 import android.content.Context
+import android.os.Build
+import io.github.mangi.eta.core.AndroidAgentLogger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,68 +15,141 @@ import kotlinx.coroutines.flow.asStateFlow
  * 成功的动作会同步更新 [state]，界面不需要自己拼装状态。
  *
  * 公开签名是界面与数据层之间的契约：可以新增，不要改名或改参数。
+ * 实际逻辑在 [MapleAccountController]；这里只负责在应用启动时装配它。
  */
 object MapleAccountRepository {
     private val mutableState = MutableStateFlow<MapleAccountState>(MapleAccountState.Restoring)
 
     val state: StateFlow<MapleAccountState> = mutableState.asStateFlow()
 
-    /** 应用启动时调用一次：读取本机会话并在后台恢复登录态。 */
+    @Volatile
+    private var controller: MapleAccountController? = null
+
+    /** 应用启动时调用一次：读取本机会话并在后台恢复登录态，不阻塞调用线程。 */
     fun init(context: Context) {
-        mutableState.value = MapleAccountState.SignedOut
+        val created = synchronized(this) {
+            if (controller != null) return
+            val appContext = context.applicationContext
+            MapleAccountController(
+                state = mutableState,
+                api = MapleAccountApi(),
+                sessions = KeystoreMapleSessionStore(appContext),
+                provider = RepositoryMapleProviderLink(appContext),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                logger = AndroidAgentLogger,
+                // 推理密钥按设备命名，用户在控制台能认出是哪台设备。
+                deviceName = { Build.MODEL.orEmpty() },
+            ).also { controller = it }
+        }
+        created.start()
     }
 
     /** 服务端公开配置；[forceRefresh] 为 false 时优先用内存缓存。 */
     suspend fun serviceStatus(forceRefresh: Boolean = false): MapleResult<MapleServiceStatus> =
-        notImplemented()
+        controller?.serviceStatus(forceRefresh) ?: notInitialized()
 
-    /** 密码登录。成功后自动拉取用户信息并完成推理接入。 */
+    /**
+     * 当前对话模型是否可用：已选中一个启用的模型，且它的服务商不需要密钥或已填好密钥。
+     * 首次引导据此判断老用户是否已经配好，可以跳过引导。
+     */
+    suspend fun hasUsableModelSelection(): Boolean = controller?.hasUsableModelSelection() ?: false
+
+    /** 密码登录。成功后自动拉取用户信息，并在后台完成推理接入（进度与结果见 [state]）。 */
     suspend fun signIn(username: String, password: String): MapleSignInResult =
-        MapleSignInResult.Failure(MapleFailureKind.Server, NOT_IMPLEMENTED)
+        controller?.signIn(username, password)
+            ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
 
     /** 提交两步验证码，接在 [MapleSignInResult.TwoFactorRequired] 之后。 */
     suspend fun submitTwoFactorCode(code: String): MapleSignInResult =
-        MapleSignInResult.Failure(MapleFailureKind.Server, NOT_IMPLEMENTED)
+        controller?.submitTwoFactorCode(code)
+            ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
 
     /** 向邮箱发送注册验证码。 */
-    suspend fun sendVerificationCode(email: String): MapleResult<Unit> = notImplemented()
+    suspend fun sendVerificationCode(email: String): MapleResult<Unit> =
+        controller?.sendVerificationCode(email) ?: notInitialized()
 
     /** 注册。成功后不自动登录，由界面带着用户名回到登录。 */
-    suspend fun register(request: MapleRegisterRequest): MapleResult<Unit> = notImplemented()
+    suspend fun register(request: MapleRegisterRequest): MapleResult<Unit> =
+        controller?.register(request) ?: notInitialized()
+
+    /**
+     * 第三方登录第一步：取 state 并给出授权页地址。[providerId] 取自
+     * [MapleServiceStatus.oauthProviders]；服务端已关闭该提供方时返回失败。
+     */
+    suspend fun startOAuthSignIn(providerId: String): MapleResult<MapleOAuthRequest> =
+        controller?.startOAuthSignIn(providerId) ?: notInitialized()
+
+    /**
+     * 第三方登录最后一步：[callbackUrl] 是网页被拦下的回调地址。成功后与密码登录一样保存会话、
+     * 后台完成推理接入；账户开启两步验证时返回 [MapleSignInResult.TwoFactorRequired]，
+     * 接着调用 [submitTwoFactorCode]。
+     */
+    suspend fun completeOAuthSignIn(request: MapleOAuthRequest, callbackUrl: String): MapleSignInResult =
+        controller?.completeOAuthSignIn(request, callbackUrl)
+            ?: MapleSignInResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
+
+    /** 第三方登录网页里的主框架导航怎么处理；纯判断，不发请求，可在主线程调用。 */
+    fun oauthNavigation(request: MapleOAuthRequest, url: String): MapleOAuthNavigation =
+        MapleOAuthFlow.classify(request, url)
+
+    /** 在线充值配置：可用的支付方式、最低数量、预设数量与折扣、充值商品。 */
+    suspend fun topUpInfo(): MapleResult<MapleTopUpInfo> = controller?.topUpInfo() ?: notInitialized()
+
+    /** 应付金额（服务端原文，两位小数）。 */
+    suspend fun topUpQuote(method: MapleTopUpMethod, amount: Long): MapleResult<String> =
+        controller?.topUpQuote(method, amount) ?: notInitialized()
+
+    /** 下单并取得支付页；支付完成与否以 [topUpOrders] 与余额为准。 */
+    suspend fun createTopUpPayment(method: MapleTopUpMethod, amount: Long): MapleResult<MapleTopUpPayment> =
+        controller?.createTopUpPayment(method, amount) ?: notInitialized()
+
+    /** 按固定价格的商品下单。 */
+    suspend fun buyTopUpProduct(product: MapleTopUpProduct): MapleResult<MapleTopUpPayment> =
+        controller?.buyTopUpProduct(product) ?: notInitialized()
+
+    /** 充值订单，[page] 从 1 开始。 */
+    suspend fun topUpOrders(page: Int, pageSize: Int = 20): MapleResult<MapleTopUpOrderPage> =
+        controller?.topUpOrders(page, pageSize) ?: notInitialized()
 
     /** 重新拉取用户信息、余额与分组。 */
-    suspend fun refresh(): MapleResult<Unit> = notImplemented()
+    suspend fun refresh(): MapleResult<Unit> = controller?.refresh() ?: notInitialized()
 
-    /** 切换渠道分组，并按新分组重新同步模型。 */
-    suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> = notImplemented()
+    /** 切换分组，并按新分组重新同步模型。 */
+    suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> =
+        controller?.selectGroup(group) ?: notInitialized()
 
     /**
      * 推理接入：查找或创建推理密钥、拉取当前分组的模型目录、写入模型服务商。
      * 登录成功后会自动执行一次；失败原因保留在 [MapleAccountState.SignedIn.connectionError]，可由界面重试。
      */
-    suspend fun syncModelConnection(): MapleResult<MapleModelConnection> = notImplemented()
+    suspend fun syncModelConnection(): MapleResult<MapleModelConnection> =
+        controller?.syncModelConnection() ?: notInitialized()
 
     /** 兑换码充值，返回到账额度。 */
-    suspend fun redeem(code: String): MapleResult<Long> = notImplemented()
+    suspend fun redeem(code: String): MapleResult<Long> = controller?.redeem(code) ?: notInitialized()
 
-    suspend fun checkInStatus(): MapleResult<MapleCheckInStatus> = notImplemented()
+    suspend fun checkInStatus(): MapleResult<MapleCheckInStatus> = controller?.checkInStatus() ?: notInitialized()
 
     /** 签到，返回本次获得的额度。 */
-    suspend fun checkIn(): MapleResult<Long> = notImplemented()
+    suspend fun checkIn(): MapleResult<Long> = controller?.checkIn() ?: notInitialized()
 
     /** 用量与账务记录，[page] 从 1 开始。 */
-    suspend fun usageLogs(page: Int, pageSize: Int = 20): MapleResult<MapleUsagePage> = notImplemented()
+    suspend fun usageLogs(page: Int, pageSize: Int = 20): MapleResult<MapleUsagePage> =
+        controller?.usageLogs(page, pageSize) ?: notInitialized()
 
     /**
-     * 退出登录并清除本机会话。[removeProvider] 为 true 时同时移除自动接入的模型服务商，
-     * 否则保留服务商与密钥，推理可继续使用。
+     * 退出登录并清除本机会话。[removeProvider] 为 true 时同时清除自动接入写入的密钥与模型
+     * （内置的 Maple_AI 服务商本身保留），否则保留服务商与密钥，推理可继续使用。
      */
     suspend fun signOut(removeProvider: Boolean = false) {
-        mutableState.value = MapleAccountState.SignedOut
+        val current = controller
+        if (current == null) {
+            mutableState.value = MapleAccountState.SignedOut
+            return
+        }
+        current.signOut(removeProvider)
     }
 
-    private const val NOT_IMPLEMENTED = "Maple_AI account layer is not wired yet"
-
-    private fun notImplemented(): MapleResult<Nothing> =
-        MapleResult.Failure(MapleFailureKind.Server, NOT_IMPLEMENTED)
+    private fun notInitialized(): MapleResult.Failure =
+        MapleResult.Failure(MapleFailureKind.Server, MapleAccountMessages.notInitialized())
 }

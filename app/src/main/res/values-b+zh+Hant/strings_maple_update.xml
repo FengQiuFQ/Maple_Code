@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_update_err_manifest_size">更新清單的 size 不是正整數</string>
+    <string name="maple_update_err_manifest_sha256">更新清單的 sha256 不是 64 位十六進位</string>
+    <string name="maple_update_none_published">還沒有發佈的版本</string>
+    <string name="maple_update_err_http">下載更新失敗（HTTP %1$d）</string>
+    <string name="maple_update_err_not_package">更新位址回傳的是網頁，不是安裝套件</string>
+    <string name="maple_update_err_network">下載中斷：%1$s</string>
+    <string name="maple_update_err_size">安裝套件大小為 %1$d 位元組，清單為 %2$d 位元組</string>
+    <string name="maple_update_err_sha256">安裝套件 SHA-256 與清單不一致：%1$s</string>
+    <string name="maple_update_err_storage">無法儲存安裝套件：%1$s</string>
+    <string name="maple_update_err_session">無法寫入安裝工作階段：%1$s</string>
+    <string name="maple_update_err_install_status">系統未完成安裝（狀態 %1$d）</string>
+    <string name="maple_update_status_downloading">下載中 %1$d%%</string>
+    <string name="maple_update_status_downloading_unknown">下載中</string>
+    <string name="maple_update_status_ready">待安裝</string>
+    <string name="maple_update_status_installing">安裝中</string>
+    <string name="maple_update_status_confirm">等待確認</string>
+    <string name="maple_update_status_download_failed">下載失敗</string>
+    <string name="maple_update_status_install_failed">安裝失敗</string>
+    <string name="maple_update_failed_check">檢查失敗：%1$s</string>
+    <string name="maple_update_failed_download">下載失敗：%1$s</string>
+    <string name="maple_update_failed_install">安裝失敗：%1$s</string>
+    <string name="maple_update_progress">%1$s / %2$s</string>
+    <string name="maple_update_progress_unknown">已下載 %1$s</string>
+    <string name="maple_update_size">大小 %1$s</string>
+    <string name="maple_update_whats_new">更新內容</string>
+    <string name="maple_update_later">稍後</string>
+    <string name="maple_update_background">背景下載</string>
+    <string name="maple_update_cancel_download">取消下載</string>
+    <string name="maple_update_install">安裝</string>
+    <string name="maple_update_retry_download">重新下載</string>
+    <string name="maple_update_retry_install">重新安裝</string>
+    <string name="maple_update_open_confirmation">開啟安裝確認</string>
+    <string name="maple_update_confirm_summary">系統正在等待你確認安裝。開啟安裝確認後點「安裝」。</string>
+    <string name="maple_update_installing_summary">正在把安裝包交給系統安裝</string>
+    <string name="maple_update_permission_title">允許安裝更新</string>
+    <string name="maple_update_permission_summary">需要先為 Maple_Code 開啟系統的「安裝不明應用程式」，才能安裝更新。</string>
+    <string name="maple_update_permission_off">未允許</string>
+    <string name="maple_update_permission_action">前往設定</string>
+    <string name="maple_update_open_failed">無法開啟系統頁面：%1$s</string>
+</resources>

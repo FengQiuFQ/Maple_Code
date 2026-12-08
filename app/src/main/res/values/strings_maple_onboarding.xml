@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_route_onboarding">Get started</string>
+    <string name="maple_onboarding_step_account">Maple_AI</string>
+    <string name="maple_onboarding_step_permissions">Permissions</string>
+    <string name="maple_onboarding_step_linux">Linux</string>
+    <string name="maple_onboarding_step_finish">Finish</string>
+    <string name="maple_onboarding_step_done_label">%1$s ✓</string>
+    <string name="maple_onboarding_next">Next</string>
+    <string name="maple_onboarding_skip">Skip this step</string>
+    <string name="maple_onboarding_status_done">Done</string>
+    <string name="maple_onboarding_status_pending">Not set up</string>
+    <string name="maple_onboarding_status_skipped">Skipped</string>
+    <string name="maple_onboarding_status_connecting">Connecting</string>
+    <string name="maple_onboarding_account_title">Sign in to Maple_AI</string>
+    <string name="maple_onboarding_account_summary">After sign-in, Maple_Code creates a key for this device and adds the Maple_AI models automatically.</string>
+    <string name="maple_onboarding_account_signed_in">Signed in as %1$s</string>
+    <string name="maple_onboarding_account_connecting">Creating the key and syncing models</string>
+    <string name="maple_onboarding_account_failed">Model connection failed: %1$s</string>
+    <string name="maple_onboarding_own_key">Use my own API key</string>
+    <string name="maple_onboarding_own_key_summary">Add a model provider and its key in Model providers</string>
+    <string name="maple_onboarding_model_ready">A model is selected and ready to use</string>
+    <string name="maple_onboarding_permissions_title">Core permissions</string>
+    <string name="maple_onboarding_permissions_summary">These let Maple_Code operate other apps, show the floating window, keep tasks running in the background and show task progress.</string>
+    <string name="maple_onboarding_permissions_all">All permissions</string>
+    <string name="maple_onboarding_permissions_all_summary">Check every permission and its status</string>
+    <string name="maple_onboarding_linux_title">Linux environment</string>
+    <string name="maple_onboarding_linux_summary">Choose a distribution and install the base environment. The model runs commands and tools in it.</string>
+    <string name="maple_onboarding_linux_more_summary">Optional tools, files and the full install list</string>
+    <string name="maple_onboarding_finish_title">All set</string>
+    <string name="maple_onboarding_finish_summary">Each item below can be changed later in Settings. Tap one to go back to that step.</string>
+    <string name="maple_onboarding_start">Start using Maple_Code</string>
+    <string name="maple_onboarding_reopen">Open onboarding again</string>
+    <string name="maple_onboarding_reopen_summary">Maple_AI sign-in, core permissions and Linux environment</string>
+</resources>

@@ -44,6 +44,17 @@ data class MapleServiceStatus(
     val checkInEnabled: Boolean,
     /** 登录或注册是否需要人机验证；为 true 时应用内无法直接完成，需要走网页。 */
     val humanVerificationRequired: Boolean,
+    /** 新密钥默认使用 auto 分组；为 true 且账户可用 auto 时，登录后的推理接入默认选它。 */
+    val defaultUseAutoGroup: Boolean = false,
+    /** 密码登录需先取服务端公钥加密口令再提交。 */
+    val passwordLoginEncryptionEnabled: Boolean = false,
+    /** 服务端开启、且能在应用内网页完成的第三方登录；为空表示只有账号口令登录。 */
+    val oauthProviders: List<MapleOAuthProvider> = emptyList(),
+    /**
+     * 服务端配置的站点地址（server_address）。第三方登录的回调页挂在这个站点上，
+     * 为空时退回 Maple_AI 账户站点。
+     */
+    val serverAddress: String = "",
 ) {
     companion object {
         /** 服务状态尚未取到时用于格式化的缺省值，与 Maple_AI 当前配置一致。 */
@@ -62,11 +73,16 @@ data class MapleServiceStatus(
     }
 }
 
-/** 渠道分组：决定可用模型与计费倍率。 */
+/** 分组：决定可用模型与计费倍率。 */
 data class MapleAccountGroup(
     val name: String,
     val description: String,
     val ratio: Double,
+    /**
+     * 服务端按可用性在多个分组间自动路由（auto 分组），倍率随实际命中的分组变化。
+     * 此时服务端给的倍率是文字而非数值，[ratio] 置为 1.0，界面应展示“自动”而不是倍率。
+     */
+    val automatic: Boolean = false,
 )
 
 /** 推理接入的当前状态：密钥已写入哪个服务商、同步了多少模型。 */
@@ -183,6 +199,155 @@ data class MapleCheckInStatus(
     /** 累计签到获得的额度。 */
     val totalQuota: Long,
 )
+
+/**
+ * 一种第三方登录方式，来自服务状态。
+ *
+ * 授权页地址与参数照服务端网页前端的拼法：GitHub 与 LinuxDO 的回调地址登记在提供方后台，
+ * 请求里不带 redirect_uri；其余提供方带上站点下的 /oauth/{id}。
+ */
+data class MapleOAuthProvider(
+    /** 服务端路由里的提供方标识：github、discord、oidc、linuxdo，或自定义提供方的 slug。 */
+    val id: String,
+    /** 按钮上的名称：自定义提供方与 OIDC 用服务端给出的名称。 */
+    val name: String,
+    val clientId: String,
+    /** 授权页地址，不含查询参数。 */
+    val authorizationEndpoint: String,
+    /** 授权范围原文；为空时不带 scope 参数。 */
+    val scope: String,
+    /** 是否在授权请求里带 redirect_uri。 */
+    val sendsRedirectUri: Boolean,
+)
+
+/**
+ * 一次进行中的第三方登录：应用内网页加载 [authorizeUrl]，导航到 [callbackPrefix]
+ * 开头的地址时拦下，交给 [MapleAccountRepository.completeOAuthSignIn]。
+ */
+data class MapleOAuthRequest(
+    val providerId: String,
+    val providerName: String,
+    val authorizeUrl: String,
+    /** 服务端签发的 state，回调里必须原样带回。 */
+    val state: String,
+    /** 回调页所在的站点（Maple_AI 账户站点与服务端配置的站点地址），只含主机名。 */
+    val callbackHosts: Set<String>,
+    /** 回调页路径：/oauth/{providerId}。 */
+    val callbackPath: String,
+    /** 允许在网页里打开的主机后缀：提供方授权页所在的站点。 */
+    val allowedHostSuffixes: Set<String>,
+    /** state 过期时间（秒）；0 表示服务端没有给出。 */
+    val expiresAtSeconds: Long,
+) {
+    override fun toString(): String = "MapleOAuthRequest(provider=$providerId, redacted)"
+}
+
+/** 第三方登录网页里一次主框架导航的处理方式。 */
+enum class MapleOAuthNavigation {
+    /** 回到 Maple_AI 站点的回调：拦下，不在网页里加载，交给账户层换会话。 */
+    Callback,
+
+    /** 授权页所在站点内的 https 页面：照常加载。 */
+    Allowed,
+
+    /** 登录流程之外的地址：拦下并告诉用户被拦的站点。 */
+    Blocked,
+}
+
+/** 在线充值方式的类别：决定报价、下单走哪组接口，以及支付页怎么打开。 */
+enum class MapleTopUpKind {
+    /** 易支付类网关：下单返回表单参数，需要 POST 到网关地址。 */
+    Epay,
+    Stripe,
+    Waffo,
+    WaffoPancake,
+}
+
+/** 一种在线充值方式。 */
+data class MapleTopUpMethod(
+    /** 服务端支付方式标识（alipay、wxpay、stripe…），下单时原样带回。 */
+    val type: String,
+    /** 服务端配置的名称，原样展示。 */
+    val name: String,
+    val kind: MapleTopUpKind,
+    /** 这一方式的最低充值数量（与输入框同一单位）。 */
+    val minAmount: Long,
+    /** Waffo 支付方式在服务端列表里的下标；为 null 时由网关自动选择。 */
+    val waffoIndex: Int? = null,
+) {
+    /** 界面与保存选择时用的稳定标识。 */
+    val key: String get() = if (waffoIndex != null) "$type#$waffoIndex" else type
+}
+
+/** 固定价格的充值商品（按商品下单，不按数量）。 */
+data class MapleTopUpProduct(
+    val productId: String,
+    val name: String,
+    val price: Double,
+    val currency: String,
+    /** 到账额度（原始单位）。 */
+    val quota: Long,
+)
+
+/** 预设充值数量与折扣（1.0 表示不打折）。 */
+data class MapleTopUpPreset(val amount: Long, val discount: Double = 1.0)
+
+/** 充值页需要的服务端配置。 */
+data class MapleTopUpInfo(
+    val methods: List<MapleTopUpMethod>,
+    val products: List<MapleTopUpProduct>,
+    /** 全局最低充值数量（与输入框同一单位）。 */
+    val minAmount: Long,
+    val presets: List<MapleTopUpPreset>,
+    /** 服务端是否接受兑换码（enable_redemption）。 */
+    val redemptionEnabled: Boolean,
+    /** 服务端配置的外部充值链接；为空表示没有。 */
+    val topUpLink: String,
+    /** 充值数量是否按原始额度（TOKENS 展示）计；否则按货币单位计。 */
+    val amountInTokens: Boolean,
+) {
+    /** 服务端开启了至少一种在线充值。 */
+    val onlineAvailable: Boolean get() = methods.isNotEmpty() || products.isNotEmpty()
+}
+
+/** 下单结果：支付页的打开方式。 */
+sealed interface MapleTopUpPayment {
+    /** 直接打开的支付页地址。 */
+    data class OpenUrl(val url: String) : MapleTopUpPayment
+
+    /** 需要把 [fields] 以表单 POST 到 [url] 的网关。 */
+    data class SubmitForm(val url: String, val fields: Map<String, String>) : MapleTopUpPayment {
+        override fun toString(): String = "SubmitForm(redacted)"
+    }
+}
+
+enum class MapleTopUpStatus { Pending, Success, Failed, Expired, Unknown }
+
+/** 一笔充值订单。 */
+data class MapleTopUpOrder(
+    val id: Long,
+    val tradeNo: String,
+    /** 充值数量（与输入框同一单位）。 */
+    val amount: Long,
+    /** 实付金额，服务端原值。 */
+    val money: Double,
+    val paymentMethod: String,
+    val createdAtSeconds: Long,
+    /** 0 表示尚未完成。 */
+    val completedAtSeconds: Long,
+    val status: MapleTopUpStatus,
+    /** 服务端状态原文，状态无法识别时展示它。 */
+    val rawStatus: String,
+)
+
+data class MapleTopUpOrderPage(
+    val items: List<MapleTopUpOrder>,
+    val page: Int,
+    val pageSize: Int,
+    val total: Int,
+) {
+    val hasMore: Boolean get() = page * pageSize < total
+}
 
 /** 额度的展示格式化：按服务端配置换算为货币或保留原始额度。 */
 object MapleQuotaFormat {
