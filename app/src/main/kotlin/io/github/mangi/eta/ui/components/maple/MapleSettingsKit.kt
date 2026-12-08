@@ -38,6 +38,7 @@ import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.StatusWarning
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -70,6 +71,7 @@ object MapleDimens {
     /** 整行主按钮。 */
     val ButtonHeight: Dp = 48.dp
     val ButtonCorner: Dp = 16.dp
+    val ButtonIconSize: Dp = 20.dp
 
     /** 行尾的小按钮（安装、重试、日志等）。 */
     val InlineButtonHeight: Dp = 32.dp
@@ -221,15 +223,25 @@ fun MapleSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
 ) {
-    TextButton(
-        text = text,
+    Button(
         onClick = rememberHapticClick(onClick),
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
         cornerRadius = MapleDimens.ButtonCorner,
         minHeight = MapleDimens.ButtonHeight,
-    )
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                modifier = Modifier.size(MapleDimens.ButtonIconSize),
+            )
+            Spacer(Modifier.width(MapleDimens.IconEndPadding))
+        }
+        Text(text = text, style = MiuixTheme.textStyles.button)
+    }
 }
 
 /** 行尾小按钮（安装 / 重试 / 日志 / 复制）；[primary] 用主色强调当前可执行的动作。 */

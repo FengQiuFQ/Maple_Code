@@ -230,7 +230,10 @@ internal class McpStdioConnection(
 
     private fun failPending() {
         val failure = closedFailure()
-        pending.keys.toList().forEach { key -> pending.remove(key)?.completeExceptionally(failure) }
+        // close 与读线程的 finally 可能同时清理；直接弱一致遍历，不按动态 size 构造快照。
+        pending.forEach { (key, future) ->
+            if (pending.remove(key, future)) future.completeExceptionally(failure)
+        }
     }
 
     private fun closedFailure(): McpStdioException = McpStdioException(

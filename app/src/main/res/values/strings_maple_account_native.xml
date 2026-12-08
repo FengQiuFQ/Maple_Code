@@ -1,5 +1,4 @@
 <resources>
-    <string name="maple_account_native_other_sign_in">Other sign-in options</string>
     <string name="maple_account_native_oauth_cancelled">Sign-in was cancelled. Tap Retry to start again.</string>
     <string name="maple_account_native_check_title">Verify to continue</string>
     <string name="maple_account_native_check_summary">Complete the verification here to submit this action.</string>

@@ -17,17 +17,16 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -43,8 +42,6 @@ import io.github.mangi.eta.ui.components.maple.MapleBanner
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
-import io.github.mangi.eta.ui.components.maple.MapleExpand
-import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleMotion
@@ -160,7 +157,6 @@ private fun AuthForms(
     onOpenLink: (String) -> Unit,
     onNavigate: (AppRoute) -> Unit,
 ) {
-    var showOtherSignIn by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -196,20 +192,6 @@ private fun AuthForms(
             }
         }
         OAuthSection(status = status, enabled = !store.busy, onNavigate = onNavigate)
-        MapleInlineButton(
-            text = stringResource(R.string.maple_account_native_other_sign_in),
-            onClick = { showOtherSignIn = !showOtherSignIn },
-            enabled = !store.busy,
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = MapleDimens.GroupSpacing),
-        )
-        MapleExpand(visible = showOtherSignIn) {
-            MapleDeviceLoginSection(
-                enabled = !store.busy,
-                linkError = linkError,
-                onOpenLink = onOpenLink,
-                modifier = Modifier.padding(horizontal = FormPadding).padding(top = MapleDimens.GroupSpacing),
-            )
-        }
     }
 }
 
@@ -240,6 +222,7 @@ private fun OAuthSection(
         providers.forEach { provider ->
             MapleSecondaryButton(
                 text = stringResource(R.string.maple_account_oauth_continue, provider.name),
+                leadingIcon = if (provider.id == "github") ImageVector.vectorResource(R.drawable.ic_github_outline) else null,
                 onClick = { onNavigate(AppRoute.MapleAccountOAuth(providerId = provider.id)) },
                 enabled = enabled,
                 modifier = Modifier
@@ -449,11 +432,18 @@ private fun RegisterForm(
                 enabled = !busy,
                 keyboardType = KeyboardType.Email,
                 onImeAction = { codeFocus.requestFocus() },
-                trailing = { SendCodeButton(store = store, email = fields.registerEmail, enabled = !busy) },
                 modifier = Modifier
                     .padding(top = MapleDimens.GroupSpacing)
                     .padding(horizontal = FormPadding)
                     .focusRequester(emailFocus),
+            )
+            SendCodeButton(
+                store = store,
+                email = fields.registerEmail,
+                enabled = !busy,
+                modifier = Modifier
+                    .padding(top = MapleDimens.GroupSpacing)
+                    .padding(horizontal = FormPadding),
             )
             AccountMessage(
                 text = store.codeSentTo?.let { stringResource(R.string.maple_account_code_sent, it) },
@@ -501,24 +491,24 @@ private fun RegisterForm(
     }
 }
 
-/** 邮箱输入框行尾的发送按钮：发送中、冷却倒计时与可发送三种状态。 */
+/** 邮箱验证使用与其他表单动作同宽同高的按钮，保留发送状态与冷却倒计时。 */
 @Composable
 private fun SendCodeButton(
     store: MapleAuthStore,
     email: TextFieldState,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val label = when {
         store.sendingCode -> stringResource(R.string.maple_account_sending_code)
         store.cooldownSeconds > 0 -> stringResource(R.string.maple_account_resend_in, store.cooldownSeconds)
         else -> stringResource(R.string.maple_account_send_code)
     }
-    MapleInlineButton(
+    MapleSecondaryButton(
         text = label,
         onClick = { store.sendCode(email.text.toString()) },
         enabled = enabled && !store.sendingCode && store.cooldownSeconds == 0 && email.text.isNotBlank(),
-        primary = true,
-        modifier = Modifier.padding(end = MapleDimens.IconEndPadding),
+        modifier = modifier,
     )
 }
 

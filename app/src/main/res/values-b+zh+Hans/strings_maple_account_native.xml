@@ -1,5 +1,4 @@
 <resources>
-    <string name="maple_account_native_other_sign_in">其他登录方式</string>
     <string name="maple_account_native_oauth_cancelled">登录已取消，点击重试重新登录。</string>
     <string name="maple_account_native_check_title">完成验证</string>
     <string name="maple_account_native_check_summary">在此完成验证后，继续提交本次操作。</string>

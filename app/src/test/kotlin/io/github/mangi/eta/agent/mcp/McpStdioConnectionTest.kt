@@ -10,6 +10,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -296,9 +297,39 @@ class McpStdioConnectionTest {
         assertEquals(0, closedCalls.get())
     }
 
+    @Test
+    fun simultaneousCloseAndReaderExitDrainPendingRequestsWithoutThrowing() {
+        // Exercise the real close/readLoop-finally race with the single pending entry
+        // that previously made Kotlin's size-sensitive toList() throw on Linux CI.
+        repeat(256) { iteration ->
+            val input = QueueInputStream()
+            val output = LineCaptureOutputStream()
+            val readerFailure = AtomicReference<Throwable?>()
+            val connection = McpStdioConnection(input, output, threadName = "mcp-close-race-$iteration")
+            connection.start()
+            val reader = requireNotNull(input.readers.poll(5, TimeUnit.SECONDS))
+            reader.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, failure -> readerFailure.set(failure) }
+            try {
+                val request = connection.requestAsync("waiting")
+                assertNotNull(output.lines.poll(5, TimeUnit.SECONDS))
+                connection.close() // Closing input releases the reader and races both cleanup paths.
+                assertTrue(failureOf(request) is McpStdioException)
+                reader.join(5_000)
+                assertFalse("reader must exit at iteration $iteration", reader.isAlive)
+                assertNull("reader cleanup threw at iteration $iteration", readerFailure.get())
+                assertEquals(0, connection.inFlight)
+            } finally {
+                connection.close()
+                input.end()
+                reader.join(5_000)
+            }
+        }
+    }
+
     /** 测试端控制的输入流：按块送数据，[end] 表示进程退出。 */
     private class QueueInputStream : InputStream() {
         private val chunks = LinkedBlockingQueue<ByteArray>()
+        val readers = LinkedBlockingQueue<Thread>()
         private var current: ByteArray? = null
         private var position = 0
 
@@ -316,6 +347,7 @@ class McpStdioConnectionTest {
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            readers.offer(Thread.currentThread())
             var chunk = current
             if (chunk == null || position >= chunk.size) {
                 chunk = chunks.take()
