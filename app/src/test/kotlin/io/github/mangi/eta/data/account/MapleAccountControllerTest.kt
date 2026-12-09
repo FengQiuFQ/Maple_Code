@@ -20,10 +20,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -60,6 +63,8 @@ class MapleAccountControllerTest {
         clock = { NOW_MILLIS },
         identity = identity,
         deviceId = { "device-1" },
+        // 这些用例覆盖接入流程本身：登录后直接接入。等用户选择的流程见 MapleAccountModelChoiceTest。
+        awaitChoiceAfterSignIn = false,
     )
 
     @After
@@ -75,6 +80,71 @@ class MapleAccountControllerTest {
 
         assertEquals(MapleAccountState.SignedOut, state.value)
         assertEquals(1, link.registered)
+    }
+
+    @Test
+    fun overlappingServiceStatusReadsShareRequestAndForcedRefreshRemainsFresh() = runBlocking {
+        val started = CountDownLatch(1)
+        val respond = CountDownLatch(1)
+        server.on("GET", "/api/status") {
+            started.countDown()
+            check(respond.await(10, TimeUnit.SECONDS))
+            success(STATUS)
+        }
+        try {
+            val requests = List(8) {
+                async(start = CoroutineStart.UNDISPATCHED) { controller.serviceStatus(forceRefresh = true) }
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            respond.countDown()
+            withTimeout(10_000) { requests.awaitAll() }.forEach { assertTrue(it is MapleResult.Success) }
+            assertEquals(1, server.seen("GET", "/api/status").size)
+
+            assertTrue(controller.serviceStatus(forceRefresh = false) is MapleResult.Success)
+            assertEquals(1, server.seen("GET", "/api/status").size)
+
+            server.ok("GET", "/api/status", STATUS.replace("\"register_enabled\":true", "\"register_enabled\":false"))
+            val fresh = controller.serviceStatus(forceRefresh = true) as MapleResult.Success
+            assertFalse(fresh.value.registerEnabled)
+            assertEquals(2, server.seen("GET", "/api/status").size)
+        } finally {
+            respond.countDown()
+        }
+    }
+
+    @Test
+    fun cancellingOneStatusReaderDoesNotCancelOtherReaders() = runBlocking {
+        val started = CountDownLatch(1)
+        val respond = CountDownLatch(1)
+        server.on("GET", "/api/status") {
+            started.countDown()
+            check(respond.await(10, TimeUnit.SECONDS))
+            success(STATUS)
+        }
+        try {
+            val cancelled = async(start = CoroutineStart.UNDISPATCHED) { controller.serviceStatus(forceRefresh = true) }
+            val remaining = async(start = CoroutineStart.UNDISPATCHED) { controller.serviceStatus(forceRefresh = true) }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            cancelled.cancelAndJoin()
+            respond.countDown()
+
+            assertTrue(withTimeout(10_000) { remaining.await() } is MapleResult.Success)
+            assertEquals(1, server.seen("GET", "/api/status").size)
+        } finally {
+            respond.countDown()
+        }
+    }
+
+    @Test
+    fun failedStatusReadDoesNotPoisonLaterRequest() = runBlocking {
+        server.on("GET", "/api/status") { Reply(503, "") }
+        assertTrue(controller.serviceStatus(forceRefresh = true) is MapleResult.Failure)
+        // 503 沿用账户接口对幂等 GET 的一次重试；后续读取仍应发起独立的新请求。
+        assertEquals(2, server.seen("GET", "/api/status").size)
+
+        server.ok("GET", "/api/status", STATUS)
+        assertTrue(controller.serviceStatus(forceRefresh = true) is MapleResult.Success)
+        assertEquals(3, server.seen("GET", "/api/status").size)
     }
 
     @Test
@@ -530,6 +600,7 @@ class MapleAccountControllerTest {
             state, server.api(), store, link, scope, SilentLogger,
             deviceName = { "🌲".repeat(30) },
             deviceId = { "device-emoji" },
+            awaitChoiceAfterSignIn = false,
         )
         namedController.start().join()
         namedController.signIn("maple", "secret")
@@ -558,6 +629,7 @@ class MapleAccountControllerTest {
         val browserController = MapleAccountController(
             state, localApi, store, link, scope, SilentLogger,
             deviceName = { "Pixel 9" }, clock = { NOW_MILLIS }, identity = identity, deviceId = { "device-1" },
+            awaitChoiceAfterSignIn = false,
         )
         server.on("POST", "/api/app/token/ensure") {
             Reply(403, """{"success":false,"code":"SECURITY_PROOF_REQUIRED"}""")
@@ -597,6 +669,124 @@ class MapleAccountControllerTest {
         assertNull(browserController.takeInferenceVerificationBrowserUrl())
         assertEquals(2, server.seen("POST", "/api/app/token/ensure").size)
         assertEquals("", link.apiKey)
+    }
+
+    /** 产品默认：登录后先等用户选择模型与分组。 */
+    private fun choosingController() = MapleAccountController(
+        state = state,
+        api = server.api(),
+        sessions = store,
+        provider = link,
+        scope = scope,
+        logger = SilentLogger,
+        deviceName = { "Pixel 9" },
+        clock = { NOW_MILLIS },
+        identity = identity,
+        deviceId = { "device-1" },
+    )
+
+    @Test
+    fun signInWaitsForTheUserChoiceBeforeCreatingAKey() = runBlocking {
+        val choosing = choosingController()
+        choosing.start().join()
+        assertEquals(MapleSignInResult.Success, choosing.signIn("maple", "secret"))
+
+        val signedIn = state.value as MapleAccountState.SignedIn
+        assertTrue(signedIn.awaitingChoice)
+        assertFalse(signedIn.refreshing)
+        assertNull(signedIn.connection)
+        assertNull(choosing.connectJob)
+        assertTrue(store.stored!!.awaitingChoice)
+        assertTrue(server.seen("POST", "/api/app/token/ensure").isEmpty())
+        assertEquals("", link.apiKey)
+
+        // 手动同步也不替用户决定。
+        assertTrue(choosing.syncModelConnection() is MapleResult.Failure)
+        assertTrue(server.seen("POST", "/api/app/token/ensure").isEmpty())
+    }
+
+    @Test
+    fun groupModelsReadsTheCatalogWithoutCreatingAKey() = runBlocking {
+        val choosing = choosingController()
+        choosing.start().join()
+        choosing.signIn("maple", "secret")
+
+        assertEquals(MapleResult.Success(listOf("claude-opus-5-5", "house-model")), choosing.groupModels("auto"))
+        assertTrue(server.seen("POST", "/api/app/token/ensure").isEmpty())
+        assertTrue((state.value as MapleAccountState.SignedIn).awaitingChoice)
+    }
+
+    @Test
+    fun confirmingAChoiceCreatesTheKeyAndPrefersTheChosenFamily() = runBlocking {
+        val choosing = choosingController()
+        choosing.start().join()
+        choosing.signIn("maple", "secret")
+
+        val result = choosing.confirmModelChoice("auto", MapleModelFamily.ANTHROPIC)
+
+        assertTrue(result is MapleResult.Success)
+        val signedIn = state.value as MapleAccountState.SignedIn
+        assertFalse(signedIn.awaitingChoice)
+        assertEquals("auto", signedIn.selectedGroup)
+        assertNotNull(signedIn.connection)
+        assertFalse(store.stored!!.awaitingChoice)
+        assertEquals("sk-$PLAIN_KEY", link.apiKey)
+        assertEquals("claude-opus-5-5", link.familySelected)
+        assertEquals(0, link.selectedDefault)
+        val ensured = Json.parseToJsonElement(server.seen("POST", "/api/app/token/ensure").single().body).jsonObject
+        assertEquals("auto", ensured["group"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aFamilyWithoutSyncedModelsFallsBackToTheDefaultSelection() = runBlocking {
+        val choosing = choosingController()
+        choosing.start().join()
+        choosing.signIn("maple", "secret")
+
+        assertTrue(choosing.confirmModelChoice("auto", MapleModelFamily.OPENAI) is MapleResult.Success)
+
+        assertNull(link.familySelected)
+        assertEquals(1, link.selectedDefault)
+    }
+
+    @Test
+    fun confirmingAnUnknownGroupIsRejectedAndKeepsWaiting() = runBlocking {
+        val choosing = choosingController()
+        choosing.start().join()
+        choosing.signIn("maple", "secret")
+
+        assertTrue(choosing.confirmModelChoice("missing-group", MapleModelFamily.ANTHROPIC) is MapleResult.Failure)
+
+        assertTrue((state.value as MapleAccountState.SignedIn).awaitingChoice)
+        assertTrue(server.seen("POST", "/api/app/token/ensure").isEmpty())
+    }
+
+    @Test
+    fun restoringASessionThatIsStillChoosingDoesNotCreateAKey() = runBlocking {
+        store.stored = savedSession("at-1").copy(connection = null, awaitingChoice = true)
+
+        choosingController().start().join()
+
+        val signedIn = state.value as MapleAccountState.SignedIn
+        assertTrue(signedIn.awaitingChoice)
+        assertNull(signedIn.connection)
+        assertTrue(server.seen("POST", "/api/app/token/ensure").isEmpty())
+    }
+
+    @Test
+    fun modelFamiliesFollowTheModelNames() {
+        assertEquals(MapleModelFamily.ANTHROPIC, MapleModelFamily.of("claude-opus-5-5"))
+        assertEquals(MapleModelFamily.OPENAI, MapleModelFamily.of("gpt-5.2-codex"))
+        assertEquals(MapleModelFamily.OPENAI, MapleModelFamily.of("o4-mini"))
+        assertEquals(MapleModelFamily.DOMESTIC, MapleModelFamily.of("deepseek-ai/DeepSeek-V3.2"))
+        assertEquals(MapleModelFamily.DOMESTIC, MapleModelFamily.of("kimi-k2"))
+        assertEquals(MapleModelFamily.DOMESTIC, MapleModelFamily.of("glm-4.6"))
+        assertEquals(MapleModelFamily.OTHER, MapleModelFamily.of("gemini-3-pro"))
+        assertEquals(MapleModelFamily.OTHER, MapleModelFamily.of("house-model"))
+        assertEquals(
+            mapOf(MapleModelFamily.ANTHROPIC to 2, MapleModelFamily.OTHER to 1),
+            MapleModelFamily.countsOf(listOf("claude-a", "claude-b", "house-model")),
+        )
     }
 
     private fun savedSession(accessToken: String) = MapleStoredSession(
@@ -717,6 +907,15 @@ class MapleAccountControllerTest {
 
         override suspend fun selectDefaultModel() {
             selectedDefault++
+        }
+
+        /** 按家族选中的模型；没有符合条件的模型时为 null。 */
+        @Volatile var familySelected: String? = null
+
+        override suspend fun selectDefaultModel(matching: (Model) -> Boolean): Boolean {
+            val chosen = applied.firstOrNull(matching) ?: return false
+            familySelected = chosen.modelId
+            return true
         }
 
         override suspend fun clear() {

@@ -46,10 +46,17 @@ internal fun ConversationTitleSettingsScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
-    val primaryProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
-    val primaryModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
-    val titleSettings by RuntimeConfigRepository.conversationTitleSettingsFlow()
+    val providersFlow = remember { ProviderRepository.providersFlow() }
+    val primaryProviderIdFlow = remember { RuntimeConfigRepository.selectedProviderIdFlow() }
+    val primaryModelIdFlow = remember { RuntimeConfigRepository.selectedModelIdFlow() }
+    val titleSettingsFlow = remember { RuntimeConfigRepository.conversationTitleSettingsFlow() }
+    val initialProviders = remember { ProviderRepository.cachedProviders() }
+    val initialProviderId = remember { RuntimeConfigRepository.cachedSelectedProviderId() }
+    val initialModelId = remember { RuntimeConfigRepository.cachedSelectedModelId() }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = initialProviders)
+    val primaryProviderId by primaryProviderIdFlow.collectAsStateWithLifecycle(initialValue = initialProviderId)
+    val primaryModelId by primaryModelIdFlow.collectAsStateWithLifecycle(initialValue = initialModelId)
+    val titleSettings by titleSettingsFlow
         .collectAsStateWithLifecycle(initialValue = ConversationTitleSettings())
 
     LaunchedEffect(Unit) {

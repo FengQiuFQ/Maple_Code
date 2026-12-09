@@ -17,13 +17,13 @@ internal data class ThinkingStop(
 )
 
 /**
- * Ultra 模式的全部判定集中在这里：界面、状态层与 run 构建读同一套规则，
+ * Ultra 模式与思考档位的全部判定集中在这里：界面、状态层与 run 构建读同一套规则，
  * 不存在“只改了胶囊外观”的状态。
  *
- * - 只有模型存在高于 Default 的真实档位时才提供 Ultra；
- * - 开启时思考强度取模型可选档中的最高档；
+ * - 思考强度在任何模型上都可以选：模型没有能力信息时至少提供“默认”一档，胶囊不会消失；
+ * - 拉条的最后一档永远是 Ultra：强度取模型高于 Default 的最高档，没有更高档位时取 Default；
  * - 选择其他任何一档即关闭 Ultra；
- * - 切到没有更高档位的模型时 Ultra 自动关闭，强度按原有 normalize 回落。
+ * - 切换模型后 Ultra 保持，强度移到新模型对应的档位；普通档位按原有 normalize 回落。
  */
 internal object AgentUltraMode {
     /**
@@ -32,33 +32,41 @@ internal object AgentUltraMode {
      */
     const val STORED_SUFFIX = "+ultra"
 
-    fun isOffered(efforts: List<ReasoningEffort>): Boolean = peakEffort(efforts) != null
+    /** 界面可选的档位：模型没有能力信息时只有“默认”（不额外发送思考参数），保证选择入口一直在。 */
+    fun selectableEfforts(capabilities: ModelReasoningCapabilities?): List<ReasoningEffort> =
+        capabilities?.selectableEfforts ?: listOf(ReasoningEffort.DEFAULT)
+
+    fun isOffered(efforts: List<ReasoningEffort>): Boolean = ultraEffort(efforts) != null
 
     /** 高于 Default 的最高档；没有真实档位时为 null。 */
     fun peakEffort(efforts: List<ReasoningEffort>): ReasoningEffort? =
         efforts.filter { it.rank > ReasoningEffort.DEFAULT.rank }.maxByOrNull { it.rank }
 
-    /** 按模型能力收敛选择：Ultra 仍可用时强度取最高档；不可用时关闭 Ultra，强度走模型自己的 normalize。 */
+    /** Ultra 档对应的真实强度：有更高档位取最高档，否则取 Default；完全没有可选档时为 null。 */
+    fun ultraEffort(efforts: List<ReasoningEffort>): ReasoningEffort? =
+        peakEffort(efforts) ?: ReasoningEffort.DEFAULT.takeIf { it in efforts }
+
+    /** 按模型能力收敛选择：Ultra 下强度取 [ultraEffort]；普通档位走模型自己的 normalize，没有能力信息时为 Default。 */
     fun normalize(
         effort: ReasoningEffort,
         ultraMode: Boolean,
         capabilities: ModelReasoningCapabilities?,
     ): ReasoningSelection {
         if (ultraMode) {
-            peakEffort(capabilities?.selectableEfforts.orEmpty())?.let { peak ->
-                return ReasoningSelection(peak, ultraMode = true)
+            ultraEffort(selectableEfforts(capabilities))?.let { ultra ->
+                return ReasoningSelection(ultra, ultraMode = true)
             }
         }
         return ReasoningSelection(
-            effort = capabilities?.normalize(effort) ?: ReasoningEffort.OFF,
+            effort = capabilities?.normalize(effort) ?: ReasoningEffort.DEFAULT,
             ultraMode = false,
         )
     }
 
-    /** 拉条档位：原有可选档按原顺序排列，Ultra 可用时追加在最后。 */
+    /** 拉条档位：原有可选档按原顺序排列，Ultra 追加在最后，调到最大档即进入 Ultra。 */
     fun thinkingStops(options: List<ReasoningEffort>): List<ThinkingStop> = buildList {
         options.forEach { add(ThinkingStop(it, ultra = false)) }
-        peakEffort(options)?.let { add(ThinkingStop(it, ultra = true)) }
+        ultraEffort(options)?.let { add(ThinkingStop(it, ultra = true)) }
     }
 
     /** 当前选择落在哪一档；找不到时停在第一档，与原胶囊“未知档位显示首项”一致。 */
@@ -102,8 +110,8 @@ internal fun AgentChatUiState.withReasoningEffortSelected(
 }
 
 /**
- * 开关 Ultra。开启时强度跳到模型最高档；模型不提供 Ultra 时返回 null，调用方保持原状态。
- * 关闭时保留当前强度（即最高档），用户随后可在拉条上另选。
+ * 开关 Ultra。开启时强度跳到 Ultra 档对应的强度；只有在完全没有可选档位时返回 null（不会发生在界面可选档位上）。
+ * 关闭时保留当前强度，用户随后可在拉条上另选。
  */
 internal fun AgentChatUiState.withUltraModeSelected(
     enabled: Boolean,
@@ -119,7 +127,7 @@ internal fun AgentChatUiState.withUltraModeSelected(
     )
 }
 
-/** 有效模型变化后重新投影思考选择与可选档位；新模型没有更高档位时 Ultra 关闭。 */
+/** 有效模型变化后重新投影思考选择与可选档位；Ultra 保持并移到新模型的 Ultra 档。 */
 internal fun AgentChatUiState.withReasoningCapabilities(
     capabilities: ModelReasoningCapabilities?,
 ): AgentChatUiState {
@@ -127,7 +135,7 @@ internal fun AgentChatUiState.withReasoningCapabilities(
     return copy(
         thinkingEnabled = selection.effort.enablesReasoning,
         reasoningEffort = selection.effort,
-        availableReasoningEfforts = capabilities?.selectableEfforts.orEmpty(),
+        availableReasoningEfforts = AgentUltraMode.selectableEfforts(capabilities),
         ultraMode = selection.ultraMode,
     )
 }

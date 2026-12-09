@@ -1,19 +1,72 @@
 package io.github.mangi.eta.ui.markdown
 
 import android.app.Application
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class StaticMarkdownDocumentCacheTest {
     private val style = MarkdownInlineStyle.Default
+
+    @Test
+    fun parsingAnAlreadyCachedDocumentReusesItsTree() {
+        val cache = cache()
+        val document = cache.parse("**相同的内容**", style)
+
+        assertSame(document, cache.parse("**相同的内容**", style))
+    }
+
+    @Test
+    fun concurrentRequestsForTheSameDocumentShareOneTree() {
+        val cache = cache()
+        val executor = Executors.newFixedThreadPool(8)
+        val ready = CountDownLatch(8)
+        val start = CountDownLatch(1)
+        try {
+            val requests = (0 until 8).map {
+                executor.submit(Callable {
+                    ready.countDown()
+                    check(start.await(10, TimeUnit.SECONDS))
+                    cache.parse("**并发显示的同一份文档**", style)
+                })
+            }
+            check(ready.await(10, TimeUnit.SECONDS))
+            start.countDown()
+            val document = requests.first().get(20, TimeUnit.SECONDS)
+
+            requests.forEach { assertSame(document, it.get(20, TimeUnit.SECONDS)) }
+        } finally {
+            start.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun differentThemeStylesKeepSeparateTrees() {
+        val cache = cache()
+        val content = "[链接](https://example.com)"
+        val original = cache.parse(content, style)
+        val changedStyle = style.copy(linkColor = Color.Red)
+
+        val changed = cache.parse(content, changedStyle)
+
+        assertNotSame(original, changed)
+        assertEquals(changedStyle, changed.inlineStyle)
+        assertSame(original, cache.parse(content, style))
+    }
 
     @Test
     fun smallDocumentsRespectTheEntryBudgetAndLeastRecentlyUsedOrder() {

@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="maple_route_onboarding">開始使用</string>
-    <string name="maple_onboarding_step_account">Maple_AI</string>
+    <string name="maple_onboarding_step_account">帳戶</string>
     <string name="maple_onboarding_step_permissions">權限</string>
     <string name="maple_onboarding_step_linux">Linux</string>
     <string name="maple_onboarding_step_finish">完成</string>
-    <string name="maple_onboarding_step_done_label">%1$s ✓</string>
     <string name="maple_onboarding_next">下一步</string>
     <string name="maple_onboarding_skip">略過這一步</string>
     <string name="maple_onboarding_status_done">已完成</string>

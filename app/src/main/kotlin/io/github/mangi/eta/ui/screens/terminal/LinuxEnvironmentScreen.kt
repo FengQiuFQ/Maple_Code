@@ -36,6 +36,8 @@ import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.state.titleRes
 import io.github.mangi.eta.ui.state.unavailableReasonRes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,17 +94,25 @@ internal fun LinuxEnvironmentScreen(
     val selectionFlow = remember(appContext) {
         LinuxEnvironmentSettingsRepository.selectedFlow(appContext)
     }
+    val initialDistribution = remember(appContext) { LinuxEnvironmentSettingsRepository.current(appContext) }
     val selectedDistribution by selectionFlow.collectAsStateWithLifecycle(
-        initialValue = LinuxEnvironmentSettingsRepository.current(appContext),
+        initialValue = initialDistribution,
     )
     val backendFlow = remember(appContext, selectedDistribution, capabilities.root.isGranted) {
         LinuxEnvironmentSettingsRepository.backendFlow(appContext, selectedDistribution)
     }
+    val initialBackend = remember(appContext, selectedDistribution) {
+        LinuxEnvironmentSettingsRepository.backend(appContext, selectedDistribution)
+    }
     val backend by backendFlow.collectAsStateWithLifecycle(
-        initialValue = LinuxEnvironmentSettingsRepository.backend(appContext, selectedDistribution),
+        initialValue = initialBackend,
     )
-    val states by store.states.collectAsStateWithLifecycle()
-    val logsAvailable by store.logsAvailable.collectAsStateWithLifecycle()
+    // 页面结构只关心阶段和结果；字节、包计数与日志更新由对应安装行独立消费。
+    val overviewFlow = remember(store) {
+        store.states.map(::dependencyOverviewStates).distinctUntilChanged()
+    }
+    val initialOverview = remember(store) { dependencyOverviewStates(store.states.value) }
+    val states by overviewFlow.collectAsStateWithLifecycle(initialValue = initialOverview)
     val requiresRoot = backend == LinuxExecutionBackend.CHROOT && !capabilities.root.isGranted
 
     // 进入页面、切换发行版或执行方式时重新探测完成标记；探测完成前状态卡显示“加载中”而不是猜测。
@@ -115,8 +125,6 @@ internal fun LinuxEnvironmentScreen(
     fun idOf(target: DependencyTarget) = DependencyTargetId(selectedDistribution, target)
     fun stateOf(target: DependencyTarget): DependencyInstallState =
         states[idOf(target).value] ?: DependencyInstallState.NotInstalled
-    fun hasLog(target: DependencyTarget): Boolean = idOf(target).value in logsAvailable
-
     val baseState = stateOf(DependencyTarget.BASE)
     val toolsState = stateOf(DependencyTarget.BASE_TOOLS)
     val baseReady = baseState is DependencyInstallState.Installed
@@ -129,7 +137,7 @@ internal fun LinuxEnvironmentScreen(
         if (backend == LinuxExecutionBackend.PROOT) requestExecutionNotifications()
         // 前置目标没装时先按依赖顺序把它们排进队列（例如 Kimi CLI 需要 Python 组件里的 uv）。
         generateSequence(target.requires) { it.requires }.toList().asReversed().forEach { requirement ->
-            val requirementState = stateOf(requirement)
+            val requirementState = store.state(idOf(requirement))
             if (requirementState !is DependencyInstallState.Installed && !requirementState.isPending) {
                 store.install(idOf(requirement))
             }
@@ -207,11 +215,11 @@ internal fun LinuxEnvironmentScreen(
     val backendName = backend.displayName()
 
     val componentRow: @Composable (DependencyTarget, String, Boolean) -> Unit = { target, description, enabled ->
-        DependencyInstallRow(
+        LiveDependencyInstallRow(
+            store = store,
+            id = idOf(target),
             title = stringResource(target.titleRes),
             description = description,
-            state = stateOf(target),
-            hasLog = hasLog(target),
             enabled = enabled,
             onInstall = { startInstall(target, retry = false) },
             onRetry = { startInstall(target, retry = true) },
@@ -342,11 +350,11 @@ internal fun LinuxEnvironmentScreen(
                 // 工具组与上面的可选工具同一种行：发行版缺包时写明原因，不可安装。
                 DependencyTarget.TOOL_GROUPS.forEach { target ->
                     val available = target.availableOn(selectedDistribution)
-                    DependencyInstallRow(
+                    LiveDependencyInstallRow(
+                        store = store,
+                        id = idOf(target),
                         title = stringResource(target.titleRes),
                         description = target.packageSummaryRes(selectedDistribution)?.let { stringResource(it) }.orEmpty(),
-                        state = stateOf(target),
-                        hasLog = hasLog(target),
                         enabled = !requiresRoot && available,
                         onInstall = { startInstall(target, retry = false) },
                         onRetry = { startInstall(target, retry = true) },
@@ -358,11 +366,11 @@ internal fun LinuxEnvironmentScreen(
                         },
                     )
                 }
-                DependencyInstallRow(
+                LiveDependencyInstallRow(
+                    store = store,
+                    id = idOf(DependencyTarget.KIMI_CLI),
                     title = stringResource(DependencyTarget.KIMI_CLI.titleRes),
                     description = stringResource(R.string.maple_dependencies_target_kimi_summary),
-                    state = stateOf(DependencyTarget.KIMI_CLI),
-                    hasLog = hasLog(DependencyTarget.KIMI_CLI),
                     enabled = !requiresRoot,
                     onInstall = { startInstall(DependencyTarget.KIMI_CLI, retry = false) },
                     onRetry = { startInstall(DependencyTarget.KIMI_CLI, retry = true) },
@@ -379,4 +387,49 @@ internal fun LinuxEnvironmentScreen(
             }
         }
     }
+}
+
+/** 概览保留真实阶段与最终结果，安装进度仍由每一行直接订阅 Store。 */
+internal fun dependencyOverviewStates(states: Map<String, DependencyInstallState>): Map<String, DependencyInstallState> =
+    states.mapValues { (_, state) ->
+        if (state is DependencyInstallState.Installing) DependencyInstallState.Installing(state.stage) else state
+    }
+
+@Composable
+private fun LiveDependencyInstallRow(
+    store: DependencyInstallStore,
+    id: DependencyTargetId,
+    title: String,
+    description: String,
+    enabled: Boolean,
+    onInstall: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenLog: () -> Unit,
+    unavailableReason: String? = null,
+    extraActionText: String? = null,
+    onExtraAction: () -> Unit = {},
+) {
+    val stateFlow = remember(store, id) {
+        store.states.map { it[id.value] ?: DependencyInstallState.NotInstalled }.distinctUntilChanged()
+    }
+    val initialState = remember(store, id) { store.state(id) }
+    val state by stateFlow.collectAsStateWithLifecycle(initialValue = initialState)
+    val logFlow = remember(store, id) {
+        store.logsAvailable.map { id.value in it }.distinctUntilChanged()
+    }
+    val initialHasLog = remember(store, id) { id.value in store.logsAvailable.value }
+    val hasLog by logFlow.collectAsStateWithLifecycle(initialValue = initialHasLog)
+    DependencyInstallRow(
+        title = title,
+        description = description,
+        state = state,
+        hasLog = hasLog,
+        enabled = enabled,
+        onInstall = onInstall,
+        onRetry = onRetry,
+        onOpenLog = onOpenLog,
+        unavailableReason = unavailableReason,
+        extraActionText = extraActionText,
+        onExtraAction = onExtraAction,
+    )
 }

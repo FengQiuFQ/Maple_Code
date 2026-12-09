@@ -97,6 +97,7 @@ import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
 import io.github.mangi.eta.ui.model.ModelSearchQuery
 import io.github.mangi.eta.ui.model.formatCompactTokenCount
 import kotlinx.coroutines.CancellationException
@@ -177,11 +178,12 @@ internal fun contextWindowInputError(
     }
 }
 
-internal fun filterProviderModels(models: List<Model>, query: String): List<Model> {
+internal fun filterProviderModels(models: List<Model>, query: String): List<Model> =
+    filterSortedProviderModels(models.sortedBy { it.sortOrder }, query)
+
+private fun filterSortedProviderModels(models: List<Model>, query: String): List<Model> {
     val search = ModelSearchQuery(query)
-    return models
-        .sortedBy { it.sortOrder }
-        .filter { model -> search.matches(model.displayName, model.modelId) }
+    return models.filter { model -> search.matches(model.displayName, model.modelId) }
 }
 
 @Composable
@@ -195,7 +197,9 @@ internal fun ProviderModelsTab(
 ) {
     val context = LocalContext.current
     val fetchScope = rememberCoroutineScope()
-    val selectedModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
+    val selectedModelIdFlow = remember { RuntimeConfigRepository.selectedModelIdFlow() }
+    val initialSelectedModelId = remember { RuntimeConfigRepository.cachedSelectedModelId() }
+    val selectedModelId by selectedModelIdFlow.collectAsStateWithLifecycle(initialValue = initialSelectedModelId)
     var isFetching by remember { mutableStateOf(false) }
     var isMutatingModel by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -215,8 +219,9 @@ internal fun ProviderModelsTab(
     var modelSearchQuery by remember(provider.id) { mutableStateOf("") }
     var pendingImport by remember(provider.id) { mutableStateOf<RemoteModelImport?>(null) }
     val normalizedModelSearchQuery = modelSearchQuery.trim()
-    val filteredModels = remember(provider.models, modelSearchQuery) {
-        filterProviderModels(provider.models, modelSearchQuery)
+    val sortedModels = remember(provider.models) { provider.models.sortedBy { it.sortOrder } }
+    val filteredModels = remember(sortedModels, modelSearchQuery) {
+        filterSortedProviderModels(sortedModels, modelSearchQuery)
     }
     val haptics = rememberMapleHaptics()
     // 失败文案统一由 provider_error 包装，取它的前缀判断结果语义。
@@ -294,6 +299,7 @@ internal fun ProviderModelsTab(
     }
 
     val tabBackdrop = rememberGlassBackdrop()
+    val tabGlass = rememberRigidMotionBackdrop(tabBackdrop)
     val scrollState = scrollBehavior?.state
     val nestedScrollConnection = scrollBehavior?.nestedScrollConnection
     val onOverscrollChanged: (Float) -> Unit = remember(scrollState) {
@@ -526,7 +532,7 @@ internal fun ProviderModelsTab(
             ModelDeleteBar(
                 selectedCount = selectedModelIds.size,
                 enabled = !isFetching,
-                backdrop = tabBackdrop,
+                backdrop = tabGlass,
                 onCancel = { selectionMode = false },
                 onDelete = { showBatchDeleteDialog = true },
             )

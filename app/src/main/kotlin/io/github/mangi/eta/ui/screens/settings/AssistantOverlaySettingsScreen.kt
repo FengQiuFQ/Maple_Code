@@ -44,10 +44,17 @@ internal fun AssistantOverlaySettingsScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
-    val primaryProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
-    val primaryModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
-    val overlaySettings by RuntimeConfigRepository.assistantOverlaySettingsFlow()
+    val providersFlow = remember { ProviderRepository.providersFlow() }
+    val primaryProviderIdFlow = remember { RuntimeConfigRepository.selectedProviderIdFlow() }
+    val primaryModelIdFlow = remember { RuntimeConfigRepository.selectedModelIdFlow() }
+    val overlaySettingsFlow = remember { RuntimeConfigRepository.assistantOverlaySettingsFlow() }
+    val initialProviders = remember { ProviderRepository.cachedProviders() }
+    val initialProviderId = remember { RuntimeConfigRepository.cachedSelectedProviderId() }
+    val initialModelId = remember { RuntimeConfigRepository.cachedSelectedModelId() }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = initialProviders)
+    val primaryProviderId by primaryProviderIdFlow.collectAsStateWithLifecycle(initialValue = initialProviderId)
+    val primaryModelId by primaryModelIdFlow.collectAsStateWithLifecycle(initialValue = initialModelId)
+    val overlaySettings by overlaySettingsFlow
         .collectAsStateWithLifecycle(initialValue = AssistantOverlaySettings())
 
     LaunchedEffect(Unit) {

@@ -16,11 +16,11 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Tune
@@ -79,10 +79,10 @@ private val CardPadding = MapleDimens.CardContentPadding
 /** 头像直径：行首图标的两倍，与身份信息两行文字等高。 */
 private val AvatarSize: Dp = MapleDimens.IconSize * 2
 
-private enum class ModelAccessPhase { Connected, Syncing, Failed, None }
+private enum class ModelAccessPhase { Awaiting, Connected, Syncing, Failed, None }
 
 /**
- * 已登录：身份、余额（兑换码、签到、支付后的核对）、模型接入、分组、相关页面与退出登录。
+ * 已登录：身份、余额（充值、签到、支付后的核对）、模型接入、分组、相关页面（含兑换码充值）与退出登录。
  * 数据全部来自账户层状态；刷新失败时旧数据留在原处，顶部给出失败原因。
  */
 @Composable
@@ -106,7 +106,7 @@ internal fun MapleAccountSignedInContent(
     Column(modifier = Modifier.fillMaxWidth()) {
         RefreshErrorCard(state = state, onRetry = store::refresh)
         IdentityCard(state = state)
-        BalanceCard(state = state, store = store, onRedeem = onRedeem)
+        BalanceCard(state = state, store = store, onTopUp = onTopUp)
         MapleExpand(visible = awaitingPayment) {
             MaplePaymentCheckCard(
                 check = topUpStore.check,
@@ -121,8 +121,7 @@ internal fun MapleAccountSignedInContent(
         SmallTitle(text = stringResource(R.string.maple_account_more_title))
         LinksCard(
             linkError = linkError,
-            topUp = topUpStore.load,
-            onTopUp = onTopUp,
+            onRedeem = onRedeem,
             onNavigate = onNavigate,
             onOpenLink = onOpenLink,
         )
@@ -240,7 +239,7 @@ private fun initialOf(name: String): String {
 private fun BalanceCard(
     state: MapleAccountState.SignedIn,
     store: MapleAccountOverviewStore,
-    onRedeem: () -> Unit,
+    onTopUp: () -> Unit,
 ) {
     val serviceStatus = state.status
     val user = state.user
@@ -289,9 +288,10 @@ private fun BalanceCard(
                     .padding(top = CardPadding),
                 horizontalArrangement = Arrangement.spacedBy(MapleDimens.GroupSpacing),
             ) {
+                // 充值：打开充值面板；在线支付是否开启、读取中或失败都由面板如实显示。兑换码在下方“更多”里。
                 MapleSecondaryButton(
-                    text = stringResource(R.string.maple_account_redeem),
-                    onClick = onRedeem,
+                    text = stringResource(R.string.maple_account_top_up),
+                    onClick = onTopUp,
                     modifier = Modifier.weight(1f),
                 )
                 if (serviceStatus.checkInEnabled) {
@@ -402,24 +402,28 @@ private fun ModelAccessCard(
     val syncing = store.modelsBusy ||
         (state.refreshing && connection == null && state.connectionError == null)
     val phase = when {
+        state.awaitingChoice -> ModelAccessPhase.Awaiting
         syncing -> ModelAccessPhase.Syncing
         state.connectionError != null -> ModelAccessPhase.Failed
         connection != null -> ModelAccessPhase.Connected
         else -> ModelAccessPhase.None
     }
     val statusLabel = when (phase) {
+        ModelAccessPhase.Awaiting -> stringResource(R.string.maple_model_access_state_awaiting)
         ModelAccessPhase.Connected -> stringResource(R.string.maple_account_models_state_connected)
         ModelAccessPhase.Syncing -> stringResource(R.string.maple_account_models_state_syncing)
         ModelAccessPhase.Failed -> stringResource(R.string.maple_state_failed)
         ModelAccessPhase.None -> stringResource(R.string.maple_account_models_state_none)
     }
     val tone = when (phase) {
+        ModelAccessPhase.Awaiting -> MapleTone.Accent
         ModelAccessPhase.Connected -> MapleTone.Positive
         ModelAccessPhase.Syncing -> MapleTone.Accent
         ModelAccessPhase.Failed -> MapleTone.Danger
         ModelAccessPhase.None -> MapleTone.Neutral
     }
     val summary = when (phase) {
+        ModelAccessPhase.Awaiting -> stringResource(R.string.maple_model_access_card_summary)
         ModelAccessPhase.Syncing -> stringResource(
             if (connection == null) R.string.maple_account_models_connecting else R.string.maple_account_models_resyncing,
             group,
@@ -473,16 +477,21 @@ private fun ModelAccessCard(
             }
         }
         MapleInlineError(message = state.connectionError)
-        MapleCrossfade(state = resync, modifier = Modifier.fillMaxWidth()) { secondary ->
-            if (secondary) {
-                MapleSecondaryButton(
+        MapleCrossfade(state = (phase == ModelAccessPhase.Awaiting) to resync, modifier = Modifier.fillMaxWidth()) { (awaiting, secondary) ->
+            when {
+                // 还没选择模型与分组：打开选择面板，确认后才创建密钥。
+                awaiting -> MaplePrimaryButton(
+                    text = stringResource(R.string.maple_model_access_open),
+                    onClick = MapleModelAccessPrompt::open,
+                    modifier = actionModifier,
+                )
+                secondary -> MapleSecondaryButton(
                     text = stringResource(R.string.maple_account_models_sync),
                     onClick = store::syncModels,
                     enabled = !syncing,
                     modifier = actionModifier,
                 )
-            } else {
-                MaplePrimaryButton(
+                else -> MaplePrimaryButton(
                     text = stringResource(
                         if (phase == ModelAccessPhase.Failed) R.string.maple_action_retry else R.string.maple_account_models_connect,
                     ),
@@ -501,17 +510,20 @@ private fun ModelAccessCard(
     }
 }
 
-/** 分组：账户可用分组多于一个时才出现；切换后账户层按新分组重新同步模型。 */
+/**
+ * 分组：账户可用分组多于一个、且已经选过时出现。点按打开“选择模型与分组”面板，
+ * 与登录后的选择是同一个面板；确认后账户层按新分组重新同步模型。
+ */
 @Composable
 private fun GroupSection(
     state: MapleAccountState.SignedIn,
     store: MapleAccountOverviewStore,
 ) {
-    MapleExpand(visible = state.groups.size > 1) {
+    MapleExpand(visible = state.groups.size > 1 && !state.awaitingChoice) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SmallTitle(text = stringResource(R.string.maple_account_group_title))
             SettingsGroupCard {
-                GroupDropdown(state = state, store = store)
+                GroupRow(state = state, store = store)
                 // 接入失败的原因已在模型接入卡片里，这里不重复同一句。
                 MapleInlineError(message = store.groupError?.takeIf { it != state.connectionError })
             }
@@ -520,51 +532,37 @@ private fun GroupSection(
 }
 
 @Composable
-private fun GroupDropdown(
+private fun GroupRow(
     state: MapleAccountState.SignedIn,
     store: MapleAccountOverviewStore,
 ) {
-    val groups = state.groups
     val selected = store.switchingGroup ?: state.selectedGroup
-    // 用户选过的分组即使已被服务端撤下也如实列出，由模型接入给出不可用的原因。
-    val names = buildList {
-        groups.forEach { add(it.name) }
-        if (selected.isNotBlank() && groups.none { it.name == selected }) add(selected)
+    val group = state.groups.firstOrNull { it.name == selected }
+    val label = when {
+        group == null -> selected
+        group.automatic -> stringResource(R.string.maple_account_group_option_auto, group.name)
+        else -> stringResource(R.string.maple_account_group_option, group.name, formatRatio(group.ratio))
     }
-    val labels = names.map { name ->
-        val group = groups.firstOrNull { it.name == name }
-        when {
-            group == null -> name
-            group.automatic -> stringResource(R.string.maple_account_group_option_auto, group.name)
-            else -> stringResource(R.string.maple_account_group_option, group.name, formatRatio(group.ratio))
-        }
-    }
-    val description = groups.firstOrNull { it.name == selected }?.description?.takeIf { it.isNotBlank() }
     val switching = store.switchingGroup
     val summary = when {
         switching != null -> stringResource(R.string.maple_account_group_switching, switching)
-        description != null -> description
+        group != null && group.description.isNotBlank() -> group.description
         else -> stringResource(R.string.maple_account_group_summary)
     }
-    GlassDropdownPreference(
-        onSelectedIndexChange = { index ->
-            names.getOrNull(index)?.let { store.selectGroup(it, state.selectedGroup) }
-        },
-        items = labels,
-        selectedIndex = names.indexOf(selected).coerceAtLeast(0),
+    MapleArrowPreference(
         title = stringResource(R.string.maple_account_group_row),
-        backdrop = currentGlassOverlayBackdrop(),
-        enabled = !store.modelsBusy,
         summary = summary,
-        startAction = { SettingsIcon(icon = Icons.Rounded.Layers) },
+        icon = Icons.Rounded.Layers,
+        enabled = !store.modelsBusy,
+        endActions = { StatusText(text = label) },
+        onClick = MapleModelAccessPrompt::open,
     )
 }
 
 @Composable
 private fun LinksCard(
     linkError: String?,
-    topUp: MapleTopUpLoad,
-    onTopUp: () -> Unit,
+    onRedeem: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
@@ -575,22 +573,12 @@ private fun LinksCard(
             icon = Icons.Rounded.Insights,
             onClick = { onNavigate(AppRoute.MapleAccountUsage) },
         )
-        // 充值：服务端开启在线支付时打开充值面板，没有开启时照旧打开网站钱包；摘要写当前真实情况。
+        // 兑换码充值：打开兑换弹窗；在线充值在上方余额卡片里。
         MapleArrowPreference(
-            title = stringResource(R.string.maple_account_top_up),
-            summary = stringResource(
-                when (topUp) {
-                    MapleTopUpLoad.Loading -> R.string.maple_account_topup_loading
-                    is MapleTopUpLoad.Failed -> R.string.maple_account_topup_failed
-                    is MapleTopUpLoad.Ready -> if (topUp.info.onlineAvailable) {
-                        R.string.maple_account_top_up_summary
-                    } else {
-                        R.string.maple_account_topup_website_summary
-                    }
-                },
-            ),
-            icon = Icons.Rounded.AccountBalanceWallet,
-            onClick = onTopUp,
+            title = stringResource(R.string.maple_account_redeem),
+            summary = stringResource(R.string.maple_account_redeem_summary),
+            icon = Icons.Rounded.Redeem,
+            onClick = onRedeem,
         )
         MapleArrowPreference(
             title = stringResource(R.string.maple_route_account_orders),

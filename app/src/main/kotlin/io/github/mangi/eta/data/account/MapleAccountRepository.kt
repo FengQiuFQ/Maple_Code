@@ -84,7 +84,7 @@ object MapleAccountRepository {
      */
     suspend fun hasUsableModelSelection(): Boolean = controller?.hasUsableModelSelection() ?: false
 
-    /** 密码登录。成功后自动拉取用户信息，并在后台完成推理接入（进度与结果见 [state]）。 */
+    /** 密码登录。成功后读取用户信息与分组；推理密钥等用户选好模型与分组后再创建（见 [confirmModelChoice]）。 */
     suspend fun signIn(username: String, password: String, humanVerification: MapleHumanVerificationTokens? = null): MapleSignInResult {
         cancelDeviceLogin()
         return controller?.signIn(username, password, humanVerification)
@@ -114,8 +114,8 @@ object MapleAccountRepository {
     }
 
     /**
-     * 第三方登录最后一步：[callbackUrl] 是网页被拦下的回调地址。成功后与密码登录一样保存会话、
-     * 后台完成推理接入；账户开启两步验证时返回 [MapleSignInResult.TwoFactorRequired]，
+     * 第三方登录最后一步：[callbackUrl] 是网页被拦下的回调地址。成功后与密码登录一样保存会话，
+     * 等用户选好模型与分组再创建推理密钥；账户开启两步验证时返回 [MapleSignInResult.TwoFactorRequired]，
      * 接着调用 [submitTwoFactorCode]。
      */
     suspend fun completeOAuthSignIn(request: MapleOAuthRequest, callbackUrl: String): MapleSignInResult {
@@ -158,9 +158,21 @@ object MapleAccountRepository {
     suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> =
         controller?.selectGroup(group) ?: notInitialized()
 
+    /** 某个分组可用的模型 ID（只读，不创建密钥）；选择模型与分组时据此把分组归入模型家族。 */
+    suspend fun groupModels(group: String): MapleResult<List<String>> =
+        controller?.groupModels(group) ?: notInitialized()
+
+    /**
+     * 用户确认想用的模型家族与分组：这时才创建这台设备的推理密钥并同步模型，
+     * 并优先选中 [family] 家族的模型。需要验证时进度见 [MapleAccountState.SignedIn.inferenceVerification]。
+     */
+    suspend fun confirmModelChoice(group: String, family: MapleModelFamily?): MapleResult<MapleModelConnection> =
+        controller?.confirmModelChoice(group, family) ?: notInitialized()
+
     /**
      * 推理接入：取得本机绑定的推理密钥、拉取当前分组的模型目录、写入模型服务商。
-     * 登录成功后会自动执行一次；失败原因保留在 [MapleAccountState.SignedIn.connectionError]，可由界面重试。
+     * 用户确认模型与分组后才可用（之前返回失败，见 [MapleAccountState.SignedIn.awaitingChoice]）；
+     * 失败原因保留在 [MapleAccountState.SignedIn.connectionError]，可由界面重试。
      */
     suspend fun syncModelConnection(): MapleResult<MapleModelConnection> =
         controller?.syncModelConnection() ?: notInitialized()

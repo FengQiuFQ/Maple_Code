@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -25,6 +26,7 @@ import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
+import io.github.mangi.eta.ui.components.maple.MapleFrameClock
 import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.ceil
@@ -151,10 +153,12 @@ internal class SmoothTextRevealCoordinator {
             }
 
             drainedState.value = false
+            // 推进按 MapleFrameClock 节拍（最多约 60 帧/秒）：显现速度由帧间隔换算，不受节拍影响；
+            // 高刷屏上不再逐帧带动消息列表与其上的玻璃模糊重绘。
             var previousFrameNanos = withFrameNanos { it }
             while (currentCoroutineContext().isActive) {
                 if (firstPendingRecord() == null) break
-                val frameNanos = withFrameNanos { it }
+                val frameNanos = MapleFrameClock.awaitFrame(previousFrameNanos)
                 val elapsedSeconds = ((frameNanos - previousFrameNanos) / NANOS_PER_SECOND)
                     .coerceIn(0f, MAX_FRAME_DELTA_SECONDS)
                 previousFrameNanos = frameNanos
@@ -321,8 +325,12 @@ internal class SmoothTextRevealNode(
     private val alphaPaint = Paint()
     private var cachedLayoutResult: TextLayoutResult? = null
     private var cachedFullCount = -1
-    private var cachedFullPath: Path? = null
+    // 已显现部分按行拆开：最后一个已显现字所在行之前的各行整行可见，用一个矩形裁剪（[cachedRevealedBottom]）；
+    // 只有这一行按字形区间裁剪。逐字累加整段的区间路径会让每帧的裁剪随回答变长而变慢。
+    private var cachedRevealedBottom = 0f
+    private var cachedLinePath: Path? = null
     private var cachedNextPath: Path? = null
+    private var cachedNextBounds: Rect? = null
     private var cachedVisibleHeight = -1
 
     override fun onAttach() {
@@ -378,7 +386,10 @@ internal class SmoothTextRevealNode(
 
         val fullCount = floor(snapshot.progress).toInt().coerceIn(0, targetCount)
         ensurePaths(snapshot, fullCount)
-        cachedFullPath?.let { path ->
+        if (cachedRevealedBottom > 0f) {
+            clipRect(bottom = cachedRevealedBottom.coerceAtMost(size.height)) { contentScope.drawContent() }
+        }
+        cachedLinePath?.let { path ->
             clipPath(path) { contentScope.drawContent() }
         }
 
@@ -387,8 +398,9 @@ internal class SmoothTextRevealNode(
             cachedNextPath?.let { path ->
                 clipPath(path) {
                     alphaPaint.alpha = partialAlpha
+                    // 离屏层只覆盖正在淡入的这个字，而不是整段文字。
                     drawContext.canvas.saveLayer(
-                        Rect(Offset.Zero, size),
+                        cachedNextBounds ?: Rect(Offset.Zero, size),
                         alphaPaint,
                     )
                     try {
@@ -402,31 +414,25 @@ internal class SmoothTextRevealNode(
     }
 
     private fun ensurePaths(snapshot: RevealDrawSnapshot, fullCount: Int) {
-        val sameLayout = cachedLayoutResult === snapshot.layoutResult
-        if (sameLayout && cachedFullCount == fullCount) return
+        val layoutResult = snapshot.layoutResult
+        if (cachedLayoutResult === layoutResult && cachedFullCount == fullCount) return
 
-        if (sameLayout && fullCount == cachedFullCount + 1) {
-            val completedPath = cachedNextPath
-            if (completedPath != null) {
-                val accumulatedPath = cachedFullPath ?: Path()
-                accumulatedPath.addPath(completedPath)
-                cachedFullPath = accumulatedPath
-            }
-            cachedFullCount = fullCount
-            cachedNextPath = nextGraphemePath(snapshot, fullCount)
-            return
-        }
-
-        cachedLayoutResult = snapshot.layoutResult
+        cachedLayoutResult = layoutResult
         cachedFullCount = fullCount
-        val textLength = snapshot.layoutResult.layoutInput.text.length
+        val textLength = layoutResult.layoutInput.text.length
         val fullEnd = snapshot.boundaries[fullCount].coerceIn(0, textLength)
-        cachedFullPath = if (fullEnd > 0) {
-            snapshot.layoutResult.getPathForRange(0, fullEnd)
+        if (fullEnd > 0 && layoutResult.lineCount > 0) {
+            val line = layoutResult.getLineForOffset(fullEnd - 1)
+            val lineStart = layoutResult.getLineStart(line).coerceIn(0, fullEnd)
+            cachedRevealedBottom = layoutResult.getLineTop(line)
+            cachedLinePath = if (fullEnd > lineStart) layoutResult.getPathForRange(lineStart, fullEnd) else null
         } else {
-            null
+            cachedRevealedBottom = 0f
+            cachedLinePath = null
         }
-        cachedNextPath = nextGraphemePath(snapshot, fullCount)
+        val nextPath = nextGraphemePath(snapshot, fullCount)
+        cachedNextPath = nextPath
+        cachedNextBounds = nextPath?.getBounds()?.inflate(1f)
     }
 
     private fun nextGraphemePath(
@@ -448,8 +454,10 @@ internal class SmoothTextRevealNode(
     private fun clearPathCache() {
         cachedLayoutResult = null
         cachedFullCount = -1
-        cachedFullPath = null
+        cachedRevealedBottom = 0f
+        cachedLinePath = null
         cachedNextPath = null
+        cachedNextBounds = null
     }
 }
 

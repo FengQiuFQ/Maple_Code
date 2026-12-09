@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -41,10 +42,12 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -157,7 +160,7 @@ internal fun conversationPaneEdgeBorderColor(): Color =
 @Composable
 internal fun ConversationPaneTopBar(
     containerColor: Color,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     onNewConversation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -195,35 +198,19 @@ internal fun ConversationPaneTopBar(
 
 @Composable
 private fun PaneBrandHeader(modifier: Modifier = Modifier) {
-    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val accent = MiuixTheme.colorScheme.primary
-    val badgeBrush = remember(accent, dark) {
-        Brush.linearGradient(
-            colors = listOf(
-                accent,
-                lerp(accent, if (dark) Color.White else Color.Black, 0.12f),
-            ),
-        )
-    }
-
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
+        // 与启动图标同一幅画面（tools/render_app_icons.py --picture 生成）。
+        Image(
+            painter = painterResource(R.drawable.maple_app_avatar),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(ConversationPanelMetrics.BrandBadgeSize)
-                .clip(CircleShape)
-                .background(badgeBrush, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = ConversationPaneIcons.BrandMark,
-                contentDescription = null,
-                modifier = Modifier.size(ConversationPanelMetrics.BrandIconSize),
-                tint = Color.White,
-            )
-        }
+                .clip(CircleShape),
+        )
         Spacer(Modifier.width(10.dp))
         Text(
             text = stringResource(R.string.app_name),
@@ -260,17 +247,18 @@ private fun PaneNewChatButton(
 @Composable
 internal fun ConversationPaneBottomDock(
     query: String,
-    isRevealed: Boolean,
+    isRevealed: () -> Boolean,
     hasPermissionAttention: Boolean,
     containerColor: Color,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     onSearchChange: (String) -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val revealed = isRevealed()
     // 仅在侧边栏实际展开且当前窗口持有焦点时避让 IME，防止弹窗或主聊天页键盘触发侧栏重排。
-    val applyIme = isRevealed && LocalWindowInfo.current.isWindowFocused
+    val applyIme = revealed && LocalWindowInfo.current.isWindowFocused
     val safeDockInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
         fixedBottomPadding = ConversationPanelMetrics.BottomDockVerticalPadding,
@@ -290,22 +278,24 @@ internal fun ConversationPaneBottomDock(
         )
     }
 
-    val backdropModifier = if (progressiveBackdrop != null) {
-        Modifier
-            .progressiveTextureBlur(
-                backdrop = progressiveBackdrop,
-                shape = RectangleShape,
-                gradient = ProgressiveBlur.Bottom.copy(curve = 1.6f),
-                blurRadius = 56f,
-                colors = BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(containerColor.copy(alpha = 0.36f)),
+    val backdropModifier = remember(progressiveBackdrop, containerColor, bottomScrimBrush) {
+        if (progressiveBackdrop != null) {
+            Modifier
+                .progressiveTextureBlur(
+                    backdrop = progressiveBackdrop,
+                    shape = RectangleShape,
+                    gradient = ProgressiveBlur.Bottom.copy(curve = 1.6f),
+                    blurRadius = 56f,
+                    colors = BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(containerColor.copy(alpha = 0.36f)),
+                        ),
                     ),
-                ),
-            )
-            .background(bottomScrimBrush)
-    } else {
-        Modifier.background(bottomScrimBrush)
+                )
+                .background(bottomScrimBrush)
+        } else {
+            Modifier.background(bottomScrimBrush)
+        }
     }
 
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -324,8 +314,8 @@ internal fun ConversationPaneBottomDock(
         }
     }
     // 侧栏收起时同步退出搜索态，确保不会在后台残留焦点或抢占返回键。
-    LaunchedEffect(isRevealed) {
-        if (!isRevealed && searchExpanded) {
+    LaunchedEffect(revealed) {
+        if (!revealed && searchExpanded) {
             searchExpanded = false
             focusManager.clearFocus()
             keyboard?.hide()

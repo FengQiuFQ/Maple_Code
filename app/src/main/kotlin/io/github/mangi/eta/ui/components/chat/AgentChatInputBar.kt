@@ -490,16 +490,19 @@ internal fun AgentChatInputBar(
 
                             Spacer(modifier = Modifier.width(2.dp))
 
-                            if (availableReasoningEfforts.isNotEmpty()) {
-                                ThinkingEffortControl(
-                                    effort = reasoningEffort,
-                                    ultraMode = ultraMode,
-                                    options = availableReasoningEfforts,
-                                    enabled = !isStreaming,
-                                    onEffortChange = onReasoningEffortChange,
-                                    onUltraModeChange = onUltraModeChange,
-                                )
-                            }
+                            // 访问权限与思考强度在任何模型上都显示，不随模型能力消失。
+                            AgentAccessControl()
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            ThinkingEffortControl(
+                                effort = reasoningEffort,
+                                ultraMode = ultraMode,
+                                options = availableReasoningEfforts,
+                                enabled = !isStreaming,
+                                onEffortChange = onReasoningEffortChange,
+                                onUltraModeChange = onUltraModeChange,
+                            )
                         }
 
                         Spacer(modifier = Modifier.weight(1f))

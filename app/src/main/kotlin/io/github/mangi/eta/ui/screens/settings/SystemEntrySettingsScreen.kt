@@ -16,6 +16,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
@@ -30,6 +31,11 @@ import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 
 /**
@@ -44,6 +50,8 @@ internal fun SystemEntrySettingsScreen(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val writes = remember { Mutex() }
     val enhancementHistory = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
     val framework = rememberFrameworkPreferences(enhancementHistory)
     val prefs = framework.prefs
@@ -73,16 +81,23 @@ internal fun SystemEntrySettingsScreen(
         val target = powerAssistantTargets.getOrNull(index)
         val targetPrefs = prefs
         if (target != null && targetPrefs != null) {
-            if (putStringSync(
-                    prefs = targetPrefs,
-                    key = Prefs.Keys.POWER_KEY_ASSISTANT_TARGET,
-                    value = target.persistedValue,
-                )
-            ) {
-                powerAssistantTarget = target
-                enhancementHistory.recordCommittedTarget(target)
-            } else {
-                showSettingsWriteFailed(context)
+            scope.launch {
+                writes.withLock {
+                    val committed = withContext(Dispatchers.IO) {
+                        putStringSync(
+                            prefs = targetPrefs,
+                            key = Prefs.Keys.POWER_KEY_ASSISTANT_TARGET,
+                            value = target.persistedValue,
+                        ).also { saved ->
+                            if (saved) enhancementHistory.recordCommittedTarget(target)
+                        }
+                    }
+                    if (committed) {
+                        powerAssistantTarget = target
+                    } else {
+                        showSettingsWriteFailed(context)
+                    }
+                }
             }
         }
     }

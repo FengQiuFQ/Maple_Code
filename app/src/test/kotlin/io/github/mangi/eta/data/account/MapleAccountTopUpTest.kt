@@ -44,6 +44,7 @@ class MapleAccountTopUpTest {
         logger = SilentLogger,
         deviceName = { "Pixel 9" },
         clock = { NOW_MILLIS },
+        awaitChoiceAfterSignIn = false,
     )
 
     @After

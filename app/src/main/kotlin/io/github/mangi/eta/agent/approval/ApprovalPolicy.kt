@@ -6,6 +6,7 @@ import java.util.Locale
  * 确认规则的纯函数核心：给定一次动作、用户设置与本轮已有的同意，判断直接做、先问还是交还用户。
  *
  * 判断顺序固定：
+ * 0. 完全访问权限：除第 2 条的交还外一律直接做，不再询问。
  * 1. Android Shell 每条都问，只有“本轮允许”能让本轮剩下的命令不再问；确认方式与始终允许都不适用。
  * 2. 手机动作先过硬规则（系统设置与权限页、密码和验证码、Maple_Code 自身）和“不碰”名单，命中即交还用户。
  * 3. 定时任务在任务里预先开放了能力，普通确认不再询问。
@@ -24,12 +25,13 @@ internal object ApprovalPolicy {
         selfPackage: String,
     ): ApprovalVerdict = when (action.category) {
         ApprovalCategory.ANDROID_SHELL ->
-            if (grants.has(SHELL_KEY)) ApprovalVerdict.Allow
+            if (settings.fullAccess || grants.has(SHELL_KEY)) ApprovalVerdict.Allow
             else ApprovalVerdict.Ask(ApprovalReason.SHELL_COMMAND, roundKey = SHELL_KEY)
         ApprovalCategory.PHONE -> evaluatePhone(action, settings, grants, selfPackage)
         ApprovalCategory.FILE_WRITE,
         ApprovalCategory.TERMINAL,
-        ApprovalCategory.MCP -> evaluateGeneral(action, settings, grants)
+        ApprovalCategory.MCP ->
+            if (settings.fullAccess) ApprovalVerdict.Allow else evaluateGeneral(action, settings, grants)
     }
 
     private fun evaluateGeneral(
@@ -70,7 +72,7 @@ internal object ApprovalPolicy {
         val kind = action.phoneKind ?: PhoneActionKind.TAP
         val pkg = action.targetPackage?.takeIf(String::isNotBlank)
         handBackReason(kind, pkg, action.secretField, settings, selfPackage)?.let { return ApprovalVerdict.HandBack(it) }
-        if (!kind.mutates || action.scheduled) return ApprovalVerdict.Allow
+        if (!kind.mutates || action.scheduled || settings.fullAccess) return ApprovalVerdict.Allow
         val pkgKey = pkg ?: UNKNOWN_PACKAGE
         val rule = pkg?.let { effectiveRule(it, settings) } ?: AppRule.NORMAL
         if (rule == AppRule.CONFIRM_EVERY_STEP) {

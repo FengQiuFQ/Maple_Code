@@ -42,7 +42,7 @@ private enum class MapleAccountKind { Restoring, SignedOut, SignedIn }
  * 输入框状态与各 Store 放在页面顶层，切换登录 / 注册或状态时不丢已填内容；
  * 登录成功后清掉口令与一次性验证码。
  *
- * 充值也在这一页里完成：“充值”一行打开在线充值面板，下单后打开支付页；
+ * 充值也在这一页里完成：余额卡片里的“充值”打开在线充值面板，下单后打开支付页；“兑换码充值”在下方“更多”分组里。
  * 从支付页回来（页面重新进入前台）时在余额下方核对最近一笔订单并刷新余额。
  */
 @Composable
@@ -192,6 +192,8 @@ internal fun MapleAccountScreen(
                 amountField = topUpAmount,
                 onDismiss = { showTopUp = false },
                 onPayment = openPayment,
+                // 放弃订单后不再等待它的结果：回到前台时不核对这笔订单，面板停在金额与方式选择。
+                onAbandonOrder = { awaitingPayment = false },
             )
             MapleSignOutDialog(
                 show = showSignOut && kind == MapleAccountKind.SignedIn,

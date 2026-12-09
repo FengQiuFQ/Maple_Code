@@ -40,12 +40,24 @@ class AgentUltraModeTest {
     }
 
     @Test
-    fun ultraIsOfferedOnlyWhenTheModelHasAnEffortAboveDefault() {
+    fun ultraIsAlwaysOfferedAndUsesThePeakOrDefault() {
         assertTrue(AgentUltraMode.isOffered(tiered.selectableEfforts))
         assertEquals(ReasoningEffort.HIGH, AgentUltraMode.peakEffort(tiered.selectableEfforts))
-        assertFalse(AgentUltraMode.isOffered(toggleOnly.selectableEfforts))
-        assertFalse(AgentUltraMode.isOffered(defaultOnly.selectableEfforts))
+        assertEquals(ReasoningEffort.HIGH, AgentUltraMode.ultraEffort(tiered.selectableEfforts))
+        // 只能开关或只有默认档的模型也提供 Ultra，强度取 Default。
+        assertTrue(AgentUltraMode.isOffered(toggleOnly.selectableEfforts))
+        assertEquals(ReasoningEffort.DEFAULT, AgentUltraMode.ultraEffort(toggleOnly.selectableEfforts))
+        assertTrue(AgentUltraMode.isOffered(defaultOnly.selectableEfforts))
         assertNull(AgentUltraMode.peakEffort(emptyList()))
+        assertFalse(AgentUltraMode.isOffered(emptyList()))
+    }
+
+    @Test
+    fun theEffortSelectorNeverDisappears() {
+        assertEquals(listOf(ReasoningEffort.DEFAULT), AgentUltraMode.selectableEfforts(null))
+        assertEquals(tiered.selectableEfforts, AgentUltraMode.selectableEfforts(tiered))
+        val stops = AgentUltraMode.thinkingStops(AgentUltraMode.selectableEfforts(null))
+        assertEquals(listOf(ThinkingStop(ReasoningEffort.DEFAULT, false), ThinkingStop(ReasoningEffort.DEFAULT, true)), stops)
     }
 
     @Test
@@ -56,8 +68,8 @@ class AgentUltraModeTest {
         assertEquals(ThinkingStop(ReasoningEffort.HIGH, ultra = true), stops.last())
         assertEquals(stops.lastIndex, AgentUltraMode.stopIndex(stops, ReasoningEffort.HIGH, ultraMode = true))
         assertEquals(stops.lastIndex - 1, AgentUltraMode.stopIndex(stops, ReasoningEffort.HIGH, ultraMode = false))
-        // 两态模型不追加 Ultra，仍保持开关。
-        assertEquals(2, AgentUltraMode.thinkingStops(toggleOnly.selectableEfforts).size)
+        // 两态模型同样以 Ultra 收尾：关、默认、Ultra。
+        assertEquals(3, AgentUltraMode.thinkingStops(toggleOnly.selectableEfforts).size)
     }
 
     @Test
@@ -82,24 +94,33 @@ class AgentUltraModeTest {
     }
 
     @Test
-    fun ultraCannotBeEnabledOnAModelWithoutAHigherEffort() {
-        val base = state().copy(reasoningEffort = ReasoningEffort.DEFAULT, thinkingEnabled = true)
-        assertNull(base.withUltraModeSelected(enabled = true, capabilities = toggleOnly))
-        assertNull(base.withUltraModeSelected(enabled = true, capabilities = null))
+    fun ultraOnAModelWithoutAHigherEffortKeepsTheDefaultEffort() {
+        val base = state().copy(reasoningEffort = ReasoningEffort.OFF, thinkingEnabled = false)
+        val toggle = base.withUltraModeSelected(enabled = true, capabilities = toggleOnly)!!
+        assertTrue(toggle.ultraMode)
+        assertEquals(ReasoningEffort.DEFAULT, toggle.reasoningEffort)
+        val unknown = base.withUltraModeSelected(enabled = true, capabilities = null)!!
+        assertTrue(unknown.ultraMode)
+        assertEquals(ReasoningEffort.DEFAULT, unknown.reasoningEffort)
     }
 
     @Test
-    fun switchingToAModelWithoutAHigherEffortTurnsUltraOffAndNormalisesTheEffort() {
+    fun switchingToAModelWithoutAHigherEffortKeepsUltraAtDefault() {
         val ultra = state().withUltraModeSelected(enabled = true, capabilities = tiered)!!
 
         val switched = ultra.withReasoningCapabilities(toggleOnly)
-        assertFalse(switched.ultraMode)
-        assertEquals(toggleOnly.normalize(ReasoningEffort.HIGH), switched.reasoningEffort)
+        assertTrue(switched.ultraMode)
+        assertEquals(ReasoningEffort.DEFAULT, switched.reasoningEffort)
         assertEquals(toggleOnly.selectableEfforts, switched.availableReasoningEfforts)
 
-        val unavailable = ultra.withReasoningCapabilities(null)
-        assertFalse(unavailable.ultraMode)
-        assertEquals(ReasoningEffort.OFF, unavailable.reasoningEffort)
+        val unknown = ultra.withReasoningCapabilities(null)
+        assertTrue(unknown.ultraMode)
+        assertEquals(ReasoningEffort.DEFAULT, unknown.reasoningEffort)
+        assertEquals(listOf(ReasoningEffort.DEFAULT), unknown.availableReasoningEfforts)
+
+        val ordinary = ultra.withReasoningEffortSelected(ReasoningEffort.LOW, tiered).withReasoningCapabilities(null)
+        assertFalse(ordinary.ultraMode)
+        assertEquals(ReasoningEffort.DEFAULT, ordinary.reasoningEffort)
     }
 
     @Test
@@ -121,7 +142,7 @@ class AgentUltraModeTest {
             assertFalse(selection.ultraMode)
             assertEquals(tiered.normalize(requested), selection.effort)
         }
-        assertEquals(ReasoningEffort.OFF, AgentUltraMode.normalize(ReasoningEffort.HIGH, false, null).effort)
+        assertEquals(ReasoningEffort.DEFAULT, AgentUltraMode.normalize(ReasoningEffort.HIGH, false, null).effort)
     }
 
     @Test

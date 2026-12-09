@@ -1,7 +1,9 @@
 package io.github.mangi.eta.agent.model.provider
 
+import io.github.mangi.eta.data.account.MapleModelCatalog
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import kotlin.math.max
 import org.json.JSONObject
@@ -23,6 +25,10 @@ internal object ProviderReasoning {
         }
         if (effort == ReasoningEffort.DEFAULT) {
             applyProviderDefault(request, config, sourceType)
+            return
+        }
+        if (config.providerId == BuiltinProviders.MAPLE_AI_ID) {
+            applyMapleAi(request, config, effort)
             return
         }
         when (sourceType) {
@@ -235,6 +241,32 @@ internal object ProviderReasoning {
                     effort = effort,
                     keepAll = model.startsWith("kimi-k2.6"),
                 )
+            else -> applyNamedReasoningEffort(request, effort)
+        }
+    }
+
+    /**
+     * Maple_AI 的 OpenAI 兼容接口按模型所属厂商的写法发送思考参数：档位来自同一套按模型名的解析
+     * （[io.github.mangi.eta.data.provider.ReasoningCapabilityResolver.resolveByModelName]），这里只负责写法。
+     */
+    private fun applyMapleAi(
+        request: JSONObject,
+        config: AgentModelClient.ModelConfig,
+        effort: ReasoningEffort,
+    ) {
+        val model = config.model.trim().lowercase().substringAfterLast('/')
+        when (MapleModelCatalog.vendorOf(model)) {
+            ProviderSourceTypes.DEEPSEEK -> applyDeepSeek(request, effort)
+            ProviderSourceTypes.MOONSHOT -> applyMoonshot(request, config.copy(model = model), effort)
+            ProviderSourceTypes.BAILIAN ->
+                if (model.startsWith("qwen3.7-") || model.startsWith("qwen3.8-") || model.startsWith("kimi-") || "deepseek" in model) {
+                    applyBailian(request, config.copy(model = model), effort)
+                } else {
+                    // 只能开关的 Qwen：关闭写 enable_thinking=false，其余档位由模型默认。
+                    request.put("enable_thinking", effort != ReasoningEffort.OFF)
+                }
+            ProviderSourceTypes.MIMO -> applyToggleOnlyProvider(request, "MiMo", effort)
+            ProviderSourceTypes.STEPFUN -> applyStepFun(request, config.copy(model = model), effort)
             else -> applyNamedReasoningEffort(request, effort)
         }
     }

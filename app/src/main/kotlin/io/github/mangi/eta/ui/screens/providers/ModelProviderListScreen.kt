@@ -17,6 +17,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
@@ -39,16 +41,18 @@ import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.MapleLeafIcon
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.isMapleProvider
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
-import io.github.mangi.eta.ui.components.providerBrandDisplayName
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.navigation.NewProviderType
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.InputField
@@ -65,9 +69,12 @@ internal fun ModelProviderListScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
-    val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
-    val accountState by MapleAccountRepository.state.collectAsStateWithLifecycle()
+    val providersFlow = remember { ProviderRepository.providersFlow() }
+    val selectedProviderIdFlow = remember { RuntimeConfigRepository.selectedProviderIdFlow() }
+    val initialProviders = remember { ProviderRepository.cachedProviders() }
+    val initialSelectedProviderId = remember { RuntimeConfigRepository.cachedSelectedProviderId() }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = initialProviders)
+    val selectedProviderId by selectedProviderIdFlow.collectAsStateWithLifecycle(initialValue = initialSelectedProviderId)
     var searchQuery by remember { mutableStateOf("") }
     var providerToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
     var retainedProviderToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
@@ -78,12 +85,17 @@ internal fun ModelProviderListScreen(
     }
 
     val haptics = rememberMapleHaptics()
-    val displayNames = providers.associate { provider ->
-        val nameRes = BuiltinProviders.defaultNameRes(provider.id, provider.name)
-        provider.id to providerBrandDisplayName(
-            providerId = provider.id,
-            fallback = if (nameRes != null) stringResource(nameRes) else provider.name,
-        )
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
+    val displayNames = remember(providers, resources, configuration) {
+        providers.associate { provider ->
+            val nameRes = if (isMapleProvider(provider.id)) {
+                R.string.maple_brand_service_name
+            } else {
+                BuiltinProviders.defaultNameRes(provider.id, provider.name)
+            }
+            provider.id to (nameRes?.let { resources.getString(it) } ?: provider.name)
+        }
     }
     val filteredProviders = remember(providers, searchQuery, displayNames) {
         val query = searchQuery.trim()
@@ -104,8 +116,10 @@ internal fun ModelProviderListScreen(
     val onConfirmDelete: () -> Unit = {
         scope.launch {
             activeDeleteTarget?.let { provider ->
-                ProviderRepository.deleteProvider(provider.id)
-                RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                withContext(Dispatchers.IO) {
+                    ProviderRepository.deleteProvider(provider.id)
+                    RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                }
             }
             providerToDelete = null
         }
@@ -128,7 +142,7 @@ internal fun ModelProviderListScreen(
         }
 
         item(key = "builtin_service_section") {
-            MapleBuiltinProviderEntry(state = accountState, onNavigate = onNavigate)
+            MapleBuiltinProviderEntry(onNavigate = onNavigate)
         }
 
         item(key = "create_section") {
@@ -209,8 +223,10 @@ internal fun ModelProviderListScreen(
                             },
                             onSelect = {
                                 scope.launch {
-                                    RuntimeConfigRepository.setSelectedProviderId(provider.id)
-                                    RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                                    withContext(Dispatchers.IO) {
+                                        RuntimeConfigRepository.setSelectedProviderId(provider.id)
+                                        RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                                    }
                                 }
                             },
                         )
@@ -239,6 +255,12 @@ internal fun ModelProviderListScreen(
             onConfirm = onConfirmDelete,
         )
     }
+}
+
+@Composable
+private fun MapleBuiltinProviderEntry(onNavigate: (AppRoute) -> Unit) {
+    val state by MapleAccountRepository.state.collectAsStateWithLifecycle()
+    MapleBuiltinProviderEntry(state = state, onNavigate = onNavigate)
 }
 
 @Composable

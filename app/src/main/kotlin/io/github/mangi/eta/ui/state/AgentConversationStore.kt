@@ -69,6 +69,10 @@ internal object AgentConversationStore {
             loadSnapshot(context.applicationContext)
         }
 
+    suspend fun loadAsync(context: Context): Snapshot = withContext(Dispatchers.IO) {
+        loadSnapshot(context.applicationContext)
+    }
+
     suspend fun save(
         context: Context,
         selectedConversationId: String?,

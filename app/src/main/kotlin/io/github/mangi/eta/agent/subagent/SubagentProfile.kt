@@ -284,7 +284,7 @@ internal data class SubagentProfile(
             }
             return SubagentProfile(
                 name = ephemeralName,
-                summary = cleanRole.ifEmpty { "临时专职 Subagent" },
+                summary = cleanRole.ifEmpty { "临时专职子代理" },
                 whenToUse = cleanRole,
                 toolHighlights = if (cleanTools.isNotEmpty()) {
                     cleanTools.take(8)

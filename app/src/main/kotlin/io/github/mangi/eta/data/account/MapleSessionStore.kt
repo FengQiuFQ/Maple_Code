@@ -26,6 +26,8 @@ internal data class MapleStoredSession(
     val groups: List<StoredGroup> = emptyList(),
     val status: StoredStatus? = null,
     val connection: StoredConnection? = null,
+    /** 刚登录、用户还没选择想用的模型与分组：这期间不创建推理密钥，启动时也不自动接入。 */
+    val awaitingChoice: Boolean = false,
 ) {
     fun credentials(): MapleCredentials = MapleCredentials(userId, accessToken, sessionId, accessExpiresAt)
 

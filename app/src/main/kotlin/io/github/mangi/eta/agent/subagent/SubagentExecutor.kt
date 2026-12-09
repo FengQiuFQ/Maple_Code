@@ -57,7 +57,7 @@ internal class SubagentExecutor(
         if (isResume && requestedType.isNotEmpty()) {
             return errorResult(
                 "RESUME_WITH_TYPE_UNAVAILABLE",
-                "resume 续接已有 Subagent 时不得同时指定 subagent_type；请仅传递 resume 与 prompt。",
+                "resume 续接已有子代理时不得同时指定 subagent_type；请仅传递 resume 与 prompt。",
             )
         }
 
@@ -67,12 +67,12 @@ internal class SubagentExecutor(
             val existing = SubagentSessionStore.get(conversationKey, resumeId)
                 ?: return errorResult(
                     "SUBAGENT_NOT_FOUND",
-                    "未找到可续接的 Subagent：$resumeId（可能已过期或不属于当前会话）",
+                    "未找到可续接的子代理：$resumeId（可能已过期或不属于当前会话）",
                 )
             if (!existing.running.compareAndSet(false, true)) {
                 return errorResult(
                     "SUBAGENT_ALREADY_RUNNING",
-                    "Subagent $resumeId 当前正在运行中，无法并发续接",
+                    "子代理 $resumeId 当前正在运行中，无法并发续接",
                 )
             }
             entry = existing
@@ -99,7 +99,7 @@ internal class SubagentExecutor(
         val resolvedConfig = runCatching { configProvider() }.getOrElse { throwable ->
             SubagentSessionStore.releaseRunning(conversationKey, subagentId)
             controllerBinding.close()
-            return errorResult("SUBAGENT_CONFIG_ERROR", throwable.message ?: "无法加载 Subagent 模型配置")
+            return errorResult("SUBAGENT_CONFIG_ERROR", throwable.message ?: "无法加载子代理模型配置")
         }
         val modelLabel = resolvedConfig.modelDisplayName.ifBlank { resolvedConfig.model }
         val tracker = StepTracker(
@@ -147,7 +147,7 @@ internal class SubagentExecutor(
                         .put("code", "SUBAGENT_TOOL_FORBIDDEN")
                         .put(
                             "message",
-                            "当前 Subagent (${profile.name}) 不允许调用工具 ${subCall.name}",
+                            "当前子代理 (${profile.name}) 不允许调用工具 ${subCall.name}",
                         )
                         .toString(),
                 )
@@ -200,7 +200,7 @@ internal class SubagentExecutor(
                     .put("summary", response.content)
                     .put(
                         "resume_hint",
-                        "如需在此 Subagent 已有上下文基础上继续追问或深挖，可调用 subagent(resume=\"$subagentId\", prompt=\"...\", description=\"...\")。",
+                        "如需在此子代理已有上下文基础上继续追问或深挖，可调用 subagent(resume=\"$subagentId\", prompt=\"...\", description=\"...\")。",
                     )
                     .toString(),
                 command = terminalSnapshot,
@@ -303,7 +303,7 @@ internal class SubagentExecutor(
                 val name = args.optString("name").trim().lowercase()
                 if (name.isEmpty()) return errorResult("INVALID_ARGUMENTS", "get 需要提供 name")
                 val profile = SubagentProfileCatalog.get(name)
-                    ?: return errorResult("SUBAGENT_NOT_FOUND", "未找到 Subagent Profile：$name")
+                    ?: return errorResult("SUBAGENT_NOT_FOUND", "未找到子代理 Profile：$name")
                 AgentModelClient.ToolResult(
                     content = JSONObject()
                         .put("ok", true)
@@ -346,12 +346,12 @@ internal class SubagentExecutor(
                                 .put("description", saved.summary)
                                 .put("tools", JSONArray(saved.toolHighlights))
                                 .put("file_path", saved.filePath.orEmpty())
-                                .put("message", "已保存自定义 Subagent \"${saved.name}\"，现在可直接通过 subagent(subagent_type=\"${saved.name}\", ...) 调用。")
+                                .put("message", "已保存自定义子代理 \"${saved.name}\"，现在可直接通过 subagent(subagent_type=\"${saved.name}\", ...) 调用。")
                                 .toString(),
                         )
                     },
                     onFailure = { error ->
-                        errorResult("SUBAGENT_SAVE_FAILED", error.message ?: "保存自定义 Subagent 失败")
+                        errorResult("SUBAGENT_SAVE_FAILED", error.message ?: "保存自定义子代理失败")
                     },
                 )
             }
@@ -360,11 +360,11 @@ internal class SubagentExecutor(
                 val name = args.optString("name").trim().lowercase()
                 if (name.isEmpty()) return errorResult("INVALID_ARGUMENTS", "delete 需要提供 name")
                 if (name in SubagentProfile.BUILTIN_NAMES) {
-                    return errorResult("BUILTIN_SUBAGENT_IMMUTABLE", "内置 Subagent ($name) 不可删除")
+                    return errorResult("BUILTIN_SUBAGENT_IMMUTABLE", "内置子代理 ($name) 不可删除")
                 }
                 val deleted = SubagentProfileCatalog.deleteCustomProfile(name)
                 if (!deleted) {
-                    return errorResult("SUBAGENT_NOT_FOUND", "未找到可删除的自定义 Subagent：$name")
+                    return errorResult("SUBAGENT_NOT_FOUND", "未找到可删除的自定义子代理：$name")
                 }
                 AgentModelClient.ToolResult(
                     content = JSONObject()

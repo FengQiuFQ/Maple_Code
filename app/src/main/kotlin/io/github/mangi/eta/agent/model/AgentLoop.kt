@@ -29,6 +29,9 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 
+/** 没有内容的思考行结束时不足这个时长会被界面移除（按整秒显示，0 秒不显示）。 */
+private const val THINKING_ROW_MIN_VISIBLE_MS = 1_000L
+
 /**
  * 单次 Agent run 的纯编排循环。
  *
@@ -174,6 +177,15 @@ internal class AgentLoop(
             var roundUsage: AgentTokenUsage? = null
             var stepStartedAtMs = monotonicNowMs()
             var firstTokenAtMs: Long? = null
+            // 输出速度按“开始思考 → 输出结束”计：思考块开始的时刻、响应头到达的时刻分别记下。
+            var thinkingStartedAtMs: Long? = null
+            // 按请求参数开出的占位思考块（请求发出时界面就显示“思考中”）的开始、结束时刻与块序号。
+            // 输出速度从界面开始显示思考时算起：部分服务在首个 token 生成前不返回响应头，
+            // 响应头与第一段文字都晚于用户看到的思考开始。
+            var speculativeThinkingAtMs: Long? = null
+            var speculativeThinkingEndedAtMs: Long? = null
+            var speculativeThinkingIndex: Int? = null
+            var responseStartedAtMs: Long? = null
             var lastTextBlockIndex: Int? = null
             var lastTextBlockChars = 0
             val reasoningLengthBeforeRound = accumulatedReasoning.length
@@ -189,6 +201,11 @@ internal class AgentLoop(
                             roundUsage = null
                             stepStartedAtMs = monotonicNowMs()
                             firstTokenAtMs = null
+                            thinkingStartedAtMs = null
+                            speculativeThinkingAtMs = null
+                            speculativeThinkingEndedAtMs = null
+                            speculativeThinkingIndex = null
+                            responseStartedAtMs = null
                             lastTextBlockIndex = null
                             lastTextBlockChars = 0
                         }
@@ -209,6 +226,40 @@ internal class AgentLoop(
                         if (providerEvent is ProviderEvent.RequestStarted) {
                             stepStartedAtMs = monotonicNowMs()
                             firstTokenAtMs = null
+                            thinkingStartedAtMs = null
+                            speculativeThinkingAtMs = null
+                            speculativeThinkingEndedAtMs = null
+                            speculativeThinkingIndex = null
+                            responseStartedAtMs = null
+                        }
+                        if (responseStartedAtMs == null && providerEvent is ProviderEvent.ResponseHeaders) {
+                            responseStartedAtMs = monotonicNowMs()
+                        }
+                        if (speculativeThinkingAtMs == null &&
+                            providerEvent is ProviderEvent.BlockStart &&
+                            providerEvent.kind == AssistantBlockKind.THINKING &&
+                            providerEvent.speculative
+                        ) {
+                            speculativeThinkingAtMs = monotonicNowMs()
+                            speculativeThinkingIndex = providerEvent.index
+                        }
+                        if (providerEvent is ProviderEvent.BlockEnd &&
+                            providerEvent.kind == AssistantBlockKind.THINKING &&
+                            providerEvent.index == speculativeThinkingIndex
+                        ) {
+                            if (providerEvent.discarded) {
+                                speculativeThinkingAtMs = null
+                                speculativeThinkingEndedAtMs = null
+                                speculativeThinkingIndex = null
+                            } else if (speculativeThinkingEndedAtMs == null) {
+                                speculativeThinkingEndedAtMs = monotonicNowMs()
+                            }
+                        }
+                        if (thinkingStartedAtMs == null &&
+                            (providerEvent is ProviderEvent.BlockStart && providerEvent.kind == AssistantBlockKind.THINKING && !providerEvent.speculative ||
+                                providerEvent is ProviderEvent.BlockDelta && providerEvent.kind == AssistantBlockKind.THINKING)
+                        ) {
+                            thinkingStartedAtMs = monotonicNowMs()
                         }
                         if (firstTokenAtMs == null &&
                             providerEvent is ProviderEvent.BlockDelta &&
@@ -261,8 +312,27 @@ internal class AgentLoop(
             }
             val completedAtMs = monotonicNowMs()
             val stepLlmMs = (completedAtMs - stepStartedAtMs).coerceAtLeast(0L)
-            val stepTtftMs = firstTokenAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
-            val stepDecodeMs = firstTokenAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
+            // 首个输出：思考开始或第一段文字，取更早者。
+            val firstOutputAtMs = listOfNotNull(thinkingStartedAtMs, firstTokenAtMs).minOrNull()
+            // 输出速度 = 输出 token ÷（界面开始显示思考 → 输出结束）。输出 token 取 completion_tokens，
+            // 其中已含 reasoning_tokens，不再相加。
+            // 请求开出的“正在思考”行：确有思考（有思考文字或用量报告了推理 token），或在界面上停留 1 秒以上
+            // （不足 1 秒又没有内容的会被移除）时，从它出现时算起；否则从第一段思考或文字算起。推理全程不可见
+            // 又没有这一行时（其他接口），从响应开始算起，免得隐藏思考的 token 摊进只覆盖正文的时间里。
+            val reportedReasoningTokens = roundUsage?.reasoningTokens ?: 0
+            val shownThinkingAtMs = speculativeThinkingAtMs?.takeIf { startedAt ->
+                thinkingStartedAtMs != null ||
+                    reportedReasoningTokens > 0 ||
+                    (speculativeThinkingEndedAtMs ?: completedAtMs) - startedAt >= THINKING_ROW_MIN_VISIBLE_MS
+            }
+            val hiddenReasoning = thinkingStartedAtMs == null && reportedReasoningTokens > 0
+            val decodeStartedAtMs = listOfNotNull(
+                shownThinkingAtMs,
+                firstOutputAtMs,
+                (responseStartedAtMs ?: stepStartedAtMs).takeIf { hiddenReasoning },
+            ).minOrNull()
+            val stepTtftMs = firstOutputAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
+            val stepDecodeMs = decodeStartedAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
             context.observeInputTokens(roundInputTokens)
             round = completedRound.round
             val providerResponse = completedRound.response
@@ -695,7 +765,10 @@ internal class AgentLoop(
                 imageCount = result.images.size,
                 imageBytes = result.images.sumOf { it.bytes },
                 success = traceFormatter.isSuccessResult(result),
-                command = result.command,
+                // 写文件工具把解析后的路径带回界面，供“打开”与每轮文件汇总使用。
+                command = result.command
+                    ?: io.github.mangi.eta.agent.model.format.AgentFileReference
+                        .fromToolResult(toolCall.name, result.content)?.encode(),
             )
         )
     }
@@ -773,8 +846,13 @@ internal class AgentLoop(
                 contentChars = content.length,
                 replacementContent = content.takeIf { replaceContent },
                 elapsedMs = if (kind == AssistantBlockKind.THINKING) {
-                    thinkingBlockStartMs.remove(round to index)
-                        ?.let { startedAt -> (monotonicNowMs() - startedAt).coerceAtLeast(0L) }
+                    val startedAt = thinkingBlockStartMs.remove(round to index)
+                    // 撤下的占位块按 0 秒结束：没有内容又是 0 秒的思考行由投影层移除。
+                    if (discarded) {
+                        0L
+                    } else {
+                        startedAt?.let { (monotonicNowMs() - it).coerceAtLeast(0L) }
+                    }
                 } else {
                     null
                 },

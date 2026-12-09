@@ -92,6 +92,16 @@ private enum class OnboardingStep(@StringRes val titleRes: Int) {
     Finish(R.string.maple_onboarding_step_finish),
 }
 
+/** 每一步标题行（与汇总行）的完整标题；[OnboardingStep.titleRes] 是标签栏里的短名称。 */
+@get:StringRes
+private val OnboardingStep.headerTitleRes: Int
+    get() = when (this) {
+        OnboardingStep.Account -> R.string.maple_onboarding_account_title
+        OnboardingStep.Permissions -> R.string.maple_onboarding_permissions_title
+        OnboardingStep.Linux -> R.string.maple_onboarding_linux_title
+        OnboardingStep.Finish -> R.string.maple_onboarding_finish_title
+    }
+
 /**
  * 首次使用引导：Maple_AI 登录（或自己添加 API 密钥）、核心权限、Linux 环境、完成。
  *
@@ -135,10 +145,8 @@ internal fun OnboardingScreen(
             OnboardingStep.Finish -> false
         }
     }
-    val tabs = OnboardingStep.entries.map { target ->
-        val title = stringResource(target.titleRes)
-        if (done(target)) stringResource(R.string.maple_onboarding_step_done_label, title) else title
-    }
+    // 四段等分的标签只放短名称：完成状态在每一步的标题行里显示，不再拼在标签后面挤掉文字。
+    val tabs = OnboardingStep.entries.map { target -> stringResource(target.titleRes) }
     val contentUnderTopBar by remember(listState) { derivedStateOf { listState.canScrollBackward } }
 
     ScaffoldPage(
@@ -233,15 +241,12 @@ internal fun OnboardingScreen(
 
 @Composable
 private fun StepHeader(step: OnboardingStep, done: Boolean) {
-    val (title, summary) = when (step) {
-        OnboardingStep.Account ->
-            R.string.maple_onboarding_account_title to R.string.maple_onboarding_account_summary
-        OnboardingStep.Permissions ->
-            R.string.maple_onboarding_permissions_title to R.string.maple_onboarding_permissions_summary
-        OnboardingStep.Linux ->
-            R.string.maple_onboarding_linux_title to R.string.maple_onboarding_linux_summary
-        OnboardingStep.Finish ->
-            R.string.maple_onboarding_finish_title to R.string.maple_onboarding_finish_summary
+    val title = step.headerTitleRes
+    val summary = when (step) {
+        OnboardingStep.Account -> R.string.maple_onboarding_account_summary
+        OnboardingStep.Permissions -> R.string.maple_onboarding_permissions_summary
+        OnboardingStep.Linux -> R.string.maple_onboarding_linux_summary
+        OnboardingStep.Finish -> R.string.maple_onboarding_finish_summary
     }
     SettingsGroupCard {
         BasicComponent(
@@ -339,6 +344,12 @@ private fun AccountStepBody(
                 val status: String
                 val tone: MapleTone
                 when {
+                    // 刚登录、还没选择模型与分组：点按直接打开选择面板。
+                    state.awaitingChoice -> {
+                        summary = stringResource(R.string.maple_model_access_card_summary)
+                        status = stringResource(R.string.maple_model_access_state_awaiting)
+                        tone = MapleTone.Accent
+                    }
                     connection != null -> {
                         summary = pluralStringResource(
                             R.plurals.maple_account_models_connected,
@@ -365,7 +376,13 @@ private fun AccountStepBody(
                     summary = summary,
                     icon = Icons.Rounded.AccountCircle,
                     endActions = { StatusText(text = status, tone = tone) },
-                    onClick = { onNavigate(AppRoute.MapleAccount) },
+                    onClick = {
+                        if (state.awaitingChoice) {
+                            io.github.mangi.eta.ui.screens.account.MapleModelAccessPrompt.open()
+                        } else {
+                            onNavigate(AppRoute.MapleAccount)
+                        }
+                    },
                 )
             }
         }
@@ -623,7 +640,8 @@ private fun FinishStepBody(
             listOf(OnboardingStep.Account, OnboardingStep.Permissions, OnboardingStep.Linux).forEach { target ->
                 val stepDone = done(target)
                 MapleArrowPreference(
-                    title = stringResource(target.titleRes),
+                    // 汇总行宽度充足，用每一步的完整标题（标签栏只放得下短名称）。
+                    title = stringResource(target.headerTitleRes),
                     endActions = {
                         StatusText(
                             text = stringResource(

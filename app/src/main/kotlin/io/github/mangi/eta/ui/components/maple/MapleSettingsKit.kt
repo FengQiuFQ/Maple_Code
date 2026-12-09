@@ -61,6 +61,9 @@ object MapleDimens {
     /** 分组卡片距屏幕两侧。 */
     val PageHorizontal: Dp = 12.dp
 
+    /** 页面大标题（宽屏为顶栏）与第一项内容之间。MIUIX 大标题下方只留 4dp，第一张卡片会贴着标题。 */
+    val PageTopSpacing: Dp = 8.dp
+
     /** 相邻分组卡片之间。 */
     val GroupSpacing: Dp = 12.dp
 

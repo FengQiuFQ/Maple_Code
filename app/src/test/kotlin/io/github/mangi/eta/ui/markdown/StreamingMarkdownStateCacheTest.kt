@@ -1,9 +1,12 @@
 package io.github.mangi.eta.ui.markdown
 
 import android.app.Application
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -15,6 +18,35 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class StreamingMarkdownStateCacheTest {
+    @Test
+    fun remountingUnchangedContentKeepsTheParsedSnapshot() = runBlocking {
+        val state = StreamingMarkdownState()
+        val retained = StreamingGfmParserSession().parse("**已显示的内容**", isComplete = false)
+        state.snapshot = retained
+        state.parseTargets.send(StreamingMarkdownTarget(retained.originalSource, isStreaming = true))
+        state.parseTargets.close()
+
+        state.parseUpdates()
+
+        assertSame(retained, state.snapshot)
+    }
+
+    @Test
+    fun completionAndThemeChangesStillReparseRetainedContent() = runBlocking {
+        val state = StreamingMarkdownState()
+        val retained = StreamingGfmParserSession().parse("**已显示的内容**", isComplete = false)
+        val changedStyle = MarkdownInlineStyle.Default.copy(linkColor = Color.Red)
+        state.snapshot = retained
+        state.parseTargets.send(StreamingMarkdownTarget(retained.originalSource, isStreaming = false, style = changedStyle))
+        state.parseTargets.close()
+
+        state.parseUpdates()
+
+        assertNotSame(retained, state.snapshot)
+        assertTrue(state.snapshot!!.isComplete)
+        assertEquals(changedStyle, state.snapshot!!.document.inlineStyle)
+    }
+
     @Test
     fun completedOffscreenTurnsDoNotAccumulateStreamingSessions() {
         val cache = StreamingMarkdownStateCache()

@@ -117,6 +117,8 @@ import io.github.mangi.eta.ui.model.UserMessageUi
 import io.github.mangi.eta.ui.components.SpeechReadAloudButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Icon
@@ -136,13 +138,19 @@ import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.rememberMaplePulse
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-private val chatImageBitmapCache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
-    override fun sizeOf(key: String, value: ImageBitmap): Int =
-        (value.width * value.height * 4).coerceAtLeast(1)
+private data class ChatImageCacheKey(val source: String, val maxDimensionPx: Int)
+
+private val chatImageBitmapCache = object : LruCache<ChatImageCacheKey, ImageBitmap>(48 * 1024 * 1024) {
+    override fun sizeOf(key: ChatImageCacheKey, value: ImageBitmap): Int =
+        (value.width.toLong() * value.height * 4).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
 }
+
+// 同键串行复查缓存，并限制大图同时解码的峰值内存；等待锁不占用线程。
+private val chatImageDecodeLocks = Array(2) { Mutex() }
 
 @Composable
 internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
@@ -150,31 +158,34 @@ internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
 
 /**
  * 统一聊天图片解码器：
- * - `data:image/...;base64,...` 同步命中/写入 LRU 缓存，保持现有用户预览图零首帧闪烁；
- * - 本地原图文件（含 AI 生图 1K~4K 高清图）在 IO 线程按 [maxDimensionPx] 采样解码，避免主线程卡顿与 OOM。
+ * - 缓存命中时立即显示；Base64 解码与 Bitmap 解码都在 IO 线程执行。
+ * - data URL 保留原始分辨率，缩略图与全屏查看共用同一张图；本地文件按 [maxDimensionPx] 采样。
  */
 @Composable
 internal fun rememberChatImageBitmap(
     source: String,
     maxDimensionPx: Int = 1600,
 ): ImageBitmap? {
-    val cacheKey = remember(source, maxDimensionPx) { "$maxDimensionPx|$source" }
-    val cached = remember(cacheKey) {
-        chatImageBitmapCache.get(cacheKey)
-            ?: if (source.startsWith("data:", ignoreCase = true)) {
-                decodeDataUrlBitmap(source)?.also { chatImageBitmapCache.put(cacheKey, it) }
-            } else {
-                null
-            }
+    val cacheKey = remember(source, maxDimensionPx) {
+        ChatImageCacheKey(
+            source = source,
+            maxDimensionPx = if (source.startsWith("data:", ignoreCase = true)) 0 else maxDimensionPx.coerceAtLeast(256),
+        )
     }
+    val cached = remember(cacheKey) { chatImageBitmapCache.get(cacheKey) }
     var asyncBitmap by remember(cacheKey) { mutableStateOf(cached) }
     LaunchedEffect(cacheKey) {
-        if (asyncBitmap != null || source.isBlank() || source.startsWith("data:", ignoreCase = true)) return@LaunchedEffect
+        if (asyncBitmap != null || source.isBlank()) return@LaunchedEffect
         val decoded = withContext(Dispatchers.IO) {
-            decodeLocalFileBitmap(source, maxDimensionPx)
+            val decodeLock = chatImageDecodeLocks[(cacheKey.hashCode() and Int.MAX_VALUE) % chatImageDecodeLocks.size]
+            decodeLock.withLock {
+                chatImageBitmapCache.get(cacheKey) ?: (
+                    if (cacheKey.maxDimensionPx == 0) decodeDataUrlBitmap(source)
+                    else decodeLocalFileBitmap(source, cacheKey.maxDimensionPx)
+                )?.also { chatImageBitmapCache.put(cacheKey, it) }
+            }
         }
         if (decoded != null) {
-            chatImageBitmapCache.put(cacheKey, decoded)
             asyncBitmap = decoded
         }
     }
@@ -248,24 +259,18 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
  * 只有正在执行的状态才持有无限动画。历史思考和工具条目保持静态，避免长会话里
  * 每个已完成节点都持续产生帧时钟与状态更新。
  * 返回 State 由调用方在 graphicsLayer 里读取：呼吸只使这一层重绘，所在卡片（含流式 Markdown）不随帧重组。
+ * 按 MapleFrameClock 的节拍推进（最多约 60 帧/秒），高刷屏上不再逐帧带动玻璃模糊重算。
  */
 @Composable
 internal fun rememberActivePulse(
     active: Boolean,
-    label: String,
-): State<Float>? {
-    if (!active) return null
-    val transition = rememberInfiniteTransition(label = label)
-    return transition.animateFloat(
-        initialValue = 0.58f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "${label}_alpha",
-    )
-}
+    @Suppress("UNUSED_PARAMETER") label: String,
+): State<Float>? = rememberMaplePulse(
+    active = active,
+    halfPeriodMillis = 820,
+    from = 0.58f,
+    to = 1f,
+)
 
 @Composable
 internal fun ChatMessageItem(
@@ -1199,6 +1204,19 @@ internal fun ThinkingRow(
         label = "thinking_pulse",
     )
 
+    // 思考进行中按秒走表：加密推理可能持续几十秒且没有文字，计时让用户看到模型仍在工作。
+    var liveSeconds by remember(message.id) { androidx.compose.runtime.mutableIntStateOf(message.elapsedSeconds ?: 0) }
+    if (message.isStreaming) {
+        LaunchedEffect(message.id) {
+            val base = android.os.SystemClock.elapsedRealtime() - (message.elapsedSeconds ?: 0) * 1000L
+            while (true) {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - base
+                liveSeconds = (elapsed / 1000L).toInt()
+                delay(1000L - elapsed % 1000L)
+            }
+        }
+    }
+
     // compact 模式渲染在工作过程时间线内，节点徽章已承担图标，这里只保留文字与展开控制。
     val containerModifier = if (compact) {
         modifier.fillMaxWidth()
@@ -1222,7 +1240,7 @@ internal fun ThinkingRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable {
+                .clickable(enabled = message.content.isNotBlank()) {
                     // 尾部窗口下点击视为要看全文，保持展开并放开高度限制。
                     val expanding = (tailWindow && expanded) || !expanded
                     thinkingHaptics.click()
@@ -1256,7 +1274,11 @@ internal fun ThinkingRow(
             ShimmerText(
                 active = message.isStreaming,
                 text = if (message.isStreaming) {
-                    stringResource(R.string.reasoning_in_progress)
+                    if (liveSeconds > 0) {
+                        pluralStringResource(R.plurals.maple_chat_thinking_seconds, liveSeconds, liveSeconds)
+                    } else {
+                        stringResource(R.string.reasoning_in_progress)
+                    }
                 } else {
                     message.elapsedSeconds?.takeIf { it > 0 }?.let { seconds ->
                         pluralStringResource(
@@ -1275,13 +1297,20 @@ internal fun ThinkingRow(
                 },
                 modifier = Modifier.weight(1f, fill = !compact),
             )
-            ExpandChevron(
-                expanded = expanded,
-                contentDescription = stringResource(
-                    if (expanded) R.string.reasoning_collapse else R.string.reasoning_expand,
-                ),
-                modifier = Modifier.padding(start = 4.dp, end = if (compact) 4.dp else 0.dp),
-            )
+            // 加密推理没有可展开的正文：只显示状态与用时，不给出无内容的展开箭头。
+            AnimatedVisibility(
+                visible = message.content.isNotBlank(),
+                enter = fadeIn(MapleMotion.fast()),
+                exit = fadeOut(MapleMotion.exit()),
+            ) {
+                ExpandChevron(
+                    expanded = expanded,
+                    contentDescription = stringResource(
+                        if (expanded) R.string.reasoning_collapse else R.string.reasoning_expand,
+                    ),
+                    modifier = Modifier.padding(start = 4.dp, end = if (compact) 4.dp else 0.dp),
+                )
+            }
         }
 
         AnimatedVisibility(

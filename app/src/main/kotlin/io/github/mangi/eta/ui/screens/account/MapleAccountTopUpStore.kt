@@ -325,6 +325,21 @@ internal class MapleAccountTopUpStore(
         reload(fromUser = false)
     }
 
+    /**
+     * 放弃当前这笔待支付订单，回到金额与方式选择，可以重新下单。服务端目前没有取消订单的接口：
+     * 这笔订单在服务端仍是待支付，已经付过的款照常到账，订单记录里可查。
+     */
+    fun abandonOrder() {
+        if (busy) return
+        checkJob?.cancel()
+        checkJob = null
+        pendingOrderId = null
+        nativePayment = null
+        check = null
+        payError = null
+        reload(fromUser = false)
+    }
+
     /** 退出登录：上一个账户的充值配置、询价与核对结果一并清掉，下次登录重新读取。 */
     fun reset() {
         generation++

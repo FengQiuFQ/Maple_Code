@@ -31,6 +31,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 接入引导所处的阶段，全部由账户仓库的真实状态推出。 */
 private sealed interface ModelSetupPhase {
     data object SignedOut : ModelSetupPhase
+    data object AwaitingChoice : ModelSetupPhase
     data object Connecting : ModelSetupPhase
     data class ConnectionFailed(val reason: String) : ModelSetupPhase
     data object NoModelEnabled : ModelSetupPhase
@@ -44,6 +45,7 @@ private fun MapleAccountState.setupPhase(): ModelSetupPhase? = when (this) {
     is MapleAccountState.SignedIn -> {
         val failure = connectionError?.takeIf { it.isNotBlank() }
         when {
+            awaitingChoice -> ModelSetupPhase.AwaitingChoice
             failure != null -> ModelSetupPhase.ConnectionFailed(failure)
             connection == null && refreshing -> ModelSetupPhase.Connecting
             else -> ModelSetupPhase.NoModelEnabled
@@ -101,6 +103,18 @@ internal fun AgentModelSetupCard(
                         MaplePrimaryButton(
                             text = stringResource(R.string.maple_chat_setup_sign_in, service),
                             onClick = onOpenMapleAccount,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        MapleSecondaryButton(
+                            text = stringResource(R.string.maple_chat_setup_add_provider),
+                            onClick = onOpenModelProviders,
+                        )
+                    }
+                    ModelSetupPhase.AwaitingChoice -> {
+                        SetupBody(stringResource(R.string.maple_model_access_home_body, service))
+                        MaplePrimaryButton(
+                            text = stringResource(R.string.maple_model_access_open),
+                            onClick = io.github.mangi.eta.ui.screens.account.MapleModelAccessPrompt::open,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         MapleSecondaryButton(

@@ -103,7 +103,9 @@ internal fun ModelProviderDetailScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
+    val providersFlow = remember { ProviderRepository.providersFlow() }
+    val initialProviders = remember { ProviderRepository.cachedProviders() }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = initialProviders)
     var createdId by remember { mutableStateOf<String?>(null) }
     val effectiveId = providerId ?: createdId
     val provider = remember(providers, effectiveId) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="maple_chat_thinking_seconds">
+        <item quantity="one">Thinking · %1$d s</item>
+        <item quantity="other">Thinking · %1$d s</item>
+    </plurals>
+</resources>

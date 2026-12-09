@@ -162,6 +162,21 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
             val identity = event.contentIdentity(family)
             var block = activeVisibleBlock
                 ?.takeIf { it.kind == kind && it.identity.matches(identity) }
+            if (block == null && kind == AssistantBlockKind.THINKING) {
+                // 推理条目开始时已经占位：第一段摘要或推理正文接管占位块，不再另起一块。
+                block = contentBlocks.firstOrNull { candidate ->
+                    !candidate.ended &&
+                        candidate.identity.family == RESPONSE_REASONING_PENDING_FAMILY &&
+                        candidate.content.isEmpty() &&
+                        candidate.identity.matchesItem(identity.itemId, identity.outputIndex)
+                }?.also { pending ->
+                    pending.identity = identity
+                    if (activeVisibleBlock !== pending) {
+                        finishActiveVisibleBlock()
+                        activeVisibleBlock = pending
+                    }
+                }
+            }
             if (block == null) {
                 finishActiveVisibleBlock()
                 block = StreamingContentBlock(
@@ -290,6 +305,32 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                                     call.contentIndex,
                                     blockId = call.callId.ifBlank { null },
                                     name = call.name.ifBlank { null },
+                                ),
+                            )
+                        }
+                        "reasoning" -> {
+                            // 加密推理（只有 encrypted_content、没有摘要）全程不下发文字增量。
+                            // 条目一开始就开一个思考块，界面立即显示“思考中”并从此刻计时；
+                            // 有摘要时第一段增量接管这个块，条目结束时块随之结束。
+                            finishActiveVisibleBlock()
+                            val rawItemId = item.optString("id")
+                            val pending = StreamingContentBlock(
+                                kind = AssistantBlockKind.THINKING,
+                                contentIndex = nextBlockIndex++,
+                                identity = ResponsesContentIdentity(
+                                    family = RESPONSE_REASONING_PENDING_FAMILY,
+                                    itemId = rawItemId,
+                                    outputIndex = event.optInt("output_index", -1),
+                                    partIndex = 0,
+                                ),
+                            )
+                            contentBlocks += pending
+                            activeVisibleBlock = pending
+                            onEvent(
+                                ProviderEvent.BlockStart(
+                                    kind = AssistantBlockKind.THINKING,
+                                    index = pending.contentIndex,
+                                    blockId = rawItemId.ifBlank { null },
                                 ),
                             )
                         }
@@ -422,6 +463,24 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                     finishContentBlock(matchingBlocks.last(), content = matchingBlocks.last().content.toString(), sources = part.sources, force = true)
                 }
                 return
+            }
+
+            if (part.kind == AssistantBlockKind.THINKING) {
+                // 摘要只出现在终态 output 时，由推理条目的占位块承接，避免同一段思考显示两次。
+                val pending = contentBlocks.firstOrNull { candidate ->
+                    candidate.identity.family == RESPONSE_REASONING_PENDING_FAMILY &&
+                        candidate.content.isEmpty() &&
+                        candidate.identity.matchesItem(part.identity.itemId, part.identity.outputIndex)
+                }
+                if (pending != null) {
+                    pending.identity = part.identity
+                    if (!pending.ended && part.rawContent.isNotEmpty()) {
+                        pending.content.append(part.rawContent)
+                        onEvent(ProviderEvent.BlockDelta(pending.kind, pending.contentIndex, part.rawContent))
+                    }
+                    finishContentBlock(pending, content = part.content, sources = part.sources, force = true)
+                    return
+                }
             }
 
             finishActiveVisibleBlock()
@@ -751,7 +810,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
     private data class StreamingContentBlock(
         val kind: AssistantBlockKind,
         val contentIndex: Int,
-        val identity: ResponsesContentIdentity,
+        var identity: ResponsesContentIdentity,
         val content: StringBuilder = StringBuilder(),
         var ended: Boolean = false,
     )
@@ -811,4 +870,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
     private const val RESPONSE_TEXT_FAMILY = "output_text"
     private const val RESPONSE_REASONING_SUMMARY_FAMILY = "reasoning_summary"
     private const val RESPONSE_REASONING_FAMILY = "reasoning"
+
+    /** 推理条目已开始、尚未收到任何文字时的占位块。 */
+    private const val RESPONSE_REASONING_PENDING_FAMILY = "reasoning_pending"
 }

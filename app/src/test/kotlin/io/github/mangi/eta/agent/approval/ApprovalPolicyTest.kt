@@ -26,6 +26,31 @@ class ApprovalPolicyTest {
     }
 
     @Test
+    fun fullAccessAllowsEveryConfirmationSilently() {
+        val full = ApprovalSettings(fullAccess = true)
+        for (category in listOf(ApprovalCategory.FILE_WRITE, ApprovalCategory.TERMINAL, ApprovalCategory.MCP, ApprovalCategory.ANDROID_SHELL)) {
+            assertEquals(ApprovalVerdict.Allow, eval(ApprovalAction(category, "tool"), full))
+        }
+        assertEquals(ApprovalVerdict.Allow, eval(phone(PhoneActionKind.TAP, sensitive = true), full))
+        // 用户设成“每一步都确认”的聊天应用也不再问。
+        assertEquals(ApprovalVerdict.Allow, eval(phone(PhoneActionKind.TAP, pkg = "com.tencent.mm"), full))
+    }
+
+    @Test
+    fun fullAccessStillHandsBackHardRules() {
+        val full = ApprovalSettings(fullAccess = true)
+        val secret = eval(phone(PhoneActionKind.INPUT, secret = true), full) as ApprovalVerdict.HandBack
+        assertEquals(HandbackReason.SECRETS, secret.reason)
+        val bank = eval(phone(PhoneActionKind.TAP, pkg = "com.eg.android.AlipayGphone"), full) as ApprovalVerdict.HandBack
+        assertEquals(HandbackReason.DONT_TOUCH_APP, bank.reason)
+    }
+
+    @Test
+    fun withoutFullAccessShellStillAsks() {
+        assertTrue(eval(ApprovalAction(ApprovalCategory.ANDROID_SHELL, "android_shell")) is ApprovalVerdict.Ask)
+    }
+
+    @Test
     fun askEachTimeAsksOnNewAppThenAllowsNormalSteps() {
         val grants = RoundGrants()
         val first = eval(phone(PhoneActionKind.TAP), grants = grants) as ApprovalVerdict.Ask

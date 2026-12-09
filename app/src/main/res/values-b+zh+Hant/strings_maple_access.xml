@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_access_title">存取權限</string>
+    <string name="maple_access_button">存取權限：%1$s</string>
+    <string name="maple_access_default">預設權限</string>
+    <string name="maple_access_default_summary">修改檔案、執行指令、呼叫 MCP 與操作手機前，按確認規則詢問</string>
+    <string name="maple_access_full">完整存取權限</string>
+    <string name="maple_access_full_summary">指令、檔案修改、MCP 呼叫、Android Shell 與手機操作都直接執行，不再詢問</string>
+    <string name="maple_access_footnote">密碼與驗證碼、系統設定和「不碰」名單裡的應用仍交給你操作，可在 手機操控 › 解除限制 中單獨開放。切換後，執行中的任務從下一步起生效。</string>
+    <string name="maple_access_rules_paused">已開啟完整存取權限，確認規則暫不生效</string>
+</resources>

@@ -101,6 +101,11 @@ internal data class ApprovalAction(
 /** 用户在手机操控页里设定的确认规则。 */
 internal data class ApprovalSettings(
     val mode: ApprovalMode = ApprovalMode.ASK_EACH_TIME,
+    /**
+     * 完全访问权限：命令、文件修改、MCP 调用、Android Shell 与手机操作都直接执行，不再询问，
+     * 优先于确认方式、分类开关与应用规则。硬规则与“不碰”名单照常交还用户（各自在“解除限制”里开放）。
+     */
+    val fullAccess: Boolean = false,
     val confirmFileChanges: Boolean = true,
     val confirmTerminal: Boolean = true,
     val confirmMcp: Boolean = true,

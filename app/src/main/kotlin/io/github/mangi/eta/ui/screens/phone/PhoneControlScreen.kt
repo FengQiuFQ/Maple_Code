@@ -214,6 +214,15 @@ private fun PhoneControlMainPage(
         }
 
         settingsGroup(key = "phone_confirm", titleRes = R.string.maple_phone_ui_group_confirm) {
+            // 与聊天输入栏的“访问权限”是同一个设置；开启后下面的确认规则暂不生效。
+            SwitchPreference(
+                title = stringResource(R.string.maple_access_full),
+                summary = stringResource(R.string.maple_access_full_summary),
+                checked = approval.fullAccess,
+                onCheckedChange = { ApprovalSettingsStore.setFullAccess(context, it) },
+                startAction = { SettingsIcon(icon = Icons.Rounded.LockOpen) },
+            )
+            val rulesApply = !approval.fullAccess
             SteppedSliderPreference(
                 title = stringResource(R.string.maple_phone_ui_mode),
                 labels = listOf(
@@ -224,30 +233,35 @@ private fun PhoneControlMainPage(
                 selectedIndex = approval.mode.ordinal,
                 onSelectedIndexChange = { index -> ApprovalSettingsStore.setMode(context, ApprovalMode.entries[index]) },
                 summary = stringResource(
-                    when (approval.mode) {
-                        ApprovalMode.ASK_EACH_TIME -> R.string.maple_phone_ui_mode_ask_summary
-                        ApprovalMode.NO_CONFIRM_THIS_TASK -> R.string.maple_phone_ui_mode_task_summary
-                        ApprovalMode.NEVER_ASK -> R.string.maple_phone_ui_mode_never_summary
+                    when {
+                        !rulesApply -> R.string.maple_access_rules_paused
+                        approval.mode == ApprovalMode.ASK_EACH_TIME -> R.string.maple_phone_ui_mode_ask_summary
+                        approval.mode == ApprovalMode.NO_CONFIRM_THIS_TASK -> R.string.maple_phone_ui_mode_task_summary
+                        else -> R.string.maple_phone_ui_mode_never_summary
                     },
                 ),
+                enabled = rulesApply,
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_confirm_files),
                 summary = stringResource(R.string.maple_phone_ui_confirm_files_summary),
                 checked = approval.confirmFileChanges,
                 onCheckedChange = { ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.FILE_WRITE, it) },
+                enabled = rulesApply,
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_confirm_terminal),
                 summary = stringResource(R.string.maple_phone_ui_confirm_terminal_summary),
                 checked = approval.confirmTerminal,
                 onCheckedChange = { ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.TERMINAL, it) },
+                enabled = rulesApply,
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_confirm_mcp),
                 summary = stringResource(R.string.maple_phone_ui_confirm_mcp_summary),
                 checked = approval.confirmMcp,
                 onCheckedChange = { ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.MCP, it) },
+                enabled = rulesApply,
             )
             MapleArrowPreference(
                 title = stringResource(R.string.maple_phone_ui_app_rules),

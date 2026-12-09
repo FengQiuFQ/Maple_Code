@@ -67,9 +67,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /**
- * 思考强度胶囊。
- * - 只有“关 / 开”两态的模型：单击直接切换，不弹面板。
- * - 多档模型：点开玻璃面板，用分档拉条选择；Ultra 在模型有高于 Default 的档位时作为最后一档出现。
+ * 思考强度胶囊。任何模型都显示：点开玻璃面板，用分档拉条选择；最后一档永远是 Ultra，
+ * 调到最大档即进入 Ultra 样式。没有能力信息的模型只有“默认”与 Ultra 两档。
  * 写入路径与原胶囊一致（[onEffortChange] → ReasoningEffortChanged），Ultra 单独走 [onUltraModeChange]。
  */
 @Composable
@@ -84,13 +83,8 @@ internal fun ThinkingEffortControl(
 ) {
     val haptics = rememberMapleHaptics()
     var showSheet by rememberSaveable { mutableStateOf(false) }
-    val stops = remember(options) { AgentUltraMode.thinkingStops(options) }
-    val binaryToggleTarget = remember(options, effort) {
-        if (options.size == 2 && ReasoningEffort.OFF in options) {
-            options.firstOrNull { it != effort }
-        } else {
-            null
-        }
+    val stops = remember(options) {
+        AgentUltraMode.thinkingStops(options.ifEmpty { listOf(ReasoningEffort.DEFAULT) })
     }
     val interactive = enabled && stops.size > 1
     // 运行中禁用胶囊时同步收起面板，避免面板里的选择在 run 进行中改写本轮之后的配置。
@@ -146,13 +140,8 @@ internal fun ThinkingEffortControl(
                 enabled = interactive,
                 role = Role.Button,
                 onClick = {
-                    if (binaryToggleTarget != null) {
-                        haptics.toggle(binaryToggleTarget != ReasoningEffort.OFF)
-                        onEffortChange(binaryToggleTarget)
-                    } else {
-                        haptics.click()
-                        showSheet = true
-                    }
+                    haptics.click()
+                    showSheet = true
                 },
             )
             .semantics { contentDescription = accessibilityLabel }
@@ -180,29 +169,27 @@ internal fun ThinkingEffortControl(
         }
     }
 
-    if (binaryToggleTarget == null) {
-        GlassBottomSheet(
-            show = showSheet && interactive,
-            backdrop = currentGlassOverlayBackdrop(),
-            progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
-            title = stringResource(R.string.maple_chat_effort_sheet_title),
-            onDismissRequest = { showSheet = false },
-        ) { innerPadding ->
-            ThinkingEffortSheetContent(
-                stops = stops,
-                selectedIndex = AgentUltraMode.stopIndex(stops, effort, ultraMode),
-                contentPadding = innerPadding,
-                onStopSelected = { stop ->
-                    if (stop.ultra) {
-                        // 进入 Ultra 是全应用唯一的重震：上扬 + 重击 + 收尾点按，拉条同时换成像素轨道。
-                        haptics.ultra()
-                        onUltraModeChange(true)
-                    } else {
-                        onEffortChange(stop.effort)
-                    }
-                },
-            )
-        }
+    GlassBottomSheet(
+        show = showSheet && interactive,
+        backdrop = currentGlassOverlayBackdrop(),
+        progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
+        title = stringResource(R.string.maple_chat_effort_sheet_title),
+        onDismissRequest = { showSheet = false },
+    ) { innerPadding ->
+        ThinkingEffortSheetContent(
+            stops = stops,
+            selectedIndex = AgentUltraMode.stopIndex(stops, effort, ultraMode),
+            contentPadding = innerPadding,
+            onStopSelected = { stop ->
+                if (stop.ultra) {
+                    // 进入 Ultra 是全应用唯一的重震：上扬 + 重击 + 收尾点按，拉条同时换成像素轨道。
+                    haptics.ultra()
+                    onUltraModeChange(true)
+                } else {
+                    onEffortChange(stop.effort)
+                }
+            },
+        )
     }
 }
 

@@ -43,6 +43,8 @@ import io.github.mangi.eta.ui.state.isPending
 import io.github.mangi.eta.ui.state.label
 import io.github.mangi.eta.ui.state.titleRes
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -78,8 +80,13 @@ internal fun InstallLogScreen(targetId: String, onBack: () -> Unit) {
     val store = remember(appContext) { DependencyInstallStore.get(appContext) }
     val logFlow = remember(store, id) { store.log(id) }
     val snapshot by logFlow.collectAsStateWithLifecycle()
-    val states by store.states.collectAsStateWithLifecycle()
-    val state = states[id.value] ?: DependencyInstallState.NotInstalled
+    val stateFlow = remember(store, id) {
+        store.states.map { states ->
+            val state = states[id.value] ?: DependencyInstallState.NotInstalled
+            if (state is DependencyInstallState.Installing) DependencyInstallState.Installing(state.stage) else state
+        }.distinctUntilChanged()
+    }
+    val state by stateFlow.collectAsStateWithLifecycle(initialValue = store.state(id))
     val lines = snapshot?.lines.orEmpty()
     val chunks = remember(lines) { lines.groupBy { it.sequence / LOG_CHUNK_LINES }.toList() }
     val clipboard = LocalClipboard.current

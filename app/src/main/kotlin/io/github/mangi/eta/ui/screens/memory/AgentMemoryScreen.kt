@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,11 +44,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
@@ -60,6 +63,11 @@ import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentMemoryUiState
 import java.text.NumberFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -100,6 +108,7 @@ internal fun AgentMemoryScreen(
     val currentMode = mode
     val imeVisible = WindowInsets.isImeVisible
     val canClear = !state.isLoading && !state.isSaving && state.draft.isNotEmpty()
+    val savedContent = state.savedContent
     val haptics = rememberMapleHaptics()
 
     PageScaffold(
@@ -163,14 +172,19 @@ internal fun AgentMemoryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .horizontalCutoutPadding()
-                .padding(top = paddingValues.calculateTopPadding())
+                .padding(top = paddingValues.calculateTopPadding() + MapleDimens.PageTopSpacing)
                 .padding(horizontal = sidePadding)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .imePadding()
                 .navigationBarsPadding(),
         ) {
             MapleExpand(visible = !imeVisible) {
-                MemorySettingsGroup(state = state, onAction = onAction)
+                MemorySettingsGroup(
+                    enabled = state.enabled,
+                    isLoading = state.isLoading,
+                    coreBudgetChars = state.coreBudgetChars,
+                    onAction = onAction,
+                )
             }
             MemoryDocumentCard(
                 state = state,
@@ -182,8 +196,11 @@ internal fun AgentMemoryScreen(
                     .padding(horizontal = 12.dp),
             )
             MemorySaveBar(
-                state = state,
-                onDiscard = { onAction(AgentMemoryAction.DraftChanged(state.savedContent)) },
+                visible = !state.isLoading && (state.hasUnsavedChanges || state.isSaving),
+                isSaving = state.isSaving,
+                canSave = state.canSave,
+                overLimit = state.draftBytes > state.maxBytes,
+                onDiscard = { onAction(AgentMemoryAction.DraftChanged(savedContent)) },
                 onSave = { onAction(AgentMemoryAction.Save) },
             )
             Spacer(Modifier.height(12.dp))
@@ -193,35 +210,44 @@ internal fun AgentMemoryScreen(
 
 @Composable
 private fun MemorySettingsGroup(
-    state: AgentMemoryUiState,
+    enabled: Boolean,
+    isLoading: Boolean,
+    coreBudgetChars: Int,
     onAction: (AgentMemoryAction) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val writes = remember { Mutex() }
     SettingsGroupCard(modifier = Modifier.padding(top = 8.dp)) {
         SwitchPreference(
             title = stringResource(R.string.ui_enable_memory_4b69b7),
             summary = stringResource(R.string.ui_after_closing_no_memory_will_be_injected_and_the_mod_db3d23),
-            checked = state.enabled,
-            enabled = !state.isLoading,
+            checked = enabled,
+            enabled = !isLoading,
             onCheckedChange = { onAction(AgentMemoryAction.ToggleEnabled(it)) },
         )
         // 记忆自动更新：本地开关，运行时由 AgentModelClient 读取并附加说明。
-        var autoUpdate by androidx.compose.runtime.remember {
-            androidx.compose.runtime.mutableStateOf(io.github.mangi.eta.config.Prefs.memoryAutoUpdateEnabled())
+        var autoUpdate by remember {
+            mutableStateOf(Prefs.memoryAutoUpdateEnabled())
         }
         SwitchPreference(
             title = stringResource(R.string.data_memory_auto_update),
             summary = stringResource(
-                if (state.enabled) R.string.data_memory_auto_update_summary else R.string.data_memory_auto_update_needs_memory,
+                if (enabled) R.string.data_memory_auto_update_summary else R.string.data_memory_auto_update_needs_memory,
             ),
-            checked = autoUpdate && state.enabled,
-            enabled = !state.isLoading && state.enabled,
+            checked = autoUpdate && enabled,
+            enabled = !isLoading && enabled,
             onCheckedChange = { checked ->
-                if (io.github.mangi.eta.config.Prefs.setMemoryAutoUpdateEnabled(checked)) autoUpdate = checked
+                scope.launch {
+                    writes.withLock {
+                        val committed = withContext(Dispatchers.IO) { Prefs.setMemoryAutoUpdateEnabled(checked) }
+                        if (committed) autoUpdate = checked
+                    }
+                }
             },
         )
         BasicComponent(
             title = stringResource(R.string.ui_core_memory_injection_budget_48b5d5),
-            summary = stringResource(R.string.memory_budget_summary, formatNumber(state.coreBudgetChars)),
+            summary = stringResource(R.string.memory_budget_summary, formatNumber(coreBudgetChars)),
         )
     }
 }
@@ -410,12 +436,14 @@ private fun MemoryModeSwitch(
 
 @Composable
 private fun MemorySaveBar(
-    state: AgentMemoryUiState,
+    visible: Boolean,
+    isSaving: Boolean,
+    canSave: Boolean,
+    overLimit: Boolean,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val overLimit = state.draftBytes > state.maxBytes
-    MapleExpand(visible = !state.isLoading && (state.hasUnsavedChanges || state.isSaving)) {
+    MapleExpand(visible = visible) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -443,12 +471,12 @@ private fun MemorySaveBar(
             }
             MapleInlineButton(
                 text = stringResource(R.string.memory_discard),
-                enabled = !state.isSaving,
+                enabled = !isSaving,
                 onClick = onDiscard,
             )
             MapleInlineButton(
-                text = stringResource(if (state.isSaving) R.string.memory_saving else R.string.memory_save),
-                enabled = state.canSave,
+                text = stringResource(if (isSaving) R.string.memory_saving else R.string.memory_save),
+                enabled = canSave,
                 primary = true,
                 onClick = onSave,
             )

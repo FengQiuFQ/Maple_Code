@@ -83,12 +83,12 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.data.model.ReasoningEffort
-import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownStateCache
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
+import io.github.mangi.eta.ui.model.AgentContextUsageProjector
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
@@ -108,8 +108,6 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.screens.phone.PhoneSkillDraftCard
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import io.github.mangi.eta.ui.model.branchMessageOutline
-import io.github.mangi.eta.ui.model.latestContextUsage
 import io.github.mangi.eta.ui.components.SpeechAutoReadAloud
 import io.github.mangi.eta.ui.components.SpeechPlaybackHost
 import kotlinx.coroutines.CancellationException
@@ -137,6 +135,7 @@ import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -222,8 +221,9 @@ internal fun AgentChatBody(
     val isKeyboardVisible = imeBottomPx > 0
     val browserSnapshot = LocalAgentBrowserSession.current?.snapshots?.collectAsStateWithLifecycle()?.value
         ?: BrowserSessionSnapshot()
+    val contextUsageProjector = remember { AgentContextUsageProjector() }
     val contextUsage = remember(messages, modelPickerState.selectedModel) {
-        latestContextUsage(messages, modelPickerState.selectedModel)
+        contextUsageProjector.project(messages, modelPickerState.selectedModel)
     }
     val currentBrowserMessageId = remember(
         visibleMessages,
@@ -418,6 +418,7 @@ private fun AgentChatScaffold(
     modifier: Modifier = Modifier,
 ) {
     val chatBackdrop = rememberGlassBackdrop()
+    val chatGlass = rememberRigidMotionBackdrop(chatBackdrop)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -456,7 +457,7 @@ private fun AgentChatScaffold(
                 inputSyncVersion = inputSyncVersion,
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
-                glassBackdrop = chatBackdrop,
+                glassBackdrop = chatGlass,
                 onSubmit = onSubmit,
                 onInterruptAndSubmit = onInterruptAndSubmit,
                 onSteerQueuedMessage = onSteerQueuedMessage,
@@ -601,12 +602,12 @@ internal fun AgentConversationMessages(
     }
     // 复制按钮只出现在每轮对话的最终结果上，中间步骤的过渡文本不提供复制入口。
     // 流式进行中当前这一轮尚未收尾，此时的“最后一条正文”只是中间步骤，不标记。
-    val finalResultMessageIds = remember(visibleMessages, isStreaming) {
-        resolveFinalResultMessageIds(visibleMessages, isStreaming = isStreaming)
-    }
-    val branchMessageIds = remember(visibleMessages, isStreaming) {
-        ConversationBranchBoundary.eligibleMessageIds(visibleMessages.branchMessageOutline(), running = isStreaming)
-    }
+    val metadataCache = remember { AgentChatMetadataCache() }
+    val metadata = remember(visibleMessages, isStreaming) { metadataCache.resolve(visibleMessages, isStreaming) }
+    val finalResultMessageIds = metadata.finalResultMessageIds
+    // 每轮结束后在最终回答下方列出本轮写入或修改的文件，带打开入口。
+    val turnFileReferences = metadata.turnFileReferences
+    val branchMessageIds = metadata.branchMessageIds
     // 本轮以失败、中断、停止或空结果收尾时，在这条状态消息下给出重新生成入口；
     // 角色对话的重写只针对角色回复，状态消息不提供。
     val isRoleplayChat = LocalRoleplayChat.current != null
@@ -623,14 +624,8 @@ internal fun AgentConversationMessages(
     // 滑回时复用同一解析会话与打字机进度，避免整段内容重新解析并重放显现动画。
     val streamingMarkdownCache = remember { StreamingMarkdownStateCache() }
     val streamingMarkdownStates = streamingMarkdownCache.states
-    val streamingMessageIds = remember(visibleMessages) {
-        visibleMessages.mapNotNullTo(mutableSetOf()) { message ->
-            when (message) {
-                is AgentMessageUi -> message.id.takeIf { message.isStreaming }
-                is ThinkingMessageUi -> message.id.takeIf { message.isStreaming }
-                else -> null
-            }
-        }.also { ids ->
+    val streamingMessageIds = remember(metadata.streamingMessageIds) {
+        metadata.streamingMessageIds.also { ids ->
             ids.forEach { streamingMarkdownCache.getOrCreate(it) }
         }
     }
@@ -870,6 +865,7 @@ internal fun AgentConversationMessages(
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
     val messagesBackdrop = if (assistantOverlay) null else rememberGlassBackdrop()
+    val messagesGlass = rememberRigidMotionBackdrop(messagesBackdrop)
     val displayRegex = rememberDisplayRegexEngine()
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem, LocalDisplayRegex provides displayRegex) {
         Box(modifier = modifier.clipToBounds()) {
@@ -912,7 +908,9 @@ internal fun AgentConversationMessages(
                     when (entry) {
                         is AgentTimelineEntry.Message -> {
                             val message = entry.message
-                            ChatSelectableRow(message = message, modifier = itemModifier) {
+                            val turnFiles = turnFileReferences[message.id]
+                            Column(modifier = itemModifier.fillMaxWidth()) {
+                            ChatSelectableRow(message = message, modifier = Modifier) {
                             ChatMessageItem(
                                 message = message,
                                 assistantOverlay = assistantOverlay,
@@ -941,6 +939,13 @@ internal fun AgentConversationMessages(
                                 onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
                                 messageActionsEnabled = messageActionsEnabled && LocalChatSelection.current?.active != true,
                             )
+                            }
+                            if (turnFiles != null && !assistantOverlay) {
+                                AgentTurnFilesCard(
+                                    files = turnFiles,
+                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp),
+                                )
+                            }
                             }
                         }
 
@@ -998,7 +1003,7 @@ internal fun AgentConversationMessages(
                 }
                 GlassIconButton(
                     onClick = scrollToBottom,
-                    backdrop = messagesBackdrop,
+                    backdrop = messagesGlass,
                     size = 40.dp,
                 ) {
                     Icon(
@@ -1108,37 +1113,66 @@ internal sealed interface AgentTimelineEntry {
  */
 internal fun List<AgentChatMessageUi>.toTimelineEntries(
     previous: List<AgentTimelineEntry> = emptyList(),
-): List<AgentTimelineEntry> = buildList {
-    val previousWorkByMessageId = previous.asSequence()
-        .filterIsInstance<AgentTimelineEntry.WorkProcess>()
-        .flatMap { entry -> entry.messages.asSequence().map { it.id to entry } }
-        .toMap()
-    val workMessages = mutableListOf<AgentChatMessageUi>()
-
-    fun flushWorkProcess() {
-        if (workMessages.isEmpty()) return
-        // 历史页可能从同一工作过程的中间开始；前插补齐后保留已显示分组的身份和滚动锚点。
-        val messageIds = workMessages.mapTo(HashSet()) { it.id }
-        val previousEntry = workMessages.firstNotNullOfOrNull { previousWorkByMessageId[it.id] }
-            ?.takeIf { entry -> entry.messages.all { it.id in messageIds } }
-        val key = previousEntry?.key ?: "work-${workMessages.first().id}"
-        val reusable = previousEntry?.takeIf { entry ->
-            entry.messages.size == workMessages.size &&
-                entry.messages.indices.all { index -> entry.messages[index] === workMessages[index] }
+): List<AgentTimelineEntry> {
+    // 流式输出通常只替换末尾消息；未变前缀直接复用，不再逐 token 重建整段历史的分组映射。
+    var messageIndex = 0
+    var reusableEntryCount = 0
+    while (reusableEntryCount < previous.size) {
+        val entry = previous[reusableEntryCount]
+        val messageCount = when (entry) {
+            is AgentTimelineEntry.Message -> {
+                if (getOrNull(messageIndex) !== entry.message) break
+                1
+            }
+            is AgentTimelineEntry.WorkProcess -> {
+                val nextMessageIndex = messageIndex + entry.messages.size
+                if (nextMessageIndex > size ||
+                    entry.messages.indices.any { index -> entry.messages[index] !== this[messageIndex + index] } ||
+                    getOrNull(nextMessageIndex)?.isWorkProcessMessage() == true
+                ) break
+                entry.messages.size
+            }
         }
-        add(reusable ?: AgentTimelineEntry.WorkProcess(key = key, messages = workMessages.toList()))
-        workMessages.clear()
+        messageIndex += messageCount
+        reusableEntryCount += 1
     }
+    if (messageIndex == size && reusableEntryCount == previous.size) return previous
 
-    this@toTimelineEntries.forEach { message ->
-        if (message.isWorkProcessMessage()) {
-            workMessages += message
-        } else {
-            flushWorkProcess()
-            add(AgentTimelineEntry.Message(message))
+    return buildList {
+        addAll(previous.subList(0, reusableEntryCount))
+        val previousWorkByMessageId = previous.asSequence()
+            .drop(reusableEntryCount)
+            .filterIsInstance<AgentTimelineEntry.WorkProcess>()
+            .flatMap { entry -> entry.messages.asSequence().map { it.id to entry } }
+            .toMap()
+        val workMessages = mutableListOf<AgentChatMessageUi>()
+
+        fun flushWorkProcess() {
+            if (workMessages.isEmpty()) return
+            // 历史页可能从同一工作过程的中间开始；前插补齐后保留已显示分组的身份和滚动锚点。
+            val messageIds = workMessages.mapTo(HashSet()) { it.id }
+            val previousEntry = workMessages.firstNotNullOfOrNull { previousWorkByMessageId[it.id] }
+                ?.takeIf { entry -> entry.messages.all { it.id in messageIds } }
+            val key = previousEntry?.key ?: "work-${workMessages.first().id}"
+            val reusable = previousEntry?.takeIf { entry ->
+                entry.messages.size == workMessages.size &&
+                    entry.messages.indices.all { index -> entry.messages[index] === workMessages[index] }
+            }
+            add(reusable ?: AgentTimelineEntry.WorkProcess(key = key, messages = workMessages.toList()))
+            workMessages.clear()
         }
+
+        for (index in messageIndex until this@toTimelineEntries.size) {
+            val message = this@toTimelineEntries[index]
+            if (message.isWorkProcessMessage()) {
+                workMessages += message
+            } else {
+                flushWorkProcess()
+                add(AgentTimelineEntry.Message(message))
+            }
+        }
+        flushWorkProcess()
     }
-    flushWorkProcess()
 }
 
 private fun AgentTimelineEntry.contentType(): Any = when (this) {
@@ -1150,6 +1184,44 @@ private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
     this is ThinkingMessageUi ||
         this is ToolSummaryMessageUi ||
         (this is ToolActivityMessageUi && toolName != ImageGenToolCatalog.TOOL_NAME)
+
+/**
+ * 一轮对话里成功写入或修改过的文件，挂在该轮最终回答（没有正文时是最后一条系统提示）下面。
+ * 同一文件多次修改只列一次；先写入后修改仍记为写入。流式传输中的当前轮次不列出，结束后出现。
+ */
+internal fun resolveTurnFileReferences(
+    messages: List<AgentChatMessageUi>,
+    isStreaming: Boolean = false,
+): Map<String, List<io.github.mangi.eta.agent.model.format.AgentFileReference>> {
+    val result = HashMap<String, List<io.github.mangi.eta.agent.model.format.AgentFileReference>>()
+    val turnFiles = LinkedHashMap<String, io.github.mangi.eta.agent.model.format.AgentFileReference>()
+    var anchorId: String? = null
+
+    fun flush() {
+        val anchor = anchorId
+        if (anchor != null && turnFiles.isNotEmpty()) result[anchor] = turnFiles.values.toList()
+        turnFiles.clear()
+        anchorId = null
+    }
+
+    messages.forEach { message ->
+        when (message) {
+            is UserMessageUi -> flush()
+            is AgentMessageUi -> anchorId = message.id
+            is SystemNoticeMessageUi -> if (anchorId == null || turnFiles.isNotEmpty()) anchorId = message.id
+            is ToolActivityMessageUi -> if (message.status == io.github.mangi.eta.ui.model.ToolActivityStatusUi.Success) {
+                io.github.mangi.eta.agent.model.format.AgentFileReference.decode(message.command)?.let { file ->
+                    val key = "${file.environment}:${file.path}"
+                    val earlier = turnFiles[key]
+                    turnFiles[key] = if (earlier?.action == io.github.mangi.eta.agent.model.format.AgentFileReference.ACTION_WRITE) earlier else file
+                }
+            }
+            else -> Unit
+        }
+    }
+    if (isStreaming) turnFiles.clear() else flush()
+    return result
+}
 
 /**
  * 一轮对话（两条用户消息之间）里最后一条 Agent 正文视为最终结果，其余为中间步骤。
@@ -1331,7 +1403,6 @@ private fun EmptyChatState(
     modifier: Modifier = Modifier,
 ) {
     val character = LocalRoleplayChat.current
-    val isCharacterConversation = character != null
     val suggestions = listOf(
         HomeSuggestion(
             title = stringResource(R.string.ui_analyze_current_screen_ebf08f),
@@ -1355,7 +1426,7 @@ private fun EmptyChatState(
         ),
     )
 
-    if (!isCharacterConversation) {
+    if (character == null) {
         HomeStartPanel(
             suggestions = suggestions,
             showSuggestions = showSuggestions,
@@ -1375,37 +1446,35 @@ private fun EmptyChatState(
                 .padding(bottom = 56.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (character != null) {
-                val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-                CharacterAvatar(
-                    name = character.characterName,
-                    avatarPath = character.avatarPath,
-                    size = 68.dp,
-                    shape = CircleShape,
-                    borderWidth = 0.5.dp,
-                    borderColor = if (isDark) {
-                        Color.White.copy(alpha = 0.14f)
-                    } else {
-                        Color.Black.copy(alpha = 0.08f)
-                    },
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = character.characterName,
-                    style = MiuixTheme.textStyles.title2.copy(
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.2).sp,
-                    ),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.chat_character_story_start),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
+            val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+            CharacterAvatar(
+                name = character.characterName,
+                avatarPath = character.avatarPath,
+                size = 68.dp,
+                shape = CircleShape,
+                borderWidth = 0.5.dp,
+                borderColor = if (isDark) {
+                    Color.White.copy(alpha = 0.14f)
+                } else {
+                    Color.Black.copy(alpha = 0.08f)
+                },
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = character.characterName,
+                style = MiuixTheme.textStyles.title2.copy(
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.2).sp,
+                ),
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.chat_character_story_start),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }

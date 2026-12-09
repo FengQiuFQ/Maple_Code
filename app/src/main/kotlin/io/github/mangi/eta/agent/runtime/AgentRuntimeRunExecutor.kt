@@ -436,7 +436,7 @@ internal class AgentRuntimeRunExecutor(
                             JSONObject()
                                 .put("ok", false)
                                 .put("code", "SUBAGENT_DISABLED")
-                                .put("message", "Subagent 权限已关闭")
+                                .put("message", "子代理权限已关闭")
                                 .toString(),
                         )
                     } else if (call.name == AgentSubagentToolCatalog.PROFILE_TOOL_NAME) {
@@ -491,6 +491,14 @@ internal class AgentRuntimeRunExecutor(
                 prompt = request.prompt,
                 assistantScreenContext = request.assistantScreenContext,
                 extraSystemContext = listOfNotNull(
+                    // 现状：设备、日期、语言、访问权限与文件引用方式。改写回复不需要。
+                    runCatching {
+                        io.github.mangi.eta.agent.model.AgentSituationPrompt.build(
+                            facts = io.github.mangi.eta.agent.model.AgentSituationPrompt.capture(appContext),
+                            fileTools = request.config.terminalTools,
+                            roleplay = roleplayContext != null,
+                        )
+                    }.getOrNull().takeIf { request.operation != AgentRuntimeWire.OP_REWRITE_REPLY },
                     scheduledRunContext?.buildSystemGuidance(),
                     AgentUltraGuidance.SYSTEM_GUIDANCE.takeIf { request.config.ultraMode && request.config.subagentTools },
                 ).filter(String::isNotBlank).joinToString(separator = "\n\n"),

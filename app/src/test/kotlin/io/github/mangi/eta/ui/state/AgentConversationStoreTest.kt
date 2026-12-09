@@ -75,7 +75,7 @@ class AgentConversationStoreTest {
                     input = "", isStreaming = false, thinkingEnabled = false,
                 )), mapOf("role" to "旅人", "ordinary" to "查看电量"), mapOf("role" to 1L, "ordinary" to 2L),
             )
-            val restored = AgentConversationStore.load(context)
+            val restored = AgentConversationStore.loadAsync(context)
             role = restored.conversationsById.getValue("role")
             assertEquals(binding, role.roleplay)
             assertEquals(listOf(original), role.journal)

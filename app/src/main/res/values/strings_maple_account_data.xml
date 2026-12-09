@@ -16,6 +16,7 @@
     <string name="maple_account_data_error_two_factor_expired">The verification step has ended. Sign in again.</string>
     <string name="maple_account_data_error_login_encryption">Maple_Code could not encrypt the password with the key Maple_AI provided</string>
     <string name="maple_account_data_error_group_unknown">Group %1$s is not available to this account</string>
+    <string name="maple_account_data_error_choice_required">Choose the models and group you want first, then create the API key</string>
     <string name="maple_account_data_error_token_unusable">The Maple_AI key “%1$s” in group %2$s is disabled or expired. Enable it in the Maple_AI console, or delete it so Maple_Code creates a new one.</string>
     <string name="maple_account_data_error_token_missing">Maple_AI created the key but did not list it</string>
     <string name="maple_account_data_error_key_unusable">Maple_AI did not return a usable key</string>

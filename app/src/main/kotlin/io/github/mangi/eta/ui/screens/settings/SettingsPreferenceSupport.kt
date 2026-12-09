@@ -22,6 +22,8 @@ import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -106,6 +108,8 @@ internal fun SwitchPref(
     },
 ) {
     val enabled = prefs != null
+    val scope = rememberCoroutineScope()
+    val writes = remember(prefs, key) { Mutex() }
     val default = Prefs.Keys.BOOLEAN_DEFAULTS[key] ?: true
     var checked by remember(prefs, key) {
         mutableStateOf(prefs?.getBoolean(key, default) ?: history.checked(key, default))
@@ -123,14 +127,24 @@ internal fun SwitchPref(
     val onToggle: (Boolean) -> Unit = { value ->
         val targetPrefs = prefs
         if (targetPrefs != null) {
-            if (putBooleanSync(targetPrefs, key, value)) {
-                checked = value
-                history.recordCommittedBoolean(key, value)
-                if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
-                    Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+            scope.launch {
+                writes.withLock {
+                    val committed = withContext(Dispatchers.IO) {
+                        putBooleanSync(targetPrefs, key, value).also { saved ->
+                            if (saved) history.recordCommittedBoolean(key, value)
+                        }
+                    }
+                    if (committed) {
+                        checked = value
+                        if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
+                            withContext(Dispatchers.IO) {
+                                Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+                            }
+                        }
+                    } else {
+                        showSettingsWriteFailed(context)
+                    }
                 }
-            } else {
-                showSettingsWriteFailed(context)
             }
         }
     }

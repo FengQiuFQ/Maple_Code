@@ -273,6 +273,43 @@ class ReasoningCapabilityResolverTest {
         assertNull(disabled)
     }
 
+    @Test
+    fun mapleAiModelsUseTheEffortsOfTheVendorParsedFromTheName() {
+        // 厂商目录里的同名型号直接沿用目录档位。
+        assertEquals(
+            resolve(ProviderSourceTypes.ANTHROPIC, "claude-opus-5-5"),
+            maple("claude-opus-5-5", reasoning = null),
+        )
+        assertEquals(
+            resolve(ProviderSourceTypes.DEEPSEEK, "deepseek-v4-pro"),
+            maple("deepseek-v4-pro", reasoning = null),
+        )
+        // 目录没有的型号按家族给出档位，路由前缀不影响识别。
+        val claude = maple("anthropic/claude-sonnet-4-6", reasoning = null)!!
+        assertEquals(ReasoningEffort.MAX, claude.selectableEfforts.last())
+        assertEquals(ReasoningEffort.OFF, claude.selectableEfforts.first())
+        val gpt = maple("gpt-5.2", reasoning = null)!!
+        assertEquals(ReasoningEffort.XHIGH, gpt.selectableEfforts.last())
+        assertEquals(
+            listOf(ReasoningEffort.DEFAULT, ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH),
+            maple("o4-mini", reasoning = null)!!.selectableEfforts,
+        )
+        // 不带思考的旧型号与服务端明确说不支持的型号不提供档位。
+        assertNull(maple("gpt-4o", reasoning = null))
+        assertNull(maple("claude-opus-5-5", reasoning = false))
+        // 认不出厂商：服务端标明支持思考时给通用档位，未知时不猜。
+        assertEquals(
+            listOf(ReasoningEffort.DEFAULT, ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH),
+            maple("house-model", reasoning = true)!!.selectableEfforts,
+        )
+        assertNull(maple("house-model", reasoning = null))
+    }
+
+    private fun maple(modelId: String, reasoning: Boolean?): ModelReasoningCapabilities? =
+        ReasoningCapabilityResolver.resolveByModelName(
+            Model(id = "id-$modelId", modelId = modelId, displayName = modelId, reasoning = reasoning),
+        )
+
     private fun resolve(source: String, modelId: String): ModelReasoningCapabilities =
         requireNotNull(
             ReasoningCapabilityResolver.resolve(

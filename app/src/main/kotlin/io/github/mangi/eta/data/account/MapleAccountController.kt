@@ -44,6 +44,11 @@ internal class MapleAccountController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val identity: MutableStateFlow<MapleSessionIdentity?> = MutableStateFlow(null),
     private val deviceId: () -> String = { DEFAULT_DEVICE_NAME },
+    /**
+     * 登录后先等用户选择想用的模型与分组，确认后才创建推理密钥（产品行为）。
+     * 为 false 时登录后立即按默认分组接入；覆盖接入流程本身的测试用它直接走到接入。
+     */
+    private val awaitChoiceAfterSignIn: Boolean = true,
 ) {
     private val mutex = Mutex()
     private val running = mutableSetOf<Deferred<*>>()
@@ -90,13 +95,22 @@ internal class MapleAccountController(
     @Volatile
     private var cachedStatus: MapleServiceStatus? = null
 
+    private val statusRequestLock = Any()
+    private var statusRequest: Deferred<MapleServiceStatus>? = null
+
     @Volatile
     private var savedCookieRevision: Long = -1L
 
-    /** 登录后自动发起的推理接入；测试据此等待它结束。 */
+    /** 登录后自动发起的推理接入（只在不等待用户选择时）；测试据此等待它结束。 */
     @Volatile
     internal var connectJob: Job? = null
         private set
+
+    /**
+     * 用户确认选择时挑的模型家族，只在内存里，锁内读写。接入成功后按它选中模型；
+     * 需要先完成密钥验证时保留到验证后的那次接入。
+     */
+    private var preferredFamily: MapleModelFamily? = null
 
     /**
      * 推理接入停在半路时已完成的步骤（密钥记录、明文密钥、写入后的服务商），只在内存里，锁内读写。
@@ -135,7 +149,11 @@ internal class MapleAccountController(
         } ?: return@launch
         // 离线时保留本机快照并给出刷新失败的原因；会话失效时续期，续期失败退回未登录并保留模型服务商。
         val refreshed = refresh()
-        if (refreshed is MapleResult.Success && session?.connection == null) syncModelConnection()
+        // 还在等用户选择模型与分组的会话不自动接入：密钥只在用户确认后创建。
+        val pending = session
+        if (refreshed is MapleResult.Success && pending != null && pending.connection == null && !pending.awaitingChoice) {
+            syncModelConnection()
+        }
     }
 
     suspend fun serviceStatus(forceRefresh: Boolean): MapleResult<MapleServiceStatus> {
@@ -309,12 +327,40 @@ internal class MapleAccountController(
                 return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.groupUnknown(name))
             }
             clearInferenceVerificationLocked()
-            commit(current.copy(selectedGroup = name))
+            preferredFamily = null
+            commit(current.copy(selectedGroup = name, awaitingChoice = false))
             connectLocked()
+        }
+
+    /**
+     * 用户确认想用的模型家族与分组：这时才创建这台设备的推理密钥、同步模型，
+     * 并在同步到的模型里优先选中 [family] 家族的模型（没有时按原规则挑默认模型）。
+     */
+    suspend fun confirmModelChoice(group: String, family: MapleModelFamily?): MapleResult<MapleModelConnection> =
+        exclusive(onCancelled = { notSignedInFailure() }) {
+            val current = session ?: return@exclusive notSignedInFailure()
+            val name = group.trim()
+            if (name.isEmpty() || (current.groups.isNotEmpty() && current.groups.none { it.name == name })) {
+                return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.groupUnknown(name))
+            }
+            clearInferenceVerificationLocked()
+            preferredFamily = family
+            commit(current.copy(selectedGroup = name, awaitingChoice = false))
+            connectLocked()
+        }
+
+    /** 某个分组可用的模型 ID：只读，不创建密钥，供选择模型与分组时归类。 */
+    suspend fun groupModels(group: String): MapleResult<List<String>> =
+        attempt("group models") {
+            MapleModelCatalog.prepare(withSession(lockHeld = false) { api.appModels(it, group) }).map { it.modelId }
         }
 
     suspend fun syncModelConnection(): MapleResult<MapleModelConnection> =
         exclusive(onCancelled = { notSignedInFailure() }) {
+            // 还没选择模型与分组时不替用户决定：由界面先让用户选。
+            if (session?.awaitingChoice == true) {
+                return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.choiceRequired())
+            }
             clearInferenceVerificationLocked()
             connectLocked()
         }
@@ -483,11 +529,15 @@ internal class MapleAccountController(
             }
         }
 
-    /** 登录完成：读取账户与分组、保存会话，然后在后台自动完成推理接入。锁内调用。 */
+    /**
+     * 登录完成：读取账户与分组、保存会话。默认等用户选择想用的模型与分组后再创建密钥；
+     * [awaitChoiceAfterSignIn] 为 false 时在后台立即按默认分组接入。锁内调用。
+     */
     private suspend fun establishSession(credentials: MapleCredentials, status: MapleServiceStatus) {
         val user = api.self(credentials)
         // 新的登录从头接入：上一个账户留下的半路进度不能用在这个账户上。
         connectProgress = null
+        preferredFamily = null
         // 分组读不到不影响登录：推理接入退回账户自身分组，下次刷新再补齐。
         val groups = try {
             api.groups(credentials)
@@ -507,12 +557,19 @@ internal class MapleAccountController(
                 groups = groups.map { MapleStoredSession.StoredGroup.of(it) },
                 status = MapleStoredSession.StoredStatus.of(status),
                 connection = null,
+                awaitingChoice = awaitChoiceAfterSignIn,
             ),
         )
         beginSession(established.userId)
-        publish(established, refreshing = true, refreshError = null, connectionError = null, inferenceVerification = null)
+        publish(
+            established,
+            refreshing = !awaitChoiceAfterSignIn,
+            refreshError = null,
+            connectionError = null,
+            inferenceVerification = null,
+        )
         logger.info("Maple_AI signed in")
-        connectJob = scope.launch { syncModelConnection() }
+        connectJob = if (awaitChoiceAfterSignIn) null else scope.launch { syncModelConnection() }
     }
 
     private suspend fun refreshLocked(): MapleResult<Unit> {
@@ -598,7 +655,12 @@ internal class MapleAccountController(
             throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.noModels(group))
         }
         val count = providerStep { provider.applyModels(written, models) }
-        if (step.needsSelection) providerStep { provider.selectDefaultModel() }
+        // 用户刚挑了模型家族时，优先选中这个家族里的模型；没有这个家族的模型时按原规则处理。
+        val family = preferredFamily
+        val familySelected = family != null &&
+            providerStep { provider.selectDefaultModel { MapleModelFamily.of(it.modelId) == family } }
+        if (!familySelected && step.needsSelection) providerStep { provider.selectDefaultModel() }
+        preferredFamily = null
         connectProgress = null
         logger.info("Maple_AI model connection synced: $count models")
         return MapleModelConnection(
@@ -767,12 +829,27 @@ internal class MapleAccountController(
             refreshing = refreshing,
             refreshError = refreshError,
             inferenceVerification = inferenceVerification,
+            awaitingChoice = current.awaitingChoice,
         )
     }
 
     private fun signedInState(): MapleAccountState.SignedIn? = state.value as? MapleAccountState.SignedIn
 
-    private suspend fun fetchStatus(): MapleServiceStatus = api.status().also { cachedStatus = it }
+    /** 多个页面同时刷新公共配置时共享在途请求，完成后仍允许重新读取云端最新值。 */
+    private suspend fun fetchStatus(): MapleServiceStatus {
+        val pending = synchronized(statusRequestLock) {
+            statusRequest?.takeUnless { it.isCompleted }
+                ?: scope.async { api.status().also { cachedStatus = it } }.also { work ->
+                    statusRequest = work
+                    work.invokeOnCompletion {
+                        synchronized(statusRequestLock) {
+                            if (statusRequest === work) statusRequest = null
+                        }
+                    }
+                }
+        }
+        return pending.await()
+    }
 
     /**
      * 在应用级作用域里持锁执行改动会话的操作。调用方被取消时照常传播；

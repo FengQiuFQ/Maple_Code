@@ -27,7 +27,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -371,7 +374,13 @@ private fun ToolActivityDetail(
             .padding(top = 2.dp, bottom = 8.dp, end = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!message.command.isNullOrBlank()) {
+        val fileReference = remember(message.command) {
+            io.github.mangi.eta.agent.model.format.AgentFileReference.decode(message.command)
+        }
+        if (fileReference != null) {
+            // 写文件工具：展开后直接给出文件与打开入口，不把内部记录当命令显示。
+            AgentFileOpenRow(file = fileReference)
+        } else if (!message.command.isNullOrBlank()) {
             ToolCommandBlock(command = message.command, context = message.argumentsSummary)
         }
         val result = message.resultSummary?.takeIf(String::isNotBlank)
@@ -500,8 +509,8 @@ private const val MAX_RESULT_LINES = 12
 /**
  * 浏览器工具的实时页面预览：迷你地址条 + 当前视口截图。
  *
- * 截图只在页面加载中或内容稳定后的低频节拍刷新；组合销毁即停止，
- * 不做后台轮询。截图不可用时退化为图标占位。
+ * 截图只在页面恢复到前台时按加载中/已稳定的原有节拍刷新；离开前台或销毁组合即停止。
+ * 截图不可用时退化为图标占位。
  */
 @Composable
 private fun BrowserPagePreview(
@@ -509,14 +518,17 @@ private fun BrowserPagePreview(
     modifier: Modifier = Modifier,
 ) {
     val browser = LocalAgentBrowserSession.current ?: return
+    val lifecycleOwner = LocalLifecycleOwner.current
     var preview by remember(snapshot.url) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(browser, snapshot.url, snapshot.isLoading) {
-        while (true) {
-            val image = withContext(Dispatchers.IO) {
-                browser.capturePreview()?.let { decodeDataUrlBitmap(it.dataUrl) }
+    LaunchedEffect(browser, snapshot.url, snapshot.isLoading, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val image = withContext(Dispatchers.IO) {
+                    browser.capturePreview()?.let { decodeDataUrlBitmap(it.dataUrl) }
+                }
+                if (image != null) preview = image
+                delay(if (snapshot.isLoading) 1_200L else 4_000L)
             }
-            if (image != null) preview = image
-            delay(if (snapshot.isLoading) 1_200L else 4_000L)
         }
     }
 

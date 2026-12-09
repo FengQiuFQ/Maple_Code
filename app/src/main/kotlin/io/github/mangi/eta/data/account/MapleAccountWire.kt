@@ -139,6 +139,9 @@ internal object MapleAccountMessages {
     fun groupUnknown(group: String) =
         AppStrings.get(R.string.maple_account_data_error_group_unknown, "该账户不能使用分组 %1\$s", group)
 
+    fun choiceRequired() =
+        AppStrings.get(R.string.maple_account_data_error_choice_required, "先选择想用的模型与分组，再创建 API Key")
+
     fun tokenUnusable(name: String, group: String) = AppStrings.get(
         R.string.maple_account_data_error_token_unusable,
         "Maple_AI 密钥“%1\$s”（分组 %2\$s）已停用或过期。请在 Maple_AI 控制台启用它，或删除后由 Maple_Code 重新创建",

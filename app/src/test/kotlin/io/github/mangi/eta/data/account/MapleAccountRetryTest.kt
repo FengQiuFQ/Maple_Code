@@ -128,6 +128,7 @@ class MapleAccountRetryTest {
             logger = SilentLogger,
             deviceName = { "Pixel 9" },
             clock = { NOW_MILLIS },
+            awaitChoiceAfterSignIn = false,
         )
         controller.start().join()
         assertEquals(MapleSignInResult.Success, controller.signIn("maple", "secret"))

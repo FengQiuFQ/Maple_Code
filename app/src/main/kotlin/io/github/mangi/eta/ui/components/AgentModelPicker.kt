@@ -1,13 +1,11 @@
 package io.github.mangi.eta.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,11 +44,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -87,25 +84,18 @@ import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.model.AgentModelOptionUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.filterGroups
-import io.github.mangi.eta.ui.model.modelCount
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPress
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Check
 import top.yukonga.miuix.kmp.icon.glass.Ok
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
@@ -132,7 +122,6 @@ internal fun AgentTopBarChatHeader(
     modifier: Modifier = Modifier,
     onSetupModels: () -> Unit = {},
 ) {
-    var showPopup by remember { mutableStateOf(false) }
     var showSheet by remember { mutableStateOf(false) }
     var sheetSession by remember { mutableIntStateOf(0) }
     val selected = state.selectedModel
@@ -142,14 +131,12 @@ internal fun AgentTopBarChatHeader(
     val canTriggerPicker = enabled && !state.isChanging
     LaunchedEffect(enabled, hasModels) {
         if (!enabled || !hasModels) {
-            showPopup = false
             showSheet = false
         }
     }
 
     val currentModel = selected?.displayName ?: stringResource(R.string.model_not_selected)
     val switchModelDescription = stringResource(R.string.model_switch_current, currentModel)
-    val popupAnchor = rememberGlassPopupAnchor()
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
     val subtitleColor = ink.copy(alpha = if (isDark) 0.56f else 0.52f)
@@ -157,15 +144,14 @@ internal fun AgentTopBarChatHeader(
     val interactionSource = remember { MutableInteractionSource() }
     val pageBackdrop = LocalGlassPageBackdrop.current
 
+    // 模型切换固定用与设置里默认模型相同的底部面板（搜索、服务商筛选、Maple_AI 分组切换），不按模型数量换样式。
     val triggerModelPicker: () -> Unit = {
         if (canTriggerPicker) {
-            when {
-                !hasModels -> onSetupModels()
-                state.modelCount <= ModelPopupLimit -> showPopup = true
-                else -> {
-                    sheetSession += 1
-                    showSheet = true
-                }
+            if (!hasModels) {
+                onSetupModels()
+            } else {
+                sheetSession += 1
+                showSheet = true
             }
         }
     }
@@ -206,10 +192,6 @@ internal fun AgentTopBarChatHeader(
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .glassPopupAnchor(
-                                anchor = popupAnchor,
-                                cornerRadius = 10.dp,
-                            )
                             .clip(RoundedCornerShape(10.dp))
                             .glassPress(interactionSource, enabled = enabled)
                             .clickable(
@@ -249,10 +231,6 @@ internal fun AgentTopBarChatHeader(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .glassPopupAnchor(
-                            anchor = popupAnchor,
-                            cornerRadius = 12.dp,
-                        )
                         .clip(RoundedCornerShape(12.dp))
                         .glassPress(interactionSource, enabled = enabled)
                         .clickable(
@@ -311,11 +289,6 @@ internal fun AgentTopBarChatHeader(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .glassPopupAnchor(
-                            anchor = popupAnchor,
-                            cornerRadius = 20.dp,
-                            floating = true,
-                        )
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null,
@@ -358,160 +331,6 @@ internal fun AgentTopBarChatHeader(
         }
 
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: pageBackdrop
-        val select = rememberConfirmedSelection { modelId ->
-            showPopup = false
-            if (modelId != null) onModelSelected(modelId)
-        }
-        val selectedId = select.pending?.let { it.modelId } ?: state.selectedModel?.id
-        val showGroupLabels = state.providerGroups.size > 1
-
-        TopLayer {
-            GlassTransformPopup(
-                show = showPopup,
-                onDismissRequest = { showPopup = false },
-                anchor = popupAnchor,
-                backdrop = overlayBackdrop,
-                sizing = GlassPopupSizing(
-                    minWidth = ModelPopupWidth,
-                    maxWidth = 300.dp,
-                    maxHeight = 380.dp,
-                ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                anchorContent = {
-                    when {
-                        character != null -> {
-                            val headerTitle = conversationTitle?.takeIf(String::isNotBlank) ?: character.characterName
-                            Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) {
-                                Text(
-                                    text = headerTitle,
-                                    style = MiuixTheme.textStyles.body1.copy(
-                                        fontSize = 15.5.sp,
-                                        lineHeight = 19.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ModelSubtitleRow(
-                                    selected = selected,
-                                    modelName = currentModel,
-                                    textColor = subtitleColor,
-                                    chevronColor = chevronColor,
-                                    showChevron = enabled,
-                                )
-                            }
-                        }
-                        !conversationTitle.isNullOrBlank() -> {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                            ) {
-                                Text(
-                                    text = conversationTitle,
-                                    style = MiuixTheme.textStyles.body1.copy(
-                                        fontSize = 15.5.sp,
-                                        lineHeight = 19.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ModelSubtitleRow(
-                                    selected = selected,
-                                    modelName = currentModel,
-                                    textColor = subtitleColor,
-                                    chevronColor = chevronColor,
-                                    showChevron = enabled,
-                                )
-                            }
-                        }
-                        else -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .heightIn(min = 40.dp)
-                                    .padding(start = 13.dp, end = if (enabled) 10.dp else 14.dp, top = 8.dp, bottom = 8.dp),
-                            ) {
-                                ModelBrandMark(
-                                    modelId = selected?.modelId,
-                                    sourceType = selected?.providerSourceType,
-                                    size = 15.dp,
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = currentModel,
-                                    style = MiuixTheme.textStyles.body2.copy(
-                                        fontSize = 14.sp,
-                                        lineHeight = 18.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 180.dp),
-                                )
-                                if (enabled) {
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = chevronColor,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
-            ) {
-                MapleGroupSwitcher(providerGroups = state.providerGroups)
-                // 选中的模型所在服务商没填 Key：它不在可选分组里，单独列在最前，点按去填写。
-                val keyMissing = state.selectedKeyMissing
-                val keyMissingModel = state.selectedModel?.takeIf { keyMissing != null }
-                if (keyMissing != null && keyMissingModel != null) {
-                    GlassModelPopupItem(
-                        model = keyMissingModel,
-                        summary = stringResource(R.string.maple_model_key_missing_row, keyMissing.providerName),
-                        selected = true,
-                        onClick = {
-                            showPopup = false
-                            onSetupModels()
-                        },
-                    )
-                    if (state.providerGroups.isNotEmpty()) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(
-                                horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
-                                vertical = GlassPopupDefaults.DividerPaddingVertical,
-                            ),
-                            thickness = GlassPopupDefaults.DividerThickness,
-                        )
-                    }
-                }
-                state.providerGroups.forEachIndexed { groupIndex, group ->
-                    if (showGroupLabels && groupIndex > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(
-                                horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
-                                vertical = GlassPopupDefaults.DividerPaddingVertical,
-                            ),
-                            thickness = GlassPopupDefaults.DividerThickness,
-                        )
-                    }
-                    group.models.forEach { model ->
-                        GlassModelPopupItem(
-                            model = model,
-                            summary = if (showGroupLabels) group.providerName else null,
-                            selected = model.id == selectedId,
-                            onClick = { select(model.id) },
-                        )
-                    }
-                }
-            }
-        }
-
         GlassBottomSheet(
             show = showSheet,
             backdrop = overlayBackdrop,
@@ -534,85 +353,6 @@ internal fun AgentTopBarChatHeader(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun GlassModelPopupItem(
-    model: AgentModelOptionUi,
-    summary: String?,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressedColor = GlassPopupDefaults.itemPressedColor()
-    val pressFill by animateColorAsState(
-        targetValue = if (pressed) pressedColor else Color.Transparent,
-        // 按下时快速着色、松开时按标准时长淡去，不硬切。
-        animationSpec = if (pressed) MapleMotion.fast() else MapleMotion.standard(),
-        label = "glassModelPopupItemPress",
-    )
-    val selectedColor = MiuixTheme.colorScheme.primary
-    val textColor = if (selected) selectedColor else MiuixTheme.colorScheme.onSurfaceContainer
-    val summaryColor = MiuixTheme.colorScheme.onSurfaceContainerVariant
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = GlassPopupDefaults.ItemMinHeight)
-            .padding(horizontal = GlassPopupDefaults.ItemPressInset)
-            .drawBehind {
-                drawRoundRect(
-                    color = pressFill,
-                    cornerRadius = CornerRadius(GlassPopupDefaults.ItemPressRadius.toPx()),
-                )
-            }
-            .selectable(
-                selected = selected,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(
-                horizontal = GlassPopupDefaults.ItemPaddingHorizontal - GlassPopupDefaults.ItemPressInset,
-                vertical = GlassPopupDefaults.ItemPaddingVertical,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ModelBrandMark(
-            modelId = model.modelId,
-            sourceType = model.providerSourceType,
-            size = 20.dp,
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = model.displayName,
-                fontSize = MiuixTheme.textStyles.body1.fontSize,
-                fontWeight = FontWeight.Medium,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (summary != null) {
-                Text(
-                    text = summary,
-                    style = MiuixTheme.textStyles.body2,
-                    color = summaryColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Icon(
-            imageVector = MiuixIcons.Basic.Check,
-            contentDescription = null,
-            modifier = Modifier
-                .padding(start = GlassPopupDefaults.ItemIconGap)
-                .size(GlassPopupDefaults.ItemTickSize),
-            tint = if (selected) selectedColor else Color.Transparent,
-        )
     }
 }
 
@@ -708,7 +448,7 @@ internal fun ModelPickerSheetContent(
     selectedModelId: String?,
     followOption: ModelPickerFollowOption?,
     onSelectModel: (String?) -> Unit,
-    /** 搜索框下方的附加内容（对话页用来放 Maple_AI 分组切换）；其他入口不传。 */
+    /** 搜索框下方的附加内容（对话页与设置里的默认模型用来放 Maple_AI 分组切换）；其他入口不传。 */
     header: (@Composable () -> Unit)? = null,
     /**
      * 默认模型所在服务商没填 Key 时，把它列在最前并在点按时打开该服务商。
@@ -1031,11 +771,6 @@ internal fun ModelBrandMark(
     }
 }
 
-private val ModelPopupWidth = 248.dp
-
-/** 不超过这个数量时弹窗一眼就能看完，不需要搜索。 */
-private const val ModelPopupLimit = 8
-
 private const val SelectionConfirmMs = 140L
 
 /**
@@ -1044,7 +779,11 @@ private const val SelectionConfirmMs = 140L
  * 切换中显示进度，失败显示服务端或系统给出的原因；同一时间只允许一次切换。
  */
 @Composable
-private fun MapleGroupSwitcher(providerGroups: List<AgentModelProviderGroupUi>) {
+internal fun MapleGroupSwitcher(
+    providerGroups: List<AgentModelProviderGroupUi>,
+    /** 与所在容器的行内容对齐：弹窗里对齐模型行的图标，面板里对齐搜索框。 */
+    horizontalPadding: Dp = 16.dp,
+) {
     val account by MapleAccountRepository.state.collectAsStateWithLifecycle()
     val signedIn = account as? MapleAccountState.SignedIn
     val visible = signedIn != null &&
@@ -1056,6 +795,17 @@ private fun MapleGroupSwitcher(providerGroups: List<AgentModelProviderGroupUi>) 
     val haptics = rememberMapleHaptics()
     var pending by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
+    val chipScroll = rememberScrollState()
+    var selectedChipX by remember { mutableStateOf<Int?>(null) }
+    var chipsPositioned by remember { mutableStateOf(false) }
+    // 打开时让当前分组的胶囊落在可见范围内：分组多时它可能排在一行的后面。只在打开时定位一次，不跟用户的滑动抢。
+    LaunchedEffect(selectedChipX) {
+        val x = selectedChipX ?: return@LaunchedEffect
+        if (!chipsPositioned) {
+            chipScroll.scrollTo(x)
+            chipsPositioned = true
+        }
+    }
 
     MapleExpand(visible = visible) {
         val current = retained ?: return@MapleExpand
@@ -1071,13 +821,13 @@ private fun MapleGroupSwitcher(providerGroups: List<AgentModelProviderGroupUi>) 
                 text = stringResource(R.string.maple_account_picker_group),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = horizontalPadding).padding(top = 6.dp, bottom = 8.dp),
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+                    .horizontalScroll(chipScroll)
+                    .padding(horizontal = horizontalPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1090,6 +840,11 @@ private fun MapleGroupSwitcher(providerGroups: List<AgentModelProviderGroupUi>) 
                         },
                         selected = group.name == selected,
                         enabled = pending == null,
+                        modifier = if (group.name == current.selectedGroup && !chipsPositioned) {
+                            Modifier.onPlaced { coordinates -> selectedChipX = coordinates.positionInParent().x.roundToInt() }
+                        } else {
+                            Modifier
+                        },
                         onClick = {
                             if (pending == null && group.name != selected) {
                                 pending = group.name
@@ -1113,7 +868,7 @@ private fun MapleGroupSwitcher(providerGroups: List<AgentModelProviderGroupUi>) 
             MapleExpand(visible = status != null) {
                 val shown = rememberRetained(status)
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 6.dp),
+                    modifier = Modifier.padding(horizontal = horizontalPadding).padding(top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MapleCrossfade(state = pending != null) { busy ->

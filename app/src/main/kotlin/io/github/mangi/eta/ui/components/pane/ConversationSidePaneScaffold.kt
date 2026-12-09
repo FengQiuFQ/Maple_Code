@@ -28,9 +28,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -52,6 +52,7 @@ import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.GlassRigidMotionEffect
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
 import androidx.compose.runtime.getValue
@@ -141,6 +142,10 @@ fun ConversationSidePaneScaffold(
                 !offset.isNaN() && offset > 0.5f
             }
         }
+        // 侧栏按延迟读取的方式拿到展开状态：开合起点不重组整个侧栏，只有用到它的底栏重组。
+        val isRevealedProvider = remember(paneDragState) { { isRevealed } }
+        // 拖动或回弹期间侧栏与聊天页整体平移，玻璃不随位置逐帧重画。
+        GlassRigidMotionEffect { isDragging || paneDragState.isAnimationRunning }
         val panelListState = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
@@ -221,39 +226,38 @@ fun ConversationSidePaneScaffold(
             Layout(
                 modifier = Modifier.fillMaxSize(),
                 content = {
-                    ConversationPanePanel(
-                        state = state,
-                        width = paneWidth,
-                        listState = panelListState,
-                        isRevealed = isRevealed,
-                        activeModelLabel = activeModelLabel,
-                        hasPermissionAttention = hasPermissionAttention,
-                        onSearchChange = onSearchChange,
-                        onNewConversation = onNewConversation,
-                        onConversationSelected = onConversationSelected,
-                        onConversationTogglePin = onConversationTogglePin,
-                        onConversationRename = onConversationRename,
-                        onConversationExport = onConversationExport,
-                        onConversationDelete = onConversationDelete,
-                        onOpenSettings = onOpenSettings,
-                        onOpenModelProviders = onOpenModelProviders,
-                        onOpenTools = onOpenTools,
-                        onOpenSkills = onOpenSkills,
-                        onOpenScheduledTasks = onOpenScheduledTasks,
-                        onOpenCharacters = onOpenCharacters,
-                        onOpenPermissions = onOpenPermissions,
+                    // 语义与焦点的开关放在外层容器上：开合时只改这一层，侧栏本身的参数不变、跳过重组。
+                    Box(
                         modifier = Modifier
                             .focusProperties { onEnter = { if (!isRevealed) cancelFocusChange() } }
                             .focusGroup()
                             .then(if (!isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
-                    )
+                    ) {
+                        ConversationPanePanel(
+                            state = state,
+                            width = paneWidth,
+                            listState = panelListState,
+                            isRevealed = isRevealedProvider,
+                            activeModelLabel = activeModelLabel,
+                            hasPermissionAttention = hasPermissionAttention,
+                            onSearchChange = onSearchChange,
+                            onNewConversation = onNewConversation,
+                            onConversationSelected = onConversationSelected,
+                            onConversationTogglePin = onConversationTogglePin,
+                            onConversationRename = onConversationRename,
+                            onConversationExport = onConversationExport,
+                            onConversationDelete = onConversationDelete,
+                            onOpenSettings = onOpenSettings,
+                            onOpenModelProviders = onOpenModelProviders,
+                            onOpenTools = onOpenTools,
+                            onOpenSkills = onOpenSkills,
+                            onOpenScheduledTasks = onOpenScheduledTasks,
+                            onOpenCharacters = onOpenCharacters,
+                            onOpenPermissions = onOpenPermissions,
+                        )
+                    }
                     Box(
                         modifier = Modifier.fillMaxSize()
-                            .drawWithContent {
-                                drawContent()
-                                val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
-                                drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
-                            }
                             .background(MiuixTheme.colorScheme.background),
                     ) {
                         Box(
@@ -266,6 +270,15 @@ fun ConversationSidePaneScaffold(
                         ) {
                             content()
                         }
+                        // 遮罩单独一层，只改图层透明度：开合时不重录聊天页的绘制内容。
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
+                                }
+                                .background(Color.Black.copy(alpha = ConversationPaneMetrics.ChatScrimAlpha)),
+                        )
                         if (isRevealed) {
                             Box(
                                 modifier = Modifier.fillMaxSize().clickable(

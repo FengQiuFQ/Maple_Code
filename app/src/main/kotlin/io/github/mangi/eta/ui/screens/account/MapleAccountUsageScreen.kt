@@ -37,6 +37,7 @@ import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
@@ -141,12 +142,13 @@ internal fun MapleAccountUsageScreen(
             )
         },
     ) {
-        if (load == MapleUsageLoad.Loaded) {
-            item(key = "usage_filters", contentType = "usage_filters") {
+        // 筛选行始终是列表第一项，只在读取完成后展开。若读取完成时才插入，Lazy 列表会按 key 保住原先的第一项，
+        // 新插入的筛选行被挤到顶栏下面，与大标题重叠。
+        item(key = "usage_filters", contentType = "usage_filters") {
+            MapleExpand(visible = load == MapleUsageLoad.Loaded) {
                 UsageFilterRow(
                     selected = store.filter,
                     onSelect = store::selectFilter,
-                    modifier = mapleAnimateItem(),
                 )
             }
         }
@@ -289,6 +291,7 @@ private fun UsageRow(
         null
     }
     val note = log.content.takeIf { log.type != MapleUsageType.Consume && it.isNotBlank() }
+        ?.let { content -> usageNoteText(content) }
     val summary = listOfNotNull(time, tokens, duration, note).joinToString(SUMMARY_SEPARATOR)
     val amount = MapleQuotaFormat.format(log.quota, status)
     val (amountText, tone) = when {
@@ -355,6 +358,29 @@ private fun UsageFooterContent(
         }
     }
 }
+
+/**
+ * 服务端备注换成本地文案：认得的句式（目前是每日签到）按当前语言显示，金额照搬备注里的数值；
+ * 其余备注原样显示。
+ */
+@Composable
+private fun usageNoteText(content: String): String {
+    val checkIn = checkInNoteAmount(content) ?: return content
+    return stringResource(R.string.maple_account_usage_note_check_in, checkIn)
+}
+
+/** “Daily check-in, received ＄0.000002”一类的签到备注：返回其中的金额，全角货币符号换成半角，符号后的空格去掉。 */
+internal fun checkInNoteAmount(content: String): String? {
+    val raw = CheckInNotePattern.matchEntire(content.trim())?.groupValues?.get(1) ?: return null
+    val amount = raw.trim()
+        .replace('＄', '$')
+        .replace('￥', '¥')
+        .replace(SpaceAfterCurrency, "")
+    return amount.takeIf { it.isNotEmpty() }
+}
+
+private val CheckInNotePattern = Regex("""(?i)daily\s+check-?\s?in\s*[,，]?\s*received\s*(.+)""")
+private val SpaceAfterCurrency = Regex("(?<=[\\\$¥€£])\\s+")
 
 private const val MILLIS_PER_SECOND = 1_000L
 private const val SUMMARY_SEPARATOR = " · "

@@ -1,6 +1,9 @@
 package io.github.mangi.eta.ui.markdown
 
 import android.util.LruCache
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 
 internal val staticMarkdownDocumentCache = StaticMarkdownDocumentCache()
 
@@ -24,6 +27,7 @@ internal class StaticMarkdownDocumentCache(
         override fun sizeOf(key: Pair<String, MarkdownInlineStyle>, value: MarkdownDocument): Int =
             key.first.length.coerceAtLeast(minimumEntryWeight)
     }
+    private val inFlight = ConcurrentHashMap<Pair<String, MarkdownInlineStyle>, FutureTask<MarkdownDocument>>()
 
     fun get(content: String, style: MarkdownInlineStyle): MarkdownDocument? = cache.get(content to style)
 
@@ -31,9 +35,25 @@ internal class StaticMarkdownDocumentCache(
         if (snapshot.isComplete) admit(snapshot.originalSource, snapshot.document)
     }
 
-    fun parse(content: String, style: MarkdownInlineStyle): MarkdownDocument =
-        StreamingGfmParserSession().parse(content, isComplete = true, style = style).document
-            .also { admit(content, it) }
+    fun parse(content: String, style: MarkdownInlineStyle): MarkdownDocument {
+        val key = content to style
+        cache.get(key)?.let { return it }
+        // 同一文档的多个可见入口共享一次后台解析；不占缓存预算的巨型文档也能合并在途请求。
+        val task = inFlight.computeIfAbsent(key) {
+            FutureTask {
+                cache.get(key) ?: StreamingGfmParserSession().parse(content, isComplete = true, style = style)
+                    .document.also { admit(content, it) }
+            }
+        }
+        try {
+            task.run()
+            return task.get()
+        } catch (failure: ExecutionException) {
+            throw failure.cause ?: failure
+        } finally {
+            if (task.isDone) inFlight.remove(key, task)
+        }
+    }
 
     private fun admit(content: String, document: MarkdownDocument) {
         // 巨型回复仍完整显示，但不挤出整批小文档；流式交接和静态解析共用准入边界。

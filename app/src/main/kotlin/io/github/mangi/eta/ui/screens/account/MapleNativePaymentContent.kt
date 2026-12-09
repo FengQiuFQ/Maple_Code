@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -27,6 +30,8 @@ import com.google.zxing.qrcode.QRCodeWriter
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.account.MapleServiceStatus
 import io.github.mangi.eta.data.account.MapleTopUpPayment
+import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
@@ -39,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 只展示本次云端订单的付款信息；跳出页面与扫码均不当作已到账。 */
@@ -49,9 +55,11 @@ internal fun MapleNativePaymentContent(
     status: MapleServiceStatus,
     onPayment: (MapleTopUpPayment) -> Unit,
     onDismiss: () -> Unit,
+    onAbandonOrder: () -> Unit = {},
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    var confirmAbandon by remember { mutableStateOf(false) }
     SettingsGroupCard {
         BasicComponent(
             title = stringResource(R.string.maple_account_payment_amount, payment.amount, payment.currency),
@@ -90,11 +98,32 @@ internal fun MapleNativePaymentContent(
         onCheck = { store.checkResult(fromUser = true) },
         onDone = onDismiss,
     )
-    if (!store.hasUnresolvedOrder) {
+    // 未决订单也要能退出付款页：放弃这笔订单后回到金额与方式选择；已结束的订单直接继续充值。
+    MapleCrossfade(state = store.hasUnresolvedOrder, modifier = Modifier.fillMaxWidth()) { unresolved ->
         MapleSecondaryButton(
-            text = stringResource(R.string.maple_account_payment_new),
-            onClick = store::newPayment,
+            text = stringResource(if (unresolved) R.string.maple_account_payment_abandon else R.string.maple_account_payment_new),
+            onClick = { if (unresolved) confirmAbandon = true else store.newPayment() },
+            enabled = !store.busy,
             modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal).fillMaxWidth(),
+        )
+    }
+    GlassDialog(
+        show = confirmAbandon,
+        backdrop = currentGlassOverlayBackdrop(),
+        title = stringResource(R.string.maple_account_payment_abandon_title),
+        summary = stringResource(R.string.maple_account_payment_abandon_summary, payment.orderId),
+        onDismissRequest = { confirmAbandon = false },
+    ) {
+        DialogActions(
+            confirmText = stringResource(R.string.maple_account_payment_abandon),
+            onCancel = { confirmAbandon = false },
+            onConfirm = {
+                confirmAbandon = false
+                store.abandonOrder()
+                onAbandonOrder()
+            },
+            cancelText = stringResource(R.string.maple_account_payment_abandon_keep),
+            destructive = true,
         )
     }
 }

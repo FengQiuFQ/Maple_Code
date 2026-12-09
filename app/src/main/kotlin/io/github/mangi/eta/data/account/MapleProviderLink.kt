@@ -40,6 +40,9 @@ internal interface MapleProviderLink {
     /** 选中本服务商下的默认模型。 */
     suspend fun selectDefaultModel()
 
+    /** 只在符合 [matching] 的模型里挑默认模型并选中；没有符合的模型时不改动，返回 false。 */
+    suspend fun selectDefaultModel(matching: (Model) -> Boolean): Boolean = false
+
     /** 清除密钥与账户同步来的模型；用户手动添加的模型保留，内置服务商本身不删除。 */
     suspend fun clear()
 }
@@ -101,6 +104,14 @@ internal class RepositoryMapleProviderLink(context: Context) : MapleProviderLink
         val model = MapleModelCatalog.pickDefault(provider.models) ?: return
         RuntimeConfigRepository.setSelectedModelId(model.id)
         RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+    }
+
+    override suspend fun selectDefaultModel(matching: (Model) -> Boolean): Boolean {
+        val provider = ProviderRepository.providerById(MapleBrand.PROVIDER_ID) ?: return false
+        val model = MapleModelCatalog.pickDefault(provider.models.filter(matching)) ?: return false
+        RuntimeConfigRepository.setSelectedModelId(model.id)
+        RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+        return true
     }
 
     override suspend fun clear() {

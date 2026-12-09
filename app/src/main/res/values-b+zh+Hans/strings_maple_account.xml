@@ -142,6 +142,7 @@
     </plurals>
     <string name="maple_account_usage_tokens">Token 输入 %1$s，输出 %2$s</string>
     <string name="maple_account_usage_duration">%1$d 秒</string>
+    <string name="maple_account_usage_note_check_in">每日签到获得 %1$s</string>
     <string name="maple_account_usage_credit">+%1$s</string>
     <string name="maple_route_account_orders">充值订单</string>
     <string name="maple_route_account_payment">支付</string>
@@ -168,7 +169,7 @@
     <string name="maple_account_topup_buy">购买</string>
     <string name="maple_account_topup_buying">正在下单</string>
     <string name="maple_account_topup_unavailable">未开启在线充值</string>
-    <string name="maple_account_topup_unavailable_summary">Maple_AI 当前没有开启在线支付。可以在余额卡片里使用兑换码。</string>
+    <string name="maple_account_topup_unavailable_summary">Maple_AI 当前没有开启在线支付。可以在账户页下方的“兑换码充值”中使用兑换码。</string>
     <string name="maple_account_topup_waiting">等待支付结果</string>
     <string name="maple_account_topup_waiting_summary">在打开的支付页完成付款。回到这里后，Maple_Code 会核对订单并更新余额。</string>
     <string name="maple_account_topup_checking">正在核对最近一笔订单</string>

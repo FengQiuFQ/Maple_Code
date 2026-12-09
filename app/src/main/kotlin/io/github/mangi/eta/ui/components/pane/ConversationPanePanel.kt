@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -99,8 +100,11 @@ import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import java.util.Calendar
+import java.util.TimeZone
 
 @Stable
 private class PaneBarInsets {
@@ -108,12 +112,25 @@ private class PaneBarInsets {
     var bottom by mutableStateOf(0.dp)
 }
 
+private class ConversationRowAnchor {
+    var coordinates: LayoutCoordinates? = null
+
+    fun bounds(): Rect = coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
+}
+
+private enum class ConversationPaneContentType {
+    Workbench,
+    Empty,
+    Section,
+    Conversation,
+}
+
 @Composable
 internal fun ConversationPanePanel(
     state: ConversationPaneUiState,
     width: Dp,
     listState: LazyListState,
-    isRevealed: Boolean,
+    isRevealed: () -> Boolean,
     activeModelLabel: String?,
     hasPermissionAttention: Boolean,
     onSearchChange: (String) -> Unit,
@@ -138,16 +155,15 @@ internal fun ConversationPanePanel(
     val groups = remember(state.conversations) { state.conversations.groupForDrawer() }
     val containerColor = conversationPaneContainerColor()
     val paneBackdrop = rememberGlassBackdrop(containerColor)
+    // 侧栏里的玻璃与取样内容一起随侧栏移动，开合过程中不逐帧重画模糊。
+    val paneGlass = rememberRigidMotionBackdrop(paneBackdrop)
     val barInsets = remember { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) keyboard?.hide()
     }
-    val bodyCaptureModifier = if (isRevealed && paneBackdrop != null) {
-        Modifier.captureGlassBackdrop(paneBackdrop)
-    } else {
-        Modifier
-    }
+    // 取样层常驻：收起时侧栏在可视区外不会被绘制；开合起点不再增删取样节点、整段重录列表。
+    val bodyCaptureModifier = Modifier.captureGlassBackdrop(paneBackdrop)
     val listScrollModifier = Modifier
         .scrollEndHaptic()
         .overScrollVertical()
@@ -189,7 +205,7 @@ internal fun ConversationPanePanel(
                             overscrollEffect = null,
                         ) {
                             if (!isSearching) {
-                                item(key = "pane_workbench") {
+                                item(key = "pane_workbench", contentType = ConversationPaneContentType.Workbench) {
                                     PaneWorkbenchSection(
                                         activeModelLabel = activeModelLabel,
                                         onOpenModelProviders = onOpenModelProviders,
@@ -202,12 +218,12 @@ internal fun ConversationPanePanel(
                             }
 
                             if (state.conversations.isEmpty()) {
-                                item(key = "pane_empty_conversations") {
+                                item(key = "pane_empty_conversations", contentType = ConversationPaneContentType.Empty) {
                                     EmptyConversations(isSearching = isSearching)
                                 }
                             } else {
                                 groups.forEachIndexed { groupIndex, group ->
-                                    item(key = "section-${group.section}") {
+                                    item(key = "section-${group.section}", contentType = ConversationPaneContentType.Section) {
                                         ConversationSectionHeader(
                                             group = group,
                                             isFirstSection = groupIndex == 0,
@@ -217,11 +233,12 @@ internal fun ConversationPanePanel(
                                     items(
                                         items = group.items,
                                         key = { it.id },
+                                        contentType = { ConversationPaneContentType.Conversation },
                                     ) { conversation ->
                                         ConversationHistoryRow(
                                             conversation = conversation,
                                             selected = conversation.id == state.selectedConversationId,
-                                            backdrop = paneBackdrop,
+                                            backdrop = paneGlass,
                                             onClick = { onConversationSelected(conversation.id) },
                                             onTogglePin = { onConversationTogglePin(conversation) },
                                             onRename = { onConversationRename(conversation) },
@@ -235,7 +252,7 @@ internal fun ConversationPanePanel(
                     }
                     ConversationPaneTopBar(
                         containerColor = containerColor,
-                        backdrop = paneBackdrop,
+                        backdrop = paneGlass,
                         onNewConversation = onNewConversation,
                     )
                     ConversationPaneBottomDock(
@@ -243,7 +260,7 @@ internal fun ConversationPanePanel(
                         isRevealed = isRevealed,
                         hasPermissionAttention = hasPermissionAttention,
                         containerColor = containerColor,
-                        backdrop = paneBackdrop,
+                        backdrop = paneGlass,
                         onSearchChange = onSearchChange,
                         onOpenPermissions = onOpenPermissions,
                         onOpenSettings = onOpenSettings,
@@ -450,6 +467,7 @@ private fun ConversationHistoryRow(
 ) {
     var showActionMenu by remember { mutableStateOf(false) }
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val rowAnchor = remember { ConversationRowAnchor() }
     val hapticFeedback = LocalHapticFeedback.current
     val moreAnchor = rememberGlassPopupAnchor()
     val colors = MiuixTheme.colorScheme
@@ -483,12 +501,17 @@ private fun ConversationHistoryRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = ConversationPanelMetrics.RowMinHeight)
-                .onGloballyPositioned { rowBounds = it.boundsInWindow() }
+                .onGloballyPositioned {
+                    rowAnchor.coordinates = it
+                    // 普通滚动只保存坐标；只有已展开的行菜单才需要向组合发布窗口锚点。
+                    if (showActionMenu && !selected) rowBounds = rowAnchor.bounds()
+                }
                 .then(rowModifier)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (!selected) rowBounds = rowAnchor.bounds()
                         showActionMenu = true
                     },
                 )
@@ -740,12 +763,12 @@ private fun EmptyConversations(isSearching: Boolean) {
     }
 }
 
-private data class ConversationDrawerGroup(
+internal data class ConversationDrawerGroup(
     val section: ConversationDrawerSection,
     val items: List<ConversationSummaryUi>,
 )
 
-private sealed interface ConversationDrawerSection {
+internal sealed interface ConversationDrawerSection {
     data object Pinned : ConversationDrawerSection
     data object Today : ConversationDrawerSection
     data class Dated(val label: String) : ConversationDrawerSection
@@ -758,32 +781,43 @@ private fun ConversationDrawerGroup.localizedLabel(): String = when (val value =
     is ConversationDrawerSection.Dated -> value.label
 }
 
-private fun List<ConversationSummaryUi>.groupForDrawer(): List<ConversationDrawerGroup> {
+internal fun List<ConversationSummaryUi>.groupForDrawer(
+    nowMillis: Long = System.currentTimeMillis(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+): List<ConversationDrawerGroup> {
     if (isEmpty()) return emptyList()
-    val groups = mutableListOf<ConversationDrawerGroup>()
-    for (conversation in this) {
-        val section = conversation.drawerSection()
-        val last = groups.lastOrNull()
-        if (last?.section == section) {
-            groups[groups.lastIndex] = last.copy(items = last.items + conversation)
-        } else {
-            groups += ConversationDrawerGroup(section = section, items = listOf(conversation))
-        }
+    val calendar = Calendar.getInstance(timeZone).apply {
+        timeInMillis = nowMillis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
     }
+    val todayStartMillis = calendar.timeInMillis
+    calendar.add(Calendar.DAY_OF_YEAR, 1)
+    val tomorrowStartMillis = calendar.timeInMillis
+    val groups = mutableListOf<ConversationDrawerGroup>()
+    var currentSection = first().drawerSection(todayStartMillis, tomorrowStartMillis)
+    var currentItems = ArrayList<ConversationSummaryUi>()
+    for (conversation in this) {
+        val section = conversation.drawerSection(todayStartMillis, tomorrowStartMillis)
+        if (section != currentSection) {
+            groups += ConversationDrawerGroup(currentSection, currentItems)
+            currentSection = section
+            currentItems = ArrayList()
+        }
+        currentItems += conversation
+    }
+    groups += ConversationDrawerGroup(currentSection, currentItems)
     return groups
 }
 
-private fun ConversationSummaryUi.drawerSection(): ConversationDrawerSection = when {
+private fun ConversationSummaryUi.drawerSection(
+    todayStartMillis: Long,
+    tomorrowStartMillis: Long,
+): ConversationDrawerSection = when {
     isPinned -> ConversationDrawerSection.Pinned
-    isActiveRun || isUpdatedToday(updatedAtMillis) -> ConversationDrawerSection.Today
+    isActiveRun || updatedAtMillis <= 0L ||
+        (updatedAtMillis >= todayStartMillis && updatedAtMillis < tomorrowStartMillis) -> ConversationDrawerSection.Today
     else -> ConversationDrawerSection.Dated(timeLabel)
-}
-
-private fun isUpdatedToday(timestampMillis: Long): Boolean {
-    if (timestampMillis <= 0L) return true
-    val now = java.util.Calendar.getInstance()
-    val target = java.util.Calendar.getInstance().apply { timeInMillis = timestampMillis }
-    return now.get(java.util.Calendar.ERA) == target.get(java.util.Calendar.ERA) &&
-        now.get(java.util.Calendar.YEAR) == target.get(java.util.Calendar.YEAR) &&
-        now.get(java.util.Calendar.DAY_OF_YEAR) == target.get(java.util.Calendar.DAY_OF_YEAR)
 }

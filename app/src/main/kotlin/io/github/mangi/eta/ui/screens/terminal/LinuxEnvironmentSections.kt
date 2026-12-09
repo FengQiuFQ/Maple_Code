@@ -228,40 +228,49 @@ internal fun DependencyInstallRow(
                     )
                 }
                 MapleExpand(visible = primaryAction != null || hasLog || showExtra) {
+                    // 操作靠右、与右上角的状态对齐；日志在左、安装 / 重试固定在最右。主操作不在时它的位置
+                    // 收为零宽，不在“日志”旁边留下一段空白。
                     Row(
-                        modifier = Modifier.padding(top = MapleDimens.IconEndPadding),
-                        horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = MapleDimens.IconEndPadding),
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MapleCrossfade(state = primaryAction) { action ->
-                            when (action) {
-                                RowAction.INSTALL -> MapleInlineButton(
-                                    text = stringResource(R.string.maple_action_install),
-                                    onClick = onInstall,
-                                    enabled = enabled,
-                                    primary = true,
-                                )
-                                RowAction.RETRY -> MapleInlineButton(
-                                    text = stringResource(R.string.maple_action_retry),
-                                    onClick = onRetry,
-                                    enabled = enabled,
-                                    primary = true,
-                                )
-                                null -> Unit
-                            }
+                        val gap = MapleDimens.IconEndPadding
+                        if (hasLog) {
+                            MapleInlineButton(
+                                text = stringResource(R.string.maple_action_view_log),
+                                onClick = onOpenLog,
+                            )
                         }
                         if (showExtra) {
                             MapleInlineButton(
                                 text = extraActionText.orEmpty(),
                                 onClick = onExtraAction,
                                 primary = true,
+                                modifier = if (hasLog) Modifier.padding(start = gap) else Modifier,
                             )
                         }
-                        if (hasLog) {
-                            MapleInlineButton(
-                                text = stringResource(R.string.maple_action_view_log),
-                                onClick = onOpenLog,
-                            )
+                        val primaryModifier = if (hasLog || showExtra) Modifier.padding(start = gap) else Modifier
+                        MapleCrossfade(state = primaryAction, contentAlignment = Alignment.CenterEnd) { action ->
+                            when (action) {
+                                RowAction.INSTALL -> MapleInlineButton(
+                                    text = stringResource(R.string.maple_action_install),
+                                    onClick = onInstall,
+                                    enabled = enabled,
+                                    primary = true,
+                                    modifier = primaryModifier,
+                                )
+                                RowAction.RETRY -> MapleInlineButton(
+                                    text = stringResource(R.string.maple_action_retry),
+                                    onClick = onRetry,
+                                    enabled = enabled,
+                                    primary = true,
+                                    modifier = primaryModifier,
+                                )
+                                null -> Unit
+                            }
                         }
                     }
                 }
@@ -299,7 +308,7 @@ private fun DependencyProgress(
     }
     val downloadText = when {
         bytesText == null -> null
-        active?.stage == DependencyInstallStage.DOWNLOADING && fraction != null ->
+        active.stage == DependencyInstallStage.DOWNLOADING && fraction != null ->
             stringResource(R.string.linux_progress_percent, bytesText, (fraction * 100f).toInt())
         else -> stringResource(R.string.maple_dependencies_progress_fetched, bytesText)
     }
@@ -386,7 +395,7 @@ private fun rememberElapsedSeconds(startedAtMillis: Long): Long? {
 private fun DependencyOutcomeHaptics(state: DependencyInstallState) {
     val haptics = rememberMapleHaptics()
     val wasPending = remember { Latest(state.isPending) }
-    LaunchedEffect(state) {
+    LaunchedEffect(state.isPending) {
         if (wasPending.value) {
             when (state) {
                 is DependencyInstallState.Installed -> haptics.confirm()

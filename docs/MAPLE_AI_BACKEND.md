@@ -550,3 +550,34 @@ CF 专页沿用 4.5 的 v1 协议，增加可选 `presentation=background`。成
 新付款响应的 `data` 是订单资料：`order_id/kind/amount/currency/payment_method/status/action/action_expires_at`，以及可选的 `checkout_url/qr_code/usdt`。`checkout_url` 为无需账户页面的订单限定收银台入口，`qr_code` 是原样编码展示的付款内容；USDT 资料包含 `amount/network/address/expires_at`。原生页面直接展示返回资料，浏览器只打开实际支付入口，不打开网站钱包、不把账户凭据传到浏览器、不将收银台网页地址生成冒充付款二维码。已有订单仅核对自身交易号，打开浏览器、展示二维码和返回应用均不代表到账。
 
 本节为本轮配套合同记录；实际后端部署、客户端回归、设备检查及付款到账分别验收，不互相替代。
+
+### 4.8 GPT 思考强度与流式用量
+
+GPT 的原生 `POST /v1/chat/completions` 使用推理密钥鉴权。客户端将所选思考强度放在顶层 `reasoning_effort`；普通模型映射保留该值，未发送时不补默认值。显式模型思考控制、管理员参数覆盖与跨协议转换继续按各自已有设置处理，不新增自动降档逻辑。
+
+流式请求同时发送 `stream_options.include_usage=true`：
+
+```json
+{
+  "model": "<当前选择的模型 ID>",
+  "messages": [{"role": "user", "content": "你好"}],
+  "stream": true,
+  "reasoning_effort": "high",
+  "stream_options": {"include_usage": true}
+}
+```
+
+模型返回的思考用量保留在 `usage.completion_tokens_details.reasoning_tokens`。最终用量可以在 `finish_reason` 之后、`[DONE]` 之前单独返回，`choices` 为空数组也要先读取 `usage`，不当作空结果丢弃：
+
+```text
+data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":40,"total_tokens":50,"completion_tokens_details":{"reasoning_tokens":24}}}
+
+data: [DONE]
+```
+
+- `reasoning_tokens` 已包含在 `completion_tokens` 中，不再相加；同一请求的用量快照按累计值更新，不把多个快照重复累加。
+- 客户端的“思考中”状态使用本次请求的思考强度和流式进度；最终用量用于速度口径修正。扣除已报告思考用量的计数为 `max(0, completion_tokens - reasoning_tokens)`，与总生成 token 分开保存。
+- 没有返回思考用量时保留未知状态，不按强度、耗时或正文长度推算思考 token。取消或中断时保留已收到的真实用量，不把缺少最终用量视为零消耗。
+- 该字段不代表思考正文；不要求 GPT 必须同时返回 `delta.reasoning_content`。
+
+2026-12-09 服务端核对：当前已部署 revision `fc3c2a2672518a69b805532ed98729b80eca8e6f` 已包含上述原生请求字段和流式用量字段。本轮使用本地 HTTP 模型服务和实际请求／SSE 处理器验证普通模型映射、两种原生适配路径、强度缺省与七种显式值、零及非零思考用量和格式化输出，共 16 项通过；未以该回归替代生产模型调用或客户端真机显示验收。

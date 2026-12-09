@@ -27,8 +27,9 @@ internal fun linuxEnvironmentSummary(): String? {
     val appContext = LocalContext.current.applicationContext
     val store = remember(appContext) { DependencyInstallStore.get(appContext) }
     val selectionFlow = remember(appContext) { LinuxEnvironmentSettingsRepository.selectedFlow(appContext) }
+    val initialDistribution = remember(appContext) { LinuxEnvironmentSettingsRepository.current(appContext) }
     val distribution by selectionFlow.collectAsStateWithLifecycle(
-        initialValue = LinuxEnvironmentSettingsRepository.current(appContext),
+        initialValue = initialDistribution,
     )
     val states by store.states.collectAsStateWithLifecycle()
     val activeId by store.activeId.collectAsStateWithLifecycle()

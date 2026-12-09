@@ -23,15 +23,14 @@ import io.github.mangi.eta.data.model.AppearanceAccentColor
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
-import io.github.mangi.eta.ui.components.DemandSceneBackdrop
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.maple.LocalMapleDarkTheme
 import io.github.mangi.eta.ui.components.maple.SilentHapticFeedback
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberDemandSceneBackdrop
 import androidx.compose.ui.platform.LocalHapticFeedback
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -123,9 +122,7 @@ fun AgentAppTheme(
                 if (provideGlassHost) {
                     val surfaceColor = themedColors.surface
                     val delegateBackdrop = rememberGlassBackdrop(surfaceColor)
-                    val sceneBackdrop = remember(delegateBackdrop, surfaceColor) {
-                        delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
-                    }
+                    val sceneBackdrop = rememberDemandSceneBackdrop(delegateBackdrop, surfaceColor)
                     val topLayer = remember { TopLayerState() }
                     var hasActiveMiuixPopup by remember { mutableStateOf(false) }
                     var hasActiveTopLayerOverlay by remember { mutableStateOf(false) }
@@ -133,14 +130,7 @@ fun AgentAppTheme(
                     val captureActive = hasActiveOverlay || sceneBackdrop?.isActive == true
                     if (sceneBackdrop != null) {
                         SideEffect {
-                            sceneBackdrop.setDelegateAttached(captureActive)
-                        }
-                        LaunchedEffect(sceneBackdrop.isActive, hasActiveOverlay) {
-                            if (!sceneBackdrop.isActive || hasActiveOverlay) return@LaunchedEffect
-                            while (sceneBackdrop.isActive && !hasActiveOverlay) {
-                                delay(250L)
-                                sceneBackdrop.refreshIdleState()
-                            }
+                            sceneBackdrop.setDelegateAttached(captureActive, holdActive = hasActiveOverlay)
                         }
                     }
                     Scaffold(

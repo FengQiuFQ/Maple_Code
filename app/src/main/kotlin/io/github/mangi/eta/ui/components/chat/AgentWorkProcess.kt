@@ -3,14 +3,7 @@ package io.github.mangi.eta.ui.components.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -75,6 +68,8 @@ import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.rememberMapleLoopProgress
+import io.github.mangi.eta.ui.components.maple.rememberMaplePulse
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -93,11 +88,12 @@ internal fun AgentWorkProcess(
     modifier: Modifier = Modifier,
     active: Boolean = false,
 ) {
-    val running = messages.any { message ->
-        (message is ThinkingMessageUi && message.isStreaming) ||
-            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running)
+    val running = remember(messages) {
+        messages.any { message ->
+            (message is ThinkingMessageUi && message.isStreaming) ||
+                (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running)
+        }
     }
-    val steps = remember(messages) { messages.toWorkSteps() }
     // null 表示自动模式；用户点过之后只认手动选择。
     var manualExpanded by rememberSaveable(id) { mutableStateOf<Boolean?>(null) }
     val onExpandItem = LocalOnChatItemExpand.current
@@ -129,6 +125,8 @@ internal fun AgentWorkProcess(
             enter = ExpandDownEnter,
             exit = CollapseUpExit,
         ) {
+            // 历史工作过程通常保持折叠，只有展开内容参与组合时才生成完整步骤。
+            val steps = remember(messages) { messages.toWorkSteps() }
             Column(modifier = Modifier.padding(bottom = 6.dp)) {
                 steps.forEachIndexed { index, step ->
                     key(step.key) {
@@ -153,9 +151,11 @@ private fun AgentWorkHeader(
     expanded: Boolean,
     onClick: () -> Unit,
 ) {
-    val runningTool = messages.lastOrNull { message ->
-        message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running
-    } as? ToolActivityMessageUi
+    val runningTool = remember(messages) {
+        messages.lastOrNull { message ->
+            message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running
+        } as? ToolActivityMessageUi
+    }
     val summary = remember(messages) { messages.workSummary() }
     val text = when {
         runningTool != null -> pluralStringResource(
@@ -402,25 +402,18 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
     }
 }
 
-/** 呼吸动画只返回 State，由调用方在 graphicsLayer 中读取，帧间不触发重组。 */
+/** 呼吸动画只返回 State，由调用方在 graphicsLayer 中读取，帧间不触发重组；按 MapleFrameClock 节拍推进。 */
 @Composable
-internal fun rememberDrawPhasePulse(active: Boolean): State<Float>? {
-    if (!active) return null
-    val transition = rememberInfiniteTransition(label = "work_node_pulse")
-    return transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "work_node_pulse_alpha",
-    )
-}
+internal fun rememberDrawPhasePulse(active: Boolean): State<Float>? = rememberMaplePulse(
+    active = active,
+    halfPeriodMillis = 820,
+    from = 0.55f,
+    to = 1f,
+)
 
 /**
  * 进行中的标题用一道扫过的高光提示“正在发生”。高光在绘制阶段以 SrcAtop 叠在字形上，
- * 动画只使绘制失效；离屏层限定在这一行文字范围内。
+ * 动画只使绘制失效；离屏层限定在这一行文字范围内。扫光按 MapleFrameClock 节拍推进（最多约 60 帧/秒）。
  */
 @Composable
 internal fun ShimmerText(
@@ -432,15 +425,7 @@ internal fun ShimmerText(
 ) {
     val shimmerModifier = if (active) {
         val highlight = MiuixTheme.colorScheme.onSurface
-        val transition = rememberInfiniteTransition(label = "work_shimmer")
-        val progress = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1_600, easing = LinearEasing),
-            ),
-            label = "work_shimmer_progress",
-        )
+        val progress = rememberMapleLoopProgress(periodMillis = 1_600)
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {

@@ -112,6 +112,11 @@ internal sealed interface ProviderEvent {
         val index: Int,
         val blockId: String? = null,
         val name: String? = null,
+        /**
+         * 只按请求参数推断“模型正在思考”而开的块（请求已发出、还没有任何输出）。
+         * 界面照常显示，但不算作已经产生输出：不影响首字时间统计，也不阻止换密钥重发。
+         */
+        val speculative: Boolean = false,
     ) : ProviderEvent
 
     data class BlockDelta(
@@ -128,6 +133,11 @@ internal sealed interface ProviderEvent {
         val content: String = "",
         val replaceContent: Boolean = false,
         val sources: List<CitationSource> = emptyList(),
+        /**
+         * 请求失败，按请求参数开出的思考块还没有任何内容：撤下这个块，不算思考时长，
+         * 界面不留一条空的“已思考”。
+         */
+        val discarded: Boolean = false,
     ) : ProviderEvent
 
     data class Usage(

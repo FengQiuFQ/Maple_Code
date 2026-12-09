@@ -10,9 +10,39 @@ import io.github.mangi.eta.ui.components.chat.formatStatDuration
 import io.github.mangi.eta.ui.components.chat.formatTokensPerSecond
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class AgentModelPickerProjectorTest {
+    @Test
+    fun preparedCatalogReusesOptionsWhileSelectionAndVisibleProviderChange() {
+        val catalog = AgentModelPickerProjector.prepare(listOf(
+            provider("first", models = listOf(model("first-model"))),
+            provider("second", models = listOf(model("second-model"))),
+        ))
+
+        val first = catalog.project("first", "first-model", visibleProviderId = null)
+        val second = catalog.project("second", "second-model", visibleProviderId = null)
+        val preferred = catalog.project("second", "second-model", visibleProviderId = "first")
+
+        assertSame(first.providerGroups, second.providerGroups)
+        assertSame(first.providerGroups[0].models[0], first.selectedModel)
+        assertSame(second.providerGroups[1].models[0], second.selectedModel)
+        assertSame(first.providerGroups[0], preferred.providerGroups.single())
+        assertEquals("second", preferred.selectedModel?.providerId)
+    }
+
+    @Test
+    fun preparedCatalogPrefersSelectedProviderForDuplicateLocalModelIds() {
+        val catalog = AgentModelPickerProjector.prepare(listOf(
+            provider("first", models = listOf(model("shared", displayName = "First"))),
+            provider("second", models = listOf(model("shared", displayName = "Second"))),
+        ))
+
+        assertEquals("Second", catalog.project("second", "shared").selectedModel?.displayName)
+        assertEquals("First", catalog.project("missing", "shared").selectedModel?.displayName)
+    }
+
     @Test
     fun project_keepsOnlyEnabledProvidersAndModelsAndResolvesSelection() {
         val selected = model(id = "model-selected", displayName = "GPT 5.6", contextWindowOverride = 1_050_000)
@@ -107,11 +137,49 @@ class AgentModelPickerProjectorTest {
             ),
         )
 
-        val result = AgentModelPickerProjector.project(providers, "grok", "grok-model")
+        val result = AgentModelPickerProjector.project(providers, "grok", "grok-model", visibleProviderId = null)
 
         assertEquals(listOf("chatgpt", "grok"), result.providerGroups.map { it.providerId })
         assertEquals(listOf("chatgpt-model", "grok-model"), result.providerGroups.flatMap { it.models }.map { it.id })
         assertEquals("grok-model", result.selectedModel?.id)
+    }
+
+    @Test
+    fun project_filtersByPreferredProviderAndPreservesConversationSelection() {
+        val providers = listOf(
+            provider(id = "preferred", models = listOf(model("preferred-model"))),
+            provider(id = "conversation", models = listOf(model("conversation-model"))),
+        )
+
+        val preferred = AgentModelPickerProjector.project(
+            providers, "conversation", "conversation-model", visibleProviderId = "preferred",
+        )
+
+        assertEquals(listOf("preferred"), preferred.providerGroups.map { it.providerId })
+        assertEquals(listOf("preferred-model"), preferred.providerGroups.single().models.map { it.id })
+        assertEquals("conversation", preferred.selectedModel?.providerId)
+        assertEquals("conversation-model", preferred.selectedModel?.id)
+        assertNull(preferred.selectedKeyMissing)
+
+        val default = AgentModelPickerProjector.project(providers, "conversation", "conversation-model")
+
+        assertEquals(listOf("conversation"), default.providerGroups.map { it.providerId })
+    }
+
+    @Test
+    fun project_fallsBackToUsableProvidersWhenPreferredHasNoEnabledModels() {
+        val result = AgentModelPickerProjector.project(
+            providers = listOf(
+                provider(id = "preferred", models = listOf(model("disabled", enabled = false))),
+                provider(id = "available", models = listOf(model("available-model"))),
+            ),
+            selectedProviderId = "preferred",
+            selectedModelId = "disabled",
+        )
+
+        assertEquals(listOf("available"), result.providerGroups.map { it.providerId })
+        assertEquals(listOf("available-model"), result.providerGroups.single().models.map { it.id })
+        assertNull(result.selectedModel)
     }
 
     @Test

@@ -107,7 +107,7 @@ internal class KeyRotatingProviderClient(
                     request.copy(config = request.config.copy(apiKey = key)),
                     runController,
                 ) { event ->
-                    if (event is ProviderEvent.BlockStart ||
+                    if (event is ProviderEvent.BlockStart && !event.speculative ||
                         event is ProviderEvent.BlockDelta ||
                         event is ProviderEvent.HostedToolStarted
                     ) {

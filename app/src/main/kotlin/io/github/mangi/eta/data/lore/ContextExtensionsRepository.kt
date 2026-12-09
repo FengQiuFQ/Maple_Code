@@ -4,13 +4,10 @@ import android.content.Context
 import android.util.AtomicFile
 import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -38,7 +35,6 @@ object ContextExtensionsRepository {
         explicitNulls = false
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeLock = Mutex()
     private val loadLock = Any()
 
@@ -60,8 +56,10 @@ object ContextExtensionsRepository {
                 }
             }
         }
-        scope.launch { ensureLoaded() }
     }
+
+    /** 界面首帧后预热；运行时和写入操作也能在此前自行完成首次读取。 */
+    suspend fun preload() = withContext(Dispatchers.IO) { ensureLoaded() }
 
     /** 运行时在 run 开始时调用：保证已从磁盘读入，再返回当前快照。 */
     fun snapshotBlocking(context: Context): ContextExtensionsData {
@@ -121,8 +119,9 @@ object ContextExtensionsRepository {
     suspend fun replaceAll(data: ContextExtensionsData): Result<ContextExtensionsData> = withContext(Dispatchers.IO) {
         writeLock.withLock {
             runCatching {
-                persist(data)
                 synchronized(loadLock) {
+                    // 导入先完成文件替换再发布，首次预热不会读到替换过程中的旧文件。
+                    persist(data)
                     mutableState.value = data
                     mutableLoadError.value = null
                     loaded = true

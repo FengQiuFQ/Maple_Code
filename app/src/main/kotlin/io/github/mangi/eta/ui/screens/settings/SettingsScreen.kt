@@ -77,6 +77,7 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.app.AgentAppViewModel
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
+import io.github.mangi.eta.ui.components.MapleGroupSwitcher
 import io.github.mangi.eta.ui.components.ModelPickerSheetContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -97,6 +98,8 @@ import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -128,23 +131,23 @@ private fun SettingsPageContent(
     onBack: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val preferenceWrites = remember { Mutex() }
     val haptics = rememberMapleHaptics()
     val enhancementHistory = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
     // 本页不展示框架开关，但仍保持绑定：框架在设置页打开期间连上时，顺带对齐本地 Agent 配置与运行时配置。
     rememberFrameworkPreferences(enhancementHistory)
 
-    // Maple_AI 账户：摘要文案由账户模块维护，这里只订阅状态。
-    val accountState by MapleAccountRepository.state.collectAsStateWithLifecycle()
-    val accountSummary = mapleAccountSummary(accountState)
-
     // Provider / Model 选中状态展示
     val initialProviders = remember { ProviderRepository.cachedProviders() }
     val initialProviderId = remember { RuntimeConfigRepository.cachedSelectedProviderId() }
     val initialModelId = remember { RuntimeConfigRepository.cachedSelectedModelId() }
-    val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = initialProviders)
-    val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow()
+    val providersFlow = remember { ProviderRepository.providersFlow() }
+    val selectedProviderIdFlow = remember { RuntimeConfigRepository.selectedProviderIdFlow() }
+    val selectedModelIdFlow = remember { RuntimeConfigRepository.selectedModelIdFlow() }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = initialProviders)
+    val selectedProviderId by selectedProviderIdFlow
         .collectAsStateWithLifecycle(initialValue = initialProviderId)
-    val selectedModelId by RuntimeConfigRepository.selectedModelIdFlow()
+    val selectedModelId by selectedModelIdFlow
         .collectAsStateWithLifecycle(initialValue = initialModelId)
     val selectedProvider = remember(providers, selectedProviderId) {
         providers.find { it.id == selectedProviderId }
@@ -238,10 +241,17 @@ private fun SettingsPageContent(
         val chosen = effortOptions.getOrNull(index)
         val targetPrefs = agentPrefs
         if (chosen != null && targetPrefs != null) {
-            if (putStringSync(targetPrefs, Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT, chosen.wireValue)) {
-                savedDefaultEffort = chosen
-            } else {
-                showSettingsWriteFailed(context)
+            coroutineScope.launch {
+                preferenceWrites.withLock {
+                    val committed = withContext(Dispatchers.IO) {
+                        putStringSync(targetPrefs, Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT, chosen.wireValue)
+                    }
+                    if (committed) {
+                        savedDefaultEffort = chosen
+                    } else {
+                        showSettingsWriteFailed(context)
+                    }
+                }
             }
         }
     }
@@ -297,27 +307,43 @@ private fun SettingsPageContent(
         ?.trim()
         ?: stringResource(R.string.maple_settings_system_prompt_unset)
     val onSavePrompt: () -> Unit = {
-        if (Prefs.setGlobalSystemPrompt(promptInput.text.toString())) {
-            savedSystemPrompt = Prefs.globalSystemPrompt(agentPrefs)
-            promptError = null
-            showPromptDialog = false
-            // 框架侧读取的运行时配置里带着合并后的提示词，保存后重新下发一次。
-            coroutineScope.launch(Dispatchers.IO) {
-                runCatching { RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance) }
+        val prompt = promptInput.text.toString()
+        coroutineScope.launch {
+            val committed = preferenceWrites.withLock {
+                val saved = withContext(Dispatchers.IO) { Prefs.setGlobalSystemPrompt(prompt) }
+                if (saved) {
+                    savedSystemPrompt = Prefs.globalSystemPrompt(agentPrefs)
+                    promptError = null
+                    showPromptDialog = false
+                } else {
+                    promptError = context.getString(R.string.settings_write_failed)
+                }
+                saved
             }
-        } else {
-            promptError = context.getString(R.string.settings_write_failed)
+            if (committed) {
+                // 框架侧读取的运行时配置里带着合并后的提示词，保存后重新下发一次。
+                withContext(Dispatchers.IO) {
+                    runCatching { RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance) }
+                }
+            }
         }
     }
 
     // 网页浏览工具：与工具列表的浏览器工具同一条写入路径（禁用集合 + 回写框架）。
     val browserToolEnabled = browserGroupEnabled && Prefs.isToolEnabledInSet(BROWSER_TOOL_ID, disabledTools)
     val onBrowserToolToggle: (Boolean) -> Unit = { enabled ->
-        if (Prefs.setToolEnabled(BROWSER_TOOL_ID, enabled, EtaApp.serviceInstance)) {
-            disabledTools = Prefs.disabledTools(agentPrefs)
-            browserGroupEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS)
-        } else {
-            showSettingsWriteFailed(context)
+        coroutineScope.launch {
+            preferenceWrites.withLock {
+                val committed = withContext(Dispatchers.IO) {
+                    Prefs.setToolEnabled(BROWSER_TOOL_ID, enabled, EtaApp.serviceInstance)
+                }
+                if (committed) {
+                    disabledTools = Prefs.disabledTools(agentPrefs)
+                    browserGroupEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS)
+                } else {
+                    showSettingsWriteFailed(context)
+                }
+            }
         }
     }
 
@@ -335,8 +361,6 @@ private fun SettingsPageContent(
             stringResource(R.string.status_ready)
         }
     }
-    val linuxSummary = linuxEnvironmentSummary()
-
     ScaffoldPage(
         title = stringResource(R.string.maple_settings_title),
         onBack = onBack,
@@ -355,6 +379,8 @@ private fun SettingsPageContent(
                         selectedModelId = pickerState.selectedModel?.id,
                         followOption = null,
                         onSelectModel = onDefaultModelSelect,
+                        // 与对话页的模型面板一致：列表里有 Maple_AI 时可在这里切换分组。
+                        header = { MapleGroupSwitcher(providerGroups = pickerState.providerGroups) },
                         onFixKey = { providerId ->
                             showModelSheet = false
                             onNavigate(AppRoute.ModelProviderDetail(providerId))
@@ -394,12 +420,7 @@ private fun SettingsPageContent(
             key = "group_account_models",
             titleRes = R.string.maple_settings_group_account_models,
         ) {
-            MapleArrowPreference(
-                title = stringResource(R.string.maple_route_account),
-                summary = accountSummary,
-                icon = Icons.Rounded.AccountCircle,
-                onClick = { onNavigate(AppRoute.MapleAccount) },
-            )
+            AccountSettingsPreference(onNavigate = onNavigate)
             MapleArrowPreference(
                 title = stringResource(R.string.ui_model_provider_e8c7f5),
                 summary = providerSummary,
@@ -569,12 +590,7 @@ private fun SettingsPageContent(
                 icon = Icons.Rounded.Terminal,
                 onClick = { onNavigate(AppRoute.Terminal) },
             )
-            MapleArrowPreference(
-                title = stringResource(R.string.maple_settings_linux_environment),
-                summary = linuxSummary,
-                icon = Icons.Rounded.Inventory2,
-                onClick = { onNavigate(AppRoute.LinuxEnvironment) },
-            )
+            LinuxEnvironmentSettingsPreference(onNavigate = onNavigate)
             MapleArrowPreference(
                 title = stringResource(R.string.maple_system_blocked_title),
                 summary = stringResource(R.string.maple_system_blocked_entry_summary),
@@ -641,6 +657,27 @@ private fun SettingsPageContent(
             )
         }
     }
+}
+
+@Composable
+private fun AccountSettingsPreference(onNavigate: (AppRoute) -> Unit) {
+    val state by MapleAccountRepository.state.collectAsStateWithLifecycle()
+    MapleArrowPreference(
+        title = stringResource(R.string.maple_route_account),
+        summary = mapleAccountSummary(state),
+        icon = Icons.Rounded.AccountCircle,
+        onClick = { onNavigate(AppRoute.MapleAccount) },
+    )
+}
+
+@Composable
+private fun LinuxEnvironmentSettingsPreference(onNavigate: (AppRoute) -> Unit) {
+    MapleArrowPreference(
+        title = stringResource(R.string.maple_settings_linux_environment),
+        summary = linuxEnvironmentSummary(),
+        icon = Icons.Rounded.Inventory2,
+        onClick = { onNavigate(AppRoute.LinuxEnvironment) },
+    )
 }
 
 /** 设置页拿到的是 Activity（可能被包装），向上找到持有应用级 ViewModel 的那一层。 */

@@ -8,15 +8,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -24,6 +27,7 @@ import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.AgentAppRoot
 import io.github.mangi.eta.ui.app.AgentAppTheme
+import io.github.mangi.eta.ui.app.AgentAppViewModel
 import io.github.mangi.eta.ui.app.PredictiveBackController
 import io.github.mangi.eta.ui.app.installStartupSplash
 import java.util.Collections
@@ -31,6 +35,7 @@ import java.util.IdentityHashMap
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val appViewModel by viewModels<AgentAppViewModel>()
     private var launchRequests by mutableStateOf(MainActivityLaunchRequests())
     private var appliedPredictiveBackEnabled = true
 
@@ -38,7 +43,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AndroidAgentLogger.info("Agent UI created: task=$taskId restored=${savedInstanceState != null}")
         var contentReady = false
-        installStartupSplash { contentReady }
+        installStartupSplash(
+            onFirstDraw = { (application as? EtaApp)?.container?.onFirstContentDrawn() },
+        ) { contentReady }
         enableEdgeToEdge()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -49,10 +56,13 @@ class MainActivity : ComponentActivity() {
         }
         launchRequests = MainActivityLaunchRequests.restore(savedInstanceState, intent)
         lifecycleScope.launch {
+            val stateOwner = appViewModel
             val initialAppearance = AppearanceSettingsRepository.settings()
+            stateOwner.awaitInitialized()
             appliedPredictiveBackEnabled = initialAppearance.predictiveBackEnabled
             setContent {
-                val appearance by AppearanceSettingsRepository.settingsFlow()
+                val appearanceFlow = remember { AppearanceSettingsRepository.settingsFlow() }
+                val appearance by appearanceFlow
                     .collectAsStateWithLifecycle(initialValue = initialAppearance)
 
                 LaunchedEffect(appearance.themeMode) {

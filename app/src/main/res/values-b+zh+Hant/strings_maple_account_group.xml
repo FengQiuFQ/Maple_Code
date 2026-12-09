@@ -1,7 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="maple_group_choice_title">選擇分組</string>
-    <string name="maple_group_choice_connecting">正在按「%1$s」分組接入並同步模型。不同分組的可用模型和價格不同，選擇其他分組會重新同步。</string>
-    <string name="maple_group_choice_connected">已按「%1$s」分組接入並同步模型。不同分組的可用模型和價格不同，選擇其他分組會重新同步。</string>
-    <string name="maple_group_choice_done">使用「%1$s」</string>
+    <string name="maple_model_access_title">選擇模型與分組</string>
+    <string name="maple_model_access_intro_new">先選想用的模型，再選分組。確認後才會為這台裝置建立 API Key 並同步模型。</string>
+    <string name="maple_model_access_intro_switch">換成其他模型或分組後，會按新的分組重新同步模型。</string>
+    <string name="maple_model_access_family_title">想用的模型</string>
+    <string name="maple_model_access_loading">正在讀取各分組可用的模型</string>
+    <string name="maple_model_family_anthropic">Anthropic</string>
+    <string name="maple_model_family_openai">OpenAI</string>
+    <string name="maple_model_family_domestic">國產模型</string>
+    <string name="maple_model_family_other">其他</string>
+    <plurals name="maple_model_access_family_groups">
+        <item quantity="other">%1$d 個分組</item>
+    </plurals>
+    <string name="maple_model_access_family_none">暫無可用分組</string>
+    <plurals name="maple_model_access_group_models">
+        <item quantity="other">%1$d 個可用模型</item>
+    </plurals>
+    <string name="maple_model_access_ratio">×%1$s</string>
+    <string name="maple_model_access_smart_routing">智慧路由</string>
+    <string name="maple_model_access_smart_routing_summary">按可用性在分組間自動切換，倍率隨實際使用的分組變化</string>
+    <string name="maple_model_access_confirm_new">建立 API Key 並同步模型</string>
+    <string name="maple_model_access_confirm_switch">切換並重新同步模型</string>
+    <string name="maple_model_access_open">選擇模型與分組</string>
+    <string name="maple_model_access_state_awaiting">待選擇</string>
+    <string name="maple_model_access_card_summary">選好想用的模型與分組後，才會為這台裝置建立 API Key</string>
+    <string name="maple_model_access_home_body">已登入 %1$s。選好想用的模型與分組後即可開始對話。</string>
 </resources>

@@ -20,10 +20,12 @@ import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.workspace.WorkspaceSelectionStore
 import io.github.mangi.eta.ui.app.PredictiveBackController
 import io.github.mangi.eta.ui.state.DependencyInstallStore
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -38,6 +40,7 @@ internal class AppContainer(
     private val appContext: Context,
 ) {
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val uiWarmupStarted = AtomicBoolean(false)
 
     val appearanceSettingsRepository: AppearanceSettingsRepository = AppearanceSettingsRepository
     val agentMemoryRepository: AgentMemoryRepository = AgentMemoryRepository
@@ -50,14 +53,16 @@ internal class AppContainer(
      * 按依赖顺序完成主进程同步装配，并启动非阻塞后台预热任务。
      */
     fun initialize() {
+        SettingsDataStore.init(appContext)
+        // 尽早启动首次读取，与不依赖外观的上下文登记并行；窗口创建前仍等待正确的返回模式。
+        val initialAppearance = applicationScope.async { appearanceSettingsRepository.settings() }
         TerminalRuntime.initialize(appContext)
         RootAccess.initialize(appContext)
-        SettingsDataStore.init(appContext)
         WorkspaceSelectionStore.init(appContext)
         ContextExtensionsRepository.init(appContext)
 
-        val predictiveBackEnabled = runBlocking(Dispatchers.IO) {
-            appearanceSettingsRepository.settings().predictiveBackEnabled
+        val predictiveBackEnabled = runBlocking {
+            initialAppearance.await().predictiveBackEnabled
         }
         PredictiveBackController.apply(appContext.applicationInfo, predictiveBackEnabled)
 
@@ -75,10 +80,6 @@ internal class AppContainer(
     private fun scheduleBackgroundWarmup() {
         applicationScope.launch {
             TerminalRuntime.backgroundJobs(appContext).resume()
-        }
-        // 依赖安装状态在启动时先读一遍，设置主页的“Linux 环境与依赖”摘要打开即有结果。
-        applicationScope.launch {
-            DependencyInstallStore.get(appContext)
         }
         applicationScope.launch {
             runCatching {
@@ -103,11 +104,29 @@ internal class AppContainer(
         }
         applicationScope.launch {
             linuxEnvironmentSettingsRepository.initialize(appContext)
+        }
+    }
+
+    /** 首帧完成后再预热可按需加载的索引，避免与冷启动的存储读取并发争用。 */
+    fun onFirstContentDrawn() {
+        if (!uiWarmupStarted.compareAndSet(false, true)) return
+        applicationScope.launch {
+            ContextExtensionsRepository.preload()
+            // 索引扫描完成后才启动依赖探测，避免两组预热同时扫描目录；重建不重复触发。
             runCatching {
                 SkillRuntime.createIndexService(appContext).listInstalledSkills()
             }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
                 AndroidAgentLogger.warn(
                     "Agent skill index prewarm failed: type=${throwable.safeLogType()}",
+                )
+            }
+            runCatching {
+                DependencyInstallStore.get(appContext)
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
+                AndroidAgentLogger.warn(
+                    "Dependency state prewarm failed: type=${throwable.safeLogType()}",
                 )
             }
         }

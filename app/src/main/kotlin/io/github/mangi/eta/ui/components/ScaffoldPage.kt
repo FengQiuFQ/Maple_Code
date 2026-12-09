@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -23,10 +22,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.layout.WidePageContent
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -54,18 +53,7 @@ fun ScaffoldPage(
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
-        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
-    }
-    if (demandPageBackdrop != null) {
-        LaunchedEffect(demandPageBackdrop.isActive) {
-            if (!demandPageBackdrop.isActive) return@LaunchedEffect
-            while (demandPageBackdrop.isActive) {
-                delay(250L)
-                demandPageBackdrop.refreshIdleState()
-            }
-        }
-    }
+    val demandPageBackdrop = rememberDemandSceneBackdrop(pageBackdrop, surfaceColor, movesWithConsumers = true)
     val isContentScrolled by remember(listState) {
         derivedStateOf { listState.canScrollBackward }
     }
@@ -117,9 +105,10 @@ fun ScaffoldPage(
                         .scrollEndHaptic()
                         .overScrollVertical(onOffsetChanged = onOverscrollChanged)
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    // 顶栏高度之外再留一段，第一张卡片或第一个小标题不贴着大标题。
                     contentPadding = PaddingValues(
                         start = sidePadding,
-                        top = innerPadding.calculateTopPadding(),
+                        top = innerPadding.calculateTopPadding() + MapleDimens.PageTopSpacing,
                         end = sidePadding,
                     ),
                 ) {
@@ -156,18 +145,7 @@ fun PageScaffold(
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
-        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
-    }
-    if (demandPageBackdrop != null) {
-        LaunchedEffect(demandPageBackdrop.isActive) {
-            if (!demandPageBackdrop.isActive) return@LaunchedEffect
-            while (demandPageBackdrop.isActive) {
-                delay(250L)
-                demandPageBackdrop.refreshIdleState()
-            }
-        }
-    }
+    val demandPageBackdrop = rememberDemandSceneBackdrop(pageBackdrop, surfaceColor, movesWithConsumers = true)
     val scrollState = scrollBehavior.state
     val isTopBarGlassActive by remember(scrollState, isContentScrolled) {
         derivedStateOf {

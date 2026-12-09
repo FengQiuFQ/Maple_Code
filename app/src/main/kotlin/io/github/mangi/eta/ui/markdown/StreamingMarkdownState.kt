@@ -32,8 +32,15 @@ internal class StreamingMarkdownState {
     suspend fun parseUpdates() = consumeStreamingMarkdownTargets(
         targets = parseTargets,
         parse = { target ->
-            withContext(Dispatchers.Default) {
-                parserSession.parse(target.content, isComplete = !target.isStreaming, style = target.style)
+            val retained = snapshot
+            if (retained != null && retained.originalSource == target.content &&
+                retained.isComplete == !target.isStreaming && retained.document.inlineStyle == target.style
+            ) {
+                retained
+            } else {
+                withContext(Dispatchers.Default) {
+                    parserSession.parse(target.content, isComplete = !target.isStreaming, style = target.style)
+                }
             }
         },
         publish = { snapshot = it },

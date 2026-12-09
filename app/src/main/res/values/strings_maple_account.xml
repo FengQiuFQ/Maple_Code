@@ -146,6 +146,7 @@
     </plurals>
     <string name="maple_account_usage_tokens">Tokens %1$s in, %2$s out</string>
     <string name="maple_account_usage_duration">%1$d s</string>
+    <string name="maple_account_usage_note_check_in">Daily check-in reward %1$s</string>
     <string name="maple_account_usage_credit">+%1$s</string>
     <string name="maple_route_account_orders">Top-up orders</string>
     <string name="maple_route_account_payment">Payment</string>
@@ -172,7 +173,7 @@
     <string name="maple_account_topup_buy">Buy</string>
     <string name="maple_account_topup_buying">Ordering</string>
     <string name="maple_account_topup_unavailable">Online top-up is off</string>
-    <string name="maple_account_topup_unavailable_summary">Maple_AI has not turned on online payment. You can redeem a code from the balance card.</string>
+    <string name="maple_account_topup_unavailable_summary">Maple_AI has not turned on online payment. You can use Redeem code further down the account page.</string>
     <string name="maple_account_topup_waiting">Waiting for payment</string>
     <string name="maple_account_topup_waiting_summary">Finish paying on the page that opened. When you come back, Maple_Code checks the order and updates the balance.</string>
     <string name="maple_account_topup_checking">Checking the latest order</string>

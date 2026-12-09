@@ -48,6 +48,7 @@ import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
 import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
@@ -130,6 +131,8 @@ internal fun AgentAppShell(
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
         val pageBackdrop = rememberGlassBackdrop()
+        // 顶栏玻璃与取样内容同在这一页里，侧栏滑动、转场时一起移动，不必逐帧重画模糊。
+        val pageGlass = rememberRigidMotionBackdrop(pageBackdrop)
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing.only(
@@ -141,7 +144,7 @@ internal fun AgentAppShell(
                         route = currentRoute,
                         isCurrentRoute = isCurrentRoute,
                         scrollBehavior = scrollBehavior,
-                        backdrop = pageBackdrop,
+                        backdrop = pageGlass,
                         onBack = onBack,
                         onOpenConversationPane = onOpenConversationPane,
                         onNewConversation = onNewConversation,
@@ -163,7 +166,7 @@ internal fun AgentAppShell(
                 }
             },
         ) { padding ->
-            CompositionLocalProvider(LocalGlassPageBackdrop provides pageBackdrop) {
+            CompositionLocalProvider(LocalGlassPageBackdrop provides pageGlass) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -297,7 +300,7 @@ private fun HomeTopBar(
     } else {
         null
     }
-    val buttonBackdrop = progressiveBackdrop ?: backdrop
+    val buttonBackdrop = rememberRigidMotionBackdrop(progressiveBackdrop) ?: backdrop
     val captureModifier = if (progressiveBackdrop != null) {
         Modifier
             .onGloballyPositioned { backgroundCoordinates = it }

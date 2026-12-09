@@ -131,6 +131,11 @@ sealed interface MapleAccountState {
         /** 最近一次刷新失败的原因；界面保留旧数据并展示它。 */
         val refreshError: String?,
         val inferenceVerification: MapleInferenceVerification? = null,
+        /**
+         * 刚登录、还没选择想用的模型与分组。此时还没有创建推理密钥，
+         * 界面引导用户选择后调用 [MapleAccountRepository.confirmModelChoice]。
+         */
+        val awaitingChoice: Boolean = false,
     ) : MapleAccountState
 }
 

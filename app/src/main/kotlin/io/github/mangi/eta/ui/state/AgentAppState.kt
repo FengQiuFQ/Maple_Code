@@ -108,6 +108,7 @@ internal class AgentAppState(
     private var currentDraftReasoningCustomized = false
     private var localPrefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var providers: List<ProviderSetting> = emptyList()
+    private var modelPickerCatalog = AgentModelPickerProjector.prepare(emptyList())
     // 服务商仓库首次回传之前 providers 只是初始空表，不能据此判定“没有可用模型”。
     private var providersLoaded = false
     private var defaultModelId: String? = null
@@ -203,6 +204,8 @@ internal class AgentAppState(
 
     private fun observeRuntimeSelection() {
         scope.launch(Dispatchers.IO) {
+            var preparedProviders: List<ProviderSetting>? = null
+            var preparedCatalog = AgentModelPickerProjector.prepare(emptyList())
             combine(
                 RuntimeConfigRepository.selectedProviderIdFlow(),
                 RuntimeConfigRepository.selectedModelIdFlow(),
@@ -212,8 +215,13 @@ internal class AgentAppState(
             }
                 .distinctUntilChanged()
                 .collectLatest { (providerId, modelId, providers) ->
+                    if (preparedProviders !== providers) {
+                        preparedCatalog = AgentModelPickerProjector.prepare(providers)
+                        preparedProviders = providers
+                    }
                     withContext(Dispatchers.Main) {
                         this@AgentAppState.providers = providers
+                        modelPickerCatalog = preparedCatalog
                         providersLoaded = true
                         defaultProviderId = providerId
                         defaultModelId = modelId
@@ -336,10 +344,13 @@ internal class AgentAppState(
      */
     private fun refreshConversationModel() {
         val bound = providers.enabledModel(homeState.modelId)
+        // 选择器只列设置里勾选的服务商；会话绑定到其他服务商的模型时仍照常显示与发送。
         val pickerState = if (bound != null) {
-            AgentModelPickerProjector.project(providers, bound.provider.id, bound.model.id)
+            modelPickerCatalog.project(
+                bound.provider.id, bound.model.id, visibleProviderId = defaultProviderId,
+            )
         } else {
-            AgentModelPickerProjector.project(providers, defaultProviderId, defaultModelId)
+            modelPickerCatalog.project(defaultProviderId, defaultModelId)
         }
         modelPickerState = pickerState.copy(isChanging = modelPickerState.isChanging, isLoaded = providersLoaded)
         val effective = bound ?: providers.enabledModel(pickerState.selectedModel?.id)
@@ -352,7 +363,7 @@ internal class AgentAppState(
             homeState.copy(
                 thinkingEnabled = effort.enablesReasoning,
                 reasoningEffort = effort,
-                availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
+                availableReasoningEfforts = AgentUltraMode.selectableEfforts(currentReasoningCapabilities),
                 ultraMode = false,
             )
         } else {
@@ -371,11 +382,13 @@ internal class AgentAppState(
     private fun defaultReasoningEffort(
         capabilities: ModelReasoningCapabilities? = currentReasoningCapabilities,
     ): ReasoningEffort {
+        // 没有能力信息的模型只有“默认”一档（见 AgentUltraMode.selectableEfforts），默认值与之一致。
+        if (capabilities == null) return ReasoningEffort.DEFAULT
         if (!agentBooleanForUi(Prefs.Keys.AGENT_THINKING_ENABLED)) {
-            return capabilities?.normalize(ReasoningEffort.OFF) ?: ReasoningEffort.OFF
+            return capabilities.normalize(ReasoningEffort.OFF)
         }
         val requested = Prefs.defaultReasoningEffort(Prefs.localAgentPreferences())
-        return capabilities?.normalize(requested) ?: requested
+        return capabilities.normalize(requested)
     }
 
     private fun observeDefaultReasoningPreferences() {
@@ -403,7 +416,7 @@ internal class AgentAppState(
         homeState = homeState.copy(
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
-            availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
+            availableReasoningEfforts = AgentUltraMode.selectableEfforts(currentReasoningCapabilities),
             ultraMode = false,
         )
     }
@@ -414,7 +427,7 @@ internal class AgentAppState(
 
     private val AgentChatHomeUiState.effectiveModelId: String?
         get() = providers.enabledModel(modelId)?.model?.id
-            ?: AgentModelPickerProjector.project(providers, defaultProviderId, defaultModelId).selectedModel?.id
+            ?: modelPickerCatalog.project(defaultProviderId, defaultModelId).selectedModel?.id
 
     fun refreshRuntimeResults() {
         if (!runtimeRecoveryInProgress.compareAndSet(false, true)) return
@@ -2736,7 +2749,7 @@ internal class AgentAppState(
             input = draft.input,
             thinkingEnabled = draft.reasoningEffort.enablesReasoning,
             reasoningEffort = draft.reasoningEffort,
-            availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
+            availableReasoningEfforts = AgentUltraMode.selectableEfforts(currentReasoningCapabilities),
             ultraMode = draft.ultraMode,
             pendingImages = draft.pendingImages,
             pendingFileReferences = draft.pendingFileReferences,

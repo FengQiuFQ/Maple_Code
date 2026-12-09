@@ -18,6 +18,40 @@ import org.junit.Test
 
 class AgentRunMessageProjectorTest {
     @Test
+    fun consecutiveDeltasKeepHistoryInstancesAndRecheckExternallyChangedLists() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val history = listOf<AgentChatMessageUi>(
+            UserMessageUi("old-user", "Question"),
+            AgentMessageUi("assistant-old-1-0", "Earlier answer"),
+        )
+        val first = projector.appendTextDelta("run", 1, 0, "a", history)
+        val second = projector.appendTextDelta("run", 1, 0, "b", first)
+
+        assertSame(history[0], second[0])
+        assertSame(history[1], second[1])
+        assertEquals("ab", (second.last() as AgentMessageUi).content)
+
+        val external = second + ThinkingMessageUi("run-thinking-1-2", "reason", isStreaming = true)
+        val resumed = projector.appendTextDelta("run", 1, 0, "c", external)
+
+        assertEquals("abc", (resumed[2] as AgentMessageUi).content)
+        assertFalse((resumed.last() as ThinkingMessageUi).isStreaming)
+        assertTrue((resumed[2] as AgentMessageUi).isStreaming)
+    }
+
+    @Test
+    fun completedBlocksAndMissingToolsPreserveListIdentity() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val messages = listOf<AgentChatMessageUi>(AgentMessageUi("assistant-run-1-0", "Answer"))
+
+        assertSame(messages, projector.finalizeText("run", messages))
+        assertSame(messages, projector.finalizeTextRound("run", 1, messages))
+        assertSame(messages, projector.finalizeTextBlock("run", 1, 0, null, messages))
+        assertSame(messages, projector.finalizeThinking("run", messages))
+        assertSame(messages, projector.failRunningTools("failure", messages))
+    }
+
+    @Test
     fun textBlockEndAttachesAndDeduplicatesStructuredSources() {
         val projector = AgentRunMessageProjector { 1_000L }
         var messages = projector.appendTextDelta("run", 1, 0, "干净正文", emptyList())
@@ -61,6 +95,7 @@ class AgentRunMessageProjectorTest {
         val message = withUsage.filterIsInstance<AgentMessageUi>().single()
         assertEquals(100, message.usage?.contextTokens)
         assertFalse(message.isStreaming)
+        assertSame(withUsage, projector.applyEvent("run", AgentEvent.UsageReceived(1, AgentTokenUsage(100, 80, 20, null, null)), withUsage))
     }
 
     @Test

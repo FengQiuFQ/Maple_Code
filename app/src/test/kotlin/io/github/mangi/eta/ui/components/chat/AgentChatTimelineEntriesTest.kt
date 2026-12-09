@@ -11,6 +11,60 @@ import org.junit.Test
 class AgentChatTimelineEntriesTest {
 
     @Test
+    fun anUnchangedTimelineReusesTheEntireList() {
+        val messages = listOf(
+            UserMessageUi("user", "问题"),
+            ThinkingMessageUi("thinking", "分析", isStreaming = false),
+            AgentMessageUi("answer", "结果"),
+        )
+        val previous = messages.toTimelineEntries()
+
+        assertSame(previous, messages.toList().toTimelineEntries(previous))
+    }
+
+    @Test
+    fun streamingTailUpdatesReuseEveryUnchangedEntry() {
+        val history = (0 until 20).flatMap { turn ->
+            listOf(UserMessageUi("u$turn", "问题"), AgentMessageUi("a$turn", "已完成"))
+        }
+        val previous = (history + AgentMessageUi("live", "答", isStreaming = true)).toTimelineEntries()
+
+        val next = (history + AgentMessageUi("live", "答案", isStreaming = true)).toTimelineEntries(previous)
+
+        history.indices.forEach { index -> assertSame(previous[index], next[index]) }
+        val tail = (next.last() as AgentTimelineEntry.Message).message as AgentMessageUi
+        assertEquals("答案", tail.content)
+    }
+
+    @Test
+    fun appendingAnotherWorkMessageExtendsTheExistingGroup() {
+        val question = UserMessageUi("user", "问题")
+        val first = ThinkingMessageUi("first", "起始分析", isStreaming = false)
+        val previous = listOf(question, first).toTimelineEntries()
+        val second = ThinkingMessageUi("second", "继续分析", isStreaming = true)
+
+        val next = listOf(question, first, second).toTimelineEntries(previous)
+
+        assertSame(previous.first(), next.first())
+        assertEquals(2, next.size)
+        val group = next.last() as AgentTimelineEntry.WorkProcess
+        assertEquals(previous.last().key, group.key)
+        assertEquals(listOf(first, second), group.messages)
+    }
+
+    @Test
+    fun truncatingATimelineDropsTheRemovedSuffix() {
+        val question = UserMessageUi("user", "问题")
+        val thinking = ThinkingMessageUi("thinking", "分析", isStreaming = false)
+        val previous = listOf(question, thinking, AgentMessageUi("answer", "旧回答")).toTimelineEntries()
+
+        val next = listOf(question).toTimelineEntries(previous)
+
+        assertEquals(1, next.size)
+        assertSame(previous.first(), next.first())
+    }
+
+    @Test
     fun unchangedWorkProcessReusesPreviousEntry() {
         val thinking = ThinkingMessageUi(id = "think-1", content = "分析", isStreaming = false)
         val first = listOf(

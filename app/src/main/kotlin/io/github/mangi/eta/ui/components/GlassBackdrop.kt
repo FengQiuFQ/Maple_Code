@@ -2,17 +2,28 @@ package io.github.mangi.eta.ui.components
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.flow.distinctUntilChanged
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
 import top.yukonga.miuix.kmp.basic.TextFieldColors
@@ -39,27 +50,41 @@ internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
     if (backdrop == null) this else layerBackdrop(backdrop)
 
 /**
- * 按需录制根场景的 Backdrop 代理：仅当弹窗、底部抽屉或气泡菜单实际采样时才将根容器
- * 挂载到 `layerBackdrop`，避免常态列表滚动与页面转场每帧额外重绘整屏离屏纹理。
+ * 整页平移（侧栏滑动、页面转场）期间的玻璃重画闸门。
+ *
+ * MIUIX 的玻璃组件在自身“窗口内位置”变化时重画模糊。整页平移时玻璃和它取样的内容一起移动，
+ * 相对位置不变、模糊结果也不变，但每块玻璃（顶栏、输入框、侧栏底栏、会话行）每帧都会重算一次，
+ * 侧栏开合与转场因此掉帧、耗电。平移期间只对 [RigidMotionBackdrop] 暂停按位置重画；平移结束时让它们
+ * 统一重画一次，补上期间可能出现的相对位移。只在主线程调用。
+ */
+internal object GlassRigidMotion {
+    private var activeMotions = 0
+    private var settleEpoch by mutableIntStateOf(0)
+
+    val isActive: Boolean get() = activeMotions > 0
+
+    fun begin() {
+        activeMotions += 1
+    }
+
+    fun end() {
+        if (activeMotions == 0) return
+        activeMotions -= 1
+        if (activeMotions == 0) settleEpoch += 1
+    }
+
+    /** 在玻璃绘制中读取，平移结束时使其重画一次。 */
+    fun observeSettle(): Int = settleEpoch
+}
+
+/**
+ * 只包装“与取样内容同在一个移动容器里”的玻璃（同一页面内录制、同一页面内使用）。
+ * 根场景这类不随页面移动的取样源不能用它：页面平移时玻璃相对取样源的位置确实在变。
  */
 @Stable
-internal class DemandSceneBackdrop(
-    private val delegate: LayerBackdrop,
-    private val fallbackColor: Color = Color.Transparent,
-) : Backdrop {
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    @Volatile
-    private var lastSampledNanos: Long = 0L
-
-    @Volatile
-    private var delegateAttached: Boolean = false
-
-    var isActive by mutableStateOf(false)
-        private set
-
+internal class RigidMotionBackdrop(private val delegate: Backdrop) : Backdrop {
     override val isCoordinatesDependent: Boolean
-        get() = delegate.isCoordinatesDependent
+        get() = delegate.isCoordinatesDependent && !GlassRigidMotion.isActive
 
     override val offsetResidualX: Float
         get() = delegate.offsetResidualX
@@ -67,15 +92,8 @@ internal class DemandSceneBackdrop(
     override val offsetResidualY: Float
         get() = delegate.offsetResidualY
 
-    fun setDelegateAttached(attached: Boolean) {
-        delegateAttached = attached
-    }
-
-    fun refreshIdleState(nowNanos: Long = System.nanoTime()) {
-        if (isActive && nowNanos - lastSampledNanos > IDLE_TIMEOUT_NANOS) {
-            isActive = false
-        }
-    }
+    override val backdropCoordinates: LayoutCoordinates?
+        get() = delegate.backdropCoordinates
 
     override fun DrawScope.drawBackdrop(
         density: Density,
@@ -83,12 +101,155 @@ internal class DemandSceneBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
         downscaleFactor: Float,
     ) {
-        lastSampledNanos = System.nanoTime()
-        if (!isActive) {
-            mainHandler.post {
-                if (!isActive) isActive = true
+        GlassRigidMotion.observeSettle()
+        with(delegate) {
+            drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
+        }
+    }
+}
+
+@Composable
+internal fun rememberRigidMotionBackdrop(source: LayerBackdrop?): Backdrop? =
+    remember(source) { source?.let(::RigidMotionBackdrop) }
+
+/**
+ * [isMoving] 为 true 期间打开 [GlassRigidMotion] 闸门；键盘有高度时不打开（键盘动画会让输入框相对
+ * 列表移动，必须逐帧重画）。离开组合时自动关闭。
+ */
+@Composable
+internal fun GlassRigidMotionEffect(isMoving: () -> Boolean) {
+    val currentIsMoving by rememberUpdatedState(isMoving)
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(ime, density) {
+        var active = false
+        try {
+            snapshotFlow { currentIsMoving() && ime.getBottom(density) == 0 }
+                .distinctUntilChanged()
+                .collect { moving ->
+                    if (moving != active) {
+                        active = moving
+                        if (moving) GlassRigidMotion.begin() else GlassRigidMotion.end()
+                    }
+                }
+        } finally {
+            if (active) GlassRigidMotion.end()
+        }
+    }
+}
+
+/** 主线程上的取样租期：首次取样只投递一次激活，后续绘制只更新时间，不逐帧重排定时任务。 */
+@Stable
+internal class BackdropSamplingDemand {
+    private var lastSampledMillis = 0L
+    private var activationPending = false
+    private var heldActive = false
+    private var disposed = false
+
+    var isActive by mutableStateOf(false)
+        private set
+
+    private val expire = object : Runnable {
+        override fun run() {
+            if (disposed || heldActive || !isActive) return
+            val remainingMillis = idleRemainingMillis()
+            if (remainingMillis > 0L) {
+                mainHandler.postDelayed(this, remainingMillis)
+            } else {
+                isActive = false
             }
         }
+    }
+    private val activate = Runnable {
+        activationPending = false
+        if (!disposed) {
+            // 激活可能排在繁忙帧之后，挂载取样层仍需获得完整租期。
+            lastSampledMillis = SystemClock.uptimeMillis()
+            isActive = true
+            scheduleExpiry()
+        }
+    }
+
+    fun sample() {
+        if (disposed) return
+        lastSampledMillis = SystemClock.uptimeMillis()
+        if (!isActive && !activationPending) {
+            activationPending = true
+            mainHandler.post(activate)
+        }
+    }
+
+    fun holdActive(hold: Boolean) {
+        if (disposed || heldActive == hold) return
+        heldActive = hold
+        mainHandler.removeCallbacks(expire)
+        scheduleExpiry()
+    }
+
+    fun dispose() {
+        disposed = true
+        activationPending = false
+        mainHandler.removeCallbacks(activate)
+        mainHandler.removeCallbacks(expire)
+        isActive = false
+    }
+
+    private fun scheduleExpiry() {
+        if (isActive && !heldActive) {
+            mainHandler.postDelayed(expire, idleRemainingMillis().coerceAtLeast(0L))
+        }
+    }
+
+    private fun idleRemainingMillis(): Long = IDLE_TIMEOUT_MILLIS - (SystemClock.uptimeMillis() - lastSampledMillis)
+
+    private companion object {
+        const val IDLE_TIMEOUT_MILLIS = 350L
+        val mainHandler by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
+    }
+}
+
+/**
+ * 按需录制根场景的 Backdrop 代理：仅当弹窗、底部抽屉或气泡菜单实际采样时才将根容器
+ * 挂载到 `layerBackdrop`，避免常态列表滚动与页面转场每帧额外重绘整屏离屏纹理。
+ */
+@Stable
+internal class DemandSceneBackdrop(
+    private val delegate: LayerBackdrop,
+    private val fallbackColor: Color = Color.Transparent,
+    /** 取样源与使用它的玻璃在同一页面里（页面级 Backdrop）时为 true，转场期间暂停按位置重画。 */
+    private val movesWithConsumers: Boolean = false,
+) : Backdrop {
+    private val demand = BackdropSamplingDemand()
+
+    @Volatile
+    private var delegateAttached: Boolean = false
+
+    val isActive: Boolean get() = demand.isActive
+
+    override val isCoordinatesDependent: Boolean
+        get() = delegate.isCoordinatesDependent && !(movesWithConsumers && GlassRigidMotion.isActive)
+
+    override val offsetResidualX: Float
+        get() = delegate.offsetResidualX
+
+    override val offsetResidualY: Float
+        get() = delegate.offsetResidualY
+
+    fun setDelegateAttached(attached: Boolean, holdActive: Boolean = false) {
+        delegateAttached = attached
+        demand.holdActive(holdActive)
+    }
+
+    fun dispose() = demand.dispose()
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        if (movesWithConsumers) GlassRigidMotion.observeSettle()
+        demand.sample()
         if (!delegateAttached) {
             if (fallbackColor.alpha > 0f) {
                 drawRect(fallbackColor)
@@ -99,10 +260,21 @@ internal class DemandSceneBackdrop(
             drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
         }
     }
+}
 
-    private companion object {
-        const val IDLE_TIMEOUT_NANOS = 350_000_000L
+@Composable
+internal fun rememberDemandSceneBackdrop(
+    delegate: LayerBackdrop?,
+    fallbackColor: Color = Color.Transparent,
+    movesWithConsumers: Boolean = false,
+): DemandSceneBackdrop? {
+    val backdrop = remember(delegate, fallbackColor, movesWithConsumers) {
+        delegate?.let { DemandSceneBackdrop(it, fallbackColor, movesWithConsumers) }
     }
+    DisposableEffect(backdrop) {
+        onDispose { backdrop?.dispose() }
+    }
+    return backdrop
 }
 
 @Composable

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="maple_chat_thinking_seconds">
+        <item quantity="other">正在思考 · %1$d 秒</item>
+    </plurals>
+</resources>

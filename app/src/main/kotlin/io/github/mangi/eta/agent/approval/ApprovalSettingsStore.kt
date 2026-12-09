@@ -15,6 +15,7 @@ import org.json.JSONObject
 internal object ApprovalSettingsStore {
     private const val FILE = "maple_approval"
     private const val KEY_MODE = "mode"
+    private const val KEY_FULL_ACCESS = "full_access"
     private const val KEY_FILES = "confirm_files"
     private const val KEY_TERMINAL = "confirm_terminal"
     private const val KEY_MCP = "confirm_mcp"
@@ -33,8 +34,8 @@ internal object ApprovalSettingsStore {
         synchronized(this) {
             if (preferences != null) return
             val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            preferences = prefs
             state.value = read(prefs)
+            preferences = prefs
         }
     }
 
@@ -44,6 +45,9 @@ internal object ApprovalSettingsStore {
     }
 
     fun setMode(context: Context, mode: ApprovalMode) = update(context) { it.copy(mode = mode) }
+
+    /** 聊天输入栏的访问权限与手机操控页的确认规则写同一处；运行中的任务在下一次判断时生效。 */
+    fun setFullAccess(context: Context, enabled: Boolean) = update(context) { it.copy(fullAccess = enabled) }
 
     fun setCategoryConfirm(context: Context, category: ApprovalCategory, enabled: Boolean) = update(context) {
         when (category) {
@@ -106,6 +110,7 @@ internal object ApprovalSettingsStore {
         }.getOrDefault(emptyMap())
         return ApprovalSettings(
             mode = ApprovalMode.fromWire(prefs.getString(KEY_MODE, null)),
+            fullAccess = prefs.getBoolean(KEY_FULL_ACCESS, false),
             confirmFileChanges = prefs.getBoolean(KEY_FILES, true),
             confirmTerminal = prefs.getBoolean(KEY_TERMINAL, true),
             confirmMcp = prefs.getBoolean(KEY_MCP, true),
@@ -120,6 +125,7 @@ internal object ApprovalSettingsStore {
         val rules = JSONObject().also { json -> settings.appRules.forEach { (pkg, rule) -> json.put(pkg, rule.wire) } }
         prefs.edit()
             .putString(KEY_MODE, settings.mode.wire)
+            .putBoolean(KEY_FULL_ACCESS, settings.fullAccess)
             .putBoolean(KEY_FILES, settings.confirmFileChanges)
             .putBoolean(KEY_TERMINAL, settings.confirmTerminal)
             .putBoolean(KEY_MCP, settings.confirmMcp)

@@ -5,6 +5,7 @@ import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.ConversationEntity
+import io.github.mangi.eta.data.db.toEntity
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.Model
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -173,6 +176,41 @@ class ProviderRepositoryTest {
         assertEquals(expected, ProviderRepository.allProviders().first { it.id == id }.models.single())
         assertEquals(expected, ProviderRepository.providersFlow().first().first { it.id == id }.models.single())
         assertNull(EtaDatabase.get(context).providerDao().models(id).single().contextWindow)
+    }
+
+    @Test
+    fun unchangedDatabaseRowsReuseParsedProvidersAcrossIndependentReaders() = runBlocking {
+        ProviderRepository.ensureBuiltInsMerged()
+        val provider = requireNotNull(ProviderRepository.providerById(BuiltinProviders.OPENAI_ID))
+
+        assertSame(provider, ProviderRepository.providerByModelId(provider.models.first().id))
+        assertSame(provider, ProviderRepository.allProviders().first { it.id == provider.id })
+        assertSame(provider, ProviderRepository.providersFlow().first().first { it.id == provider.id })
+    }
+
+    @Test
+    fun latestDatabaseRowsInvalidateOnlyChangedProviderAndModelValues() = runBlocking {
+        ProviderRepository.ensureBuiltInsMerged()
+        val provider = requireNotNull(ProviderRepository.providerById(BuiltinProviders.OPENAI_ID))
+        val dao = EtaDatabase.get(context).providerDao()
+        // 备份恢复也会直接更新 DAO；解析复用必须服从数据库最新内容。
+        dao.updateProvider(provider.toEntity().copy(apiKey = "fixture-new-key"))
+
+        val updated = requireNotNull(ProviderRepository.providerById(provider.id))
+        assertNotSame(provider, updated)
+        assertEquals("fixture-new-key", updated.apiKey)
+        provider.models.indices.forEach { index -> assertSame(provider.models[index], updated.models[index]) }
+
+        val changed = updated.models.first().copy(displayName = "Changed model")
+        ModelRepository.saveModel(updated.id, changed)
+        val latest = requireNotNull(ProviderRepository.providerById(updated.id))
+        assertEquals(changed, latest.models.first())
+        assertNotSame(updated.models.first(), latest.models.first())
+        assertSame(updated.models[1], latest.models[1])
+        assertEquals(latest, ProviderRepository.providersFlow().first().first { it.id == updated.id })
+
+        dao.updateProvider(latest.toEntity().copy(apiKey = ""))
+        assertEquals("", ProviderRepository.providerByModelId(changed.id)?.apiKey)
     }
 
     @Test

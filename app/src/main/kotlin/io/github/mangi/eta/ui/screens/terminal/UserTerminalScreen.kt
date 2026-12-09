@@ -75,6 +75,8 @@ import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -98,7 +100,14 @@ internal fun UserTerminalScreen(
     onOpenEnvironment: () -> Unit,
     onOpenConsole: (() -> Unit)? = null,
 ) {
-    val state by store.uiState.collectAsStateWithLifecycle()
+    val liveState = store.uiState.collectAsStateWithLifecycle()
+    // 命令输出只刷新块列表，工具栏、输入与弹层只读取会话状态。
+    val state by remember(liveState) {
+        derivedStateOf { liveState.value.copy(blocks = emptyList()) }
+    }
+    val hasBlocks by remember(liveState) {
+        derivedStateOf { liveState.value.blocks.isNotEmpty() }
+    }
     val input = remember { TextFieldState() }
     var showTasks by remember { mutableStateOf(false) }
     var showSessions by remember { mutableStateOf(false) }
@@ -159,15 +168,15 @@ internal fun UserTerminalScreen(
             // 引导、空态与输出列表三种主体之间淡入淡出，避免环境就绪或首条输出到达时硬切。
             val body = when {
                 showLinuxGuide -> TerminalBody.LinuxGuide
-                state.blocks.isEmpty() -> TerminalBody.Empty
+                !hasBlocks -> TerminalBody.Empty
                 else -> TerminalBody.Blocks
             }
             MapleCrossfade(state = body, modifier = Modifier.fillMaxSize()) { target ->
                 when (target) {
                     TerminalBody.LinuxGuide -> LinuxGuide(onOpenEnvironment = onOpenEnvironment)
                     TerminalBody.Empty -> EmptyHint(state.failMessage)
-                    TerminalBody.Blocks -> BlockList(
-                        blocks = state.blocks,
+                    TerminalBody.Blocks -> LiveBlockList(
+                        store = store,
                         onReinput = { input.setTextAndPlaceCursorAtEnd(it) },
                     )
                 }
@@ -215,6 +224,14 @@ internal fun UserTerminalScreen(
 private enum class TerminalBody { LinuxGuide, Empty, Blocks }
 
 @Composable
+private fun LiveBlockList(store: UserTerminalStore, onReinput: (String) -> Unit) {
+    val blocksFlow = remember(store) { store.uiState.map { it.blocks }.distinctUntilChanged() }
+    val initialBlocks = remember(store) { store.uiState.value.blocks }
+    val blocks by blocksFlow.collectAsStateWithLifecycle(initialValue = initialBlocks)
+    BlockList(blocks = blocks, onReinput = onReinput)
+}
+
+@Composable
 private fun BlockList(
     blocks: List<TerminalBlockUi>,
     onReinput: (String) -> Unit,
@@ -239,7 +256,7 @@ private fun BlockList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items = blocks, key = { it.id }) { block ->
+        items(items = blocks, key = { it.id }, contentType = { it.isSystem }) { block ->
             Box(modifier = mapleAnimateItem()) {
                 if (block.isSystem) {
                     SystemBlock(block)

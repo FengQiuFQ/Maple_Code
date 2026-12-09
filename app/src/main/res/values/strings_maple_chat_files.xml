@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="maple_chat_files_title">
+        <item quantity="one">%1$d file changed in this turn</item>
+        <item quantity="other">%1$d files changed in this turn</item>
+    </plurals>
+    <string name="maple_chat_files_show_all">Show all %1$d files</string>
+    <string name="maple_chat_files_collapse">Collapse</string>
+    <string name="maple_chat_files_written">Written</string>
+    <string name="maple_chat_files_edited">Edited</string>
+    <string name="maple_chat_files_location_android">Android · %1$s</string>
+    <string name="maple_chat_files_location_linux">Linux · %1$s</string>
+    <string name="maple_chat_files_open">Open %1$s</string>
+    <string name="maple_chat_files_open_with">Open with</string>
+    <string name="maple_chat_files_missing">The file no longer exists: %1$s</string>
+    <string name="maple_chat_files_not_file">This is a folder and cannot be opened directly</string>
+    <string name="maple_chat_files_protected">This location is Maple_Code data or on your blocked paths list, so it is not opened from the conversation</string>
+    <string name="maple_chat_files_denied">Maple_Code cannot read this location; grant file access in Permissions and try again</string>
+    <string name="maple_chat_files_too_large">The file is larger than 64 MB; open it in a file manager</string>
+    <string name="maple_chat_files_no_app">No app can open this type of file</string>
+    <string name="maple_chat_files_failed">Could not open the file: %1$s</string>
+    <string name="maple_chat_files_linux_only">%1$s is inside the Linux environment, which runs in chroot mode; open it from the terminal</string>
+</resources>

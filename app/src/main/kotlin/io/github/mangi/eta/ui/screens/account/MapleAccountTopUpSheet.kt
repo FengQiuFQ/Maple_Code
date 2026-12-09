@@ -82,6 +82,7 @@ internal fun MapleTopUpSheet(
     amountField: TextFieldState,
     onDismiss: () -> Unit,
     onPayment: (MapleTopUpPayment) -> Unit,
+    onAbandonOrder: () -> Unit = {},
 ) {
     // 在弹层外读取宿主高度，避免把弹层自己的测量高度再次按比例缩短。
     val maxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * SHEET_MAX_HEIGHT_FRACTION
@@ -103,6 +104,7 @@ internal fun MapleTopUpSheet(
             maxHeight = maxHeight,
             onPayment = onPayment,
             onDismiss = onDismiss,
+            onAbandonOrder = onAbandonOrder,
         )
     }
 }
@@ -116,6 +118,7 @@ internal fun TopUpSheetContent(
     maxHeight: Dp,
     onPayment: (MapleTopUpPayment) -> Unit,
     onDismiss: () -> Unit,
+    onAbandonOrder: () -> Unit = {},
 ) {
     val ready = (store.load as? MapleTopUpLoad.Ready)?.info
     val method = ready?.let { store.selectedMethod(it) }
@@ -139,7 +142,7 @@ internal fun TopUpSheetContent(
         MapleCrossfade(state = store.nativePayment, modifier = Modifier.fillMaxWidth(), transform = MapleMotion.StateSwap) { payment ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MapleDimens.GroupSpacing)) {
                 if (payment != null) {
-                    MapleNativePaymentContent(payment, store, status, onPayment, onDismiss)
+                    MapleNativePaymentContent(payment, store, status, onPayment, onDismiss, onAbandonOrder)
                 } else {
                     store.reloadError?.let { message ->
                         SettingsGroupCard {

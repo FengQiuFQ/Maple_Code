@@ -21,6 +21,7 @@ import io.github.mangi.eta.agent.model.provider.AgentProviderClient
 import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
 import io.github.mangi.eta.agent.model.provider.AuthorizedProviderHttp
 import io.github.mangi.eta.agent.model.provider.EndpointKind
+import io.github.mangi.eta.agent.model.provider.InlineThinkTagParser
 import io.github.mangi.eta.agent.model.provider.ProviderCapabilities
 import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderReasoning
@@ -103,24 +104,52 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
 
         runController.throwIfCancelled()
         onEvent(ProviderEvent.RequestStarted)
-        return AuthorizedProviderHttp.execute(
-            client = AgentHttpClient.modelClient(request.purpose),
-            providerId = config.providerId,
-            authMode = config.authMode,
-            request = httpRequest,
-            controller = runController,
-        ) { response ->
-            onEvent(ProviderEvent.ResponseHeaders(response.code))
-            if (!response.isSuccessful) {
-                throw AgentModelFailure.http(
-                    response.code, response.peekBody(16_384).string(), retryAfter = response.header("Retry-After"),
-                )
+        // 请求开启了思考：从请求发出起就显示“思考中”。部分服务在生成首个 token 前不返回响应头，
+        // 等响应头再开块，加密推理的整段思考时间都会落在块外，块随即以 0 秒结束被移除。
+        val speculativeThinking = if (requestsReasoning(requestJson)) {
+            StreamingVisibleBlock(kind = AssistantBlockKind.THINKING, contentIndex = 0).also { block ->
+                onEvent(ProviderEvent.BlockStart(AssistantBlockKind.THINKING, block.contentIndex, speculative = true))
             }
-            val assistantMessage = readStreamingAssistantMessage(
-                response.body.byteStream(), runController, existingToolCallIds, onEvent,
-            )
-            onEvent(ProviderEvent.Completed(assistantMessage.optString("finish_reason").ifBlank { null }))
-            ProviderResponse(assistantMessage)
+        } else {
+            null
+        }
+        try {
+            return AuthorizedProviderHttp.execute(
+                client = AgentHttpClient.modelClient(request.purpose),
+                providerId = config.providerId,
+                authMode = config.authMode,
+                request = httpRequest,
+                controller = runController,
+            ) { response ->
+                onEvent(ProviderEvent.ResponseHeaders(response.code))
+                if (!response.isSuccessful) {
+                    throw AgentModelFailure.http(
+                        response.code, response.peekBody(16_384).string(), retryAfter = response.header("Retry-After"),
+                    )
+                }
+                val assistantMessage = readStreamingAssistantMessage(
+                    response.body.byteStream(), runController, existingToolCallIds, onEvent,
+                    speculativeThinking = speculativeThinking,
+                )
+                onEvent(ProviderEvent.Completed(assistantMessage.optString("finish_reason").ifBlank { null }))
+                ProviderResponse(assistantMessage)
+            }
+        } catch (failure: Throwable) {
+            // 还没收到任何思考或正文就失败（连接、HTTP 错误、流中断、停止）：撤下占位的思考块，
+            // 换密钥或重试时会重新开块。
+            speculativeThinking?.takeIf { !it.ended && it.content.isEmpty() }?.let { block ->
+                block.ended = true
+                runCatching {
+                    onEvent(
+                        ProviderEvent.BlockEnd(
+                            kind = AssistantBlockKind.THINKING,
+                            index = block.contentIndex,
+                            discarded = true,
+                        )
+                    )
+                }
+            }
+            throw failure
         }
     }
 
@@ -177,7 +206,8 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         stream: java.io.InputStream?,
         runController: AgentRunController,
         existingToolCallIds: Set<String>,
-        onEvent: (ProviderEvent) -> Unit
+        onEvent: (ProviderEvent) -> Unit,
+        speculativeThinking: StreamingVisibleBlock? = null,
     ): JSONObject {
         if (stream == null) error(AppStrings.get(R.string.provider_err_no_response_stream, "模型接口未返回响应流"))
         val content = StringBuilder()
@@ -187,11 +217,14 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         var sawStreamData = false
         var sawDone = false
         var finishReason: String? = null
-        var nextContentIndex = 0
-        var activeVisibleBlock: StreamingVisibleBlock? = null
+        // 请求时已开出的思考块（GPT 一类加密推理只在用量里报告推理 token，不下发思考文字）：
+        // 能返回思考文字的模型，第一段思考直接写进这个块；先到正文时这个块以空内容结束。
+        var nextContentIndex = speculativeThinking?.let { it.contentIndex + 1 } ?: 0
+        var activeVisibleBlock: StreamingVisibleBlock? = speculativeThinking
 
         fun finishActiveVisibleBlock() {
             val block = activeVisibleBlock ?: return
+            block.ended = true
             onEvent(
                 ProviderEvent.BlockEnd(
                     kind = block.kind,
@@ -219,6 +252,24 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
             onEvent(ProviderEvent.BlockDelta(kind, block.contentIndex, delta))
         }
 
+        // 正文开头内联的 <think>…</think>：拆成思考与正文。接口已经给出 reasoning 字段时不再拆，原样当正文。
+        val inlineThinking = InlineThinkTagParser()
+        var fieldReasoningSeen = false
+
+        fun routeContent(segments: List<InlineThinkTagParser.Segment>) {
+            segments.forEach { segment ->
+                if (segment.thinking) {
+                    reasoningContent.append(segment.text)
+                    appendVisibleDelta(AssistantBlockKind.THINKING, segment.text)
+                } else {
+                    content.append(segment.text)
+                    appendVisibleDelta(AssistantBlockKind.TEXT, segment.text)
+                }
+            }
+        }
+
+        fun flushInlineThinking() = routeContent(inlineThinking.flush())
+
         readProviderSse(stream, runController) { _, data ->
             sawStreamData = true
             val payload = data.trim()
@@ -245,18 +296,27 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
             val delta = choice.optJSONObject("delta") ?: JSONObject()
             val reasoningDelta = visibleReasoningDelta(delta)
             if (reasoningDelta.isNotEmpty()) {
+                fieldReasoningSeen = true
                 reasoningContent.append(reasoningDelta)
                 appendVisibleDelta(AssistantBlockKind.THINKING, reasoningDelta)
             }
             if (delta.has("content") && !delta.isNull("content")) {
                 val text = delta.optString("content")
                 if (text.isNotEmpty()) {
-                    content.append(text)
-                    appendVisibleDelta(AssistantBlockKind.TEXT, text)
+                    if (fieldReasoningSeen) {
+                        flushInlineThinking()
+                        content.append(text)
+                        appendVisibleDelta(AssistantBlockKind.TEXT, text)
+                    } else {
+                        routeContent(inlineThinking.accept(text))
+                    }
                 }
             }
             val deltaToolCalls = delta.optJSONArray("tool_calls") ?: JSONArray()
-            if (deltaToolCalls.length() > 0) finishActiveVisibleBlock()
+            if (deltaToolCalls.length() > 0) {
+                flushInlineThinking()
+                finishActiveVisibleBlock()
+            }
             for (i in 0 until deltaToolCalls.length()) {
                 val item = deltaToolCalls.optJSONObject(i) ?: continue
                 val index = item.optInt("index", i)
@@ -292,7 +352,10 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                     )
                 }
             }
-            if (finishReason != null) finishActiveVisibleBlock()
+            if (finishReason != null) {
+                flushInlineThinking()
+                finishActiveVisibleBlock()
+            }
             true
         }
 
@@ -303,6 +366,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
             AppStrings.get(R.string.provider_err_sse_not_ended, "模型接口 SSE 流未正常结束"),
         )
 
+        flushInlineThinking()
         finishActiveVisibleBlock()
         resolveToolCallIds(toolCalls.values, existingToolCallIds)
         toolCalls.values.sortedBy { it.contentIndex }.forEach { call ->
@@ -386,11 +450,37 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         val kind: AssistantBlockKind,
         val contentIndex: Int,
         val content: StringBuilder = StringBuilder(),
-    )
+    ) {
+        /** 已发出结束事件；失败时据此判断占位思考块是否还需要撤下。 */
+        var ended: Boolean = false
+    }
+
+    /** 请求体是否开启了思考（各家参数写法不同）；显式关闭或 effort 为 none 时视为未开启。 */
+    internal fun requestsReasoning(request: JSONObject): Boolean {
+        val effort = request.optString("reasoning_effort").trim().lowercase()
+        if (effort.isNotEmpty() && effort != "none" && effort != "null") return true
+        request.optJSONObject("reasoning")?.let { reasoning ->
+            val explicitlyOff = reasoning.has("enabled") && !reasoning.optBoolean("enabled", true)
+            val nestedEffort = reasoning.optString("effort").trim().lowercase()
+            if (!explicitlyOff && nestedEffort != "none" &&
+                (nestedEffort.isNotEmpty() || reasoning.has("max_tokens") || reasoning.optBoolean("enabled", false))
+            ) {
+                return true
+            }
+        }
+        val thinkingType = request.optJSONObject("thinking")?.optString("type")?.trim()?.lowercase().orEmpty()
+        if (thinkingType == "enabled" || thinkingType == "adaptive" || thinkingType == "auto") return true
+        if (request.optBoolean("enable_thinking", false)) return true
+        request.optJSONObject("chat_template_kwargs")?.let { kwargs ->
+            if (kwargs.optBoolean("enable_thinking", false) || kwargs.optBoolean("thinking", false)) return true
+        }
+        return false
+    }
 
     private fun visibleReasoningDelta(delta: JSONObject): String {
         // 同一分片的纯文本与结构化字段可重复携带相同思考，只消费一种表示。
-        for (key in listOf("reasoning_content", "reasoning")) {
+        // thinking 只在是纯文本时采用（对象形式是请求参数的回显，不是思考内容）。
+        for (key in listOf("reasoning_content", "reasoning", "thinking")) {
             (delta.opt(key) as? String)?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         val details = delta.optJSONArray("reasoning_details") ?: return ""

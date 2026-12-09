@@ -402,6 +402,27 @@ class ProviderReasoningTest {
         }
     }
 
+    @Test
+    fun mapleAiSendsEffortsInTheWayOfTheModelsVendor() {
+        val maple = { model: String, effort: ReasoningEffort ->
+            JSONObject().also {
+                ProviderReasoning.applyOpenAiCompatibleRequest(
+                    it,
+                    config(ProviderSourceTypes.CUSTOM, effort, model).copy(
+                        providerId = io.github.mangi.eta.data.provider.BuiltinProviders.MAPLE_AI_ID,
+                    ),
+                )
+            }
+        }
+        assertEquals("high", maple("claude-opus-5-5", ReasoningEffort.HIGH).getString("reasoning_effort"))
+        // DeepSeek 只有 low / high / max，并带思考开关。
+        val deepseek = maple("deepseek-v4-pro", ReasoningEffort.XHIGH)
+        assertEquals("max", deepseek.getString("reasoning_effort"))
+        assertEquals("enabled", deepseek.getJSONObject("thinking").getString("type"))
+        assertFalse(maple("qwen3-max", ReasoningEffort.OFF).getBoolean("enable_thinking"))
+        assertFalse(maple("gpt-5.2", ReasoningEffort.DEFAULT).has("reasoning_effort"))
+    }
+
     private fun config(
         source: String,
         effort: ReasoningEffort,

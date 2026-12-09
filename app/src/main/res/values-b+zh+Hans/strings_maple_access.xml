@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_access_title">访问权限</string>
+    <string name="maple_access_button">访问权限：%1$s</string>
+    <string name="maple_access_default">默认权限</string>
+    <string name="maple_access_default_summary">修改文件、执行命令、调用 MCP 与操作手机前，按确认规则询问</string>
+    <string name="maple_access_full">完全访问权限</string>
+    <string name="maple_access_full_summary">命令、文件修改、MCP 调用、Android Shell 与手机操作都直接执行，不再询问</string>
+    <string name="maple_access_footnote">密码与验证码、系统设置和“不碰”名单里的应用仍交给你操作，可在 手机操控 › 解除限制 中单独开放。切换后，运行中的任务从下一步起生效。</string>
+    <string name="maple_access_rules_paused">已开启完全访问权限，确认规则暂不生效</string>
+</resources>
