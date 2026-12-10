@@ -423,7 +423,7 @@ class MapleAccountControllerTest {
         server.on("GET", "/api/user/self/groups") {
             started.countDown()
             check(release.await(10, TimeUnit.SECONDS))
-            success("""{"default":{"desc":"Updated","ratio":0.8},"new":{"desc":"New","ratio":2}}""")
+            success("""{"default":{"desc":"Updated","ratio":0.8},"new":{"desc":"New","ratio":2},"hidden":{"ratio":7,"hidden":true}}""")
         }
         val requests = List(8) {
             async(start = CoroutineStart.UNDISPATCHED) { controller.refreshGroups() }

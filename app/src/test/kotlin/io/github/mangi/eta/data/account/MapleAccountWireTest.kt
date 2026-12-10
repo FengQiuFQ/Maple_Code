@@ -209,6 +209,20 @@ class MapleAccountWireTest {
     }
 
     @Test
+    fun groupsOmitHiddenEntriesWithoutChangingVisibleOrderOrRatios() {
+        val groups = MapleAccountWire.groups(
+            element("""{"default":{"ratio":1},"hidden":{"ratio":2,"hidden":true},
+                "hidden-number":{"hidden":1},"vip":{"ratio":"0.8","hidden":false},
+                "hidden-text":{"hidden":"true"},"auto":{"ratio":"auto","hidden":"0"}}"""),
+        )
+
+        assertEquals(listOf("default", "vip", "auto"), groups.map { it.name })
+        assertEquals(0.8, groups[1].ratio, 0.0)
+        assertTrue(groups[2].automatic)
+        assertTrue(MapleAccountWire.groups(element("""{"only":{"hidden":true}}""")).isEmpty())
+    }
+
+    @Test
     fun modelNamesAcceptStringsAndObjectsAndDropDuplicates() {
         val names = MapleAccountWire.modelNames(element("""["gpt-5", {"id":"claude-opus-5-5"}, " GPT-5 ", "", 3]"""))
 

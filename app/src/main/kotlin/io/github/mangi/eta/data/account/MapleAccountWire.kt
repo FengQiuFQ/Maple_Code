@@ -705,6 +705,7 @@ internal object MapleAccountWire {
         return groups.mapNotNull { (rawName, value) ->
             val name = rawName.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val info = value as? JsonObject
+            if (info?.flag("hidden") == true) return@mapNotNull null
             val ratioValue = info?.get("ratio") as? JsonPrimitive
             val ratio = ratioValue?.doubleOrNull ?: ratioValue?.contentOrNull?.trim()?.toDoubleOrNull()
             val textualRatio = ratio == null && !ratioValue?.contentOrNull.isNullOrBlank()
