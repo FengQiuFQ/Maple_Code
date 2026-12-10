@@ -28,6 +28,7 @@ class BuiltinReaRepositoryTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
+        resetRepository()
         EtaDatabase.closeForTests()
         context.deleteDatabase("eta.db")
         context.getSharedPreferences("maple_builtin_mcp", Context.MODE_PRIVATE).edit().clear().commit()
@@ -38,6 +39,19 @@ class BuiltinReaRepositoryTest {
     fun tearDown() {
         EtaDatabase.closeForTests()
         context.deleteDatabase("eta.db")
+        resetRepository()
+    }
+
+    // Robolectric 会复用单例，数据库重建时同时重置进程缓存。
+    private fun resetRepository() {
+        McpServerRepository::class.java.getDeclaredField("applicationContext").apply {
+            isAccessible = true
+            set(null, null)
+        }
+        McpServerRepository::class.java.getDeclaredField("builtinSeeded").apply {
+            isAccessible = true
+            setBoolean(null, false)
+        }
     }
 
     @Test

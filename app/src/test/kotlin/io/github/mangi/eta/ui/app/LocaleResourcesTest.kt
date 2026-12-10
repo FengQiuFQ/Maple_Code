@@ -49,9 +49,9 @@ class LocaleResourcesTest {
         assertEquals("当前设备", localizedString("zh-CN", R.string.capability_current_device))
         assertEquals("目前裝置", localizedString("zh-TW", R.string.capability_current_device))
         assertEquals("Current device", localizedString("fr-FR", R.string.capability_current_device))
-        assertEquals("Maple_Code is running", localizedString("en-US", R.string.execution_title))
-        assertEquals("Maple_Code 正在运行", localizedString("zh-CN", R.string.execution_title))
-        assertEquals("Maple_Code 正在執行", localizedString("zh-TW", R.string.execution_title))
+        assertEquals("Maple Code is running", localizedString("en-US", R.string.execution_title))
+        assertEquals("Maple Code 正在运行", localizedString("zh-CN", R.string.execution_title))
+        assertEquals("Maple Code 正在執行", localizedString("zh-TW", R.string.execution_title))
         assertEquals("Environment configuration", localizedString("en-US", R.string.linux_environment_configuration))
         assertEquals("环境配置", localizedString("zh-CN", R.string.linux_environment_configuration))
         assertEquals("環境設定", localizedString("zh-TW", R.string.linux_environment_configuration))
@@ -68,11 +68,11 @@ class LocaleResourcesTest {
         assertEquals("全局浮窗助手", localizedString("zh-CN", R.string.assistant_overlay_settings_title))
         assertEquals("全域浮窗助手", localizedString("zh-TW", R.string.assistant_overlay_settings_title))
         assertEquals(
-            "1 task is running. Return to Maple_Code to check progress.",
+            "1 task is running. Return to Maple Code to check progress.",
             localizedQuantity("en-US", R.plurals.execution_summary, 1),
         )
         assertEquals(
-            "2 tasks are running. Return to Maple_Code to check progress.",
+            "2 tasks are running. Return to Maple Code to check progress.",
             localizedQuantity("en-US", R.plurals.execution_summary, 2),
         )
         assertEquals(
@@ -109,9 +109,9 @@ class LocaleResourcesTest {
         assertEquals("搜索网页", localizedString("zh-CN", R.string.trace_arg_web_search))
         assertEquals("搜尋網頁", localizedString("zh-TW", R.string.trace_arg_web_search))
 
-        assertEquals("Maple_Code is listening", localizedString("en-US", R.string.voice_i18n_fg_listening))
-        assertEquals("Maple_Code 正在聆听", localizedString("zh-CN", R.string.voice_i18n_fg_listening))
-        assertEquals("Maple_Code 正在聆聽", localizedString("zh-TW", R.string.voice_i18n_fg_listening))
+        assertEquals("Maple Code is listening", localizedString("en-US", R.string.voice_i18n_fg_listening))
+        assertEquals("Maple Code 正在聆听", localizedString("zh-CN", R.string.voice_i18n_fg_listening))
+        assertEquals("Maple Code 正在聆聽", localizedString("zh-TW", R.string.voice_i18n_fg_listening))
 
         assertEquals("Background command completed", localizedString("en-US", R.string.execution_bg_cmd_completed))
         assertEquals("后台命令已完成", localizedString("zh-CN", R.string.execution_bg_cmd_completed))
