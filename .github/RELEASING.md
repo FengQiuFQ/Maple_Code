@@ -2,6 +2,16 @@
 
 ## 配置签名 Secrets
 
+本地签名构建直接读取以下环境变量，不需要把证书或密码写入工程：
+
+- `MAPLE_RELEASE_STORE_FILE`：发布证书文件的绝对路径
+- `MAPLE_RELEASE_STORE_PASSWORD`：KeyStore 密码
+- `MAPLE_RELEASE_KEY_ALIAS`：Key alias
+- `MAPLE_RELEASE_KEY_PASSWORD`：Key 密码
+
+运行 `./gradlew :app:assembleRelease` 生成启用 R8 与资源裁剪的签名 Release。
+工程优先读取上述变量，并兼容既有 `ETA_RELEASE_*` 环境变量；GitHub Actions 继续读取下面四项 Secrets。
+
 Maple_Code 的包名是 `dev.mapleai.code`，需要一张自己的发布证书；它一旦用于发布就不能更换，
 否则已安装的用户无法覆盖升级，请妥善备份。证书可以用 JDK 自带的 keytool 生成：
 
@@ -49,6 +59,8 @@ gh secret set ETA_RELEASE_KEY_PASSWORD
 - 向 `main` 推送提交
 - 推送 `v*` 标签
 - 在 GitHub 的 `Actions > Maple_Code Build` 中手动运行
+
+Release 的 `mapping.txt` 同时上传为独立 Artifact，用于还原该次构建的混淆堆栈。
 
 同一工作流会并行执行 Lint 与单元测试。检查失败不影响 APK 上传，但推送标签时不会创建
 Release 草稿。
