@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.lore
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -23,6 +24,7 @@ import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.lore.QuickMessage
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleActionRow
@@ -33,6 +35,7 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassDialog
 
 /**
@@ -61,16 +64,24 @@ internal fun QuickMessagesScreen(onBack: () -> Unit) {
 
     ScaffoldPage(title = stringResource(R.string.maple_quick_title), onBack = onBack) {
         item(key = "quick_intro") { LoreNote(stringResource(R.string.maple_quick_intro), modifier = mapleAnimateItem()) }
-        settingsGroup(key = "quick_list", titleRes = R.string.maple_quick_group) {
-            val messages = data.quickMessages
-            if (messages.isEmpty()) {
+        item(key = "quick_list_title", contentType = "settings_group_title") {
+            SmallTitle(text = stringResource(R.string.maple_quick_group), modifier = mapleAnimateItem())
+        }
+        if (data.quickMessages.isEmpty()) {
+            settingsGroup(key = "quick_list") {
                 ListEmptyState(
                     title = stringResource(R.string.maple_quick_empty),
                     summary = stringResource(R.string.maple_quick_empty_summary),
                     icon = Icons.Rounded.Quickreply,
                 )
             }
-            messages.forEachIndexed { index, message ->
+        }
+        itemsIndexed(data.quickMessages, key = { _, message -> "quick_message_${message.id}" }, contentType = { _, _ -> "settings_group_row" }) { index, message ->
+            PreferenceGroupItem(
+                isFirst = index == 0,
+                isLast = index == data.quickMessages.lastIndex,
+                modifier = mapleAnimateItem(),
+            ) {
                 BasicComponent(
                     title = message.title,
                     summary = message.content.lineSequence().take(2).joinToString("\n"),
@@ -84,7 +95,7 @@ internal fun QuickMessagesScreen(onBack: () -> Unit) {
                         MapleRowIconButton(
                             icon = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = stringResource(R.string.maple_quick_move_down),
-                            enabled = index < messages.lastIndex,
+                            enabled = index < data.quickMessages.lastIndex,
                             onClick = { perform { ContextExtensionsRepository.moveQuickMessage(message.id, 1) } },
                         )
                         MapleRowIconButton(

@@ -4,6 +4,8 @@ package io.github.mangi.eta.agent.runtime
  * Ultra 轮次追加到系统上下文的编排指引。
  *
  * 只在入口请求标记了 Ultra 且本轮确实开放了子代理委派时注入；子代理自己的轮次不带这段指引。
+ * 带原生 `ultra` 档的 GPT 型号由思考强度承担 Ultra，运行时不注入；服务端不接受 `ultra` 时，
+ * 请求层改发最高档并把这段指引作为系统消息补上（见 NativeUltraEffort）。
  * 指引位于系统前缀，会话内切换 Ultra 时提示缓存会失效一次，属预期行为。
  */
 internal object AgentUltraGuidance {

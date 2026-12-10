@@ -4,6 +4,10 @@ import android.content.Context
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.approval.AgentApprovalGate
+import io.github.mangi.eta.agent.goal.AgentGoalContinuationController
+import io.github.mangi.eta.agent.goal.AgentTaskPrompts
+import io.github.mangi.eta.agent.goal.AgentTaskToolCatalog
+import io.github.mangi.eta.agent.goal.AgentTaskToolExecutor
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
@@ -11,6 +15,7 @@ import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.NativeUltraEffort
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
@@ -26,6 +31,7 @@ import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
 import io.github.mangi.eta.agent.subagent.SubagentExecutor
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
@@ -46,6 +52,7 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
+import io.github.mangi.eta.data.repository.ConversationTaskRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import kotlinx.coroutines.runBlocking
@@ -100,6 +107,7 @@ internal class AgentRuntimeRunExecutor(
         var guiRun: GuiControlCoordinator.RunControl? = null
         var browserBinding: AutoCloseable? = null
         var response: AgentModelClient.ModelResponse.Text? = null
+        var subagentRunExecutor: SubagentExecutor? = null
         var cancelled = false
         var checkpointRecorder: AgentRunCheckpointRecorder? = null
         // 确认关口：手机动作、android_shell、文件写入、终端命令与 MCP 调用在执行前按用户的确认规则判断。
@@ -327,6 +335,21 @@ internal class AgentRuntimeRunExecutor(
                     ConversationHistoryTool { baseHistory + session.transcript }
                 }
             } else null
+            // 任务列表与目标按会话保存，压缩运行沿用同一份工具目录以保持前缀缓存；角色会话只开放任务列表。
+            val taskStore = conversationId
+                ?.takeIf { supportsHistoryTool(request.operation) }
+                ?.let { ConversationTaskRepository.storeFor(appContext, it) }
+            val goalToolsEnabled = taskStore != null && roleplayContext == null
+            val taskToolExecutor = taskStore?.let { AgentTaskToolExecutor(it, goalToolsEnabled) }
+            val goalContinuation = taskStore
+                ?.takeIf { goalToolsEnabled && request.operation == AgentRuntimeWire.OP_CHAT }
+                ?.let { AgentGoalContinuationController(it) }
+            // 普通对话轮次把用户这一轮记为一个目标回合；压缩只读取目标，不计轮次。
+            val runGoal = if (goalContinuation != null) {
+                goalContinuation.onRunStart()
+            } else {
+                taskStore?.takeIf { goalToolsEnabled }?.read()?.goal
+            }
             val subagentAllowed = {
                 request.config.subagentTools &&
                     (currentPermissions().subagentTools || request.config.ultraMode)
@@ -356,6 +379,9 @@ internal class AgentRuntimeRunExecutor(
                     )
                 },
             )
+            // 登记后界面可以把前台子代理转到后台；run 结束时在 finally 里注销并停止仍在后台的子代理。
+            subagentRunExecutor = subagentExecutor
+            SubagentBackgroundRegistry.register(request.runId, subagentExecutor)
             val scheduledToolExecutor = ScheduledTaskToolExecutor(
                 context = appContext,
                 activeRunContext = scheduledRunContext,
@@ -385,6 +411,8 @@ internal class AgentRuntimeRunExecutor(
                     supportsHistoryTool(request.operation),
                 includeScheduledSelfRunTools = scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
+                includeTaskTools = taskToolExecutor != null,
+                includeGoalTools = goalToolsEnabled,
             )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
@@ -444,6 +472,8 @@ internal class AgentRuntimeRunExecutor(
                     } else {
                         subagentExecutor.execute(call.round, call)
                     }
+                } else if (taskToolExecutor != null && taskToolExecutor.handles(call.name)) {
+                    taskToolExecutor.execute(call)
                 } else if (call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null) {
                     historyTool.execute(call)
                 } else if (call.name in CharacterMemoryTools.NAMES && characterMemoryTools != null) {
@@ -500,9 +530,19 @@ internal class AgentRuntimeRunExecutor(
                         )
                     }.getOrNull().takeIf { request.operation != AgentRuntimeWire.OP_REWRITE_REPLY },
                     scheduledRunContext?.buildSystemGuidance(),
-                    AgentUltraGuidance.SYSTEM_GUIDANCE.takeIf { request.config.ultraMode && request.config.subagentTools },
+                    // Ultra：带原生 `ultra` 档的 GPT 型号由思考强度本身承担，不附指引（服务端不接受时请求层
+                    // 降到最高档并补上指引）；其他模型发送最高档，靠这段指引按 Ultra 编排。
+                    AgentUltraGuidance.SYSTEM_GUIDANCE.takeIf {
+                        request.config.ultraMode && request.config.subagentTools &&
+                            !NativeUltraEffort.declared(request.config)
+                    },
+                    AgentTaskPrompts.toolGuidance(goalTools = goalToolsEnabled).takeIf { taskToolExecutor != null },
+                    runGoal?.let(AgentTaskPrompts::goalContext),
                 ).filter(String::isNotBlank).joinToString(separator = "\n\n"),
                 toolFilter = scheduledToolFilter,
+                goalContinuation = goalContinuation,
+                // 只有普通对话轮次接收后台子代理结果；其他操作不开放子代理工具。
+                backgroundWork = subagentExecutor.takeIf { request.operation == AgentRuntimeWire.OP_CHAT },
                 toolExecutor = runToolExecutor,
                 images = request.images,
                 history = request.history,
@@ -581,6 +621,10 @@ internal class AgentRuntimeRunExecutor(
                 rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } finally {
+            subagentRunExecutor?.let { executor ->
+                SubagentBackgroundRegistry.unregister(request.runId, executor)
+                runCatching { executor.stopBackgroundRuns() }
+            }
             runCatching { approvalGate?.finish(ok = response != null, cancelled = cancelled) }
             runCatching { toolsBinding?.close() }
             runCatching { toolExecutor?.close() }
@@ -682,9 +726,13 @@ internal class AgentRuntimeRunExecutor(
             includeScheduledManageTool: Boolean = false,
             includeScheduledSelfRunTools: Boolean = false,
             includeImageGenTool: Boolean = false,
+            includeTaskTools: Boolean = false,
+            includeGoalTools: Boolean = false,
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
             if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
+            if (includeTaskTools) AgentTaskToolCatalog.appendPlanTool(tools)
+            if (includeTaskTools && includeGoalTools) AgentTaskToolCatalog.appendGoalTools(tools)
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)
             if (includeScheduledSelfRunTools) ScheduledTaskToolCatalog.appendSelfRunTools(tools)
             if (includeImageGenTool) ImageGenToolCatalog.appendTo(tools)

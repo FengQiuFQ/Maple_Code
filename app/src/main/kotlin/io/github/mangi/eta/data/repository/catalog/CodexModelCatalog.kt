@@ -38,15 +38,18 @@ internal object CodexModelCatalog {
                     "Codex 模型目录缺少模型标识",
                 ),
             )
-        val levels = item["supported_reasoning_levels"]?.let { raw ->
+        val levelNames = item["supported_reasoning_levels"]?.let { raw ->
             require(raw is JsonArray) {
                 AppStrings.get(
                     R.string.repo_err_codex_catalog_invalid_reasoning_levels,
                     "Codex 模型目录的推理档位无效",
                 )
             }
-            raw.mapNotNull { option -> effort((option as? JsonObject)?.string("effort")) }.distinct()
+            raw.mapNotNull { option -> (option as? JsonObject)?.string("effort") }
         }.orEmpty()
+        val levels = levelNames.mapNotNull(::effort).distinct()
+        // `ultra` 不是通用强度档：目录列出它时只记成模型能力，Ultra 模式下按 OpenAI 写法发出。
+        val nativeUltra = levelNames.any { it.equals(NATIVE_ULTRA_LEVEL, ignoreCase = true) }
         val default = effort(item.string("default_reasoning_level"))?.takeIf { it in levels }
         val reasoning = levels.filter { it != ReasoningEffort.OFF }
         val modalities = item["input_modalities"]?.let { raw ->
@@ -84,10 +87,13 @@ internal object CodexModelCatalog {
                 defaultEnabled = default?.enablesReasoning,
                 canDisable = ReasoningEffort.OFF in levels,
                 mandatory = ReasoningEffort.OFF !in levels,
+                nativeUltra = nativeUltra,
             ),
             supportsTemperature = false,
         )
     }.sortedBy(Model::sortOrder).mapIndexed { index, model -> model.copy(sortOrder = index) }
+
+    private const val NATIVE_ULTRA_LEVEL = "ultra"
 
     private fun effort(value: String?): ReasoningEffort? = when (value) {
         "none" -> ReasoningEffort.OFF

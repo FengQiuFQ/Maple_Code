@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +33,7 @@ import io.github.mangi.eta.data.lore.RegexRule
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleActionRow
@@ -42,7 +44,9 @@ import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
@@ -116,15 +120,24 @@ internal fun RegexRulesScreen(onBack: () -> Unit) {
 
     ScaffoldPage(title = stringResource(R.string.maple_regex_title), onBack = onBack) {
         item(key = "regex_intro") { LoreNote(stringResource(R.string.maple_regex_intro), modifier = mapleAnimateItem()) }
-        settingsGroup(key = "regex_rules", titleRes = R.string.maple_regex_group_rules) {
-            if (data.regexRules.isEmpty()) {
+        item(key = "regex_rules_title", contentType = "settings_group_title") {
+            SmallTitle(text = stringResource(R.string.maple_regex_group_rules), modifier = mapleAnimateItem())
+        }
+        if (data.regexRules.isEmpty()) {
+            settingsGroup(key = "regex_rules") {
                 ListEmptyState(
                     title = stringResource(R.string.maple_regex_empty),
                     summary = stringResource(R.string.maple_regex_empty_summary),
                     icon = Icons.Rounded.FindReplace,
                 )
             }
-            data.regexRules.forEach { rule ->
+        }
+        itemsIndexed(data.regexRules, key = { _, rule -> "regex_rule_${rule.id}" }, contentType = { _, _ -> "settings_group_row" }) { index, rule ->
+            PreferenceGroupItem(
+                isFirst = index == 0,
+                isLast = index == data.regexRules.lastIndex,
+                modifier = mapleAnimateItem(),
+            ) {
                 BasicComponent(
                     title = rule.name.ifBlank { rule.pattern },
                     summary = regexScopeSummary(rule),
@@ -211,6 +224,8 @@ private fun regexScopeSummary(rule: RegexRule): String {
     )
 }
 
+private data class RegexPreview(val problem: RegexRuleEngine.Problem?, val result: String?)
+
 @Composable
 private fun RegexRuleEditorSheet(
     show: Boolean,
@@ -241,7 +256,20 @@ private fun RegexRuleEditorSheet(
         insideMargin = DpSize(0.dp, 0.dp),
     ) { innerPadding ->
         val current = draft ?: return@GlassBottomSheet
-        val problem = RegexRuleEngine.validate(current.pattern, current.replacement, current.caseSensitive)
+        var evaluation by remember(current.pattern, current.replacement, current.caseSensitive, sample) {
+            mutableStateOf<RegexPreview?>(null)
+        }
+        LaunchedEffect(current.pattern, current.replacement, current.caseSensitive, sample) {
+            evaluation = withContext(Dispatchers.Default) {
+                val problem = RegexRuleEngine.validate(current.pattern, current.replacement, current.caseSensitive)
+                RegexPreview(
+                    problem = problem,
+                    result = if (problem != null || sample.isEmpty() || current.pattern.isEmpty()) null
+                    else RegexRuleEngine.preview(current.pattern, current.replacement, current.caseSensitive, sample),
+                )
+            }
+        }
+        val problem = evaluation?.problem
         val missing = when {
             current.pattern.isEmpty() -> stringResource(R.string.maple_regex_need_pattern)
             !current.user && !current.assistant -> stringResource(R.string.maple_regex_need_scope)
@@ -330,13 +358,14 @@ private fun RegexRuleEditorSheet(
                 maxLines = 6,
             )
             if (sample.isNotEmpty() && problem == null && current.pattern.isNotEmpty()) {
-                val result = RegexRuleEngine.preview(current.pattern, current.replacement, current.caseSensitive, sample)
+                val result = evaluation?.result
                 SettingsGroupCard {
                     SelectionContainer {
                         Text(
-                            text = result ?: stringResource(R.string.maple_regex_preview_failed),
+                            text = if (evaluation == null) stringResource(R.string.maple_state_loading)
+                                else result ?: stringResource(R.string.maple_regex_preview_failed),
                             style = MiuixTheme.textStyles.body2.copy(fontFamily = EtaMonospace),
-                            color = if (result == null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
+                            color = if (evaluation != null && result == null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
                             modifier = Modifier.fillMaxWidth().padding(MapleDimens.CardContentPadding),
                         )
                     }
@@ -364,7 +393,7 @@ private fun RegexRuleEditorSheet(
                         error = failure
                     }
                 },
-                confirmEnabled = !working && problem == null && missing == null,
+                confirmEnabled = !working && evaluation != null && problem == null && missing == null,
                 cancelEnabled = !working,
                 modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal, vertical = MapleDimens.IconEndPadding),
             )

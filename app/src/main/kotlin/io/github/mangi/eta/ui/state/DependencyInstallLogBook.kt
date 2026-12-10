@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.state
 
 import androidx.compose.runtime.Immutable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,16 +32,26 @@ internal class DependencyInstallLogBook(
         val lines = ArrayDeque<DependencyLogLine>()
         val pendingWrites = mutableListOf<DependencyLogLine>()
         val snapshot = MutableStateFlow<DependencyLogSnapshot?>(null)
+        val observable = snapshot.asStateFlow()
         var loaded = false
         var dirty = false
     }
 
-    private val entries = HashMap<String, Entry>()
+    private val entries = ConcurrentHashMap<String, Entry>()
     private var sequence = 0L
-    private val _available = MutableStateFlow(scanExisting())
+    private val _available = MutableStateFlow<Set<String>>(emptySet())
 
     /** 有日志（内存或文件）的目标标识；界面据此决定是否显示“日志”入口。 */
     val available: StateFlow<Set<String>> = _available.asStateFlow()
+
+    /** 恢复文件中的日志入口；构造不访问磁盘，由 Store 在 IO 线程调用。 */
+    fun restoreAvailable() {
+        val persisted = scanExisting()
+        synchronized(this) {
+            // 扫描期间可能已有安装输出，不能用旧文件列表覆盖刚加入的内存日志。
+            _available.value = _available.value + persisted
+        }
+    }
 
     @Synchronized
     fun append(id: String, text: String) {
@@ -64,12 +75,11 @@ internal class DependencyInstallLogBook(
     fun snapshot(id: String): StateFlow<DependencyLogSnapshot?> {
         val entry = loadedEntry(id)
         if (entry.snapshot.value == null) entry.snapshot.value = DependencyLogSnapshot(entry.lines.toList())
-        return entry.snapshot.asStateFlow()
+        return entry.observable
     }
 
     /** 不触发读文件，只拿到可订阅的流；内容未加载时值为 null。 */
-    @Synchronized
-    fun observe(id: String): StateFlow<DependencyLogSnapshot?> = entries.getOrPut(id, ::Entry).snapshot.asStateFlow()
+    fun observe(id: String): StateFlow<DependencyLogSnapshot?> = entries.computeIfAbsent(id) { Entry() }.observable
 
     /** 把积攒的行推给界面并追加到文件。 */
     @Synchronized
@@ -85,7 +95,7 @@ internal class DependencyInstallLogBook(
     /** 重新读取文件（日志页“重试”）；已订阅的流保持不变，只替换内容。 */
     @Synchronized
     fun reload(id: String) {
-        val entry = entries.getOrPut(id, ::Entry)
+        val entry = entries.computeIfAbsent(id) { Entry() }
         writePending(id, entry)
         entry.loaded = false
         entry.lines.clear()
@@ -97,7 +107,7 @@ internal class DependencyInstallLogBook(
     fun text(id: String): String = loadedEntry(id).lines.joinToString("\n") { it.text }
 
     private fun loadedEntry(id: String): Entry {
-        val entry = entries.getOrPut(id, ::Entry)
+        val entry = entries.computeIfAbsent(id) { Entry() }
         if (entry.loaded) return entry
         entry.loaded = true
         val file = logFile(id)

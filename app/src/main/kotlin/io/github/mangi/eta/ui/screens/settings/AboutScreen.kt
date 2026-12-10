@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +66,9 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.screens.account.rememberRetained
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -131,7 +135,8 @@ internal fun AboutScreen(
                 ),
                 contentAlignment = Alignment.Center,
             ) {
-                MapleBanner(wordmark = MapleWordmark.MapleCode)
+                // 进入页面后揭幕，之后循环扫光。
+                MapleBanner(wordmark = MapleWordmark.MapleCode, sweep = true)
             }
         }
 
@@ -166,7 +171,7 @@ internal fun AboutScreen(
             )
             MapleInlineError(message = updateFailureText(updateState))
             // 安装包已下载但系统还不允许本应用安装：如实显示这一状态，点按打开系统开关页。
-            MapleExpand(visible = updateState.needsInstall() && !canInstall) {
+            MapleExpand(visible = updateState.needsInstall() && canInstall == false) {
                 InstallPermissionRow()
             }
             MapleArrowPreference(
@@ -217,14 +222,21 @@ private fun AppUpdateState.needsInstall(): Boolean =
     this is AppUpdateState.Downloaded ||
         (this is AppUpdateState.Failed && stage == AppUpdateStage.Install && file != null)
 
-/** “安装未知应用”是否已允许；回到前台时重新读取（用户可能刚在系统设置里打开）。 */
+private var cachedInstallPermission: Boolean? = null
+
+/** “安装未知应用”是否已允许；首次与回到前台时都在 IO 查询 PackageManager。 */
 @Composable
-private fun rememberCanRequestInstalls(): Boolean {
+private fun rememberCanRequestInstalls(): Boolean? {
     val context = LocalContext.current
-    var allowed by remember { mutableStateOf(AppUpdateInstaller.canRequestInstalls(context)) }
+    val scope = rememberCoroutineScope()
+    var allowed by remember { mutableStateOf(cachedInstallPermission) }
     LifecycleResumeEffect(context) {
-        allowed = AppUpdateInstaller.canRequestInstalls(context)
-        onPauseOrDispose { }
+        val query = scope.launch {
+            val current = withContext(Dispatchers.IO) { AppUpdateInstaller.canRequestInstalls(context) }
+            allowed = current
+            cachedInstallPermission = current
+        }
+        onPauseOrDispose { query.cancel() }
     }
     return allowed
 }
@@ -352,7 +364,7 @@ internal fun AppUpdateDialog(
 
     val panel = when {
         state is AppUpdateState.Downloading -> UpdatePanel.Progress
-        state.needsInstall() && !canInstall -> UpdatePanel.Permission
+        state.needsInstall() && canInstall == false -> UpdatePanel.Permission
         state is AppUpdateState.Installing -> UpdatePanel.Installing
         state is AppUpdateState.AwaitingConfirmation -> UpdatePanel.Confirm
         state is AppUpdateState.Failed -> UpdatePanel.Failure
@@ -427,7 +439,7 @@ internal fun AppUpdateDialog(
             MapleInlineError(message = openError)
             UpdateDialogActions(
                 state = state,
-                canInstall = canInstall,
+                canInstall = canInstall == true,
                 store = store,
                 onDismiss = onDismiss,
                 onOpenError = { openError = it },

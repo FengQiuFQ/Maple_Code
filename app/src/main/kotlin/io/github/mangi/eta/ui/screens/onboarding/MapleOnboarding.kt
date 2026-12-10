@@ -18,7 +18,9 @@ internal object MapleOnboarding {
      * 已经能对话的安装（升级上来的老用户、已经配好服务商的用户）直接跳过，同样记下不再判断。
      */
     suspend fun shouldOfferAtLaunch(context: Context): Boolean {
-        val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val preferences = withContext(Dispatchers.IO) {
+            context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        }
         val offered = withContext(Dispatchers.IO) { preferences.getBoolean(KEY_OFFERED, false) }
         if (offered) return false
         val usable = MapleAccountRepository.hasUsableModelSelection()

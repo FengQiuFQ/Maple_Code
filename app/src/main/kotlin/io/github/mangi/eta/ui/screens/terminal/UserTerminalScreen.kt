@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.terminal
 
 import android.content.ClipData
+import android.util.LruCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -29,12 +30,12 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -58,9 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.isLinux
 import io.github.mangi.eta.ui.state.TerminalBlockUi
@@ -75,6 +73,8 @@ import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.Icon
@@ -111,20 +111,7 @@ internal fun UserTerminalScreen(
     val input = remember { TextFieldState() }
     var showTasks by remember { mutableStateOf(false) }
     var showSessions by remember { mutableStateOf(false) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    // 从安装页返回后刷新 Linux 就绪态，引导页才会自动让位给终端；守护任务状态一并刷新。
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                store.refreshLinuxReady()
-                store.refreshDaemonTasks()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
+    val scope = rememberCoroutineScope()
     val showLinuxGuide = state.environment.isLinux && !state.linuxReady
 
     fun submit() {
@@ -149,7 +136,7 @@ internal fun UserTerminalScreen(
         TerminalToolbar(
             environment = state.environment,
             linuxEnvironment = state.linuxEnvironment,
-            onSwitchEnvironment = store::switchEnvironment,
+            onSwitchEnvironment = { environment -> scope.launch { store.switchEnvironment(environment) } },
             sessionCount = state.sessions.size,
             daemonRunning = state.daemonTasks.any { it.running },
             onOpenSessions = { showSessions = true },
@@ -313,7 +300,7 @@ private fun CommandBlock(
                 modifier = Modifier.padding(top = 2.dp),
             )
             if (block.output.isNotEmpty()) {
-                val parsedOutput = remember(block.output) { ansiToAnnotatedString(block.output) }
+                val parsedOutput = rememberTerminalOutput(block)
                 Text(
                     text = parsedOutput,
                     style = MiuixTheme.textStyles.footnote1.copy(fontFamily = EtaMonospace),
@@ -329,10 +316,33 @@ private fun CommandBlock(
             anchorBounds = blockBounds,
             onDismiss = { showMenu = false },
             onCopyCommand = { scope.launch { clipboard.setPlainText(block.command) } },
-            onCopyOutput = { scope.launch { clipboard.setPlainText(ansiPlainText(block.output)) } },
+            onCopyOutput = {
+                scope.launch {
+                    val plain = withContext(Dispatchers.Default) { ansiPlainText(block.output) }
+                    clipboard.setPlainText(plain)
+                }
+            },
             onReinput = { onReinput(block.command) },
         )
     }
+}
+
+private data class TerminalRenderedOutput(val source: String, val text: AnnotatedString)
+
+/** 保留最近可见块的派生文本；重新进入终端直接复用，流式更新只在后台重解析。 */
+private val terminalOutputCache = LruCache<Long, TerminalRenderedOutput>(32)
+
+@Composable
+private fun rememberTerminalOutput(block: TerminalBlockUi): AnnotatedString {
+    val cached = terminalOutputCache.get(block.id)?.takeIf { it.source == block.output }?.text
+    val rendered by produceState(cached, block.id, block.output) {
+        value = withContext(Dispatchers.Default) {
+            val output = ansiToAnnotatedString(block.output)
+            terminalOutputCache.put(block.id, TerminalRenderedOutput(block.output, output))
+            output
+        }
+    }
+    return rendered ?: AnnotatedString("")
 }
 
 @Composable

@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,6 +62,7 @@ import io.github.mangi.eta.ui.screens.files.FileInspectorExtractDialog
 import io.github.mangi.eta.ui.screens.files.fileInspectorContent
 import io.github.mangi.eta.ui.screens.files.rememberFileInspector
 import io.github.mangi.eta.ui.screens.files.titleOrNull
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,10 +86,15 @@ internal fun LinuxFilesScreen(
     val linuxDistribution = remember(distribution) {
         LinuxDistribution.entries.firstOrNull { it.wireName == distribution }
     }
-    val rootfsDir = remember(linuxDistribution) {
-        linuxDistribution?.let { LinuxEnvironmentPaths.rootfsDir(appContext, it) }
+    var listAttempt by remember { mutableIntStateOf(0) }
+    val environment by produceState<Pair<File?, Boolean>?>(null, appContext, linuxDistribution, listAttempt) {
+        value = withContext(Dispatchers.IO) {
+            val directory = linuxDistribution?.let { LinuxEnvironmentPaths.rootfsDir(appContext, it) }
+            directory to (directory != null && LinuxEnvironmentPaths.rootfsReady(directory.absolutePath))
+        }
     }
-    val installed = rootfsDir != null && LinuxEnvironmentPaths.rootfsReady(rootfsDir.absolutePath)
+    val rootfsDir = environment?.first
+    val installed = environment?.second == true
 
     val shellSupervisor = remember { ShellProcessSupervisor() }
     DisposableEffect(Unit) {
@@ -103,7 +110,6 @@ internal fun LinuxFilesScreen(
     var openFilePath by remember { mutableStateOf(initialFilePath) }
     var fileResult by remember { mutableStateOf<LinuxFileExplorer.ReadResult?>(null) }
     // 重试只是让读取副作用重新执行一次，不改读取逻辑。
-    var listAttempt by remember { mutableIntStateOf(0) }
     var fileAttempt by remember { mutableIntStateOf(0) }
     val haptics = rememberMapleHaptics()
     val coroutineScope = rememberCoroutineScope()
@@ -126,7 +132,7 @@ internal fun LinuxFilesScreen(
         null
     }
 
-    LaunchedEffect(currentPath, linuxDistribution, listAttempt) {
+    LaunchedEffect(currentPath, linuxDistribution, rootfsDir, installed, listAttempt) {
         val dir = rootfsDir ?: return@LaunchedEffect
         if (!installed) return@LaunchedEffect
         entries = null
@@ -145,7 +151,7 @@ internal fun LinuxFilesScreen(
         }
     }
 
-    LaunchedEffect(openFilePath, fileAttempt) {
+    LaunchedEffect(openFilePath, rootfsDir, fileAttempt) {
         val path = openFilePath ?: return@LaunchedEffect
         val dir = rootfsDir ?: return@LaunchedEffect
         fileResult = null
@@ -265,6 +271,14 @@ internal fun LinuxFilesScreen(
             linuxDistribution == null -> {
                 item(key = "invalid-distribution") {
                     ErrorMessage(stringResource(R.string.linux_files_invalid_distribution), modifier = mapleAnimateItem())
+                }
+            }
+            environment == null -> {
+                item(key = "loading-environment") {
+                    MapleLoadingState(
+                        text = stringResource(R.string.maple_state_loading),
+                        modifier = mapleAnimateItem(),
+                    )
                 }
             }
             !installed -> {

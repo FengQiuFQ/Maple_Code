@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.approval.AppRule
 import io.github.mangi.eta.agent.approval.ApprovalPolicy
@@ -72,6 +73,9 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private data class InstalledApp(val packageName: String, val label: String)
 
+@Volatile
+private var cachedLauncherApps: List<InstalledApp>? = null
+
 private fun launcherApps(context: Context): List<InstalledApp> {
     val pm = context.packageManager
     val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -86,8 +90,21 @@ private fun launcherApps(context: Context): List<InstalledApp> {
 
 @Composable
 internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
+    val writer = rememberPhoneSettingsWriter(context)
     val approval by ApprovalSettingsStore.settings.collectAsStateWithLifecycle()
-    val apps by produceState<List<InstalledApp>?>(null) { value = withContext(Dispatchers.IO) { launcherApps(context) } }
+    val apps by produceState(cachedLauncherApps, context.applicationContext) {
+        val current = withContext(Dispatchers.IO) { launcherApps(context) }
+        cachedLauncherApps = current
+        value = current
+    }
+    val allowedApps by produceState<List<InstalledApp>>(emptyList(), context, approval.alwaysAllow, apps) {
+        value = withContext(Dispatchers.IO) {
+            val labels = apps.orEmpty().associate { it.packageName to it.label }
+            approval.alwaysAllow.sorted().map { pkg ->
+                InstalledApp(pkg, labels[pkg] ?: PhoneApps.label(context, pkg))
+            }
+        }
+    }
     var picker by remember { mutableStateOf<PickerMode?>(null) }
     var pageQuery by rememberSaveable { mutableStateOf("") }
     var pickerQuery by remember { mutableStateOf("") }
@@ -129,7 +146,7 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
                     summary = app.packageName,
                     items = ruleLabels,
                     selectedIndex = ApprovalPolicy.effectiveRule(app.packageName, approval).ordinal,
-                    onSelectedIndexChange = { index -> ApprovalSettingsStore.setAppRule(context, app.packageName, AppRule.entries[index]) },
+                    onSelectedIndexChange = { index -> writer.submit({ ApprovalSettingsStore.setAppRule(context, app.packageName, AppRule.entries[index]) }) },
                     backdrop = backdrop,
                 )
             }
@@ -147,20 +164,19 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
                 title = stringResource(R.string.maple_phone_ui_always_allow),
                 summary = stringResource(R.string.maple_phone_ui_always_allow_summary),
                 checked = approval.alwaysAllowEnabled,
-                onCheckedChange = { ApprovalSettingsStore.setAlwaysAllowEnabled(context, it) },
+                onCheckedChange = { on -> writer.submit({ ApprovalSettingsStore.setAlwaysAllowEnabled(context, on) }) },
             )
             MapleExpand(visible = approval.alwaysAllowEnabled) {
                 Column {
-                    approval.alwaysAllow.sorted()
-                        .filter { pkg -> pageQuery.isBlank() || InstalledApp(pkg, PhoneApps.label(context, pkg)).matches(pageQuery) }
-                        .forEach { pkg ->
+                    allowedApps.filter { it.matches(pageQuery) }
+                        .forEach { app ->
                             BasicComponent(
-                                title = PhoneApps.label(context, pkg),
-                                summary = pkg,
+                                title = app.label,
+                                summary = app.packageName,
                                 endActions = {
                                     MapleInlineButton(
                                         text = stringResource(R.string.maple_phone_ui_remove),
-                                        onClick = { ApprovalSettingsStore.removeAlwaysAllow(context, pkg) },
+                                        onClick = { writer.submit({ ApprovalSettingsStore.removeAlwaysAllow(context, app.packageName) }) },
                                     )
                                 },
                             )
@@ -210,7 +226,7 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
                             title = app.label,
                             summary = app.packageName,
                             onClick = {
-                                ApprovalSettingsStore.addAlwaysAllow(context, app.packageName)
+                                writer.submit({ ApprovalSettingsStore.addAlwaysAllow(context, app.packageName) })
                                 picker = null
                             },
                         )
@@ -221,7 +237,7 @@ internal fun PhoneAppRulesPage(context: Context, onBack: () -> Unit) {
                             summary = app.packageName,
                             items = ruleLabels,
                             selectedIndex = ApprovalPolicy.effectiveRule(app.packageName, approval).ordinal,
-                            onSelectedIndexChange = { index -> ApprovalSettingsStore.setAppRule(context, app.packageName, AppRule.entries[index]) },
+                            onSelectedIndexChange = { index -> writer.submit({ ApprovalSettingsStore.setAppRule(context, app.packageName, AppRule.entries[index]) }) },
                             backdrop = backdrop,
                         )
                     }
@@ -260,6 +276,7 @@ private enum class PickerMode { RULE, ALLOW }
 
 @Composable
 internal fun PhoneConnectionPage(context: Context, onBack: () -> Unit) {
+    val writer = rememberPhoneSettingsWriter(context)
     val state by PrivilegedConnections.state.collectAsStateWithLifecycle()
     val settings by PhoneControlSettingsStore.settings.collectAsStateWithLifecycle()
     val restore by AccessibilityAutoRestore.state.collectAsStateWithLifecycle()
@@ -276,7 +293,14 @@ internal fun PhoneConnectionPage(context: Context, onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         refresh()
-        AccessibilityAutoRestore.sync(context)
+    }
+    // 配置先后台初始化；观察器仍由主线程持有，在进入动画结束后恢复监听。
+    LifecycleResumeEffect(context) {
+        val sync = scope.launch {
+            withContext(Dispatchers.IO) { PhoneControlSettingsStore.init(context) }
+            AccessibilityAutoRestore.sync(context)
+        }
+        onPauseOrDispose { sync.cancel() }
     }
 
     ScaffoldPage(title = stringResource(R.string.maple_phone_ui_connection), onBack = onBack) {
@@ -389,7 +413,7 @@ internal fun PhoneConnectionPage(context: Context, onBack: () -> Unit) {
                 title = stringResource(R.string.maple_phone_ui_android_shell),
                 summary = stringResource(R.string.maple_phone_ui_android_shell_summary),
                 checked = settings.androidShellEnabled,
-                onCheckedChange = { on -> PhoneControlSettingsStore.update(context) { it.copy(androidShellEnabled = on) } },
+                onCheckedChange = { on -> writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(androidShellEnabled = on) } }) },
                 startAction = { SettingsIcon(Icons.Rounded.Terminal) },
             )
             SwitchPreference(
@@ -401,15 +425,20 @@ internal fun PhoneConnectionPage(context: Context, onBack: () -> Unit) {
                 enabled = !restoreBusy && (restore.granted || state.active != null),
                 onCheckedChange = { on ->
                     if (!on) {
-                        PhoneControlSettingsStore.update(context) { it.copy(autoRestoreAccessibility = false) }
-                        AccessibilityAutoRestore.sync(context)
+                        writer.submit(
+                            write = { PhoneControlSettingsStore.update(context) { it.copy(autoRestoreAccessibility = false) } },
+                            afterWrite = { AccessibilityAutoRestore.sync(context) },
+                        )
                     } else {
                         restoreBusy = true
                         scope.launch {
-                            val error = if (AccessibilityAutoRestore.hasPermission(context)) null
-                            else withContext(Dispatchers.IO) { AccessibilityAutoRestore.grant(context) }
-                            if (error == null) PhoneControlSettingsStore.update(context) { it.copy(autoRestoreAccessibility = true) }
-                            else PrivilegedConnections.reportError(error)
+                            val error = withContext(Dispatchers.IO) {
+                                val result = if (AccessibilityAutoRestore.hasPermission(context)) null
+                                else AccessibilityAutoRestore.grant(context)
+                                if (result == null) PhoneControlSettingsStore.update(context) { it.copy(autoRestoreAccessibility = true) }
+                                result
+                            }
+                            if (error != null) PrivilegedConnections.reportError(error)
                             AccessibilityAutoRestore.sync(context)
                             restoreBusy = false
                         }

@@ -1,0 +1,28 @@
+{
+  "package": "reverse-engineering-api",
+  "copyright": "Copyright (c) 2025 kalil0321",
+  "license": "MIT",
+  "sourceArchiveSha256": "9c14002b50fd4b173d8feb732ee02493de2be52225b7f52b55d75ffa3ef937c7",
+  "files": [
+    {
+      "path": "LICENSE",
+      "sha256": "05b4c6033716d2f2c5e427a9ecc7ccb78d6d041bc303473cb6cd48197e8c4112"
+    },
+    {
+      "path": "scripts/har_analyze.py",
+      "sha256": "d26a4210c91e7a4e5012be9b4bae1211f8aa9147cbab073e8b84a4c2ab3fac31"
+    },
+    {
+      "path": "scripts/har_filter.py",
+      "sha256": "dee3b6e43dda1834d096c6548aab856ca86cf85d71bbb5af344bbbeb10d2f7b3"
+    },
+    {
+      "path": "scripts/har_utils.py",
+      "sha256": "b44dfcd98608d6c73450dde13c62bb56fc7fe2b06f1b5206c67301e7772fc11e"
+    },
+    {
+      "path": "scripts/har_validate.py",
+      "sha256": "f76b1c1e3dc10e10679e1cc1a054560bcc638ad90422794db3133969f5fd0cb5"
+    }
+  ]
+}

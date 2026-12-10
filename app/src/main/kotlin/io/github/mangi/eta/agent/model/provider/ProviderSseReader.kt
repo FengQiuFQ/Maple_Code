@@ -1,6 +1,9 @@
 package io.github.mangi.eta.agent.model.provider
 
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.core.AppStrings
+import org.json.JSONException
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -30,7 +33,17 @@ internal fun readProviderSse(
             runController.throwIfCancelled()
             val line = reader.readLine()
             if (line == null) {
-                if (dispatchPartialFrameAtEof) dispatch()
+                if (dispatchPartialFrameAtEof) {
+                    // 连接在一帧中途被关闭时，最后一帧是残缺的 JSON。它说明流没有正常结束，
+                    // 应当和网络中断一样交给重试，而不是作为解析错误直接让本次运行失败。
+                    try {
+                        dispatch()
+                    } catch (_: JSONException) {
+                        throw AgentModelFailure.incompleteStream(
+                            AppStrings.get(R.string.provider_err_sse_not_ended, "模型接口 SSE 流未正常结束"),
+                        )
+                    }
+                }
                 break
             }
             when {

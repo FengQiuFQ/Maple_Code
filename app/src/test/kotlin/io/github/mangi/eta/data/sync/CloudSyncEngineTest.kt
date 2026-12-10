@@ -3,6 +3,8 @@ package io.github.mangi.eta.data.sync
 import io.github.mangi.eta.data.account.MapleSessionIdentity
 import io.github.mangi.eta.data.share.MapleAppResult
 import java.nio.file.Files
+import java.util.Base64
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
@@ -95,7 +97,7 @@ class CloudSyncEngineTest {
         fixture.store.value = baseline(record("old", 50)).copy(cursors = mapOf("memory" to "old cursor"))
         fixture.api.reply = { request ->
             when {
-                "cursor=" in request.path -> MapleAppResult.Failure(409, "expired", code = "sync_cursor_expired")
+                "since=" in request.path -> MapleAppResult.Failure(409, "expired", code = "sync_cursor_expired")
                 request.method == "GET" -> success(page(record("old", 50), cursor = "fresh"))
                 else -> success(buildJsonObject { put("rev", 2) })
             }
@@ -103,9 +105,9 @@ class CloudSyncEngineTest {
 
         fixture.run()
 
-        assertTrue(fixture.api.requests[0].path.contains("cursor=old+cursor"))
-        assertFalse(fixture.api.requests[0].path.contains("since="))
-        assertFalse(fixture.api.requests[1].path.contains("cursor="))
+        assertTrue(fixture.api.requests[0].path.contains("since=old+cursor"))
+        assertFalse(fixture.api.requests[0].path.contains("cursor="))
+        assertFalse(fixture.api.requests[1].path.contains("since="))
         assertEquals("local change", fixture.source.items["global"])
         assertEquals("fresh", fixture.store.value.cursors["memory"])
         assertEquals(1, fixture.api.requests.count { it.method == "PUT" })
@@ -140,7 +142,7 @@ class CloudSyncEngineTest {
 
     @Test
     fun aCiphertextUnderFourMiBIsAcceptedEvenWhenBase64IsLonger() {
-        val original = record("x".repeat(3_200_000), 50)
+        val original = record(Base64.getEncoder().encodeToString(Random(7).nextBytes(3_200_000)), 50)
 
         val blob = SyncRecordCodec.encode(key, original)
 
@@ -151,8 +153,80 @@ class CloudSyncEngineTest {
     @Test
     fun aCiphertextOverFourMiBIsRejected() = runBlocking {
         expectFailure<IllegalStateException> {
-            SyncRecordCodec.encode(key, record("x".repeat(SyncRecordCodec.MAX_BLOB_BYTES), 50))
+            SyncRecordCodec.encode(key, record(Base64.getEncoder().encodeToString(Random(7).nextBytes(4_500_000)), 50))
         }
+    }
+
+    @Test
+    fun compressibleRecordsBeyondTheCiphertextLimitRoundTrip() {
+        val original = record("模型设置与记忆\n".repeat(300_000), 50)
+        val blob = SyncRecordCodec.encode(key, original)
+        assertTrue(blob.length < 100_000)
+        assertEquals(original, SyncRecordCodec.decode(key, item(original, blob = blob)))
+    }
+
+    @Test
+    fun oldUncompressedCiphertextStillRestoresTheExactRecord() {
+        val legacyJson = """{"updatedAt":50,"deleted":false,"payload":"legacy memory"}"""
+        val oldBlob = SyncCrypto.encrypt(key, legacyJson.toByteArray(), "memory/global")
+        assertEquals(record("legacy memory", 50), SyncRecordCodec.decode(key, item(record("ignored", 50), blob = oldBlob)))
+    }
+
+    @Test
+    fun subsequentPagesSendTheReturnedSinceCursor() = runBlocking {
+        val fixture = Fixture(FakeSource())
+        fixture.api.reply = { request ->
+            if ("since=" in request.path) {
+                assertTrue(request.path.contains("since=next+page"))
+                success(emptyPage())
+            } else {
+                success(buildJsonObject {
+                    put("items", kotlinx.serialization.json.JsonArray(emptyList()))
+                    put("cursor", "next page")
+                    put("has_more", true)
+                })
+            }
+        }
+        fixture.run()
+        assertEquals(2, fixture.api.requests.size)
+    }
+
+    @Test
+    fun fullCloudQuotaStopsANewItemBeforeUpload() = runBlocking {
+        val fixture = Fixture(FakeSource(mutableMapOf("global" to "new memory")), SyncQuota(SyncServerState(true, 100L * 1024 * 1024, SYNC_STORAGE_LIMIT_BYTES)))
+        fixture.api.reply = { success(emptyPage()) }
+        expectFailure<IllegalStateException> { fixture.run() }
+        assertEquals(0, fixture.api.requests.count { it.method == "PUT" })
+    }
+
+    @Test
+    fun compressedCiphertextRatherThanPlaintextConsumesQuota() = runBlocking {
+        val content = "repeatable memory\n".repeat(300_000)
+        val quota = SyncQuota(SyncServerState(true, SYNC_STORAGE_LIMIT_BYTES, SYNC_STORAGE_LIMIT_BYTES - 32 * 1024))
+        val fixture = Fixture(FakeSource(mutableMapOf("global" to content)), quota)
+        fixture.api.reply = { request ->
+            if (request.method == "GET") success(emptyPage()) else success(buildJsonObject { put("rev", 1) })
+        }
+        fixture.run()
+        assertEquals(1, fixture.api.requests.count { it.method == "PUT" })
+        assertTrue(quota.usedBytes <= SYNC_STORAGE_LIMIT_BYTES)
+        assertTrue(fixture.store.value.items.getValue("memory/global").size in 1L..(32L * 1024))
+    }
+
+    @Test
+    fun oldBaselinesRefreshItemSizesBeforeEnforcingQuota() = runBlocking {
+        val old = record("old cloud memory", 50)
+        val fixture = Fixture(FakeSource(mutableMapOf("global" to "new memory")), SyncQuota(SyncServerState(true, SYNC_STORAGE_LIMIT_BYTES)))
+        fixture.store.value = baseline(old).copy(cursors = mapOf("memory" to "old cursor"))
+        fixture.api.reply = { request ->
+            if (request.method == "GET") {
+                assertFalse(request.path.contains("since="))
+                success(page(old))
+            } else success(buildJsonObject { put("rev", 2) })
+        }
+        fixture.run()
+        assertTrue(fixture.store.value.items.getValue("memory/global").size > 0)
+        assertEquals(1, fixture.api.requests.count { it.method == "PUT" })
     }
 
     @Test
@@ -225,11 +299,11 @@ class CloudSyncEngineTest {
         }
     }
 
-    private inner class Fixture(val source: FakeSource) {
+    private inner class Fixture(val source: FakeSource, quota: SyncQuota? = null) {
         var currentIdentity: MapleSessionIdentity? = identity
         val api = FakeApi()
         val store = MemoryStore()
-        private val engine = CloudSyncEngine(listOf(source), api, store, { currentIdentity }, { NOW })
+        private val engine = CloudSyncEngine(listOf(source), api, store, { currentIdentity }, { NOW }, quota = quota)
         suspend fun run() = engine.run(identity, key)
     }
 

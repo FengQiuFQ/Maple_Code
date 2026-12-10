@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ItemDescriptionDialog
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
@@ -32,6 +34,8 @@ import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -57,6 +61,7 @@ private fun CharacterPreviewTitle.resolve(): String = when (this) {
 }
 
 private data class CharacterTextPreview(val title: CharacterPreviewTitle, val text: String)
+private data class CharacterDisplayText(val description: String, val greetings: List<String>)
 
 @Composable
 internal fun CharacterDetailScreen(
@@ -83,6 +88,18 @@ internal fun CharacterDetailScreen(
     val profile = store.profileFor(id)
     val defaultUserName = stringResource(R.string.character_default_user_name)
     val userName = if (store.usePersona) store.persona.name.ifBlank { defaultUserName } else defaultUserName
+    val cardKey = PageDataKey(profile?.card)
+    var expandedText by remember(cardKey, userName) { mutableStateOf<CharacterDisplayText?>(null) }
+    LaunchedEffect(cardKey, userName) {
+        val card = profile?.card ?: return@LaunchedEffect
+        expandedText = withContext(Dispatchers.Default) {
+            CharacterDisplayText(
+                description = CharacterMacros.expand(card.description, card, userName),
+                greetings = (listOf(card.firstMessage) + card.alternateGreetings)
+                    .map { CharacterMacros.expand(it, card, userName) },
+            )
+        }
+    }
     val exportFallbackName = stringResource(R.string.character_export_default_basename)
     val usePersonaTitle = stringResource(R.string.character_detail_use_persona)
     val personaNameSummary = store.persona.name.ifBlank { stringResource(R.string.character_persona_name_unset) }
@@ -166,12 +183,9 @@ internal fun CharacterDetailScreen(
                 onToggleFavorite = { store.toggleFavorite(id) },
                 onStart = { store.startConversation(id, onStart) },
                 onReadDescription = {
-                    preview = CharacterTextPreview(
-                        CharacterPreviewTitle.Description,
-                        CharacterMacros.expand(profile.card.description, profile.card, userName),
-                    )
+                    expandedText?.let { preview = CharacterTextPreview(CharacterPreviewTitle.Description, it.description) }
                 },
-                userName = userName,
+                description = expandedText?.description ?: stringResource(R.string.maple_state_loading),
             )
         }
         settingsGroup(key = "persona") {
@@ -191,16 +205,17 @@ internal fun CharacterDetailScreen(
         }
         item(key = "greetings") {
             SmallTitle(greetingsSectionTitle)
-            val greetings = remember(profile.card, userName) {
-                (listOf(profile.card.firstMessage) + profile.card.alternateGreetings)
-                    .map { CharacterMacros.expand(it, profile.card, userName) }
+            val greetings = expandedText?.greetings
+            if (greetings == null) {
+                MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+            } else {
+                GreetingPager(
+                    greetings = greetings,
+                    selected = store.greetingIndex,
+                    onSelect = { store.greetingIndex = it },
+                    onRead = { index -> preview = CharacterTextPreview(CharacterPreviewTitle.Greeting(index), greetings[index]) },
+                )
             }
-            GreetingPager(
-                greetings = greetings,
-                selected = store.greetingIndex,
-                onSelect = { store.greetingIndex = it },
-                onRead = { index -> preview = CharacterTextPreview(CharacterPreviewTitle.Greeting(index), greetings[index]) },
-            )
         }
         settingsGroup(key = "management", titleRes = R.string.character_detail_section_manage) {
             ArrowPreference(title = editCharacterTitle, enabled = !store.busy, onClick = {

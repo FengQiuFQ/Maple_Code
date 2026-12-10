@@ -7,9 +7,8 @@ stay one family. Run from the repository root:
 
     py tools/render_app_icons.py
 
-With ``--picture`` the launcher icon and the conversation-pane badge use a square picture
-instead (the notification icon stays the leaf: status-bar icons must be one-colour
-silhouettes). The layout matches Maple_Detect's launcher icon: the whole picture inset
+With ``--picture`` the launcher icon uses a square picture instead (the notification icon
+stays the leaf: status-bar icons must be one-colour silhouettes). The layout matches Maple_Detect's launcher icon: the whole picture inset
 10dp on every side of the 108dp canvas, over a solid background:
 
     py -I tools/render_app_icons.py --picture <source> [--inset DP] [--background #RRGGBB]
@@ -18,8 +17,8 @@ silhouettes). The layout matches Maple_Detect's launcher icon: the whole picture
   picture on the central (108 - 2 x inset)dp, transparent around it. Launchers show the
   central 72dp.
 * ``drawable/ic_launcher_background.xml`` -- the solid background colour.
-* ``drawable-nodpi/maple_app_avatar.png`` -- the round badge at the top-left of the
-  conversation pane, cut from the same central 72dp the launcher shows.
+* ``assets/roleplay/default_character.png`` -- avatar of the built-in character card: the
+  same picture, 512px, edge to edge. `CharacterRepository` writes it when seeding the card.
 * ``mipmap-anydpi-v26/ic_launcher*.xml`` -- point the adaptive icon at the picture. The
   monochrome layer is dropped so themed-icon launchers show the picture, not the old leaf.
 * ``work/maple-dev/icon_preview.png`` -- circle and rounded-square previews (git-ignored).
@@ -116,10 +115,12 @@ def background() -> str:
 
 # 108dp 自适应图标画布在各密度下的像素边长。
 PICTURE_SIZES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
-AVATAR_SIZE = 128
 # 与 Maple_Detect 的启动器图标一致：整图四周各留 10dp，底色 #E1E5FA。
 PICTURE_INSET_DP = 10.0
 PICTURE_BACKGROUND = "#E1E5FA"
+# 内置角色卡的头像与启动图标用同一张图。
+CHARACTER_AVATAR = ROOT / "app" / "src" / "main" / "assets" / "roleplay" / "default_character.png"
+CHARACTER_AVATAR_SIZE = 512
 
 ADAPTIVE_PICTURE_ICON = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -174,18 +175,18 @@ def render_picture(source_path: Path, inset_dp: float, background_color: str) ->
         foreground(edge).save(out, optimize=True)
         print("wrote", out)
 
+    CHARACTER_AVATAR.parent.mkdir(parents=True, exist_ok=True)
+    resized(source, CHARACTER_AVATAR_SIZE).save(CHARACTER_AVATAR, optimize=True)
+    print("wrote", CHARACTER_AVATAR)
+
     out = RES / "ic_launcher_background.xml"
     out.write_text(solid_background("#FF" + background_color[1:].upper()), encoding="utf-8", newline="\n")
     print("wrote", out)
 
-    # 侧栏徽标取启动器露出的中心 72dp。
+    # 启动器露出的中心 72dp，供预览使用。
     full = composite(1080)
     margin = (1080 - 720) // 2
     visible = full.crop((margin, margin, 1080 - margin, 1080 - margin))
-    avatar = RES_ROOT / "drawable-nodpi" / "maple_app_avatar.png"
-    avatar.parent.mkdir(parents=True, exist_ok=True)
-    resized(visible, AVATAR_SIZE).save(avatar, optimize=True)
-    print("wrote", avatar)
 
     for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
         out = RES_ROOT / "mipmap-anydpi-v26" / name

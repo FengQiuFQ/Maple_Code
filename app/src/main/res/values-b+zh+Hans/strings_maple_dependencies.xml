@@ -33,10 +33,10 @@
     <string name="maple_dependencies_reason_not_ready">%1$s 未通过安装就绪检查</string>
     <string name="maple_dependencies_reason_unexpected">意外错误：%1$s</string>
     <string name="maple_dependencies_reason_stage_failed">%1$s失败</string>
-    <string name="maple_dependencies_reason_proot_missing">当前安装的 Maple_Code 缺少 PRoot 运行文件</string>
+    <string name="maple_dependencies_reason_proot_missing">当前安装的 Maple Code 缺少 PRoot 运行文件</string>
     <string name="maple_dependencies_reason_proot_start">PRoot 无法启动新环境</string>
     <string name="maple_dependencies_reason_directory">无法创建环境目录</string>
-    <string name="maple_dependencies_reason_staging">未完成的安装无法清理，重启 Maple_Code 后重试</string>
+    <string name="maple_dependencies_reason_staging">未完成的安装无法清理，重启 Maple Code 后重试</string>
     <string name="maple_dependencies_reason_exists">环境目录已存在，已原样保留</string>
     <string name="maple_dependencies_reason_activation">新环境无法移动到位</string>
     <string name="maple_dependencies_reason_io">安装文件无法读写</string>

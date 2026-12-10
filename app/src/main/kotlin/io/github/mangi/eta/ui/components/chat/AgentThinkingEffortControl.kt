@@ -96,33 +96,38 @@ internal fun ThinkingEffortControl(
     val isDark = colors.surface.luminance() < 0.5f
     val ink = colors.onSurface.copy(alpha = 1f)
     val active = ultraMode || effort != ReasoningEffort.OFF
-    // 胶囊在 Ultra 下与其他已开启档位同一样式，只换文字；Ultra 的像素表现只在选择面板的拉条上。
+    // Ultra 下胶囊换成与选择面板同一套 Ultra 紫：图标、底色、描边取 Ultra 色板，文字画品牌渐变；
+    // 其他已开启档位用主题主色，关闭时用中性色。三种状态之间颜色走短缓动，不硬切。
+    val palette = ultraPalette()
     val contentColor by animateColorAsState(
-        targetValue = if (active) colors.primary else ink.copy(alpha = if (isDark) 0.58f else 0.54f),
+        targetValue = when {
+            ultraMode -> palette.thumbRing
+            active -> colors.primary
+            else -> ink.copy(alpha = if (isDark) 0.58f else 0.54f)
+        },
         animationSpec = MapleMotion.fast(),
         label = "thinking_content",
     )
     val bgColor by animateColorAsState(
-        targetValue = if (active) {
-            colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.06f else 0.038f)
+        targetValue = when {
+            ultraMode -> palette.wordEnd.copy(alpha = if (isDark) 0.24f else 0.13f)
+            active -> colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+            else -> ink.copy(alpha = if (isDark) 0.06f else 0.038f)
         },
         animationSpec = MapleMotion.fast(),
         label = "thinking_bg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (active) {
-            colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.10f else 0.065f)
+        targetValue = when {
+            ultraMode -> palette.thumbRing.copy(alpha = if (isDark) 0.48f else 0.34f)
+            active -> colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
+            else -> ink.copy(alpha = if (isDark) 0.10f else 0.065f)
         },
         animationSpec = MapleMotion.fast(),
         label = "thinking_border",
     )
 
     val currentStop = ThinkingStop(effort, ultraMode)
-    val chipLabel = thinkingChipLabel(currentStop)
     val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, thinkingStopName(currentStop))
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -155,17 +160,32 @@ internal fun ThinkingEffortControl(
         )
         Spacer(modifier = Modifier.width(5.dp))
         // 档位变化时文字交叉淡入，胶囊宽度随文字长度弹簧过渡。
-        MapleCrossfade(state = chipLabel) { label ->
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.5.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = contentColor,
-                maxLines = 1,
+        MapleCrossfade(state = currentStop) { stop ->
+            val label = thinkingChipLabel(stop)
+            val labelStyle = MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
             )
+            if (stop.ultra) {
+                // MIUIX Text 会用颜色盖掉渐变，Ultra 字样与面板标题一样用 BasicText 画渐变。
+                BasicText(
+                    text = label,
+                    style = labelStyle.copy(
+                        brush = palette.wordBrush,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    text = label,
+                    style = labelStyle,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            }
         }
     }
 

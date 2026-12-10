@@ -15,6 +15,7 @@
     <string name="model_err_cyber_blocked">提示詞觸發服務商 Cyber，目前對話或已被封禁。</string>
     <string name="model_err_cyber_blocked_detail">提示詞觸發服務商 Cyber，目前對話或已被封禁。服務商說明：%1$s</string>
     <string name="model_retry_scheduled">模型請求暫時中斷，%1$d 秒後重試（%2$d/%3$d）；先前的工具結果已保留。</string>
+    <string name="model_retry_in_progress">正在重新請求模型（%1$d/%2$d）；先前的工具結果已保留。</string>
     <string name="model_oauth_unauthorized">訂閱登入已失效，請重新登入服務商帳戶。</string>
 
     <!-- 上下文壓縮 -->

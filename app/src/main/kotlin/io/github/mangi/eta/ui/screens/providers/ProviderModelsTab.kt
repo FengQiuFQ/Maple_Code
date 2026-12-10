@@ -40,8 +40,11 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -68,6 +71,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.agent.auth.ProviderAuthException
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.Model
@@ -91,6 +95,7 @@ import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.color
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
@@ -102,7 +107,9 @@ import io.github.mangi.eta.ui.model.ModelSearchQuery
 import io.github.mangi.eta.ui.model.formatCompactTokenCount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -187,6 +194,7 @@ private fun filterSortedProviderModels(models: List<Model>, query: String): List
 }
 
 @Composable
+@NonSkippableComposable
 internal fun ProviderModelsTab(
     provider: ProviderSetting,
     scope: CoroutineScope,
@@ -219,10 +227,23 @@ internal fun ProviderModelsTab(
     var modelSearchQuery by remember(provider.id) { mutableStateOf("") }
     var pendingImport by remember(provider.id) { mutableStateOf<RemoteModelImport?>(null) }
     val normalizedModelSearchQuery = modelSearchQuery.trim()
-    val sortedModels = remember(provider.models) { provider.models.sortedBy { it.sortOrder } }
-    val filteredModels = remember(sortedModels, modelSearchQuery) {
-        filterSortedProviderModels(sortedModels, modelSearchQuery)
-    }
+    val sourceModels = provider.models
+    val sortedModels = key(provider.id, PageDataKey(sourceModels)) {
+        produceState<List<Model>?>(null) {
+            value = withContext(Dispatchers.Default) { sourceModels.sortedBy { it.sortOrder } }
+        }
+    }.value
+    val currentModelSearchQuery = modelSearchQuery
+    val preparedModels = key(provider.id, PageDataKey(sortedModels), currentModelSearchQuery) {
+        produceState<List<Model>?>(null) {
+            value = if (sortedModels == null) null else {
+                withContext(Dispatchers.Default) {
+                    filterSortedProviderModels(sortedModels, currentModelSearchQuery)
+                }
+            }
+        }
+    }.value
+    val filteredModels = preparedModels.orEmpty()
     val haptics = rememberMapleHaptics()
     // 失败文案统一由 provider_error 包装，取它的前缀判断结果语义。
     val errorPrefix = stringResource(R.string.provider_error, "")
@@ -390,7 +411,11 @@ internal fun ProviderModelsTab(
                 )
             }
 
-            if (provider.models.isEmpty() || filteredModels.isEmpty()) {
+            if (preparedModels == null && provider.models.isNotEmpty()) {
+                item(key = "models_loading", contentType = "loading") {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                }
+            } else if (provider.models.isEmpty() || filteredModels.isEmpty()) {
                 item(key = "models_empty", contentType = "empty") {
                     ProviderSection(
                         title = modelListTitle,

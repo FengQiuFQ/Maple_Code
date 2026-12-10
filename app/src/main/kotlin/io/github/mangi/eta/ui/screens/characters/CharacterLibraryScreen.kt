@@ -22,6 +22,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.maple.MapleDimens
@@ -66,7 +67,7 @@ internal fun CharacterLibraryScreen(
         store.prepareEditor(null)
         onNavigate(AppRoute.CharacterEditor())
     }
-    val rows = remember(store.characters, store.query) {
+    val rows = remember(PageDataKey(store.filteredCharacters), store.query) {
         val showAddTile = store.query.isBlank() && store.characters.isNotEmpty()
         val tiles: List<CharacterProfile?> = store.filteredCharacters + if (showAddTile) listOf(null) else emptyList()
         tiles.chunked(2)
@@ -126,7 +127,8 @@ internal fun CharacterLibraryScreen(
             )
         }
         when {
-            (store.isLoadingLibrary || store.busy) && store.characters.isEmpty() -> {
+            ((store.isLoadingLibrary || store.busy) && store.characters.isEmpty()) ||
+                (store.isFilteringCharacters && store.filteredCharacters.isEmpty()) -> {
                 item(key = "loading") {
                     MapleLoadingState(
                         text = stringResource(R.string.maple_state_loading),

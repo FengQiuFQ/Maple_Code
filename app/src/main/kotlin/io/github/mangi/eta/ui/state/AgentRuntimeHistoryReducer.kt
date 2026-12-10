@@ -1,6 +1,8 @@
 package io.github.mangi.eta.ui.state
 
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
+import io.github.mangi.eta.agent.model.AgentBackgroundResults
+import io.github.mangi.eta.agent.model.AgentGoalContinuationStep
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.UserMessageUi
@@ -23,7 +25,15 @@ internal object AgentRuntimeHistoryReducer {
             return Outcome(state, alreadyApplied = true)
         }
         val validSnapshot = snapshot?.takeIf { it.operationId == runId }
-        val consumedSupplements = maxOf(additions.count { it.role == "user" }, validSnapshot?.consumedSupplementCount ?: 0)
+        // 目标续跑与后台子代理结果消息也是运行内的 user 消息，但不是用户补充输入，不能抵掉排队中的补充指令。
+        val consumedSupplements = maxOf(
+            additions.count {
+                it.role == "user" &&
+                    !AgentGoalContinuationStep.isMessageId(it.messageId) &&
+                    !AgentBackgroundResults.isMessageId(it.messageId)
+            },
+            validSnapshot?.consumedSupplementCount ?: 0,
+        )
         val pendingSupplements = if (!retainPendingSupplements) emptyList() else state.messages.filterIsInstance<UserMessageUi>()
             .filter { it.id.startsWith("user-$runId-supplement-") }
             .sortedBy { it.id.substringAfterLast('-').toIntOrNull() ?: 0 }

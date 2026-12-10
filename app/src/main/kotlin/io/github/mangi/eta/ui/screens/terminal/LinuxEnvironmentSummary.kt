@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.terminal
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -14,6 +15,8 @@ import io.github.mangi.eta.ui.state.DependencyTarget
 import io.github.mangi.eta.ui.state.DependencyTargetId
 import io.github.mangi.eta.ui.state.labelRes
 import io.github.mangi.eta.ui.state.titleRes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 
 /**
  * 设置主页“Linux 环境与依赖”一行的摘要（发行版、安装状态、进行中的进度）。
@@ -26,13 +29,19 @@ import io.github.mangi.eta.ui.state.titleRes
 internal fun linuxEnvironmentSummary(): String? {
     val appContext = LocalContext.current.applicationContext
     val store = remember(appContext) { DependencyInstallStore.get(appContext) }
-    val selectionFlow = remember(appContext) { LinuxEnvironmentSettingsRepository.selectedFlow(appContext) }
-    val initialDistribution = remember(appContext) { LinuxEnvironmentSettingsRepository.current(appContext) }
-    val distribution by selectionFlow.collectAsStateWithLifecycle(
-        initialValue = initialDistribution,
-    )
+    val selectionFlow = remember(appContext) {
+        LinuxEnvironmentSettingsRepository.selectedFlow(appContext).flowOn(Dispatchers.IO)
+    }
+    val distribution by selectionFlow.collectAsStateWithLifecycle(initialValue = null)
     val states by store.states.collectAsStateWithLifecycle()
     val activeId by store.activeId.collectAsStateWithLifecycle()
+    LaunchedEffect(store, distribution) {
+        val selected = distribution ?: return@LaunchedEffect
+        val missing = listOf(DependencyTarget.BASE, DependencyTarget.BASE_TOOLS)
+            .map { DependencyTargetId(selected, it) }
+            .filterNot { it.value in store.states.value }
+        if (missing.isNotEmpty()) store.refreshNow(missing)
+    }
 
     val running = activeId?.let { id -> (states[id.value] as? DependencyInstallState.Installing)?.let { id to it } }
     if (running != null) {
@@ -42,8 +51,9 @@ internal fun linuxEnvironmentSummary(): String? {
         return stringResource(R.string.linux_progress_percent, text, (fraction * 100f).toInt())
     }
 
-    val base = states[DependencyTargetId(distribution, DependencyTarget.BASE).value] ?: return null
-    val tools = states[DependencyTargetId(distribution, DependencyTarget.BASE_TOOLS).value]
+    val selectedDistribution = distribution ?: return null
+    val base = states[DependencyTargetId(selectedDistribution, DependencyTarget.BASE).value] ?: return null
+    val tools = states[DependencyTargetId(selectedDistribution, DependencyTarget.BASE_TOOLS).value]
         ?: DependencyInstallState.NotInstalled
     val stateText = when {
         base is DependencyInstallState.Failed || tools is DependencyInstallState.Failed ->
@@ -54,5 +64,5 @@ internal fun linuxEnvironmentSummary(): String? {
         tools is DependencyInstallState.Installed -> stringResource(R.string.maple_state_installed)
         else -> stringResource(R.string.maple_dependencies_summary_tools_missing)
     }
-    return distribution.displayName() + " · " + stateText
+    return selectedDistribution.displayName() + " · " + stateText
 }

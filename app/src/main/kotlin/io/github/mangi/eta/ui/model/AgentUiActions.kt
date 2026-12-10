@@ -9,6 +9,10 @@ sealed interface AgentHomeAction {
     data object CompactContext : AgentHomeAction
     data class ReasoningEffortChanged(val effort: ReasoningEffort) : AgentHomeAction
     data class UltraModeChanged(val enabled: Boolean) : AgentHomeAction
+    data class GoalModeArmedChanged(val armed: Boolean) : AgentHomeAction
+    data class DraftGoalMaxContinuationsChanged(val limit: Int) : AgentHomeAction
+    /** 把子代理工具行 [messageId] 对应的前台子代理转到后台。 */
+    data class MoveSubagentToBackground(val messageId: String) : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
     data class SubmitMessage(val text: String) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String) : AgentHomeAction
@@ -66,6 +70,11 @@ sealed interface AgentSkillsAction {
     data class ToggleSkill(val skillId: String, val enabled: Boolean) : AgentSkillsAction
     data class DeleteSkill(val skillId: String) : AgentSkillsAction
     data class ReinstallBuiltin(val skillId: String) : AgentSkillsAction
+    data class SelectImportGroup(val groupId: String) : AgentSkillsAction
+    data class CreateGroup(val name: String) : AgentSkillsAction
+    data class MoveSkill(val skillId: String, val groupId: String) : AgentSkillsAction
+    data class MoveGroup(val groupId: String, val offset: Int) : AgentSkillsAction
+    data class ToggleGroup(val groupId: String, val enabled: Boolean) : AgentSkillsAction
 }
 
 sealed interface AgentSystemEnhanceAction {

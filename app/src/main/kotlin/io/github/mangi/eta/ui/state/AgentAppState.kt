@@ -25,6 +25,7 @@ import io.github.mangi.eta.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.data.repository.ConversationBranchUnavailable
 import io.github.mangi.eta.data.repository.CharacterRepository
+import io.github.mangi.eta.data.repository.ConversationTaskRepository
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity.archiveConversationId
@@ -1067,6 +1068,30 @@ internal class AgentAppState(
         if (selectedConversationId != null) persistConversations()
     }
 
+    /** 目标模式开关：开启后下一条发出的消息成为本会话目标（见 dispatchMessageToConversation）。角色会话不提供。 */
+    fun updateGoalModeArmed(armed: Boolean) {
+        if (!homeState.isConversationLoaded || homeState.goalModeArmed == armed) return
+        if (armed && homeState.roleplay != null) return
+        updateCurrentConversation(homeState.copy(goalModeArmed = armed), updateTimestamp = false)
+    }
+
+    fun updateDraftGoalMaxContinuations(limit: Int) {
+        if (selectedConversationId != null || !homeState.isConversationLoaded || homeState.roleplay != null || limit <= 0) return
+        updateCurrentConversation(homeState.copy(draftGoalMaxContinuations = limit), updateTimestamp = false)
+    }
+
+    /**
+     * 把运行中的前台子代理转到后台：父级调用立即返回、主对话继续，子代理结束后结果送回模型。
+     * 是否转成以 Runtime 推送的子代理快照为准（后台标记），这里不预先改界面状态。
+     */
+    fun moveSubagentToBackground(messageId: String) {
+        val (runId, toolCallId) = AgentRunMessageProjector.toolActivityRunAndCall(messageId) ?: return
+        if (conversationIdForRun(runId) == null) return
+        scope.launch(Dispatchers.IO) {
+            AgentRuntimeClient(appContext, AndroidAgentLogger).moveSubagentToBackground(runId, toolCallId)
+        }
+    }
+
     /** 聊天内切换同时改当前会话绑定与默认模型；默认模型供新会话和系统助手入口使用。 */
     fun selectModel(modelId: String) {
         if (
@@ -1505,6 +1530,7 @@ internal class AgentAppState(
         manuallyRenamedConversationIds.remove(conversationId)
         BrowserSessionRegistry.requestRemove(conversationId)
         io.github.mangi.eta.agent.subagent.SubagentSessionStore.clearConversation(conversationId)
+        scope.launch(Dispatchers.IO) { ConversationTaskRepository.delete(appContext, conversationId) }
         val wasSelected = selectedConversationId == conversationId
         conversationsById = conversationsById - conversationId
         conversationTitles = conversationTitles - conversationId
@@ -1589,6 +1615,8 @@ internal class AgentAppState(
                 noticeEmptyResult = noticeText(SystemNoticeCode.EmptyResult),
                 noticeModelRetry = noticeText(SystemNoticeCode.ModelRetry),
                 noticeContextCompaction = noticeText(SystemNoticeCode.ContextCompaction),
+                noticeGoalContinued = noticeText(SystemNoticeCode.GoalContinued),
+                noticeBackgroundSubagentsReturned = noticeText(SystemNoticeCode.BackgroundSubagentsReturned),
                 noticeRuntimeFailed = noticeText(SystemNoticeCode.RuntimeFailed),
                 noticeInterrupted = noticeText(SystemNoticeCode.Interrupted),
             ),
@@ -1600,6 +1628,8 @@ internal class AgentAppState(
             SystemNoticeCode.Stopped -> R.string.system_notice_stopped
             SystemNoticeCode.EmptyResult -> R.string.system_notice_empty_result
             SystemNoticeCode.ContextCompaction -> R.string.context_compaction
+            SystemNoticeCode.GoalContinued -> R.string.goal_notice_continued
+            SystemNoticeCode.BackgroundSubagentsReturned -> R.string.subagent_notice_background_returned
             SystemNoticeCode.ModelRetry -> R.string.system_notice_model_retry
             SystemNoticeCode.RuntimeFailed -> R.string.system_notice_runtime_failed
             SystemNoticeCode.Interrupted -> R.string.system_notice_interrupted
@@ -1887,6 +1917,8 @@ internal class AgentAppState(
 
         val currentTitle = conversationTitles[conversationId]
         val roleplay = state.roleplay
+        // 目标模式下发出的这条消息成为会话目标；Runtime 读取目标前在准备阶段写入，发出后关闭开关。
+        val goalObjective = prompt.trim().takeIf { state.goalModeArmed && roleplay == null && it.isNotEmpty() }
         val oldAutoTitle = editBoundary
             ?.takeIf { it.userMessageIndex == 0 }
             ?.userMessage
@@ -1941,6 +1973,7 @@ internal class AgentAppState(
                     history = history,
                     journal = editBoundary?.journalPrefix ?: state.journal,
                     messageEdit = null,
+                    goalModeArmed = state.goalModeArmed && goalObjective == null,
                 )
             } else {
                 state.copy(
@@ -1950,9 +1983,11 @@ internal class AgentAppState(
                     pendingImages = emptyList(),
                     pendingFileReferences = emptyList(),
                     messageEdit = null,
+                    goalModeArmed = state.goalModeArmed && goalObjective == null,
                 )
             },
             reasoningEffort = state.reasoningEffort,
+            goalObjective = goalObjective,
         )
     }
 
@@ -2154,6 +2189,7 @@ internal class AgentAppState(
         reasoningEffort: ReasoningEffort,
         operation: String = AgentRuntimeWire.OP_CHAT,
         rewriteTargetMessageId: String? = null,
+        goalObjective: String? = null,
     ) {
         if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return
         // 发送即绑定：会话记住本轮实际使用的模型，回落到默认模型时也随之更新。
@@ -2166,6 +2202,9 @@ internal class AgentAppState(
         val runReasoningEffort = runSelection.effort
         // 只有普通对话轮次按 Ultra 编排；压缩与角色改写不开放子代理。
         val ultraRun = runSelection.ultraMode && operation == AgentRuntimeWire.OP_CHAT
+        val draftGoalMaxContinuations = state.draftGoalMaxContinuations.takeIf {
+            operation == AgentRuntimeWire.OP_CHAT && state.roleplay == null && conversationId !in conversationsById
+        }
 
         updateConversation(
             conversationId,
@@ -2257,6 +2296,37 @@ internal class AgentAppState(
                     )
                 }
                 return@launch
+            }
+            if (draftGoalMaxContinuations != null || (goalObjective != null && operation == AgentRuntimeWire.OP_CHAT)) {
+                // 草稿轮数和目标必须在 Runtime 开始本轮之前落盘。
+                val goalFailure = runCatching {
+                    draftGoalMaxContinuations?.let {
+                        ConversationTaskRepository.setMaxContinuations(appContext, conversationId, it)
+                    }
+                    if (goalObjective != null) {
+                        ConversationTaskRepository.startGoal(appContext, conversationId, goalObjective)
+                    }
+                }.exceptionOrNull()
+                if (goalFailure != null) {
+                    AndroidAgentLogger.warnThrottled("goal_start_failed") {
+                        "Goal could not be saved: type=${goalFailure.safeLogType()}"
+                    }
+                    withContext(Dispatchers.Main) {
+                        applyRunResult(
+                            runId,
+                            AgentRuntimeWire.RunResult(
+                                runId = runId,
+                                ok = false,
+                                content = "",
+                                error = appContext.getString(
+                                    R.string.goal_start_failed,
+                                    goalFailure.localizedMessage?.takeIf(String::isNotBlank) ?: goalFailure.safeLogType(),
+                                ),
+                            ),
+                        )
+                    }
+                    return@launch
+                }
             }
             val modelImages = images.map { p ->
                 AgentModelClient.ModelImage(
@@ -2751,6 +2821,8 @@ internal class AgentAppState(
             reasoningEffort = draft.reasoningEffort,
             availableReasoningEfforts = AgentUltraMode.selectableEfforts(currentReasoningCapabilities),
             ultraMode = draft.ultraMode,
+            goalModeArmed = draft.goalModeArmed,
+            draftGoalMaxContinuations = draft.draftGoalMaxContinuations,
             pendingImages = draft.pendingImages,
             pendingFileReferences = draft.pendingFileReferences,
             modelId = draft.modelId,

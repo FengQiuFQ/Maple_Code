@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -170,30 +171,49 @@ internal fun CharacterEditorScreen(
                     onToggle = { advanced = !advanced },
                 )
             }
-            item(key = "advanced-content") {
-                MapleExpand(visible = advanced) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+            characterEditorItem("personality", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_personality), card.personality, { value -> store.updateDraft { it.withEdits(personality = value) } }, !store.busy)
+            }
+            characterEditorItem("scenario", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_scenario), card.scenario, { value -> store.updateDraft { it.withEdits(scenario = value) } }, !store.busy)
+            }
+            characterEditorItem("example-messages", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_example_messages), card.exampleMessages, { value -> store.updateDraft { it.withEdits(exampleMessages = value) } }, !store.busy, minLines = 4)
+            }
+            characterEditorItem("prompts-title", advanced) {
                         CharacterSectionHeader(stringResource(R.string.character_section_prompts))
+            }
+            characterEditorItem("system-prompt", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_system_prompt), card.systemPrompt, { value -> store.updateDraft { it.withEdits(systemPrompt = value) } }, !store.busy)
+            }
+            characterEditorItem("post-history", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_post_history_instructions), card.postHistoryInstructions, { value -> store.updateDraft { it.withEdits(postHistoryInstructions = value) } }, !store.busy)
+            }
+            characterEditorItem("credits-title", advanced) {
                         CharacterSectionHeader(stringResource(R.string.character_section_credits))
+            }
+            characterEditorItem("creator-notes", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_creator_notes), card.creatorNotes, { value -> store.updateDraft { it.withEdits(creatorNotes = value) } }, !store.busy)
+            }
+            characterEditorItem("tags", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_tags), card.tags.joinToString("\n"), { value -> store.updateDraft { it.withEdits(tags = value.lines()) } }, !store.busy)
+            }
+            characterEditorItem("creator", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_creator), card.creator, { value -> store.updateDraft { it.withEdits(creator = value) } }, !store.busy, singleLine = true)
+            }
+            characterEditorItem("version", advanced) {
                         CharacterTextField(stringResource(R.string.character_field_version), card.version, { value -> store.updateDraft { it.withEdits(version = value) } }, !store.busy, singleLine = true)
-                        CharacterWorldbookSection(
+            }
+                        characterWorldbookSection(
                             store = store,
+                            advanced = advanced,
                             expanded = worldbookExpanded,
                             expandedEntry = worldbookEntry,
                             onToggleExpanded = { worldbookExpanded = !worldbookExpanded },
                             onExpandEntry = { worldbookEntry = it },
                         )
+            characterEditorItem("compatibility", advanced) {
                         CharacterPageMessage(stringResource(R.string.character_editor_compatibility_note))
-                    }
-                }
             }
             item(key = "save") {
                 val saveText = stringResource(if (store.busy) R.string.character_editor_processing else R.string.character_action_save)
@@ -208,6 +228,16 @@ internal fun CharacterEditorScreen(
                 )
             }
         }
+    }
+}
+
+internal fun LazyListScope.characterEditorItem(
+    key: String,
+    visible: Boolean,
+    content: @Composable () -> Unit,
+) {
+    item(key = key) {
+        MapleExpand(visible = visible, modifier = mapleAnimateItem(), content = content)
     }
 }
 

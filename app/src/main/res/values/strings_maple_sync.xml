@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="data_sync_payload_too_large">This sync item exceeds the 4 MiB limit.</string>
+    <string name="data_sync_payload_too_large">This compressed sync item exceeds the 4 MiB limit.</string>
+    <string name="data_sync_invalid_parameters">The sync parameters are invalid. Refresh and try again.</string>
+    <string name="data_sync_account_mismatch">This account does not match the sync space. Sign in again.</string>
+    <string name="data_sync_setup_required">The cloud passphrase was cleared. Set a sync passphrase again.</string>
+    <string name="data_sync_quota_exceeded">Cloud sync storage is full. Reduce the synced content and try again.</string>
+    <string name="data_sync_conflict">Cloud data has changed. Refresh and try again.</string>
+    <string name="data_sync_cursor_expired">Sync progress was reset. Sync again.</string>
+    <string name="data_sync_service_error">Maple_AI did not complete sync. Try again.</string>
+    <string name="data_sync_key_check_invalid">The cloud passphrase check has an invalid format. Refresh and try again.</string>
+    <string name="data_sync_not_ready">Sync status is not ready. Refresh and try again.</string>
+    <string name="data_sync_key_changed">The cloud sync passphrase has changed. Enter the passphrase again.</string>
+    <string name="data_sync_decoded_too_large">This sync item exceeds the 16 MiB decoded size limit.</string>
+    <string name="data_sync_payload_invalid">The sync data is incomplete. Sync again.</string>
 </resources>

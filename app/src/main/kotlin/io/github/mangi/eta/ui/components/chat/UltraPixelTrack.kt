@@ -22,7 +22,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.mangi.eta.ui.components.maple.LocalMapleDarkTheme
+import io.github.mangi.eta.ui.components.maple.MapleFrameClock
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
@@ -104,12 +108,21 @@ private val CellSize = 3.dp
 @Composable
 internal fun rememberUltraClock(ultra: Boolean): FloatState {
     val time = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(ultra) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ultra, lifecycle) {
         if (!ultra) return@LaunchedEffect
         time.floatValue = 0f
-        val start = withFrameNanos { it }
-        while (isActive) {
-            withFrameNanos { now -> time.floatValue = (now - start) / 1_000_000_000f }
+        var start = 0L
+        var previous = 0L
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (start == 0L) {
+                start = withFrameNanos { it }
+                previous = start
+            }
+            while (isActive) {
+                previous = MapleFrameClock.awaitFrame(previous)
+                time.floatValue = (previous - start) / 1_000_000_000f
+            }
         }
     }
     return time

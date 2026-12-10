@@ -13,8 +13,8 @@
     <string name="maple_chat_files_open_with">打开方式</string>
     <string name="maple_chat_files_missing">文件已不存在：%1$s</string>
     <string name="maple_chat_files_not_file">这是一个文件夹，不能直接打开</string>
-    <string name="maple_chat_files_protected">这个位置属于 Maple_Code 内部数据或在禁止访问路径中，不从对话中打开</string>
-    <string name="maple_chat_files_denied">Maple_Code 没有读取这个位置的权限，可在 权限 中授予文件访问后再试</string>
+    <string name="maple_chat_files_protected">这个位置属于 Maple Code 内部数据或在禁止访问路径中，不从对话中打开</string>
+    <string name="maple_chat_files_denied">Maple Code 没有读取这个位置的权限，可在 权限 中授予文件访问后再试</string>
     <string name="maple_chat_files_too_large">文件超过 64 MB，请在文件管理器中打开</string>
     <string name="maple_chat_files_no_app">没有可以打开这类文件的应用</string>
     <string name="maple_chat_files_failed">无法打开文件：%1$s</string>

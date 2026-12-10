@@ -6,12 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleAccountState
 import io.github.mangi.eta.data.model.ProviderAuthModes
@@ -39,14 +41,17 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.MapleLeafIcon
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.isMapleProvider
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleTone
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.navigation.NewProviderType
@@ -56,6 +61,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -80,34 +86,34 @@ internal fun ModelProviderListScreen(
     var retainedProviderToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
     if (providerToDelete != null) retainedProviderToDelete = providerToDelete
 
-    LaunchedEffect(Unit) {
-        RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
-    }
-
     val haptics = rememberMapleHaptics()
     val resources = LocalResources.current
     val configuration = LocalConfiguration.current
-    val displayNames = remember(providers, resources, configuration) {
-        providers.associate { provider ->
-            val nameRes = if (isMapleProvider(provider.id)) {
-                R.string.maple_brand_service_name
-            } else {
-                BuiltinProviders.defaultNameRes(provider.id, provider.name)
+    val preparedProviders by produceState<Pair<Map<String, String>, List<ProviderSetting>>?>(
+        null, PageDataKey(providers), resources, configuration, searchQuery,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val names = providers.associate { provider ->
+                val nameRes = if (isMapleProvider(provider.id)) {
+                    R.string.maple_brand_service_name
+                } else {
+                    BuiltinProviders.defaultNameRes(provider.id, provider.name)
+                }
+                provider.id to (nameRes?.let { resources.getString(it) } ?: provider.name)
             }
-            provider.id to (nameRes?.let { resources.getString(it) } ?: provider.name)
+            val query = searchQuery.trim()
+            names to providers.filter { provider ->
+                val localizedName = names[provider.id] ?: provider.name
+                query.isBlank() ||
+                    provider.name.contains(query, ignoreCase = true) ||
+                    localizedName.contains(query, ignoreCase = true) ||
+                    provider.baseUrl.contains(query, ignoreCase = true) ||
+                    provider.typeLabel.contains(query, ignoreCase = true)
+            }
         }
     }
-    val filteredProviders = remember(providers, searchQuery, displayNames) {
-        val query = searchQuery.trim()
-        providers.filter { provider ->
-            val localizedName = displayNames[provider.id] ?: provider.name
-            query.isBlank() ||
-                provider.name.contains(query, ignoreCase = true) ||
-                localizedName.contains(query, ignoreCase = true) ||
-                provider.baseUrl.contains(query, ignoreCase = true) ||
-                provider.typeLabel.contains(query, ignoreCase = true)
-        }
-    }
+    val displayNames = preparedProviders?.first.orEmpty()
+    val filteredProviders = preparedProviders?.second.orEmpty()
 
     val activeDeleteTarget = providerToDelete ?: retainedProviderToDelete
     val activeDeleteName = activeDeleteTarget?.let { target ->
@@ -195,42 +201,58 @@ internal fun ModelProviderListScreen(
             }
         }
 
-        item(key = "list_section") {
-            // 搜索过滤会增删行，卡片高度随之平滑过渡。
-            ProviderSection(
-                title = pluralStringResource(R.plurals.provider_configured_count, filteredProviders.size, filteredProviders.size),
-                modifier = Modifier.mapleAnimateContentSize(),
-            ) {
-                if (filteredProviders.isEmpty()) {
-                    ListEmptyState(
-                        title = if (searchQuery.isBlank()) {
-                            stringResource(R.string.provider_empty)
-                        } else {
-                            stringResource(R.string.provider_no_matches)
-                        },
-                    )
-                } else {
-                    filteredProviders.forEach { provider ->
-                        ProviderListItem(
-                            provider = provider,
-                            displayName = displayNames[provider.id] ?: provider.name,
-                            isSelected = provider.id == selectedProviderId,
-                            onOpen = { onNavigate(AppRoute.ModelProviderDetail(provider.id)) },
-                            onDelete = if (!provider.isBuiltIn) {
-                                { providerToDelete = provider }
+        item(key = "list_title", contentType = "section_title") {
+            SmallTitle(
+                text = pluralStringResource(R.plurals.provider_configured_count, filteredProviders.size, filteredProviders.size),
+                modifier = mapleAnimateItem(),
+            )
+        }
+        if (preparedProviders == null || filteredProviders.isEmpty()) {
+            item(key = "list_empty", contentType = "empty") {
+                ProviderSection(title = null, modifier = Modifier.mapleAnimateContentSize()) {
+                    if (preparedProviders == null) {
+                        MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                    } else {
+                        ListEmptyState(
+                            title = if (searchQuery.isBlank()) {
+                                stringResource(R.string.provider_empty)
                             } else {
-                                null
-                            },
-                            onSelect = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        RuntimeConfigRepository.setSelectedProviderId(provider.id)
-                                        RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
-                                    }
-                                }
+                                stringResource(R.string.provider_no_matches)
                             },
                         )
                     }
+                }
+            }
+        } else {
+            itemsIndexed(
+                items = filteredProviders,
+                key = { _, provider -> "provider:${provider.id}" },
+                contentType = { _, _ -> "provider" },
+            ) { index, provider ->
+                PreferenceGroupItem(
+                    isFirst = index == 0,
+                    isLast = index == filteredProviders.lastIndex,
+                    modifier = mapleAnimateItem(),
+                ) {
+                    ProviderListItem(
+                        provider = provider,
+                        displayName = displayNames[provider.id] ?: provider.name,
+                        isSelected = provider.id == selectedProviderId,
+                        onOpen = { onNavigate(AppRoute.ModelProviderDetail(provider.id)) },
+                        onDelete = if (!provider.isBuiltIn) {
+                            { providerToDelete = provider }
+                        } else {
+                            null
+                        },
+                        onSelect = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    RuntimeConfigRepository.setSelectedProviderId(provider.id)
+                                    RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }

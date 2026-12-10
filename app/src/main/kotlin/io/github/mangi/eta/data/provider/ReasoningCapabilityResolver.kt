@@ -21,10 +21,27 @@ internal object ReasoningCapabilityResolver {
         ReasoningEffort.XHIGH,
     )
 
+    /**
+     * 原生 `ultra` 档按型号补标：模型里存的能力可能是旧版目录的快照，或用户在模型设置里改过档位，
+     * 都不带这个标记，但型号本身仍有这一档。只对 OpenAI 写法的来源生效。
+     */
     fun resolve(
         sourceType: String,
         model: Model,
         inferExactCatalogModel: Boolean = false,
+    ): ModelReasoningCapabilities? =
+        resolveDeclared(sourceType, model, inferExactCatalogModel)?.let { capabilities ->
+            if (sourceType == ProviderSourceTypes.OPENAI || sourceType == ProviderSourceTypes.CUSTOM) {
+                capabilities.withNativeUltraFor(model.modelId)
+            } else {
+                capabilities
+            }
+        }
+
+    private fun resolveDeclared(
+        sourceType: String,
+        model: Model,
+        inferExactCatalogModel: Boolean,
     ): ModelReasoningCapabilities? {
         if (model.effectiveReasoning == false) return null
         model.effectiveReasoningCapabilities?.let { return it }
@@ -44,7 +61,13 @@ internal object ReasoningCapabilityResolver {
      * 再按型号家族给出档位；认不出厂商但服务端标明支持思考时，给出 OpenAI 兼容接口通用的 low / medium / high。
      * 服务端标明不支持思考或用户在模型设置里关掉思考时返回 null。用户在模型设置里填过的档位优先。
      */
-    fun resolveByModelName(model: Model): ModelReasoningCapabilities? {
+    fun resolveByModelName(model: Model): ModelReasoningCapabilities? =
+        resolveDeclaredByModelName(model)?.let { capabilities ->
+            val id = model.modelId.trim().lowercase().substringAfterLast('/')
+            if (MapleModelCatalog.vendorOf(id) == ProviderSourceTypes.OPENAI) capabilities.withNativeUltraFor(id) else capabilities
+        }
+
+    private fun resolveDeclaredByModelName(model: Model): ModelReasoningCapabilities? {
         if (model.effectiveReasoning == false) return null
         if (model.reasoningOverride == true) model.reasoningCapabilitiesOverride?.let { return it }
         model.reasoningCapabilities?.takeIf { it.supportedEfforts.isNotEmpty() || it.canDisable }?.let { return it }
@@ -77,7 +100,7 @@ internal object ReasoningCapabilityResolver {
         ProviderSourceTypes.OPENAI -> when {
             id.startsWith("gpt-4") || id.startsWith("gpt-3") || id.startsWith("chatgpt-") -> null
             "-chat" in id && !id.startsWith("o") -> null
-            id.startsWith("gpt-6") -> capabilities(lowToMax, canDisable = true)
+            id.startsWith("gpt-6") -> capabilities(lowToMax, canDisable = true).withNativeUltraFor(id)
             "codex" in id -> capabilities(lowToXHigh, mandatory = true)
             id == "gpt-5" || id.startsWith("gpt-5-") -> capabilities(
                 listOf(ReasoningEffort.MINIMAL, ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH),
@@ -153,7 +176,7 @@ internal object ReasoningCapabilityResolver {
                         defaultEffort = ReasoningEffort.MEDIUM,
                     )
                 else -> null
-            }
+            }?.withNativeUltraFor(model)
 
             ProviderSourceTypes.GEMINI -> GeminiModelCapabilities.reasoningCapabilities(model)
 
@@ -304,6 +327,19 @@ internal object ReasoningCapabilityResolver {
             else -> null
         }
     }
+
+    /**
+     * 带原生 `ultra` 档的 GPT 型号：Sol 与 Astra 的 GPT-6 系列（含 6.x 小版本与日期快照）和 GPT-5.6 Sol。
+     * Luna、Terra 等型号没有这一档。服务端不接受时请求层会降到最高档重发，见 NativeUltraEffort。
+     */
+    fun supportsNativeUltra(modelId: String): Boolean =
+        NATIVE_ULTRA_MODEL.matches(modelId.trim().lowercase().substringAfterLast('/'))
+
+    private fun ModelReasoningCapabilities.withNativeUltraFor(modelId: String): ModelReasoningCapabilities =
+        if (supportsNativeUltra(modelId)) copy(nativeUltra = true) else this
+
+    private val NATIVE_ULTRA_MODEL =
+        Regex("""^gpt-(?:6(?:\.\d+)?-(?:sol|astra)|5\.6-sol)(?:-\d{4}-\d{2}-\d{2})?$""")
 
     private fun mandatoryDefault() = ModelReasoningCapabilities(
         defaultEnabled = true,

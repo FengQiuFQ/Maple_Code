@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.roleplay.CharacterMacros
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
@@ -82,10 +81,9 @@ internal fun CharacterHero(
     onToggleFavorite: () -> Unit,
     onStart: () -> Unit,
     onReadDescription: () -> Unit,
-    userName: String,
+    description: String,
 ) {
     val card = profile.card
-    val description = remember(card, userName) { CharacterMacros.expand(card.description, card, userName) }
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
     val image = rememberCharacterImage(profile.avatarPath, HeroAvatarHeight)

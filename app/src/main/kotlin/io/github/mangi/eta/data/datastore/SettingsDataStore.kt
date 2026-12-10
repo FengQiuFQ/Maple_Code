@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceColorSpec
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
@@ -161,6 +162,8 @@ internal object SettingsDataStore {
     private val APPEARANCE_MONET_ENABLED = booleanPreferencesKey("appearance_monet_enabled")
     private val APPEARANCE_PALETTE_STYLE = stringPreferencesKey("appearance_palette_style")
     private val APPEARANCE_ACCENT_COLOR = stringPreferencesKey("appearance_accent_color")
+    private val APPEARANCE_CUSTOM_ACCENT_COLOR = intPreferencesKey("appearance_custom_accent_color")
+    private val APPEARANCE_COLOR_SPEC = stringPreferencesKey("appearance_color_spec")
     private val APPEARANCE_PURE_BLACK_ENABLED = booleanPreferencesKey("appearance_pure_black_enabled")
     private val APPEARANCE_PROGRESSIVE_BLUR_ENABLED =
         booleanPreferencesKey("appearance_progressive_blur_enabled")
@@ -362,6 +365,8 @@ internal object SettingsDataStore {
             monetEnabled = this[APPEARANCE_MONET_ENABLED] ?: false,
             paletteStyle = AppearancePaletteStyle.fromPersistedValue(this[APPEARANCE_PALETTE_STYLE]),
             accentColor = AppearanceAccentColor.fromPersistedValue(this[APPEARANCE_ACCENT_COLOR]),
+            customAccentColor = this[APPEARANCE_CUSTOM_ACCENT_COLOR] ?: AppearanceSettings.DEFAULT_CUSTOM_ACCENT,
+            colorSpec = AppearanceColorSpec.fromPersistedValue(this[APPEARANCE_COLOR_SPEC]),
             pureBlackEnabled = this[APPEARANCE_PURE_BLACK_ENABLED] ?: false,
             progressiveBlurEnabled = this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] ?: true,
             swipeDismissEnabled = this[APPEARANCE_SWIPE_DISMISS_ENABLED] ?: true,
@@ -377,6 +382,8 @@ internal object SettingsDataStore {
         this[APPEARANCE_MONET_ENABLED] = settings.monetEnabled
         this[APPEARANCE_PALETTE_STYLE] = settings.paletteStyle.persistedValue
         this[APPEARANCE_ACCENT_COLOR] = settings.accentColor.persistedValue
+        this[APPEARANCE_CUSTOM_ACCENT_COLOR] = settings.customAccentColor
+        this[APPEARANCE_COLOR_SPEC] = settings.colorSpec.persistedValue
         this[APPEARANCE_PURE_BLACK_ENABLED] = settings.pureBlackEnabled
         this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] = settings.progressiveBlurEnabled
         this[APPEARANCE_SWIPE_DISMISS_ENABLED] = settings.swipeDismissEnabled

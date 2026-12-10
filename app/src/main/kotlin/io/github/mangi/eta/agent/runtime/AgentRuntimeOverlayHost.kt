@@ -45,7 +45,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.AndroidUiDispatcher
-import androidx.core.graphics.drawable.toBitmap
 import io.github.mangi.eta.agent.approval.ApprovalCenter
 import io.github.mangi.eta.agent.approval.ApprovalSettingsStore
 import io.github.mangi.eta.agent.approval.LiftableRestriction
@@ -539,7 +538,7 @@ internal class AgentRuntimeOverlayHost(
         if (task.packageName != iconPackage) {
             iconPackage = task.packageName
             iconBitmap = task.packageName?.let { pkg ->
-                runCatching { PhoneApps.icon(serviceContext, pkg)?.toBitmap(96, 96)?.asImageBitmap() }.getOrNull()
+                PhoneApps.iconBitmap(serviceContext, pkg, OVERLAY_ICON_PX)?.asImageBitmap()
             }
         }
         phoneInfo.value = PhoneCapsuleInfo(
@@ -988,3 +987,6 @@ internal class AgentRuntimeOverlayHost(
         const val RETURN_DELAY_MS = 800L
     }
 }
+
+/** 浮窗应用图标的位图边长（显示 26–30dp，按高密度屏留足像素）。 */
+private const val OVERLAY_ICON_PX = 96

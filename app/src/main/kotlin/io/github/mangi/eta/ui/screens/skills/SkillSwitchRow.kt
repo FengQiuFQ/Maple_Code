@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +26,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.ItemDescriptionDialog
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.SkillItemUi
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -49,6 +52,7 @@ internal fun SkillSwitchRow(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onDelete: (() -> Unit)? = null,
+    onMove: (() -> Unit)? = null,
 ) {
     var showDescription by remember(skill.id) { mutableStateOf(false) }
     val description = skill.description.ifBlank { stringResource(R.string.skills_no_description) }
@@ -70,9 +74,9 @@ internal fun SkillSwitchRow(
                     .align(Alignment.CenterVertically)
                     .glassPopupAnchor(
                         anchor = moreAnchor,
-                        cornerRadius = 16.dp,
+                        cornerRadius = MapleDimens.ButtonCorner,
                     )
-                    .size(32.dp)
+                    .size(MapleDimens.InlineButtonHeight)
                     .clip(CircleShape)
                     .clickable(role = Role.Button) {
                         haptics.click()
@@ -84,12 +88,12 @@ internal fun SkillSwitchRow(
                     imageVector = MiuixIcons.Glass.More,
                     contentDescription = stringResource(R.string.skills_more_named, skill.name),
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(MapleDimens.ButtonIconSize)
                         .glassPopupAnchorContent(moreAnchor),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(MapleDimens.IconEndPadding))
             Switch(
                 checked = skill.enabled,
                 onCheckedChange = onToggle,
@@ -123,7 +127,7 @@ internal fun SkillSwitchRow(
                 Icon(
                     imageVector = MiuixIcons.Glass.More,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(MapleDimens.ButtonIconSize),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 )
             },
@@ -137,6 +141,20 @@ internal fun SkillSwitchRow(
                     showDescription = true
                 },
             )
+            if (onMove != null) {
+                GlassPopupItem(
+                    text = stringResource(R.string.maple_skills_group_move_skill),
+                    icon = Icons.Rounded.Folder,
+                    enabled = enabled,
+                    onClick = {
+                        showMenu = false
+                        if (enabled) {
+                            haptics.click()
+                            onMove()
+                        }
+                    },
+                )
+            }
             if (onDelete != null) {
                 HorizontalDivider(
                     modifier = Modifier.padding(

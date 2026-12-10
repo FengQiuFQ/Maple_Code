@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
+import io.github.mangi.eta.data.lore.AndroidAtomicFileRenameShadow
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -16,7 +17,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], shadows = [AndroidAtomicFileRenameShadow::class])
 class CharacterMemoryRepositoryTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 

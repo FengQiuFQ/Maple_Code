@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.SwipeUp
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,11 +33,14 @@ import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+
+private var cachedPowerAssistantTarget: Pair<SharedPreferences?, PowerAssistantTarget>? = null
 
 /**
  * 系统入口：系统助手、助手悬浮窗、长按电源键、自动设为默认助手与一圈即搜。
@@ -58,17 +62,32 @@ internal fun SystemEntrySettingsScreen(
     val showFrameworkRows = prefs != null || framework.hasConnectedFramework
 
     var powerAssistantTarget by remember(prefs) {
-        mutableStateOf(prefs?.let(Prefs::powerAssistantTarget) ?: enhancementHistory.powerTarget())
+        mutableStateOf(cachedPowerAssistantTarget?.takeIf { it.first === prefs }?.second)
     }
-    DisposableEffect(prefs) {
-        val targetPrefs = prefs ?: return@DisposableEffect onDispose {}
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
-            if (key == Prefs.Keys.POWER_KEY_ASSISTANT_TARGET || key == Prefs.Keys.POWER_KEY_TAKEOVER) {
-                powerAssistantTarget = Prefs.powerAssistantTarget(changedPrefs)
+    val targetUpdates = remember(prefs) { Channel<Unit>(Channel.CONFLATED) }
+    LaunchedEffect(prefs, enhancementHistory) {
+        for (ignored in targetUpdates) {
+            writes.withLock {
+                val target = withContext(Dispatchers.IO) {
+                    prefs?.let(Prefs::powerAssistantTarget) ?: enhancementHistory.powerTarget()
+                }
+                powerAssistantTarget = target
+                cachedPowerAssistantTarget = prefs to target
             }
         }
-        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == Prefs.Keys.POWER_KEY_ASSISTANT_TARGET || key == Prefs.Keys.POWER_KEY_TAKEOVER) {
+                targetUpdates.trySend(Unit)
+            }
+        }
+        prefs?.registerOnSharedPreferenceChangeListener(listener)
+        targetUpdates.trySend(Unit)
+        onDispose {
+            prefs?.unregisterOnSharedPreferenceChangeListener(listener)
+            targetUpdates.close()
+        }
     }
     val openAssistantSettings: () -> Unit = {
         if (!AssistantRoleHelper.openSystemSettings(context)) {
@@ -94,6 +113,7 @@ internal fun SystemEntrySettingsScreen(
                     }
                     if (committed) {
                         powerAssistantTarget = target
+                        cachedPowerAssistantTarget = targetPrefs to target
                     } else {
                         showSettingsWriteFailed(context)
                     }
@@ -126,16 +146,16 @@ internal fun SystemEntrySettingsScreen(
                     GlassDropdownPreference(
                         title = stringResource(R.string.ui_long_press_the_power_button_1958d0),
                         items = powerAssistantItems,
-                        selectedIndex = powerAssistantTargets.indexOf(powerAssistantTarget),
+                        selectedIndex = powerAssistantTargets.indexOf(powerAssistantTarget ?: PowerAssistantTarget.OEM),
                         backdrop = currentGlassOverlayBackdrop(),
                         onSelectedIndexChange = onPowerTargetSelect,
                         startAction = {
                             SettingsIcon(
                                 icon = Icons.Rounded.PowerSettingsNew,
-                                enabled = prefs != null,
+                                enabled = prefs != null && powerAssistantTarget != null,
                             )
                         },
-                        enabled = prefs != null,
+                        enabled = prefs != null && powerAssistantTarget != null,
                     )
                     SwitchPref(
                         context = context,
@@ -144,6 +164,8 @@ internal fun SystemEntrySettingsScreen(
                         key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
                         icon = Icons.Rounded.Settings,
                         history = enhancementHistory,
+                        writeScope = scope,
+                        writeMutex = writes,
                     )
                 }
             }
@@ -161,6 +183,8 @@ internal fun SystemEntrySettingsScreen(
                     key = Prefs.Keys.GESTURE_BAR_CIRCLE_TO_SEARCH,
                     icon = Icons.Rounded.SwipeUp,
                     history = enhancementHistory,
+                    writeScope = scope,
+                    writeMutex = writes,
                 )
                 SwitchPref(
                     context = context,
@@ -169,6 +193,8 @@ internal fun SystemEntrySettingsScreen(
                     key = Prefs.Keys.DOUBLE_FINGER_CIRCLE_TO_SEARCH,
                     icon = Icons.Rounded.TouchApp,
                     history = enhancementHistory,
+                    writeScope = scope,
+                    writeMutex = writes,
                 )
             }
         }

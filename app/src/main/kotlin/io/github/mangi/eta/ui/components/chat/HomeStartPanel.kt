@@ -123,9 +123,11 @@ internal fun HomeStartPanel(
         ) {
             // 品牌字标：位图左侧自带约 5% 留白，宽 220dp 时字形左缘正好与下方问候语对齐；
             // 下方留白同样来自位图本身，所以与问候语之间只留很小的间距。
+            // 揭幕后循环扫光；侧栏展开遮住聊天页时停下（见 LocalMapleBannerActive）。
             MapleBanner(
                 wordmark = MapleWordmark.MapleCode,
                 maxWidth = HomeBannerWidth,
+                sweep = true,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(

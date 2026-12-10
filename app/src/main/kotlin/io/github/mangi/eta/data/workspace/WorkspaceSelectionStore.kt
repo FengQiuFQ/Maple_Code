@@ -70,6 +70,7 @@ object WorkspaceSelectionStore {
     }
 
     /** 重新检查自选文件夹是否可用（例如从系统设置授予权限后回到应用）。 */
+    @Synchronized
     fun refresh() = publish()
 
     /**
@@ -99,6 +100,7 @@ object WorkspaceSelectionStore {
     }
 
     /** 选用一个文件夹；有问题时抛出 [WorkspaceSelectionException]，不改动当前选择。 */
+    @Synchronized
     fun select(rawPath: String) {
         val path = BlockedPaths.normalize(rawPath)
             ?: throw WorkspaceSelectionException(WorkspaceProblem.NOT_ACCESSIBLE, rawPath)
@@ -118,6 +120,7 @@ object WorkspaceSelectionStore {
     }
 
     /** 回到 App 私有工作区；之前的自选文件夹留在最近列表里。 */
+    @Synchronized
     fun useDefault() {
         val store = prefs ?: return
         val previous = store.getString(KEY_CURRENT, null)?.takeIf { it.isNotBlank() }
@@ -129,6 +132,7 @@ object WorkspaceSelectionStore {
         publish()
     }
 
+    @Synchronized
     fun forget(path: String) {
         val store = prefs ?: return
         store.edit().putString(KEY_RECENT, encode(readRecent(store).filter { it != path })).apply()
@@ -145,6 +149,7 @@ object WorkspaceSelectionStore {
         return null
     }
 
+    @Synchronized
     private fun publish() {
         val store = prefs ?: return
         val currentPath = store.getString(KEY_CURRENT, null)?.takeIf { it.isNotBlank() }

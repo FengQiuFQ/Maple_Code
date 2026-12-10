@@ -46,7 +46,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -55,6 +54,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +72,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
@@ -116,7 +119,9 @@ import androidx.compose.runtime.setValue
 
 private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
-private val StopIconSize = 10.dp
+/** 停止方块的边长：输入中途的小停止键 / 主按钮（32dp 圆）里的停止键。 */
+private val StopGlyphSize = 9.dp
+private val PrimaryStopGlyphSize = 12.dp
 
 // 输入器上方的排队条、附件条与编辑提示都向上展开：高度走空间弹簧（可打断、无过冲），透明度走短缓动。
 private val InputStripEnter: EnterTransition =
@@ -167,6 +172,9 @@ internal fun AgentChatInputBar(
     modifier: Modifier = Modifier,
     ultraMode: Boolean = false,
     onUltraModeChange: (Boolean) -> Unit = {},
+    goalMode: AgentGoalModeUi = AgentGoalModeUi(),
+    onGoalModeArmedChange: (Boolean) -> Unit = {},
+    onDraftGoalMaxContinuationsChange: (Int) -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val haptics = rememberMapleHaptics()
@@ -242,11 +250,21 @@ internal fun AgentChatInputBar(
         syncedVersion = inputSyncVersion
     }
 
+    // 目标与任务列表：输入框上方的进度条和控制行的目标按钮共用同一个面板。
+    val conversationTasks = rememberConversationTasks(goalMode.conversationId)
+    var showGoalSheet by rememberSaveable(goalMode.conversationId) { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxWidth(),
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
+        AgentTaskStripSlot(
+            tasks = conversationTasks,
+            onClick = { showGoalSheet = true },
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        SubagentShelfSlot(modifier = Modifier.padding(bottom = 8.dp))
         AnimatedVisibility(
             visible = queuedMessages.isNotEmpty(),
             enter = InputStripEnter,
@@ -495,6 +513,15 @@ internal fun AgentChatInputBar(
 
                             Spacer(modifier = Modifier.width(6.dp))
 
+                            if (goalMode.available) {
+                                AgentGoalButton(
+                                    goalMode = goalMode,
+                                    goal = conversationTasks.goal,
+                                    onClick = { showGoalSheet = true },
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+
                             ThinkingEffortControl(
                                 effort = reasoningEffort,
                                 ultraMode = ultraMode,
@@ -561,11 +588,10 @@ internal fun AgentChatInputBar(
                                         .background(MiuixTheme.colorScheme.surfaceContainerHigh),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
+                                    StopGlyph(
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        size = StopGlyphSize,
                                         contentDescription = stringResource(R.string.chat_stop),
-                                        modifier = Modifier.size(StopIconSize),
-                                        tint = MiuixTheme.colorScheme.onSurface,
                                     )
                                 }
                             }
@@ -576,7 +602,8 @@ internal fun AgentChatInputBar(
                         val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
                         val sendButtonColor by animateColorAsState(
                             targetValue = when {
-                                showPrimaryStop -> MiuixTheme.colorScheme.onSurface
+                                // 停止与发送同色，运行中只换图标；不用正文色整块填充（浅色下是一整块黑）。
+                                showPrimaryStop -> MiuixTheme.colorScheme.primary
                                 canSend -> MiuixTheme.colorScheme.primary
                                 else -> ink.copy(alpha = if (isDark) 0.08f else 0.06f)
                             },
@@ -626,24 +653,28 @@ internal fun AgentChatInputBar(
                                     },
                                     label = "send_stop_icon",
                                 ) { stopIcon ->
-                                    Icon(
-                                        imageVector = if (stopIcon) {
-                                            Icons.Rounded.Stop
-                                        } else {
-                                            Icons.Rounded.ArrowUpward
-                                        },
-                                        contentDescription = when {
-                                            stopIcon -> stringResource(R.string.chat_stop)
-                                            isEditingMessage && preserveFollowingMessages -> stringResource(R.string.chat_save_message)
-                                            else -> stringResource(R.string.chat_send)
-                                        },
-                                        modifier = Modifier.size(if (stopIcon) 12.dp else 17.dp),
-                                        tint = when {
-                                            stopIcon -> MiuixTheme.colorScheme.surface
-                                            canSend -> MiuixTheme.colorScheme.onPrimary
-                                            else -> ink.copy(alpha = if (isDark) 0.28f else 0.24f)
-                                        },
-                                    )
+                                    if (stopIcon) {
+                                        StopGlyph(
+                                            color = MiuixTheme.colorScheme.onPrimary,
+                                            size = PrimaryStopGlyphSize,
+                                            contentDescription = stringResource(R.string.chat_stop),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowUpward,
+                                            contentDescription = if (isEditingMessage && preserveFollowingMessages) {
+                                                stringResource(R.string.chat_save_message)
+                                            } else {
+                                                stringResource(R.string.chat_send)
+                                            },
+                                            modifier = Modifier.size(17.dp),
+                                            tint = if (canSend) {
+                                                MiuixTheme.colorScheme.onPrimary
+                                            } else {
+                                                ink.copy(alpha = if (isDark) 0.28f else 0.24f)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -652,6 +683,17 @@ internal fun AgentChatInputBar(
         }
     }
 
+    AgentGoalSheet(
+        show = showGoalSheet,
+        goalMode = goalMode,
+        tasks = conversationTasks,
+        resumeSubmits = !isStreaming && !isCompacting && !isEditingMessage &&
+            textFieldState.text.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty(),
+        onArmedChange = onGoalModeArmedChange,
+        onDraftMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
+        onSubmitPrompt = onSubmit,
+        onDismiss = { showGoalSheet = false },
+    )
 }
 
 @Composable
@@ -756,3 +798,22 @@ private fun PendingImageStrip(
 }
 
 private const val PendingImagesGroupKey = "pending_images_strip"
+
+/**
+ * 停止图标：直接画圆角方块。Material 的 Stop 图标在 24 视口里只占一半，缩到按钮里只剩几个像素。
+ */
+@Composable
+private fun StopGlyph(
+    color: Color,
+    size: Dp,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .semantics { this.contentDescription = contentDescription }
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.25f))
+            .background(color),
+    )
+}

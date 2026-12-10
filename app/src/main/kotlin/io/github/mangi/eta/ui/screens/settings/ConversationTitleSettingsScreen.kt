@@ -6,7 +6,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -35,8 +33,9 @@ import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.settingsGroup
-import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -59,18 +58,9 @@ internal fun ConversationTitleSettingsScreen(
     val titleSettings by titleSettingsFlow
         .collectAsStateWithLifecycle(initialValue = ConversationTitleSettings())
 
-    LaunchedEffect(Unit) {
-        RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
-    }
-
-    val pickerState = remember(providers, primaryProviderId, primaryModelId) {
-        AgentModelPickerProjector.project(providers, primaryProviderId, primaryModelId)
-    }
-    val resolvedCustom = remember(providers, titleSettings.modelId) {
-        titleSettings.modelId?.takeIf { it.isNotBlank() }?.let { id ->
-            providers.enabledModel(id)
-        }
-    }
+    val modelProjection by rememberSettingsModelProjection(providers, primaryProviderId, primaryModelId, titleSettings.modelId)
+    val pickerState = modelProjection.picker
+    val resolvedCustom = modelProjection.customModel
     val primaryModelName = pickerState.selectedModel?.displayName
     val followTitle = stringResource(R.string.conversation_title_settings_follow_conversation)
     val followSubtitle = primaryModelName?.let {
@@ -83,12 +73,7 @@ internal fun ConversationTitleSettingsScreen(
         else -> followTitle
     }
 
-    val effectiveCapabilities = remember(providers, resolvedCustom, primaryModelId) {
-        val target = resolvedCustom ?: providers.enabledModel(primaryModelId)
-        target?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)
-        }
-    }
+    val effectiveCapabilities = modelProjection.capabilities
     val effortOptions = remember(effectiveCapabilities) {
         val efforts = effectiveCapabilities?.selectableEfforts.orEmpty()
         listOf<ReasoningEffort?>(null) + efforts
@@ -120,18 +105,19 @@ internal fun ConversationTitleSettingsScreen(
     }
     val onSelectModel: (String?) -> Unit = { modelId ->
         showModelSheet = false
-        val nextTarget = modelId?.let { providers.enabledModel(it) } ?: providers.enabledModel(primaryModelId)
-        val nextCapabilities = nextTarget?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)
-        }
         val currentEffort = titleSettings.resolvedReasoningEffort
-        val keepEffort = currentEffort != null &&
-            nextCapabilities?.selectableEfforts?.contains(currentEffort) == true
         scope.launch {
+            val keepEffort = withContext(Dispatchers.Default) {
+                val nextTarget = modelId?.let { providers.enabledModel(it) } ?: providers.enabledModel(primaryModelId)
+                val nextCapabilities = nextTarget?.let { (provider, model) ->
+                    RuntimeConfigRepository.reasoningCapabilities(provider, model)
+                }
+                currentEffort != null && nextCapabilities?.selectableEfforts?.contains(currentEffort) == true
+            }
             RuntimeConfigRepository.setConversationTitleSettings(
                 titleSettings.copy(
                     modelId = modelId,
-                    reasoningEffort = if (keepEffort) currentEffort.wireValue else null,
+                    reasoningEffort = if (keepEffort) currentEffort?.wireValue else null,
                 ),
             )
         }
@@ -188,7 +174,7 @@ internal fun ConversationTitleSettingsScreen(
                 title = modelTitle,
                 summary = modelSummary,
                 icon = Icons.Rounded.Hub,
-                enabled = titleSettings.enabled,
+                enabled = titleSettings.enabled && pickerState.isLoaded,
                 onClick = { showModelSheet = true },
             )
             // 换模型后可选档位会变：有多档时显示拉条，否则说明当前模型不支持调整。

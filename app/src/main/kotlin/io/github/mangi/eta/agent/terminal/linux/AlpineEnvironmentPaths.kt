@@ -15,8 +15,8 @@ internal object AlpineEnvironmentPaths {
     const val TOOLSET_REVISION = 2
     const val APK_ANALYSIS_REVISION = 2
     const val PYTHON_TOOLS_REVISION = 1
-    // revision 2：Debian 规格补装 libatomic1，已就绪环境需重走安装补齐依赖。
-    const val NODE_TOOLS_REVISION = 2
+    // revision 3：Debian 固定 Node 26.15.0，满足内置分析工具的运行版本。
+    const val NODE_TOOLS_REVISION = 3
     const val SSH_TOOLS_REVISION = 1
 
     // 工具组：只装发行版仓库里的包，完成标记与 revision 规则同上（标记名沿用内部前缀，不对外展示）。

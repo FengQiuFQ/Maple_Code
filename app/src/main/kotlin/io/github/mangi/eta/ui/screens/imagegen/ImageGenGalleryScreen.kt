@@ -59,6 +59,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
@@ -87,10 +88,12 @@ internal fun ImageGenGalleryScreen(
     val itemBounds = remember { mutableStateMapOf<Int, Rect>() }
     // 首次读盘完成前显示加载态，避免空列表提示一闪而过。
     var loaded by remember { mutableStateOf(false) }
+    var reloadJob by remember { mutableStateOf<Job?>(null) }
     val haptics = rememberMapleHaptics()
 
     fun reload() {
-        scope.launch {
+        reloadJob?.cancel()
+        reloadJob = scope.launch {
             val (list, bytes) = withContext(Dispatchers.IO) {
                 GeneratedImageStore.listRecords(context) to GeneratedImageStore.totalStorageBytes(context)
             }

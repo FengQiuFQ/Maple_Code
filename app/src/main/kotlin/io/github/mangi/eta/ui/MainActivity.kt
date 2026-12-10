@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +26,6 @@ import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.AgentAppRoot
 import io.github.mangi.eta.ui.app.AgentAppTheme
-import io.github.mangi.eta.ui.app.AgentAppViewModel
 import io.github.mangi.eta.ui.app.PredictiveBackController
 import io.github.mangi.eta.ui.app.installStartupSplash
 import java.util.Collections
@@ -35,7 +33,6 @@ import java.util.IdentityHashMap
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val appViewModel by viewModels<AgentAppViewModel>()
     private var launchRequests by mutableStateOf(MainActivityLaunchRequests())
     private var appliedPredictiveBackEnabled = true
 
@@ -56,9 +53,7 @@ class MainActivity : ComponentActivity() {
         }
         launchRequests = MainActivityLaunchRequests.restore(savedInstanceState, intent)
         lifecycleScope.launch {
-            val stateOwner = appViewModel
             val initialAppearance = AppearanceSettingsRepository.settings()
-            stateOwner.awaitInitialized()
             appliedPredictiveBackEnabled = initialAppearance.predictiveBackEnabled
             setContent {
                 val appearanceFlow = remember { AppearanceSettingsRepository.settingsFlow() }
@@ -82,6 +77,7 @@ class MainActivity : ComponentActivity() {
                 AgentAppTheme(
                     appearance = appearance,
                     provideGlassHost = true,
+                    themeWallpaper = true,
                     onResolvedDarkModeChange = ::updateSystemBars,
                 ) {
                     AgentAppRoot(

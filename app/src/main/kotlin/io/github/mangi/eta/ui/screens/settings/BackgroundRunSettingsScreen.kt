@@ -12,7 +12,6 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,9 +82,6 @@ internal fun BackgroundRunSettingsScreen(
                 BackgroundRunAccess.autoStartIntents(context)
             }
         }
-    }
-    LaunchedEffect(Unit) {
-        refreshStatus()
     }
     // 自启动页面列表回到本页时重新读取；权限项由应用级 PermissionHealthStore 在回到前台时刷新。
     val lifecycleOwner = LocalLifecycleOwner.current

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.approval
 
+import io.github.mangi.eta.agent.mcp.isMcpToolName
 import org.json.JSONObject
 
 /** 工具调用到确认类别的映射；不依赖 Android，便于单元测试。 */
@@ -30,7 +31,7 @@ internal object ApprovalClassifier {
             }
             name == "terminal_job" || name == "terminal_daemon" ->
                 if (args.optString("action") == "start") Classified(ApprovalCategory.TERMINAL) else null
-            name.startsWith("mcp_") -> Classified(ApprovalCategory.MCP)
+            isMcpToolName(name) -> Classified(ApprovalCategory.MCP)
             isCustomLinuxTool(name) -> Classified(ApprovalCategory.TERMINAL)
             else -> null
         }

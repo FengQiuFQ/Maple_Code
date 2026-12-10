@@ -154,6 +154,9 @@ object MapleAccountRepository {
     /** 重新拉取用户信息、余额与分组。 */
     suspend fun refresh(): MapleResult<Unit> = controller?.refresh() ?: notInitialized()
 
+    /** 只更新分组；等待期间保留当前数据，不改变账户加载态。 */
+    suspend fun refreshGroups(): MapleResult<Unit> = controller?.refreshGroups() ?: notInitialized()
+
     /** 切换分组，并按新分组重新同步模型。 */
     suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> =
         controller?.selectGroup(group) ?: notInitialized()

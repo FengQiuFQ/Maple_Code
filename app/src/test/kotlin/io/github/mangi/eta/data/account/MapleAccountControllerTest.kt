@@ -410,6 +410,124 @@ class MapleAccountControllerTest {
     }
 
     @Test
+    fun silentGroupRefreshSharesRequestsWithoutBlockingGroupSelection() = runBlocking {
+        controller.start().join()
+        assertEquals(MapleSignInResult.Success, controller.signIn("maple", "secret"))
+        controller.connectJob!!.join()
+        val before = state.value
+        val groupReads = server.seen("GET", "/api/user/self/groups").size
+        val statusReads = server.seen("GET", "/api/status").size
+        val userReads = server.seen("GET", "/api/user/self").size
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.on("GET", "/api/user/self/groups") {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            success("""{"default":{"desc":"Updated","ratio":0.8},"new":{"desc":"New","ratio":2}}""")
+        }
+        val requests = List(8) {
+            async(start = CoroutineStart.UNDISPATCHED) { controller.refreshGroups() }
+        }
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertEquals(before, state.value)
+            // 关闭一个面板不取消应用级请求，其他面板仍共享同一次刷新。
+            requests.first().cancelAndJoin()
+            assertTrue(withTimeout(5_000) { controller.selectGroup("default") } is MapleResult.Success)
+            val selected = state.value as MapleAccountState.SignedIn
+            assertEquals("default", selected.selectedGroup)
+            assertFalse(selected.refreshing)
+            release.countDown()
+
+            withTimeout(5_000) { requests.drop(1).awaitAll() }.forEach { assertTrue(it is MapleResult.Success) }
+            val updated = state.value as MapleAccountState.SignedIn
+            assertEquals(listOf("default", "new"), updated.groups.map { it.name })
+            assertEquals(0.8, updated.groups.first().ratio, 0.0)
+            assertEquals(selected.copy(groups = updated.groups), updated)
+            assertEquals(updated.groups, store.stored!!.groups.map { it.toModel() })
+            assertEquals("default", store.stored!!.selectedGroup)
+            assertEquals(groupReads + 1, server.seen("GET", "/api/user/self/groups").size)
+            assertEquals(statusReads, server.seen("GET", "/api/status").size)
+            assertEquals(userReads, server.seen("GET", "/api/user/self").size)
+
+            // 完成后再次打开会读取最新数据，撤掉的分组也随之移除。
+            server.ok("GET", "/api/user/self/groups", GROUPS)
+            assertTrue(controller.refreshGroups() is MapleResult.Success)
+            assertEquals(listOf("default", "auto"), (state.value as MapleAccountState.SignedIn).groups.map { it.name })
+            assertEquals(groupReads + 2, server.seen("GET", "/api/user/self/groups").size)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun failedSilentGroupRefreshKeepsTheExistingAccountAndGroups() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val before = state.value
+        val stored = store.stored
+        server.on("GET", "/api/user/self/groups") { rejected("temporarily unavailable") }
+
+        assertTrue(controller.refreshGroups() is MapleResult.Failure)
+
+        assertEquals(before, state.value)
+        assertEquals(stored, store.stored)
+    }
+
+    @Test
+    fun successfulEmptyGroupRefreshRemovesOldGroupsAndPreservesTheSelectedModelConnection() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val before = state.value as MapleAccountState.SignedIn
+        server.ok("GET", "/api/user/self/groups", "{}")
+
+        assertTrue(controller.refreshGroups() is MapleResult.Success)
+
+        assertEquals(before.copy(groups = emptyList()), state.value)
+        assertTrue(store.stored!!.groups.isEmpty())
+    }
+
+    @Test
+    fun oldGroupRefreshCannotReplaceOrDelayANewLoginEvenForTheSameAccount() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val reads = AtomicInteger()
+        server.on("GET", "/api/user/self/groups") {
+            if (reads.getAndIncrement() == 0) {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                success("""{"stale":{"ratio":9}}""")
+            } else {
+                success(GROUPS)
+            }
+        }
+        val old = async(start = CoroutineStart.UNDISPATCHED) { controller.refreshGroups() }
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            controller.signOut(removeProvider = false)
+            assertEquals(MapleSignInResult.Success, controller.signIn("maple", "secret"))
+            controller.connectJob!!.join()
+            server.ok("GET", "/api/user/self/groups", """{"current":{"ratio":1}}""")
+            assertTrue(withTimeout(5_000) { controller.refreshGroups() } is MapleResult.Success)
+            val latest = state.value as MapleAccountState.SignedIn
+            val stored = store.stored
+            assertEquals(listOf("current"), latest.groups.map { it.name })
+            release.countDown()
+
+            assertTrue(withTimeout(5_000) { old.await() } is MapleResult.Failure)
+            assertEquals(latest, state.value)
+            assertEquals(stored, store.stored)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun signOutRemovingProviderClearsKeyAndSession() = runBlocking {
         controller.start().join()
         controller.signIn("maple", "secret")

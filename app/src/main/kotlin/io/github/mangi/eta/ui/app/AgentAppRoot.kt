@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -49,6 +51,7 @@ import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskEditorScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTasksScreen
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.theme.ThemeStoreScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountOAuthScreen
@@ -73,6 +76,12 @@ import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.rememberPageRenderSnapshot
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.model.AgentChatUiState
+import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
+import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentSkillsAction
@@ -186,7 +195,13 @@ fun AgentAppRoot(
     var navigationResetKey by rememberSaveable { mutableIntStateOf(0) }
     val appViewModel = viewModel<AgentAppViewModel>()
     LaunchedEffect(appViewModel) { appViewModel.awaitInitialized() }
-    val agentState = appViewModel.state ?: return
+    val agentState = appViewModel.state
+    if (agentState == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            MapleLoadingState(text = stringResource(R.string.conversation_loading))
+        }
+        return
+    }
     val skills = appViewModel.skills
     val memory = appViewModel.memory
     val permissionHealth = appViewModel.permissionHealth
@@ -466,15 +481,13 @@ fun AgentAppRoot(
     fun RoutedShell(
         route: AppRoute,
         applyShellPadding: Boolean = true,
+        home: HomeRouteSnapshot? = null,
         content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit,
     ) {
-        val isHome = route is AppRoute.Home
-        // 与设置主页“权限”一行共用同一份统计，红点与待处理数不会各说各话。
-        val hasPermissionAttention = (permissionHealth.permissionHealthState.attentionCountOrNull() ?: 0) > 0
         AgentAppShell(
             currentRoute = route,
             isCurrentRoute = backStack.lastOrNull() == route,
-            conversationPaneState = agentState.conversationPaneState,
+            conversationPaneState = home?.pane,
             isConversationPaneOpen = conversationPaneOpen,
             onBack = { popRoute() },
             onOpenConversationPane = { conversationPaneOpen = true },
@@ -509,11 +522,11 @@ fun AgentAppRoot(
             onOpenPermissions = { pushRoute(AppRoute.Permissions) },
             onOpenSettings = { pushRoute(AppRoute.Settings) },
             onOpenModelProviders = { pushRoute(AppRoute.ModelProviders) },
-            homeTitle = if (isHome) agentState.currentConversationTitle else null,
-            homeCharacter = if (isHome) agentState.homeState.roleplayChatUi() else null,
-            homeModelPickerState = if (isHome) agentState.modelPickerState else null,
-            isHomeStreaming = isHome && agentState.homeState.isStreaming,
-            hasPermissionAttention = isHome && hasPermissionAttention,
+            homeTitle = home?.title,
+            homeCharacter = home?.chat?.roleplayChatUi(),
+            homeModelPickerState = home?.picker,
+            isHomeStreaming = home?.chat?.isStreaming == true,
+            hasPermissionAttention = home?.hasPermissionAttention == true,
             onHomeModelSelected = agentState::selectModel,
             onOpenModelProvider = { providerId -> pushRoute(AppRoute.ModelProviderDetail(providerId)) },
             onOpenCharacter = {
@@ -560,20 +573,35 @@ fun AgentAppRoot(
         key(navigationResetKey) {
             val activeSwipeDismiss = LocalAppearanceSettings.current.swipeDismissEnabled
                 .let { enabled -> swipeBackDirection.takeIf { enabled } }
-            NavDisplay(
-                backStack = backStack,
-                onBack = { popRoute() },
-                effects = NavDisplayEffects(
-                    cornerClipRadius = rememberNavSystemCornerRadius(),
-                ),
-            ) {
+            CompositionLocalProvider(LocalNavAccessibleRoute provides backStack.lastOrNull()) {
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = { popRoute() },
+                    effects = NavDisplayEffects(
+                        cornerClipRadius = rememberNavSystemCornerRadius(),
+                    ),
+                ) {
                     glassEntry<AppRoute.Home>(swipeDismiss = activeSwipeDismiss) {
-                        RoutedShell(route = AppRoute.Home, applyShellPadding = false) { shellPadding ->
+                        val home = rememberPageRenderSnapshot {
+                            HomeRouteSnapshot(
+                                chat = agentState.homeState,
+                                picker = agentState.modelPickerState,
+                                pane = agentState.conversationPaneState,
+                                title = agentState.currentConversationTitle,
+                                branching = agentState.isBranchingCurrentConversation,
+                                loading = agentState.isLoadingConversation,
+                                loadFailed = agentState.conversationLoadFailed,
+                                history = agentState.historyLoadState,
+                                hasPermissionAttention =
+                                    (permissionHealth.permissionHealthState.attentionCountOrNull() ?: 0) > 0,
+                            )
+                        }
+                        RoutedShell(route = AppRoute.Home, applyShellPadding = false, home = home) { shellPadding ->
                             AgentHomeScreen(
-                                state = agentState.homeState,
-                                modelPickerState = agentState.modelPickerState,
-                                isBranching = agentState.isBranchingCurrentConversation,
-                                conversationKey = agentState.conversationPaneState.selectedConversationId,
+                                state = home.chat,
+                                modelPickerState = home.picker,
+                                isBranching = home.branching,
+                                conversationKey = home.pane.selectedConversationId,
                                 topInset = shellPadding.calculateTopPadding(),
                                 onAction = { action ->
                                     when (action) {
@@ -581,6 +609,12 @@ fun AgentAppRoot(
                                             agentState.updateReasoningEffort(action.effort)
                                         is AgentHomeAction.UltraModeChanged ->
                                             agentState.updateUltraMode(action.enabled)
+                                        is AgentHomeAction.GoalModeArmedChanged ->
+                                            agentState.updateGoalModeArmed(action.armed)
+                                        is AgentHomeAction.DraftGoalMaxContinuationsChanged ->
+                                            agentState.updateDraftGoalMaxContinuations(action.limit)
+                                        is AgentHomeAction.MoveSubagentToBackground ->
+                                            agentState.moveSubagentToBackground(action.messageId)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()
                                         is AgentHomeAction.HistoryViewportChanged -> agentState.updateHistoryViewport(action.atLatest)
@@ -631,12 +665,12 @@ fun AgentAppRoot(
                                         is AgentHomeAction.OpenRecentConversation -> selectConversation(action.conversationId)
                                     }
                                 },
-                                isLoadingConversation = agentState.isLoadingConversation,
-                                conversationLoadFailed = agentState.conversationLoadFailed,
-                                historyLoadState = agentState.historyLoadState,
+                                isLoadingConversation = home.loading,
+                                conversationLoadFailed = home.loadFailed,
+                                historyLoadState = home.history,
                                 isDrawerOpen = conversationPaneOpen,
                                 onOpenPhoneSkills = { pushRoute(AppRoute.PhoneControl(PhonePages.SKILLS)) },
-                                recentConversations = agentState.conversationPaneState.conversations,
+                                recentConversations = home.pane.conversations,
                             )
                         }
                     }
@@ -710,6 +744,11 @@ fun AgentAppRoot(
                                     is AgentSkillsAction.ToggleSkill -> skills.toggleSkill(action.skillId, action.enabled)
                                     is AgentSkillsAction.DeleteSkill -> skills.deleteSkill(action.skillId)
                                     is AgentSkillsAction.ReinstallBuiltin -> skills.reinstallBuiltin(action.skillId)
+                                    is AgentSkillsAction.SelectImportGroup -> skills.selectImportGroup(action.groupId)
+                                    is AgentSkillsAction.CreateGroup -> skills.createGroup(action.name)
+                                    is AgentSkillsAction.MoveSkill -> skills.moveSkill(action.skillId, action.groupId)
+                                    is AgentSkillsAction.MoveGroup -> skills.moveGroup(action.groupId, action.offset)
+                                    is AgentSkillsAction.ToggleGroup -> skills.toggleGroup(action.groupId, action.enabled)
                                 }
                             },
                         )
@@ -894,7 +933,13 @@ fun AgentAppRoot(
                         SpeechOssScreen(onBack = ::popRoute)
                     }
                     glassEntry<AppRoute.AppearanceSettings>(swipeDismiss = activeSwipeDismiss) {
-                        AppearanceSettingsScreen(onBack = ::popRoute)
+                        AppearanceSettingsScreen(
+                            onBack = ::popRoute,
+                            onOpenThemeStore = { pushRoute(AppRoute.ThemeStore) },
+                        )
+                    }
+                    glassEntry<AppRoute.ThemeStore>(swipeDismiss = activeSwipeDismiss) {
+                        ThemeStoreScreen(onBack = ::popRoute)
                     }
                     glassEntry<AppRoute.DataBackup>(swipeDismiss = activeSwipeDismiss) {
                         DataBackupScreen(
@@ -1090,6 +1135,7 @@ fun AgentAppRoot(
                             onBack = ::popRoute
                         )
                     }
+                }
             }
         }
     }
@@ -1273,6 +1319,18 @@ fun AgentAppRoot(
         )
     }
 }
+
+private data class HomeRouteSnapshot(
+    val chat: AgentChatUiState,
+    val picker: AgentModelPickerUiState,
+    val pane: ConversationPaneUiState,
+    val title: String?,
+    val branching: Boolean,
+    val loading: Boolean,
+    val loadFailed: Boolean,
+    val history: ConversationHistoryLoadState,
+    val hasPermissionAttention: Boolean,
+)
 
 private data class MessageMutationTarget(
     val messageId: String,

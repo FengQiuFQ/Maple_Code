@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
     <!-- 品牌名不翻译；需要调整写法时只改这两条与 core/MapleBrand.kt。 -->
-    <string name="maple_brand_app_name" translatable="false">Maple_Code</string>
+    <string name="maple_brand_app_name" translatable="false">Maple Code</string>
     <string name="maple_brand_service_name" translatable="false">Maple_AI</string>
 
     <!-- 通用动作 -->

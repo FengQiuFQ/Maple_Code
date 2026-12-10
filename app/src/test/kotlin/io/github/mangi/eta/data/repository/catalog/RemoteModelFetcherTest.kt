@@ -112,6 +112,13 @@ class RemoteModelFetcherTest {
         assertTrue(models.last().reasoningCapabilities!!.canDisable)
         assertTrue(models.all { it.source == ModelSource.REMOTE })
         assertTrue(RemoteModelFetcher.parseCodexModels("""{"models":[]}""").isEmpty())
+        assertTrue(models.none { it.reasoningCapabilities!!.nativeUltra })
+        val ultra = RemoteModelFetcher.parseCodexModels("""{"models":[
+          {"slug":"gpt-6-sol","visibility":"list",
+           "supported_reasoning_levels":[{"effort":"low"},{"effort":"max"},{"effort":"ultra"}],"default_reasoning_level":"low"}
+        ]}""").single().reasoningCapabilities!!
+        assertTrue(ultra.nativeUltra)
+        assertEquals(listOf(ReasoningEffort.LOW, ReasoningEffort.MAX), ultra.supportedEfforts)
         for (invalid in listOf("""{"models":[{}]}""", """{"models":[{"slug":"model","visibility":"unknown"}]}""")) {
             assertTrue(runCatching { RemoteModelFetcher.parseCodexModels(invalid) }.isFailure)
         }

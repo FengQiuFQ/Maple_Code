@@ -31,8 +31,8 @@ class LocalChatServerService : Service() {
             return START_NOT_STICKY
         }
         startForeground(NOTIFICATION_ID, notification(getString(R.string.data_local_server_starting)), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        val config = LocalServerSettings.load(this)
         scope.launch {
+            val config = LocalServerSettings.load(this@LocalChatServerService)
             LocalChatServer.start(config)
             when (val status = LocalChatServer.state.value.status) {
                 is LocalServerStatus.Running -> {

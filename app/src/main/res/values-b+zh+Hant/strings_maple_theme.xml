@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 主题商店与外观设置“主题”分组 -->
+    <string name="theme_store_title">主題商店</string>
+    <string name="theme_group_title">主題</string>
+    <string name="appearance_accent_custom">主題色</string>
+
+    <!-- 当前主题与调整 -->
+    <string name="theme_adjust_opacity">介面不透明度</string>
+    <string name="theme_adjust_percent">%1$d%%</string>
+    <string name="theme_adjust_dim">桌布遮罩</string>
+    <string name="theme_adjust_dim_summary">負值提亮，正值壓暗</string>
+    <string name="theme_adjust_dim_darken">壓暗 %1$d</string>
+    <string name="theme_adjust_dim_lighten">提亮 %1$d</string>
+    <string name="theme_adjust_dim_none">原圖</string>
+    <string name="theme_adjust_blur">桌布模糊</string>
+    <string name="theme_adjust_blur_value">%1$d dp</string>
+    <string name="theme_adjust_video">動態桌布</string>
+    <string name="theme_adjust_video_summary">關閉後主頁只顯示影片首幀</string>
+    <string name="theme_adjust_parts">調整套用的部分</string>
+    <string name="theme_adjust_failed">調整未儲存：%1$s</string>
+    <string name="theme_deactivate">停用主題</string>
+    <string name="theme_deactivate_title">停用主題</string>
+    <string name="theme_deactivate_summary">桌布和字型會被移除。顏色可以恢復到套用主題之前，也可以保留現在的樣子。</string>
+    <string name="theme_deactivate_restore">恢復主題前的顏色</string>
+    <string name="theme_deactivate_keep">保留目前的顏色</string>
+    <string name="theme_deactivating">正在停用…</string>
+    <string name="theme_deactivate_failed">停用失敗：%1$s</string>
+
+    <!-- 商店页 -->
+    <string name="theme_action_import">匯入主題包</string>
+    <string name="theme_action_refresh">重新整理目錄</string>
+    <string name="theme_source_row">來源</string>
+    <string name="theme_section_online">線上</string>
+    <string name="theme_section_downloaded">已下載</string>
+    <string name="theme_search_hint">搜尋主題、作者或標籤</string>
+    <string name="theme_filter_all">全部</string>
+    <string name="theme_filter_phone">手機</string>
+    <string name="theme_filter_tablet">平板</string>
+    <string name="theme_filter_adaptive">自適應</string>
+    <string name="theme_filter_dynamic">動態</string>
+    <string name="theme_catalog_loading">正在取得主題目錄…</string>
+    <string name="theme_catalog_refreshing">正在更新目錄…</string>
+    <string name="theme_catalog_failed_title">無法取得主題目錄</string>
+    <string name="theme_catalog_cached">顯示的是上次取得的目錄：%1$s</string>
+    <string name="theme_catalog_empty">這個來源目前沒有主題</string>
+    <string name="theme_no_match">沒有符合的主題</string>
+    <string name="theme_no_match_summary">換個關鍵字或篩選條件</string>
+    <plurals name="theme_catalog_count">
+        <item quantity="other">%1$d 個主題</item>
+    </plurals>
+    <plurals name="theme_installed_count">
+        <item quantity="other">已下載 %1$d 個主題</item>
+    </plurals>
+    <string name="theme_installed_empty">還沒有下載主題</string>
+    <string name="theme_installed_empty_summary">在「線上」下載，或匯入 .fpt / .sukisu 主題包</string>
+    <string name="theme_importing">正在匯入主題包…</string>
+    <string name="theme_import_failed">匯入失敗：%1$s</string>
+    <string name="theme_author_unknown">未署名</string>
+
+    <!-- 来源 -->
+    <string name="theme_source_sheet_title">主題來源</string>
+    <string name="theme_source_builtin">內建</string>
+    <string name="theme_source_custom">自訂</string>
+    <string name="theme_source_selected">正在瀏覽</string>
+    <string name="theme_source_switch_failed">切換失敗：%1$s</string>
+    <string name="theme_source_add">新增自訂來源</string>
+    <string name="theme_source_add_summary">填寫 HTTPS 目錄網址</string>
+    <string name="theme_source_add_confirm">新增</string>
+    <string name="theme_source_name">名稱（可不填）</string>
+    <string name="theme_source_url">目錄網址</string>
+    <string name="theme_source_url_not_https">網址需以 https:// 開頭</string>
+    <string name="theme_source_url_malformed">無法識別這個網址</string>
+    <string name="theme_source_verifying">正在讀取目錄…</string>
+    <string name="theme_source_add_failed">新增失敗：%1$s</string>
+    <string name="theme_source_delete">刪除來源</string>
+    <string name="theme_source_delete_title">刪除來源</string>
+    <string name="theme_source_delete_summary">刪除後不再列出「%1$s」的目錄。</string>
+    <string name="theme_source_delete_failed">刪除失敗：%1$s</string>
+
+    <!-- 卡片与下载状态 -->
+    <string name="theme_state_queued">等待下載</string>
+    <string name="theme_state_downloading">下載中 %1$d%%</string>
+    <string name="theme_state_downloading_indeterminate">下載中</string>
+    <string name="theme_state_verifying">校驗中</string>
+    <string name="theme_state_installing">安裝中</string>
+    <string name="theme_state_failed">下載失敗</string>
+    <string name="theme_state_downloaded">已下載</string>
+    <string name="theme_state_in_use">使用中</string>
+
+    <!-- 详情 -->
+    <string name="theme_detail_version">版本 %1$s</string>
+    <string name="theme_detail_imported">從檔案匯入</string>
+    <plurals name="theme_detail_download_count">
+        <item quantity="other">%1$d 次下載</item>
+    </plurals>
+    <string name="theme_detail_screenshots">截圖</string>
+    <string name="theme_detail_tags">標籤</string>
+    <string name="theme_detail_license">授權</string>
+    <string name="theme_detail_updated">更新時間</string>
+    <string name="theme_detail_changelog">更新說明</string>
+    <string name="theme_detail_contents">主題包內容</string>
+    <string name="theme_detail_contains">包含</string>
+    <string name="theme_detail_contains_none">沒有可套用的部分</string>
+    <string name="theme_detail_not_applied">未套用：%1$s</string>
+    <string name="theme_action_download">下載</string>
+    <string name="theme_action_cancel_download">取消下載</string>
+    <string name="theme_action_apply">套用…</string>
+    <string name="theme_action_apply_short">套用</string>
+    <string name="theme_action_delete">刪除</string>
+    <string name="theme_delete_title">刪除主題</string>
+    <string name="theme_delete_summary">刪除「%1$s」的安裝檔案。</string>
+    <string name="theme_delete_summary_active">刪除「%1$s」並停用它，目前的顏色保留。</string>
+    <string name="theme_delete_failed">刪除失敗：%1$s</string>
+
+    <!-- 应用面板 -->
+    <string name="theme_apply_title">套用主題</string>
+    <string name="theme_apply_parts_title">要套用的部分</string>
+    <string name="theme_action_apply_confirm">套用</string>
+    <string name="theme_apply_failed">套用失敗：%1$s</string>
+    <string name="theme_part_colors">顏色</string>
+    <string name="theme_part_colors_summary">強調色、取色風格與語意色</string>
+    <string name="theme_part_dark_mode">深淺色模式</string>
+    <string name="theme_part_dark_mode_summary">主題指定的深色、淺色或跟隨系統</string>
+    <string name="theme_part_wallpaper">桌布</string>
+    <string name="theme_part_wallpaper_summary">主桌布及其不透明度、遮罩與模糊</string>
+    <string name="theme_part_page_wallpapers">分頁桌布</string>
+    <string name="theme_part_page_wallpapers_summary">主頁、工具、權限、終端機、設定各用各的桌布</string>
+    <string name="theme_part_video">動態桌布</string>
+    <string name="theme_part_video_summary">在對話主頁靜音循環播放</string>
+    <string name="theme_part_font">字型</string>
+    <string name="theme_part_font_summary">介面文字的字型，程式碼字型不變</string>
+
+    <!-- 包里有、但不应用的内容 -->
+    <string name="theme_extra_nav_icons">導覽圖示</string>
+    <string name="theme_extra_music">背景音樂</string>
+    <string name="theme_extra_sound_effects">音效</string>
+    <string name="theme_extra_home_layout">主頁版面</string>
+    <string name="theme_extra_card_artwork">卡片圖案</string>
+    <string name="theme_extra_title_image">標題圖片</string>
+    <string name="theme_extra_language">介面語言</string>
+    <string name="theme_extra_app_icon">應用程式圖示</string>
+    <string name="theme_list_separator">、</string>
+
+    <!-- 失败原因；服务端或系统给出的原文附在括号里 -->
+    <string name="theme_failure_network">無法連線到伺服器</string>
+    <string name="theme_failure_timeout">連線逾時</string>
+    <string name="theme_failure_http">伺服器傳回錯誤</string>
+    <string name="theme_failure_access_denied">裝置存取遭拒</string>
+    <string name="theme_failure_maintenance">來源正在維護</string>
+    <string name="theme_failure_catalog_invalid">目錄格式無法識別</string>
+    <string name="theme_failure_unsupported_format">不支援這個主題包的格式版本</string>
+    <string name="theme_failure_package_invalid">主題包已損毀或無法讀取</string>
+    <string name="theme_failure_checksum_mismatch">檔案校驗不一致</string>
+    <string name="theme_failure_too_large">主題包超過大小上限</string>
+    <string name="theme_failure_storage">無法寫入本機儲存空間</string>
+    <string name="theme_failure_source_url_invalid">網址必須是有效的 HTTPS 網址</string>
+    <string name="theme_failure_source_duplicate">已有同名或同網址的來源</string>
+    <string name="theme_failure_not_found">這個主題已不存在</string>
+    <string name="theme_failure_unknown">未知錯誤</string>
+    <string name="theme_failure_with_detail">%1$s（%2$s）</string>
+</resources>

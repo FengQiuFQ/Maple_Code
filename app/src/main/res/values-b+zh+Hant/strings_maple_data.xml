@@ -33,8 +33,8 @@
     <string name="data_provider_export_done">已匯出 %1$d 個模型服務商，不含 API Key</string>
     <string name="data_provider_export_done_keys">已匯出 %1$d 個模型服務商，含 API Key</string>
     <string name="data_provider_import">匯入設定</string>
-    <string name="data_provider_import_summary">選擇 Maple_Code 匯出的 JSON 檔案，寫入前先檢視會發生的變更</string>
-    <string name="data_provider_import_invalid">不是 Maple_Code 的模型服務商檔案（%1$s）</string>
+    <string name="data_provider_import_summary">選擇 Maple Code 匯出的 JSON 檔案，寫入前先檢視會發生的變更</string>
+    <string name="data_provider_import_invalid">不是 Maple Code 的模型服務商檔案（%1$s）</string>
     <string name="data_provider_import_empty">檔案中沒有模型服務商</string>
     <string name="data_provider_import_preview_title">匯入預覽</string>
     <string name="data_provider_import_preview_summary">新增 %1$d 個，合併 %2$d 個，略過 %3$d 個</string>
@@ -59,7 +59,7 @@
     <string name="data_share_select_all">全選</string>
     <string name="data_share_sheet_title">分享 %1$d 則訊息</string>
     <string name="data_share_role_user">我</string>
-    <string name="data_share_image_footer">來自 Maple_Code</string>
+    <string name="data_share_image_footer">來自 Maple Code</string>
     <string name="data_share_preparing">正在準備…</string>
     <string name="data_share_failed">分享失敗：%1$s</string>
     <string name="data_share_image">長圖</string>
@@ -71,7 +71,7 @@
     <string name="data_share_text">純文字</string>
     <string name="data_share_text_summary">將文字直接傳給其他應用程式</string>
     <string name="data_share_file">對話檔案</string>
-    <string name="data_share_file_summary">可在 Maple_Code 中匯入為新的對話</string>
+    <string name="data_share_file_summary">可在 Maple Code 中匯入為新的對話</string>
     <string name="data_share_link">網頁連結</string>
     <string name="data_share_link_summary">將訊息發布到 Maple_AI，並複製任何人都能開啟的連結</string>
     <string name="data_share_link_expiry">連結有效期</string>
@@ -95,7 +95,7 @@
     <string name="data_share_import_group">匯入</string>
     <string name="data_share_import">匯入對話檔案</string>
     <string name="data_share_import_summary">將 .maplechat.json 檔案開啟為新的對話</string>
-    <string name="data_share_import_invalid">不是 Maple_Code 的對話檔案（%1$s）</string>
+    <string name="data_share_import_invalid">不是 Maple Code 的對話檔案（%1$s）</string>
     <string name="data_share_import_confirm_title">匯入為新對話</string>
     <string name="data_share_import_confirm_summary">「%1$s」，共 %2$d 則訊息。將新建一個對話並開啟。</string>
     <string name="data_share_import_confirm">匯入</string>
@@ -173,7 +173,7 @@
     <string name="data_sync_options_group">選項</string>
     <string name="data_sync_include_keys">同步 API Key</string>
     <string name="data_sync_include_keys_summary">模型服務商的金鑰（含備用金鑰）加密後上傳。Maple_AI 由帳戶管理，不參與同步。</string>
-    <string name="data_sync_encryption_note">用 Argon2id 從密語衍生金鑰，每一筆資料用 AES-256-GCM 加密，Maple_AI 只儲存密文。附件與圖片不同步。</string>
+    <string name="data_sync_encryption_note">資料先壓縮，再用 Argon2id 從密語衍生的金鑰進行 AES-256-GCM 加密。雲端空間上限 8 MiB，附件與圖片不同步。</string>
     <string name="data_sync_lock">在本機忘記金鑰</string>
     <string name="data_sync_lock_summary">下次同步前需要重新輸入密語</string>
     <string name="data_sync_delete">清除雲端資料</string>

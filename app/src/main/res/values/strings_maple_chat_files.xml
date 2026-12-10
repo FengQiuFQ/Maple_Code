@@ -14,8 +14,8 @@
     <string name="maple_chat_files_open_with">Open with</string>
     <string name="maple_chat_files_missing">The file no longer exists: %1$s</string>
     <string name="maple_chat_files_not_file">This is a folder and cannot be opened directly</string>
-    <string name="maple_chat_files_protected">This location is Maple_Code data or on your blocked paths list, so it is not opened from the conversation</string>
-    <string name="maple_chat_files_denied">Maple_Code cannot read this location; grant file access in Permissions and try again</string>
+    <string name="maple_chat_files_protected">This location is Maple Code data or on your blocked paths list, so it is not opened from the conversation</string>
+    <string name="maple_chat_files_denied">Maple Code cannot read this location; grant file access in Permissions and try again</string>
     <string name="maple_chat_files_too_large">The file is larger than 64 MB; open it in a file manager</string>
     <string name="maple_chat_files_no_app">No app can open this type of file</string>
     <string name="maple_chat_files_failed">Could not open the file: %1$s</string>

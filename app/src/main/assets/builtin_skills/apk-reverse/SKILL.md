@@ -5,7 +5,7 @@ description: 分析与编辑 Android APK、DEX、Smali、资源、签名和 ELF�
 
 # APK 分析与编辑
 
-在 Maple_Code 的 Linux 终端执行。先在“Linux 环境与依赖 → APK 分析”安装工具；需要完整的资源回编译、APK 签名与对齐时使用 Debian。Alpine 提供 Java 分析工具、APKEditor、Smali、Capstone 与文件编辑器。所有路径使用终端内的工作区路径，调用 `terminal_exec` 时选择已安装工具的 Linux 环境，不使用 Android shell。
+在 Maple_Code 的 Linux 终端执行。先在“Linux 环境与依赖 → APK 分析”安装工具；需要完整的资源回编译、APK 签名与对齐时使用 Debian。Alpine 提供 Java 分析工具、APKEditor、Smali、Capstone 与文件编辑器。所有路径使用终端内的工作区路径，调用 `terminal` 时选择已安装工具的 Linux 环境，不使用 Android shell。
 
 ## 先确认输入和工具
 

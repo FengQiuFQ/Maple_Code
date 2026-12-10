@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -221,7 +222,10 @@ private fun secondsLeft(deadline: Long): Int =
 
 // ───────────────────────── 胶囊上的手机任务信息 ─────────────────────────
 
-/** 正在操作的应用图标（圆角方块），右下角的小点表示运行、暂停或结束。 */
+/**
+ * 正在操作的应用图标（连续曲率圆角方块，位图由 PhoneApps.iconBitmap 铺满），
+ * 右下角的小点表示运行、暂停或结束。
+ */
 @Composable
 internal fun PhoneAppIcon(icon: ImageBitmap?, phase: AgentOverlayPhase, accent: Color, size: androidx.compose.ui.unit.Dp = 26.dp) {
     Box(modifier = Modifier.size(size)) {
@@ -229,13 +233,13 @@ internal fun PhoneAppIcon(icon: ImageBitmap?, phase: AgentOverlayPhase, accent: 
             Image(
                 bitmap = icon,
                 contentDescription = null,
-                modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)),
+                modifier = Modifier.size(size).squircleClip(size * PhoneAppIconCornerRatio),
             )
         } else {
             Box(
                 Modifier
                     .size(size)
-                    .clip(RoundedCornerShape(size * 0.28f))
+                    .squircleClip(size * PhoneAppIconCornerRatio)
                     .background(accent.copy(alpha = 0.18f)),
             )
         }
@@ -251,6 +255,9 @@ internal fun PhoneAppIcon(icon: ImageBitmap?, phase: AgentOverlayPhase, accent: 
         )
     }
 }
+
+/** 应用图标圆角占边长的比例，与桌面图标的圆角观感相近。 */
+private const val PhoneAppIconCornerRatio = 0.3f
 
 /** 第二行：应用 · 第 N 步 · 用时；结束后时间不再走。 */
 @Composable

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.repository.catalog.RemoteModelCatalog
 import io.github.mangi.eta.ui.components.ListEmptyState
@@ -35,9 +37,12 @@ import io.github.mangi.eta.ui.components.glassOverlayFieldBackgroundColor
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.ModelSearchQuery
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
@@ -91,7 +96,7 @@ internal fun RemoteModelImportSheet(
 }
 
 @Composable
-private fun RemoteModelImportContent(
+internal fun RemoteModelImportContent(
     pending: RemoteModelImport,
     selected: Set<String>,
     onSelectionChange: (Set<String>) -> Unit,
@@ -100,10 +105,16 @@ private fun RemoteModelImportContent(
 ) {
     val candidates = pending.candidates
     var query by remember { mutableStateOf("") }
-    val visible = remember(candidates, query) {
-        val search = ModelSearchQuery(query)
-        candidates.filter { search.matches(it.displayName, it.modelId) }
+    val preparedModels by key(PageDataKey(candidates), query) {
+        val currentQuery = query
+        produceState<List<Model>?>(null) {
+            value = withContext(Dispatchers.Default) {
+                val search = ModelSearchQuery(currentQuery)
+                candidates.filter { search.matches(it.displayName, it.modelId) }
+            }
+        }
     }
+    val visible = preparedModels.orEmpty()
     val allVisibleSelected = visible.isNotEmpty() && visible.all { it.modelId in selected }
     val density = LocalDensity.current
     val sheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.72f
@@ -159,7 +170,11 @@ private fun RemoteModelImportContent(
                 .weight(1f, fill = false)
                 .fillMaxWidth(),
         ) {
-            if (visible.isEmpty()) {
+            if (preparedModels == null) {
+                item(key = "loading") {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                }
+            } else if (visible.isEmpty()) {
                 item(key = "empty") {
                     ListEmptyState(
                         title = stringResource(R.string.page_no_matching_model_found_ae7e96),

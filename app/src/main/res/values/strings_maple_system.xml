@@ -8,10 +8,10 @@
     <string name="maple_system_root_status_denied">Denied</string>
     <string name="maple_system_root_status_timed_out">Timed out</string>
     <string name="maple_system_root_status_unavailable">Unavailable</string>
-    <string name="maple_system_root_summary_granted">su granted Maple_Code a root shell. Tap Check again to re-test.</string>
+    <string name="maple_system_root_summary_granted">su granted Maple Code a root shell. Tap Check again to re-test.</string>
     <string name="maple_system_root_summary_partial">Root is granted. %1$s</string>
-    <string name="maple_system_root_summary_not_granted">su is present, but Maple_Code isn\'t authorized yet. Tap Authorize to ask your Root manager.</string>
-    <string name="maple_system_root_summary_denied">Your Root manager denied Maple_Code. Allow it there, then tap Authorize.</string>
+    <string name="maple_system_root_summary_not_granted">su is present, but Maple Code isn\'t authorized yet. Tap Authorize to ask your Root manager.</string>
+    <string name="maple_system_root_summary_denied">Your Root manager denied Maple Code. Allow it there, then tap Authorize.</string>
     <string name="maple_system_root_summary_timed_out">su didn\'t answer in time. Tap Authorize to ask again.</string>
     <string name="maple_system_root_summary_unavailable">No su was found on this device. Tap Check again after installing a Root manager.</string>
     <string name="maple_system_root_manager">Root manager</string>
@@ -44,7 +44,7 @@
     <!-- 系统应用转换 -->
     <string name="maple_system_group_systemizer">System app conversion</string>
     <string name="maple_system_google_app">Google app</string>
-    <string name="maple_system_systemizer_self">Maple_Code as system app</string>
+    <string name="maple_system_systemizer_self">Maple Code as system app</string>
     <string name="maple_system_systemizer_google">Google app as system app</string>
     <string name="maple_system_systemizer_google_note">As a system app, the Google app gets the privileged permissions that voice wake-up needs.</string>
     <string name="maple_system_systemizer_status_checking">Checking</string>
@@ -60,7 +60,7 @@
     <string name="maple_system_systemizer_checking">Reading the package and detecting the Root manager…</string>
     <string name="maple_system_systemizer_app_missing">Google app missing: it isn\'t installed on this device. Tap Check again after installing it.</string>
     <string name="maple_system_systemizer_already_system">%1$s is already a system app.</string>
-    <string name="maple_system_systemizer_already_system_module">%1$s is a system app through its Maple_Code module.</string>
+    <string name="maple_system_systemizer_already_system_module">%1$s is a system app through its Maple Code module.</string>
     <string name="maple_system_systemizer_root_required">Building and installing the module needs Root. Tap Authorize to ask your Root manager.</string>
     <string name="maple_system_systemizer_no_manager">No supported Root manager found. Installing needs Magisk, KernelSU or APatch.</string>
     <string name="maple_system_systemizer_metamodule_missing">KernelSU %1$s has no enabled metamodule, so the module\'s system files may not be mounted. Kernel overlayfs: %2$s.</string>
@@ -82,7 +82,7 @@
     <string name="maple_system_systemizer_action_reboot">Reboot now</string>
     <string name="maple_system_systemizer_action_view_output">View output</string>
     <string name="maple_system_systemizer_install_title">Install %1$s as a system app?</string>
-    <string name="maple_system_systemizer_install_summary">Maple_Code packs %1$s into a module under /system/priv-app with its privileged-permission list and installs it with %2$s. It takes effect after a reboot.</string>
+    <string name="maple_system_systemizer_install_summary">Maple Code packs %1$s into a module under /system/priv-app with its privileged-permission list and installs it with %2$s. It takes effect after a reboot.</string>
     <string name="maple_system_systemizer_remove_title">Remove the module?</string>
     <string name="maple_system_systemizer_remove_summary">%1$s stops being a system app after the next reboot. Its data stays.</string>
     <string name="maple_system_systemizer_reboot_title">Reboot now?</string>
@@ -191,7 +191,7 @@
         <item quantity="one">Imported %1$d file</item>
         <item quantity="other">Imported %1$d files</item>
     </plurals>
-    <string name="maple_permission_accessibility_not_connected">Turned on in system settings, but the service hasn\'t connected. Turn it off and on again in Accessibility settings; on Xiaomi and similar phones, also allow Maple_Code to autostart.</string>
+    <string name="maple_permission_accessibility_not_connected">Turned on in system settings, but the service hasn\'t connected. Turn it off and on again in Accessibility settings; on Xiaomi and similar phones, also allow Maple Code to autostart.</string>
     <string name="maple_permission_accessibility_restricted">The system restricts this setting for apps installed from a package file, so the switch is greyed out. In App info, open the top-right menu and choose “Allow restricted settings”, then come back and turn it on.</string>
     <string name="maple_permission_accessibility_allow_restricted">Allow</string>
 </resources>

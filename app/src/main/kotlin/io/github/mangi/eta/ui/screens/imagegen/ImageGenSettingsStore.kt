@@ -60,6 +60,7 @@ internal class ImageGenSettingsStore(
 
     private var activeTestController: AgentRunController? = null
     private var activeTestJob: Job? = null
+    private var galleryStatsJob: Job? = null
 
     init {
         reload()
@@ -88,7 +89,8 @@ internal class ImageGenSettingsStore(
     }
 
     fun refreshGalleryStats() {
-        scope.launch {
+        galleryStatsJob?.cancel()
+        galleryStatsJob = scope.launch {
             val (count, bytes) = withContext(Dispatchers.IO) {
                 val list = GeneratedImageStore.listRecords(context)
                 list.size to GeneratedImageStore.totalStorageBytes(context)

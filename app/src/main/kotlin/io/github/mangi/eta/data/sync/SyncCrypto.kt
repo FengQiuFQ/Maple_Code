@@ -25,6 +25,7 @@ data class SyncKeyCheck(
 )
 
 class SyncPassphraseException : Exception("wrong sync passphrase")
+class SyncKeyCheckException : Exception("invalid sync key check")
 
 /**
  * 云同步的客户端加密：同步口令经 Argon2id 派生 256 位密钥，每个条目用 AES-256-GCM 加密，
@@ -40,6 +41,7 @@ object SyncCrypto {
     private const val TAG_BITS = 128
     private const val CHECK_PLAINTEXT = "maple-sync-key-check-v1"
     private const val CHECK_AAD = "key_check"
+    private const val MAX_KEY_CHECK_CHARS = 16 * 1024
     private val random = SecureRandom()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -76,14 +78,28 @@ object SyncCrypto {
             p = parallelism,
             check = encrypt(key, CHECK_PLAINTEXT.toByteArray(), CHECK_AAD),
         )
-        return key to json.encodeToString(SyncKeyCheck.serializer(), check)
+        // 服务端把 key_check 当作不透明字节保存，外层同样遵循标准带 padding Base64 合同。
+        return key to b64(json.encodeToString(SyncKeyCheck.serializer(), check).toByteArray(Charsets.UTF_8))
     }
 
     /** 新设备：用服务端的 key_check 验证口令；口令不对时抛出 [SyncPassphraseException]。 */
     fun unlock(passphrase: CharArray, keyCheck: String): SyncKey {
-        val check = json.decodeFromString(SyncKeyCheck.serializer(), keyCheck)
-        require(check.kdf == "argon2id" && check.v == 1) { "unsupported key_check ${check.kdf} v${check.v}" }
-        val key = deriveKey(passphrase, unb64(check.salt), check.t, check.m, check.p)
+        val (check, salt) = try {
+            require(keyCheck.length <= MAX_KEY_CHECK_CHARS)
+            // 兼容早期直接保存 JSON 的校验块；新写入只使用标准 Base64。
+            val encoded = keyCheck.trim()
+            val document = if (encoded.startsWith("{")) encoded else unb64(encoded).decodeToString()
+            val parsed = json.decodeFromString(SyncKeyCheck.serializer(), document)
+            require(parsed.kdf == "argon2id" && parsed.v == 1)
+            require(parsed.t in 1..10 && parsed.p in 1..4 && parsed.m in (8 * parsed.p)..262_144)
+            val decodedSalt = unb64(parsed.salt)
+            require(decodedSalt.size in SALT_BYTES..64)
+            require(unb64(parsed.check).size >= IV_BYTES + TAG_BITS / 8)
+            parsed to decodedSalt
+        } catch (_: Exception) {
+            throw SyncKeyCheckException()
+        }
+        val key = deriveKey(passphrase, salt, check.t, check.m, check.p)
         val plain = try {
             decrypt(key, check.check, CHECK_AAD)
         } catch (_: AEADBadTagException) {

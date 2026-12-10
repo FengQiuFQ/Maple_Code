@@ -33,8 +33,8 @@
     <string name="data_provider_export_done">已导出 %1$d 个模型服务商，不含 API Key</string>
     <string name="data_provider_export_done_keys">已导出 %1$d 个模型服务商，含 API Key</string>
     <string name="data_provider_import">导入配置</string>
-    <string name="data_provider_import_summary">选择 Maple_Code 导出的 JSON 文件，写入前先查看会发生的变化</string>
-    <string name="data_provider_import_invalid">不是 Maple_Code 的模型服务商文件（%1$s）</string>
+    <string name="data_provider_import_summary">选择 Maple Code 导出的 JSON 文件，写入前先查看会发生的变化</string>
+    <string name="data_provider_import_invalid">不是 Maple Code 的模型服务商文件（%1$s）</string>
     <string name="data_provider_import_empty">文件里没有模型服务商</string>
     <string name="data_provider_import_preview_title">导入预览</string>
     <string name="data_provider_import_preview_summary">新建 %1$d 个，合并 %2$d 个，跳过 %3$d 个</string>
@@ -59,7 +59,7 @@
     <string name="data_share_select_all">全选</string>
     <string name="data_share_sheet_title">分享 %1$d 条消息</string>
     <string name="data_share_role_user">我</string>
-    <string name="data_share_image_footer">来自 Maple_Code</string>
+    <string name="data_share_image_footer">来自 Maple Code</string>
     <string name="data_share_preparing">正在准备…</string>
     <string name="data_share_failed">分享失败：%1$s</string>
     <string name="data_share_image">长图</string>
@@ -71,7 +71,7 @@
     <string name="data_share_text">纯文本</string>
     <string name="data_share_text_summary">把文字直接发给其他应用</string>
     <string name="data_share_file">会话文件</string>
-    <string name="data_share_file_summary">可在 Maple_Code 中导入为新的会话</string>
+    <string name="data_share_file_summary">可在 Maple Code 中导入为新的会话</string>
     <string name="data_share_link">网页链接</string>
     <string name="data_share_link_summary">把消息发布到 Maple_AI，并复制任何人都能打开的链接</string>
     <string name="data_share_link_expiry">链接有效期</string>
@@ -95,7 +95,7 @@
     <string name="data_share_import_group">导入</string>
     <string name="data_share_import">导入会话文件</string>
     <string name="data_share_import_summary">把 .maplechat.json 文件打开为新的会话</string>
-    <string name="data_share_import_invalid">不是 Maple_Code 的会话文件（%1$s）</string>
+    <string name="data_share_import_invalid">不是 Maple Code 的会话文件（%1$s）</string>
     <string name="data_share_import_confirm_title">导入为新会话</string>
     <string name="data_share_import_confirm_summary">“%1$s”，共 %2$d 条消息。将新建一个会话并打开。</string>
     <string name="data_share_import_confirm">导入</string>
@@ -173,7 +173,7 @@
     <string name="data_sync_options_group">选项</string>
     <string name="data_sync_include_keys">同步 API Key</string>
     <string name="data_sync_include_keys_summary">模型服务商的密钥（含备用密钥）加密后上传。Maple_AI 由账户管理，不参与同步。</string>
-    <string name="data_sync_encryption_note">用 Argon2id 从口令派生密钥，每一条数据用 AES-256-GCM 加密，Maple_AI 只保存密文。附件与图片不同步。</string>
+    <string name="data_sync_encryption_note">数据先压缩，再用 Argon2id 从口令派生的密钥进行 AES-256-GCM 加密。云端空间上限 8 MiB，附件与图片不同步。</string>
     <string name="data_sync_lock">在本机忘记密钥</string>
     <string name="data_sync_lock_summary">下次同步前需要重新输入口令</string>
     <string name="data_sync_delete">清空云端数据</string>

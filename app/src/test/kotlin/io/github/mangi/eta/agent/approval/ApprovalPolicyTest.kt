@@ -152,6 +152,9 @@ class ApprovalPolicyTest {
         assertEquals(ApprovalCategory.TERMINAL, ApprovalClassifier.classify("terminal", JSONObject().put("command", "ls"))?.category)
         assertNull(ApprovalClassifier.classify("terminal", JSONObject().put("action", "open")))
         assertEquals(ApprovalCategory.MCP, ApprovalClassifier.classify("mcp_server_tool_abc", JSONObject())?.category)
+        assertEquals(ApprovalCategory.MCP, ApprovalClassifier.classify("rea_search_tools", JSONObject())?.category)
+        assertEquals(ApprovalCategory.MCP, ApprovalClassifier.classify("rea_call_tool", JSONObject())?.category)
+        assertNull(ApprovalClassifier.classify("rea_unregistered", JSONObject()))
         assertEquals(PhoneActionKind.TAP, ApprovalClassifier.classify("tap_element", JSONObject())?.phoneKind)
         assertNull(ApprovalClassifier.classify("read_file", JSONObject()))
     }

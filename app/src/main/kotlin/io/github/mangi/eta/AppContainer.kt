@@ -112,7 +112,7 @@ internal class AppContainer(
         if (!uiWarmupStarted.compareAndSet(false, true)) return
         applicationScope.launch {
             ContextExtensionsRepository.preload()
-            // 索引扫描完成后才启动依赖探测，避免两组预热同时扫描目录；重建不重复触发。
+            // 索引预热后只初始化安装 Store；环境按页面或实际操作定向探测，重建不重复触发。
             runCatching {
                 SkillRuntime.createIndexService(appContext).listInstalledSkills()
             }.onFailure { throwable ->

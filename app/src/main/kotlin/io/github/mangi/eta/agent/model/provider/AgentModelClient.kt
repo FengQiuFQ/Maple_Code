@@ -30,6 +30,8 @@ import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
+import io.github.mangi.eta.agent.model.AgentBackgroundWork
+import io.github.mangi.eta.agent.model.AgentGoalContinuation
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
@@ -127,6 +129,8 @@ internal object AgentModelClient {
         assistantScreenContext: String = "",
         extraSystemContext: String = "",
         toolFilter: ((JSONArray) -> JSONArray)? = null,
+        goalContinuation: AgentGoalContinuation? = null,
+        backgroundWork: AgentBackgroundWork? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
         onEvent: (AgentEvent) -> Unit = {}
@@ -271,6 +275,8 @@ internal object AgentModelClient {
             extensionContext = extensionContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
+            goalContinuation = goalContinuation.takeUnless { rewriteReply || compactOnly },
+            backgroundWork = backgroundWork.takeUnless { rewriteReply || compactOnly },
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()

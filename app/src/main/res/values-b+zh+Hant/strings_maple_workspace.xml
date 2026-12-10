@@ -8,12 +8,12 @@
     <string name="maple_workspace_pick_folder">選擇資料夾</string>
     <string name="maple_workspace_pick_folder_summary">把本機任意資料夾設為工作區</string>
     <string name="maple_workspace_use_default">使用應用工作區</string>
-    <string name="maple_workspace_use_default_summary">回到 Maple_Code 的私有資料夾</string>
+    <string name="maple_workspace_use_default_summary">回到 Maple Code 的私有資料夾</string>
     <string name="maple_workspace_forget">從最近清單移除</string>
     <string name="maple_workspace_grant_access">授予所有檔案存取權限</string>
     <string name="maple_workspace_footer">檔案與終端工具預設從工作區開始。切換從下一次執行開始生效，正在進行的執行繼續使用原來的資料夾。終端 HOME、自訂子代理與 Linux /workspace 仍在應用工作區。</string>
     <string name="maple_workspace_error_not_local">這個位置不是本機裡的一般資料夾，取不到檔案路徑。請從內部儲存空間或 SD 卡裡選擇資料夾。</string>
-    <string name="maple_workspace_error_needs_access">這個資料夾在共用儲存空間裡。授予 Maple_Code 所有檔案存取權限後再選一次。</string>
+    <string name="maple_workspace_error_needs_access">這個資料夾在共用儲存空間裡。授予 Maple Code 所有檔案存取權限後再選一次。</string>
     <string name="maple_workspace_error_not_accessible">%1$s 不存在，或者無法讀寫。</string>
     <string name="maple_workspace_error_blocked">%1$s 在「AI 禁止存取的路徑」裡。到「工具與執行環境」移除這條規則後才能使用。</string>
 </resources>

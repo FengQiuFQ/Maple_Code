@@ -14,11 +14,13 @@ import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.data.account.MapleUsageLog
 import io.github.mangi.eta.data.account.MapleUsageType
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 用量明细首屏的读取结果；之后的分页加载有自己的进行中与失败状态，不影响已显示的记录。 */
 internal sealed interface MapleUsageLoad {
@@ -93,10 +95,12 @@ internal class MapleAccountUsageStore(private val scope: CoroutineScope) {
         if (items.isEmpty()) load = MapleUsageLoad.Loading
         job = scope.launch {
             try {
-                when (val result = MapleAccountRepository.usageLogs(page = FIRST_PAGE, pageSize = PAGE_SIZE)) {
+                when (val result = withContext(Dispatchers.IO) {
+                    MapleAccountRepository.usageLogs(page = FIRST_PAGE, pageSize = PAGE_SIZE)
+                }) {
                     is MapleResult.Success -> {
                         val page = result.value
-                        items = page.items.distinctBy { it.id }
+                        items = withContext(Dispatchers.Default) { page.items.distinctBy { it.id } }
                         total = page.total
                         hasMore = page.hasMore && page.items.isNotEmpty()
                         nextPage = page.page + 1
@@ -126,11 +130,16 @@ internal class MapleAccountUsageStore(private val scope: CoroutineScope) {
         val page = nextPage
         job = scope.launch {
             try {
-                when (val result = MapleAccountRepository.usageLogs(page = page, pageSize = PAGE_SIZE)) {
+                when (val result = withContext(Dispatchers.IO) {
+                    MapleAccountRepository.usageLogs(page = page, pageSize = PAGE_SIZE)
+                }) {
                     is MapleResult.Success -> {
                         val value = result.value
-                        val known = items.mapTo(HashSet()) { it.id }
-                        items = items + value.items.filter { known.add(it.id) }
+                        val previous = items
+                        items = withContext(Dispatchers.Default) {
+                            val known = previous.mapTo(HashSet()) { it.id }
+                            previous + value.items.filter { known.add(it.id) }
+                        }
                         total = value.total
                         hasMore = value.hasMore && value.items.isNotEmpty()
                         nextPage = value.page + 1

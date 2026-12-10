@@ -15,6 +15,7 @@ internal enum class DependencyTarget(val slug: String) {
     NODE("node"),
     SSH("ssh"),
     APK_ANALYSIS("apk-analysis"),
+    REA("rea"),
     DEVELOPMENT("development"),
     GIT("git"),
     MEDIA("media"),
@@ -30,6 +31,7 @@ internal enum class DependencyTarget(val slug: String) {
             BASE -> null
             BASE_TOOLS -> BASE
             KIMI_CLI -> PYTHON
+            REA -> NODE
             PYTHON, NODE, SSH, APK_ANALYSIS,
             DEVELOPMENT, GIT, MEDIA, NETWORK, NATIVE_TOOLS, ANDROID_BUILD -> BASE_TOOLS
         }
@@ -41,7 +43,7 @@ internal enum class DependencyTarget(val slug: String) {
     }
 
     companion object {
-        val OPTIONAL = listOf(PYTHON, NODE, SSH, APK_ANALYSIS)
+        val OPTIONAL = listOf(PYTHON, NODE, SSH, APK_ANALYSIS, REA)
 
         /** 只从发行版包管理器安装的工具组。 */
         val TOOL_GROUPS = listOf(DEVELOPMENT, GIT, MEDIA, NETWORK, NATIVE_TOOLS, ANDROID_BUILD)

@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
@@ -24,6 +25,7 @@ import io.github.mangi.eta.agent.lore.LoreBookCodec
 import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.lore.LoreBook
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleErrorState
@@ -39,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 
 /**
@@ -105,15 +108,24 @@ internal fun LoreBooksScreen(
             }
             return@ScaffoldPage
         }
-        settingsGroup(key = "lore_books", titleRes = R.string.maple_lore_group_books) {
-            if (data.books.isEmpty()) {
+        item(key = "lore_books_title", contentType = "settings_group_title") {
+            SmallTitle(text = stringResource(R.string.maple_lore_group_books), modifier = mapleAnimateItem())
+        }
+        if (data.books.isEmpty()) {
+            settingsGroup(key = "lore_books") {
                 ListEmptyState(
                     title = stringResource(R.string.maple_lore_empty),
                     summary = stringResource(R.string.maple_lore_empty_summary),
                     icon = Icons.Rounded.AutoStories,
                 )
             }
-            data.books.forEach { book ->
+        }
+        itemsIndexed(data.books, key = { _, book -> "lore_book_${book.id}" }, contentType = { _, _ -> "settings_group_row" }) { index, book ->
+            PreferenceGroupItem(
+                isFirst = index == 0,
+                isLast = index == data.books.lastIndex,
+                modifier = mapleAnimateItem(),
+            ) {
                 LoreBookRow(
                     book = book,
                     onOpen = { onOpenBook(book.id) },

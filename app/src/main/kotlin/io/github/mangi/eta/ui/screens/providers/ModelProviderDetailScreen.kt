@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.CustomProviderSetting
@@ -108,7 +109,7 @@ internal fun ModelProviderDetailScreen(
     val providers by providersFlow.collectAsStateWithLifecycle(initialValue = initialProviders)
     var createdId by remember { mutableStateOf<String?>(null) }
     val effectiveId = providerId ?: createdId
-    val provider = remember(providers, effectiveId) {
+    val provider = remember(PageDataKey(providers), effectiveId) {
         effectiveId?.let { id -> providers.firstOrNull { it.id == id } }
     }
     val draft = remember(newType) {
@@ -132,10 +133,6 @@ internal fun ModelProviderDetailScreen(
             )
             null -> null
         }
-    }
-
-    LaunchedEffect(Unit) {
-        RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
     }
 
     if (provider == null && draft == null) {

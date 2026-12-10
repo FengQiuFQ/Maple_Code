@@ -13,11 +13,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -26,6 +26,7 @@ import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.layout.WidePageContent
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
+import io.github.mangi.eta.ui.theme.LocalThemePageWallpaper
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -52,8 +53,6 @@ fun ScaffoldPage(
     content: LazyListScope.() -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = rememberDemandSceneBackdrop(pageBackdrop, surfaceColor, movesWithConsumers = true)
     val isContentScrolled by remember(listState) {
         derivedStateOf { listState.canScrollBackward }
     }
@@ -66,22 +65,20 @@ fun ScaffoldPage(
                 scrollState.overscrollOffset < -1f
         }
     }
-    val captureActive = isTopBarGlassActive || demandPageBackdrop?.isActive == true
-    if (demandPageBackdrop != null) {
-        SideEffect {
-            demandPageBackdrop.setDelegateAttached(captureActive)
-        }
-    }
+    val capture = rememberPageGlassBackdrop(isTopBarGlassActive, surfaceColor)
+    val pageGlass = rememberRigidMotionBackdrop(capture.source)
+    val demandPageBackdrop = capture.overlay
     val onOverscrollChanged: (Float) -> Unit = remember(scrollState) {
         { scrollState.overscrollOffset = it }
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = pageContainerColor(surfaceColor),
         topBar = {
             AdaptiveTopAppBar(
                 title = title,
-                backdrop = if (isTopBarGlassActive) pageBackdrop else null,
+                backdrop = if (isTopBarGlassActive) pageGlass else null,
                 expandable = expandable,
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
@@ -99,7 +96,7 @@ fun ScaffoldPage(
                     modifier = Modifier
                         .fillMaxSize()
                         .captureGlassBackdrop(
-                            if (captureActive) pageBackdrop else null,
+                            if (capture.captureActive) capture.source else null,
                         )
                         .horizontalCutoutPadding()
                         .scrollEndHaptic()
@@ -144,8 +141,6 @@ fun PageScaffold(
     ) -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = rememberDemandSceneBackdrop(pageBackdrop, surfaceColor, movesWithConsumers = true)
     val scrollState = scrollBehavior.state
     val isTopBarGlassActive by remember(scrollState, isContentScrolled) {
         derivedStateOf {
@@ -154,19 +149,17 @@ fun PageScaffold(
                 scrollState.overscrollOffset < -1f
         }
     }
-    val captureActive = isTopBarGlassActive || demandPageBackdrop?.isActive == true
-    if (demandPageBackdrop != null) {
-        SideEffect {
-            demandPageBackdrop.setDelegateAttached(captureActive)
-        }
-    }
+    val capture = rememberPageGlassBackdrop(isTopBarGlassActive, surfaceColor)
+    val pageGlass = rememberRigidMotionBackdrop(capture.source)
+    val demandPageBackdrop = capture.overlay
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = pageContainerColor(surfaceColor),
         topBar = {
             AdaptiveTopAppBar(
                 title = title,
-                backdrop = if (isTopBarGlassActive) pageBackdrop else null,
+                backdrop = if (isTopBarGlassActive) pageGlass else null,
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
                 navigationIcon = { TopBarBackButton(onClick = onBack) },
@@ -180,7 +173,7 @@ fun PageScaffold(
                 modifier = Modifier
                     .fillMaxSize()
                     .captureGlassBackdrop(
-                        if (captureActive) pageBackdrop else null,
+                        if (capture.captureActive) capture.source else null,
                     ),
             ) {
                 WidePageContent { sidePadding ->
@@ -191,6 +184,11 @@ fun PageScaffold(
         }
     }
 }
+
+/** 页面底色：这一页画着主题壁纸时透明，让壁纸露出来；否则是 [surfaceColor]（与 MIUIX Scaffold 默认相同）。 */
+@Composable
+internal fun pageContainerColor(surfaceColor: Color = MiuixTheme.colorScheme.surface): Color =
+    if (LocalThemePageWallpaper.current != null) Color.Transparent else surfaceColor
 
 @Composable
 fun PageBottomSpacer(modifier: Modifier = Modifier) {

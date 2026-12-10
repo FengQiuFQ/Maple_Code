@@ -32,8 +32,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 @Stable
 class MapleHaptics internal constructor(
     private val feedback: HapticFeedback,
-    private val vibrator: Vibrator?,
+    vibrator: () -> Vibrator?,
 ) {
+    // 普通行只走 Compose 触感；硬件能力仅在 Ultra 首次需要时解析，避免进入页面时逐行查系统服务。
+    private val vibrator by lazy(LazyThreadSafetyMode.NONE, vibrator)
+
     fun click() = feedback.performHapticFeedback(HapticFeedbackType.ContextClick)
 
     fun toggle(on: Boolean) = feedback.performHapticFeedback(
@@ -96,7 +99,7 @@ class MapleHaptics internal constructor(
 fun rememberMapleHaptics(): MapleHaptics {
     val feedback = LocalHapticFeedback.current
     val context = LocalContext.current
-    return remember(feedback, context) { MapleHaptics(feedback, context.systemVibrator()) }
+    return remember(feedback, context) { MapleHaptics(feedback) { context.systemVibrator() } }
 }
 
 private fun Context.systemVibrator(): Vibrator? =

@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.model
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,5 +39,33 @@ class AgentSituationPromptTest {
         assertTrue(prompt.contains("访问权限：完全访问"))
         assertFalse(prompt.contains("用户界面语言"))
         assertFalse(prompt.contains("## 文件"))
+    }
+
+    @Test
+    fun accessGuidanceDelegatesToTheCurrentRuntimeRulesAndKeepsCancellationHandling() {
+        val standard = AgentSituationPrompt.build(facts(), fileTools = false, roleplay = false)
+        val fullAccess = AgentSituationPrompt.build(facts(fullAccess = true), fileTools = false, roleplay = false)
+
+        assertTrue(standard.contains("Runtime 按当前确认设置和本轮已有同意"))
+        assertTrue(standard.contains("决定直接执行、显示确认或交还用户"))
+        assertTrue(standard.contains("已确认的步骤直接继续，不额外请求相同授权"))
+        assertTrue(fullAccess.contains("不再逐项请求用户确认"))
+        assertTrue(fullAccess.contains("当前仍保留的保护项与应用规则由 Runtime 处理"))
+        assertFalse(fullAccess.contains("受保护操作仍会交还用户处理"))
+        for (prompt in listOf(standard, fullAccess)) {
+            assertTrue(prompt.contains("工具返回用户拒绝或取消时，不换一种方式重放同一操作"))
+            assertTrue(prompt.contains("工具在这台设备上真实执行"))
+        }
+    }
+
+    @Test
+    fun sameDayAndSettingsKeepTheSituationPrefixByteStable() {
+        val early = facts()
+        val late = early.copy(now = early.now.plusHours(2))
+
+        assertEquals(
+            AgentSituationPrompt.build(early, fileTools = true, roleplay = false),
+            AgentSituationPrompt.build(late, fileTools = true, roleplay = false),
+        )
     }
 }

@@ -147,6 +147,12 @@ Gemini 的完整原生 steps、思考和搜索签名只在当前 run 内回放�
 
 Gemini Google Search 在用户开启且模型已确认支持时生效。搜索与函数混用使用 `validated`，能力目前属于预览。搜索调用与结果的完整签名回放留在模型层；引用来源提取为结构化列表随回答展示在底部来源抽屉，不向正文插入角标。`store=false` 仅控制 Interactions 保存，不承诺关闭 Google Search 自身的数据处理与留存，详见 [官方说明](https://ai.google.dev/gemini-api/terms#grounding-with-google-search)。
 
+### Ultra 思考强度
+
+Ultra 是会话级选择，只作用于普通对话轮次（压缩与角色改写不按 Ultra 编排），本轮开放子代理委派。模型能力标记了原生 `ultra` 档（GPT-6 系列的 Sol、Astra 及其小版本与日期快照、GPT-5.6 Sol；Codex 目录或远端模型列表把 `ultra` 列为可选强度时同样标记）时，OpenAI 写法的思考强度直接写成 `ultra`（Responses 为 `reasoning.effort`，Chat Completions 为 `reasoning_effort`），不再附加编排指引。其他模型发送自己能选的最高档，并在系统上下文附上 Ultra 编排指引。`ultra` 不进入通用的 `ReasoningEffort` 枚举，界面上的 Ultra 档对应的保存值仍是最高档加 `+ultra` 后缀。
+
+服务端以 HTTP 400/422 拒收 `ultra` 且尚未输出内容时，同一请求改按最高档并补上编排指引重发一次；重发成功后在本进程内记住该服务商与模型，后续请求直接按最高档加指引发送。重发同样失败说明问题不在 `ultra`，不做记录，按重发的失败上报。
+
 ### 模型等待与重试
 
 模型流使用独立的 HTTP 配置：连接等待 15 秒、写入等待 30 秒、读取等待 5 分钟；读取限制针对等待新数据，不是整个任务的总时限。MCP、模型列表与下载继续沿用各自配置。模型 HTTP 客户端关闭底层连接自动重试，模型回合的有限重试统一由 Loop 编排。
@@ -154,6 +160,26 @@ Gemini Google Search 在用户开启且模型已确认支持时生效。搜索�
 连接中断、超时、提前 EOF、暂时限流和部分服务端错误最多重试 3 次，依次等待 2、4、8 秒；每个成功的模型回合重新获得独立预算。认证、额度、计费、证书、协议格式等非暂时性失败不自动重试。重试等待可取消，并遵守暂停检查点；排队的 steering 留到当前回合及工具批次完成后处理。
 
 失败尝试不提交 assistant history，不执行其中的本地工具调用；前面完成的工具结果、当前回合的工具 schema 和截图在重试期间保持不变。重试使用新的展示轮次，失败的半截输出留在运行轨迹并标注重试，后续输出不会拼接到旧块；最终推理摘要不包含被替换的失败尝试。重试事件通过既有 IPC、checkpoint 和归档编码保存，恢复回放不会重新执行工具。若 Provider 已报告托管工具开始执行，本次失败不自动重试，避免重复触发服务端操作。
+
+## 目标模式与任务列表
+
+每个会话有一份目标与任务列表状态，保存在 `filesDir/conversation_tasks/<sha256(会话 id)>.json`，由 `data/repository/ConversationTaskRepository` 读写。Runtime 和输入栏面板用的是同一份进程内缓存，所以一边写入，另一边马上能看到。删除会话时这份文件一并删除。
+
+- **任务列表**：普通对话轮次和手动压缩都会带上 `update_plan`（`agent/goal/AgentTaskToolCatalog`）；两者的工具目录一致，前缀缓存不受影响。模型每次调用都传完整列表，最多 20 步，同一时刻最多一步 `in_progress`；传空数组表示清除。输入框上方的进度条显示当前步骤和完成数，点开是完整列表。
+- **目标**：非角色会话还会开放 `get_goal`、`create_goal`、`update_goal`。目标有四种状态：`active`、`paused`、`blocked`、`complete`。用户在输入栏打开目标按钮后，下一条发出的消息就成为目标：`AgentAppState` 在运行准备阶段先把目标写盘，再把请求交给 Runtime；模型也可以在用户明确要求时用 `create_goal` 创建目标。`blocked` 只能在目标进入进行中后累计三个目标回合时标记，`complete` 和 `blocked` 都必须附说明；这些条件由 `AgentTaskToolExecutor` 检查，不满足时以错误码返回给模型。
+- **续跑**：目标处于 `active` 时，模型一轮自然结束（没有工具调用）后，`AgentLoop` 先处理排队的用户补充指令，再问 `AgentGoalContinuationController` 是否继续。需要继续时，追加一条续跑消息：用户角色，id 为 `user-<runId>-goal-<n>`，带 `_eta_steering`，正文是用 `<goal_objective>` 包起来并转义过的目标和核对要求。同时发出 `GoalContinued` 事件，聊天里显示一个分隔标记。续跑消息不计入补充指令序号；界面按用户轮次对齐时（`AgentConversationRevisionReducer`、`AgentRuntimeHistoryReducer`）也按 id 跳过它们。
+- **停止条件**：目标被标记 `complete`、`blocked`，或被用户暂停、清除，下一次判断就停；连续三个目标回合没有调用任何推进工作的工具（只回答、只调 `update_plan` / `get_goal` 都不算）时，本次运行停下，目标仍是进行中；单次运行最多续跑 40 轮。改写回复、手动压缩、定时任务和语音入口不续跑。
+- **用户控制**：输入栏的目标面板可以暂停、恢复、编辑、清除目标，也可以清除任务列表。恢复时如果没有运行、输入栏也没有草稿，会立即发出“继续推进目标。”；运行中修改目标时，下一条续跑消息会告诉模型目标已变。
+
+## 后台子代理
+
+`subagent` 工具多了一个可选参数 `run_in_background`。传 `true` 时，`SubagentExecutor` 登记子代理后立即返回状态为 `background` 的回执，父代理继续做别的事；不传时照常前台等待。子代理统一跑在 `SubagentExecutor` 的守护线程池里，前台调用只是在条件变量上等它交付或转入后台。
+
+- **手动转后台**：子代理卡片的详情面板里有“转到后台”。界面经 `AgentRuntimeClient.moveSubagentToBackground` 发 `MSG_BACKGROUND_SUBAGENT`，服务端由 `SubagentBackgroundRegistry` 按运行 id 找到对应的 `SubagentExecutor`，前台等待随即返回 `background` 回执。6 秒内没有转成功时，面板内显示失败原因，子代理仍在前台。
+- **结果交回**：`SubagentExecutor` 实现 `AgentBackgroundWork`。`AgentLoop` 在每轮开始、以及一轮自然结束后，取走已完成的后台结果，合成一条用户角色消息：id 为 `user-<runId>-background-<n>`，带 `_eta_steering`，不计入补充指令序号；`AgentConversationRevisionReducer`、`AgentRuntimeHistoryReducer` 按 id 跳过它。同时发出 `BackgroundSubagentsReturned` 事件，聊天里显示一个“后台子代理已返回”的标记。
+- **等待**：一轮自然结束时如果还有后台子代理没跑完，`AgentLoop` 先不结束运行，每 500 ms 检查一次结果、补充指令和取消请求，结果到达后继续下一轮。这一步在目标续跑判断之前。改写回复和手动压缩不接后台子代理。
+- **结束**：父运行结束（完成、失败或被停止）时，`AgentRuntimeRunExecutor` 注销登记并停止仍在跑的后台子代理；界面把没报告结束的后台卡片标为已停止。
+- **收纳入口**：会话里有子代理时，输入框上方出现子代理条，显示数量和运行中、后台中的个数。点开是子代理列表，点某一项进入它的详情面板，详情面板里同样可以转后台。
 
 ## MCP 工具
 

@@ -146,7 +146,7 @@ internal object RootlessLinuxInstaller {
             if (available in 1 until MIN_BASE_FREE_BYTES) {
                 throw RootlessInstallFailure("INSUFFICIENT_STORAGE", "安装 Linux 至少需要 512 MB 可用内部存储，请清理后重试", InstallFailure.NoSpace(MIN_BASE_FREE_BYTES, available))
             }
-            if (staging.exists() && !staging.deleteRecursively()) throw RootlessInstallFailure("STAGING_CLEANUP_FAILED", "无法清理未完成安装，请重启 Maple_Code 后重试")
+            if (staging.exists() && !staging.deleteRecursively()) throw RootlessInstallFailure("STAGING_CLEANUP_FAILED", "无法清理未完成安装，请重启 Maple Code 后重试")
             log.line("extract ${archive.name} -> ${staging.name} (proot, ${available / (1024 * 1024)} MB free)")
             extract(
                 archive,

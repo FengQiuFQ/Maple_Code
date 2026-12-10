@@ -106,6 +106,9 @@ internal object AgentRuntimeWire {
     /** service -> client：返回 steering 是否已被当前活跃 run 接纳及分配的补充序号。 */
     const val MSG_STEER_RESPONSE = 19
 
+    /** client -> service：把运行中 run 的某个前台子代理转到后台；父级调用立即返回，结果之后送回主循环。 */
+    const val MSG_BACKGROUND_SUBAGENT = 20
+
     private const val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
@@ -662,6 +665,13 @@ internal object AgentRuntimeWire {
         putString(KEY_RUN_ID, runId)
     }
 
+    fun backgroundSubagentBundle(runId: String, toolCallId: String): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, runId)
+        putString(KEY_TOOL_CALL_ID, toolCallId)
+    }
+
+    fun toolCallIdFromBundle(bundle: Bundle): String = bundle.getString(KEY_TOOL_CALL_ID).orEmpty()
+
     fun activeRunsToBundle(runs: List<ActiveRunSnapshot>): Bundle = Bundle().apply {
         putParcelableArrayList("active_runs", ArrayList(runs.map { run ->
             Bundle().apply {
@@ -838,6 +848,19 @@ internal object AgentRuntimeWire {
                 putString(KEY_TYPE, "user_supplement_received")
                 putInt("index", event.index)
                 putString("text", event.text)
+            }
+
+            is AgentEvent.BackgroundSubagentsReturned -> {
+                putString(KEY_TYPE, "background_subagents_returned")
+                putInt("round", event.round)
+                putInt("index", event.index)
+                putInt("count", event.count)
+            }
+
+            is AgentEvent.GoalContinued -> {
+                putString(KEY_TYPE, "goal_continued")
+                putInt("round", event.round)
+                putInt("turn", event.turn)
             }
 
             is AgentEvent.ToolStarted -> {
@@ -1017,6 +1040,17 @@ internal object AgentRuntimeWire {
         "user_supplement_received" -> AgentEvent.UserSupplementReceived(
             index = bundle.getInt("index"),
             text = bundle.getString("text").orEmpty(),
+        )
+
+        "background_subagents_returned" -> AgentEvent.BackgroundSubagentsReturned(
+            round = bundle.getInt("round"),
+            index = bundle.getInt("index"),
+            count = bundle.getInt("count"),
+        )
+
+        "goal_continued" -> AgentEvent.GoalContinued(
+            round = bundle.getInt("round"),
+            turn = bundle.getInt("turn"),
         )
 
         "tool_started" -> AgentEvent.ToolStarted(

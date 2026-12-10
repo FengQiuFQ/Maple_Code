@@ -35,6 +35,7 @@ internal object AgentSubagentToolCatalog {
             append("Writing the prompt:\n")
             append("- A fresh subagent starts with zero conversation history. State the goal clearly and include any known file paths, time ranges, package names, or constraints.\n")
             append("- Prefer resuming an existing subagent (pass its `resume` id) when continuing earlier work so it retains its prior context.\n")
+            append("- Set `run_in_background` to true for long, independent work you do not need before your next step: the call returns at once with the `subagent_id`, you keep working, and the subagent's final result is delivered to you automatically as a message when it finishes. The user can also move a running subagent to the background; that call then returns with status `background` and the result arrives the same way. Do not spawn the same task again or resume a background subagent before its result arrives.\n")
             append("- For ad-hoc specialized roles (e.g. `bill-analyzer`, `log-auditor`, `schedule-checker`), pass the role name in `subagent_type` and optionally specify `role` or `tools` — it runs immediately as an ephemeral subagent.\n")
             append("- The subagent's output is only returned to you; summarize relevant findings for the user in your own reply.\n\n")
             append("Preset agent types (or pass any custom kebab-case `subagent_type` for an ephemeral subagent):\n")
@@ -86,6 +87,15 @@ internal object AgentSubagentToolCatalog {
                     .put(
                         "description",
                         "Optional tool allowlist for an ad-hoc subagent (e.g. [\"summarize_bills\", \"search_bills\"]). For built-in presets, this only narrows allowed tools. Omit to use the preset's tools or all non-GUI read/file/terminal/MCP tools (device-state write tools require explicit naming).",
+                    ),
+            )
+            .put(
+                "run_in_background",
+                JSONObject()
+                    .put("type", "boolean")
+                    .put(
+                        "description",
+                        "Run the subagent in the background. The call returns immediately with its subagent_id; the final result is delivered to you as a message when the subagent finishes. Defaults to false (wait for the result).",
                     ),
             )
             .put(

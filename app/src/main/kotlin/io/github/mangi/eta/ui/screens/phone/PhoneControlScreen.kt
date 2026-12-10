@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.approval.ApprovalCategory
@@ -107,9 +108,12 @@ internal fun PhoneControlScreen(
     onOpenPage: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    LaunchedEffect(Unit) {
-        PhoneControlSettingsStore.init(context)
-        ApprovalSettingsStore.init(context)
+    val appContext = context.applicationContext
+    LaunchedEffect(appContext) {
+        withContext(Dispatchers.IO) {
+            PhoneControlSettingsStore.init(appContext)
+            ApprovalSettingsStore.init(appContext)
+        }
     }
     when (page) {
         PhonePages.RESTRICTIONS -> PhoneRestrictionsPage(context, onBack)
@@ -138,11 +142,25 @@ private fun PhoneControlMainPage(
     val drafts by PhoneSkillDrafts.drafts.collectAsStateWithLifecycle()
     val connections by PrivilegedConnections.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val writer = rememberPhoneSettingsWriter(context)
     var showConsent by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var readResult by remember { mutableStateOf<ScreenReadResult?>(null) }
     var draftLoadError by remember { mutableStateOf<String?>(null) }
-    val liveAvailable = remember(settings) { PhoneTaskNotifier.liveUpdateAvailable(context) || !settings.useLiveUpdate }
+    val appContext = context.applicationContext
+    var liveAvailable by remember(appContext, settings.useLiveUpdate) {
+        mutableStateOf<Boolean?>(if (settings.useLiveUpdate) null else true)
+    }
+    LifecycleResumeEffect(appContext, settings.useLiveUpdate) {
+        val refresh = if (settings.useLiveUpdate) {
+            scope.launch {
+                liveAvailable = withContext(Dispatchers.IO) { PhoneTaskNotifier.liveUpdateAvailable(appContext) }
+            }
+        } else {
+            null
+        }
+        onPauseOrDispose { refresh?.cancel() }
+    }
 
     fun loadDrafts() = scope.launch {
         draftLoadError = null
@@ -168,7 +186,7 @@ private fun PhoneControlMainPage(
                     if (on && !settings.consentAccepted) {
                         showConsent = true
                     } else {
-                        PhoneControlSettingsStore.update(context) { it.copy(enabled = on) }
+                        writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(enabled = on) } })
                     }
                 },
                 startAction = { SettingsIcon(Icons.Rounded.PhoneAndroid) },
@@ -219,7 +237,7 @@ private fun PhoneControlMainPage(
                 title = stringResource(R.string.maple_access_full),
                 summary = stringResource(R.string.maple_access_full_summary),
                 checked = approval.fullAccess,
-                onCheckedChange = { ApprovalSettingsStore.setFullAccess(context, it) },
+                onCheckedChange = { on -> writer.submit({ ApprovalSettingsStore.setFullAccess(context, on) }) },
                 startAction = { SettingsIcon(icon = Icons.Rounded.LockOpen) },
             )
             val rulesApply = !approval.fullAccess
@@ -231,7 +249,7 @@ private fun PhoneControlMainPage(
                     stringResource(R.string.maple_phone_ui_mode_never),
                 ),
                 selectedIndex = approval.mode.ordinal,
-                onSelectedIndexChange = { index -> ApprovalSettingsStore.setMode(context, ApprovalMode.entries[index]) },
+                onSelectedIndexChange = { index -> writer.submit({ ApprovalSettingsStore.setMode(context, ApprovalMode.entries[index]) }) },
                 summary = stringResource(
                     when {
                         !rulesApply -> R.string.maple_access_rules_paused
@@ -246,21 +264,21 @@ private fun PhoneControlMainPage(
                 title = stringResource(R.string.maple_phone_ui_confirm_files),
                 summary = stringResource(R.string.maple_phone_ui_confirm_files_summary),
                 checked = approval.confirmFileChanges,
-                onCheckedChange = { ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.FILE_WRITE, it) },
+                onCheckedChange = { on -> writer.submit({ ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.FILE_WRITE, on) }) },
                 enabled = rulesApply,
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_confirm_terminal),
                 summary = stringResource(R.string.maple_phone_ui_confirm_terminal_summary),
                 checked = approval.confirmTerminal,
-                onCheckedChange = { ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.TERMINAL, it) },
+                onCheckedChange = { on -> writer.submit({ ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.TERMINAL, on) }) },
                 enabled = rulesApply,
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_confirm_mcp),
                 summary = stringResource(R.string.maple_phone_ui_confirm_mcp_summary),
                 checked = approval.confirmMcp,
-                onCheckedChange = { ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.MCP, it) },
+                onCheckedChange = { on -> writer.submit({ ApprovalSettingsStore.setCategoryConfirm(context, ApprovalCategory.MCP, on) }) },
                 enabled = rulesApply,
             )
             MapleArrowPreference(
@@ -287,34 +305,38 @@ private fun PhoneControlMainPage(
                 title = stringResource(R.string.maple_phone_ui_ball_opacity),
                 labels = steps.map { "${(it * 100).toInt()}%" },
                 selectedIndex = steps.indexOfFirst { it >= settings.idleOpacity - 0.01f }.coerceAtLeast(0),
-                onSelectedIndexChange = { index -> PhoneControlSettingsStore.update(context) { it.copy(idleOpacity = steps[index]) } },
+                onSelectedIndexChange = { index -> writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(idleOpacity = steps[index]) } }) },
                 summary = stringResource(R.string.maple_phone_ui_ball_opacity_summary),
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_edge_glow),
                 summary = stringResource(R.string.maple_phone_ui_edge_glow_summary),
                 checked = settings.edgeGlow,
-                onCheckedChange = { on -> PhoneControlSettingsStore.update(context) { it.copy(edgeGlow = on) } },
+                onCheckedChange = { on -> writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(edgeGlow = on) } }) },
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_auto_collapse),
                 summary = stringResource(R.string.maple_phone_ui_auto_collapse_summary),
                 checked = settings.autoCollapse,
-                onCheckedChange = { on -> PhoneControlSettingsStore.update(context) { it.copy(autoCollapse = on) } },
+                onCheckedChange = { on -> writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(autoCollapse = on) } }) },
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_live_update),
                 summary = stringResource(
-                    if (liveAvailable) R.string.maple_phone_ui_live_update_summary else R.string.maple_phone_ui_live_update_unavailable,
+                    when (liveAvailable) {
+                        true -> R.string.maple_phone_ui_live_update_summary
+                        false -> R.string.maple_phone_ui_live_update_unavailable
+                        null -> R.string.maple_state_loading
+                    },
                 ),
                 checked = settings.useLiveUpdate,
-                onCheckedChange = { on -> PhoneControlSettingsStore.update(context) { it.copy(useLiveUpdate = on) } },
+                onCheckedChange = { on -> writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(useLiveUpdate = on) } }) },
             )
             SwitchPreference(
                 title = stringResource(R.string.maple_phone_ui_return_done),
                 summary = stringResource(R.string.maple_phone_ui_return_done_summary),
                 checked = settings.returnWhenDone,
-                onCheckedChange = { on -> PhoneControlSettingsStore.update(context) { it.copy(returnWhenDone = on) } },
+                onCheckedChange = { on -> writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(returnWhenDone = on) } }) },
             )
         }
 
@@ -365,7 +387,7 @@ private fun PhoneControlMainPage(
             onCancel = { showConsent = false },
             onConfirm = {
                 showConsent = false
-                PhoneControlSettingsStore.update(context) { it.copy(enabled = true, consentAccepted = true) }
+                writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(enabled = true, consentAccepted = true) } })
             },
         )
     }
@@ -429,6 +451,7 @@ private fun PhoneTaskCard(current: io.github.mangi.eta.agent.phone.PhoneTaskStat
 
 @Composable
 private fun PhoneRestrictionsPage(context: Context, onBack: () -> Unit) {
+    val writer = rememberPhoneSettingsWriter(context)
     val approval by ApprovalSettingsStore.settings.collectAsStateWithLifecycle()
     val task by PhoneTaskMonitor.active.collectAsStateWithLifecycle()
     val running = task?.ended == null && task != null
@@ -464,11 +487,14 @@ private fun PhoneRestrictionsPage(context: Context, onBack: () -> Unit) {
                             MapleInlineButton(
                                 text = stringResource(R.string.maple_phone_ui_lift_restore),
                                 enabled = !running,
-                                onClick = { ApprovalSettingsStore.setLifted(context, restriction, false, running) },
+                                onClick = { writer.submit({ ApprovalSettingsStore.setLifted(context, restriction, false, running) }) },
                             )
                         } else {
                             HoldToLiftButton(enabled = !running) {
-                                ApprovalSettingsStore.setLifted(context, restriction, true, running)
+                                writer.submit({
+                                    val current = PhoneTaskMonitor.active.value
+                                    ApprovalSettingsStore.setLifted(context, restriction, true, current != null && current.ended == null)
+                                })
                             }
                         }
                     },

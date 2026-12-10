@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_rea_group">內建工具</string>
+    <string name="maple_rea_title">REA 分析工具</string>
+    <string name="maple_rea_builtin_summary">已內建工具目錄，首次呼叫分析工具時自動準備環境</string>
+    <string name="maple_rea_summary">REA 檔案分析、JADX MCP、Node 與完整 JDK，安裝後自動新增並啟用 MCP 服務。</string>
+    <string name="maple_rea_ready">檔案分析與 JADX MCP 已驗證，使用分析工具時啟動。</string>
+    <string name="maple_rea_install_summary">已內建 REA 執行套件，一鍵準備 Linux 相依套件並自動設定 MCP 服務。</string>
+    <string name="maple_rea_dependency_summary">執行環境：%1$s · %2$s</string>
+    <string name="maple_rea_restore_mcp">恢復 MCP 設定</string>
+</resources>

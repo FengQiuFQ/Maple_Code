@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
+import io.github.mangi.eta.ui.theme.LocalThemePageWallpaper
 import top.yukonga.miuix.kmp.basic.TextFieldColors
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -35,15 +37,27 @@ import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/**
+ * 页面级玻璃取样层。当前页面画着主题壁纸时（[LocalThemePageWallpaper]），取样底图换成与页面对齐的壁纸
+ * 加遮罩，顶栏等玻璃模糊的是真实壁纸；否则垫一块 [containerColor]。根场景不在任何页面里，仍是纯色。
+ */
 @Composable
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
-    return rememberLayerBackdrop {
-        drawRect(containerColor)
+    val pageWallpaper = LocalThemePageWallpaper.current
+    val self = remember { arrayOfNulls<LayerBackdrop>(1) }
+    val backdrop = rememberLayerBackdrop {
+        if (pageWallpaper != null) {
+            pageWallpaper.drawBackdropBase(this, self[0]?.backdropCoordinates)
+        } else {
+            drawRect(containerColor)
+        }
         drawContent()
     }
+    self[0] = backdrop
+    return backdrop
 }
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
@@ -214,26 +228,34 @@ internal class BackdropSamplingDemand {
  */
 @Stable
 internal class DemandSceneBackdrop(
-    private val delegate: LayerBackdrop,
+    delegate: Backdrop?,
     private val fallbackColor: Color = Color.Transparent,
     /** 取样源与使用它的玻璃在同一页面里（页面级 Backdrop）时为 true，转场期间暂停按位置重画。 */
     private val movesWithConsumers: Boolean = false,
 ) : Backdrop {
     private val demand = BackdropSamplingDemand()
 
-    @Volatile
-    private var delegateAttached: Boolean = false
+    private var delegate by mutableStateOf(delegate)
+    private var delegateAttached by mutableStateOf(false)
 
     val isActive: Boolean get() = demand.isActive
 
     override val isCoordinatesDependent: Boolean
-        get() = delegate.isCoordinatesDependent && !(movesWithConsumers && GlassRigidMotion.isActive)
+        get() = (delegate?.isCoordinatesDependent != false) && !(movesWithConsumers && GlassRigidMotion.isActive)
 
     override val offsetResidualX: Float
-        get() = delegate.offsetResidualX
+        get() = delegate?.offsetResidualX ?: 0f
 
     override val offsetResidualY: Float
-        get() = delegate.offsetResidualY
+        get() = delegate?.offsetResidualY ?: 0f
+
+    override val backdropCoordinates: LayoutCoordinates?
+        get() = delegate?.backdropCoordinates
+
+    fun setDelegate(delegate: Backdrop?, attached: Boolean) {
+        this.delegate = delegate
+        delegateAttached = attached
+    }
 
     fun setDelegateAttached(attached: Boolean, holdActive: Boolean = false) {
         delegateAttached = attached
@@ -250,16 +272,46 @@ internal class DemandSceneBackdrop(
     ) {
         if (movesWithConsumers) GlassRigidMotion.observeSettle()
         demand.sample()
-        if (!delegateAttached) {
+        val source = delegate
+        if (!delegateAttached || source == null) {
             if (fallbackColor.alpha > 0f) {
                 drawRect(fallbackColor)
             }
             return
         }
-        with(delegate) {
+        with(source) {
             drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
         }
     }
+}
+
+internal data class PageGlassBackdrop(
+    val source: LayerBackdrop?,
+    val overlay: DemandSceneBackdrop?,
+    val captureActive: Boolean,
+)
+
+/** 新页面未被采样时不创建离屏图层；首次需要后保留源，避免回到列表顶部再滚动时反复分配。 */
+@Composable
+internal fun rememberPageGlassBackdrop(
+    captureRequired: Boolean,
+    containerColor: Color,
+): PageGlassBackdrop {
+    if (!isRuntimeShaderSupported()) return PageGlassBackdrop(null, null, false)
+    val overlay = remember(containerColor) {
+        DemandSceneBackdrop(null, containerColor, movesWithConsumers = true)
+    }
+    DisposableEffect(overlay) {
+        onDispose { overlay.dispose() }
+    }
+    val captureActive = captureRequired || overlay.isActive
+    var sourceRetained by remember { mutableStateOf(false) }
+    val source = if (captureActive || sourceRetained) rememberGlassBackdrop(containerColor) else null
+    SideEffect {
+        if (source != null) sourceRetained = true
+        overlay.setDelegate(source, attached = captureActive)
+    }
+    return PageGlassBackdrop(source, overlay, captureActive)
 }
 
 @Composable

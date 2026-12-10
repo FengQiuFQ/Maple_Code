@@ -37,7 +37,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDialog
 
 /** 新导出的备份文件名前缀；导入按文件类型选择，旧前缀的备份文件照常可选。 */
@@ -83,9 +85,11 @@ internal fun DataBackupScreen(
             busy = true
             failure = null
             try {
-                val output = context.contentResolver.openOutputStream(uri)
-                    ?: error(context.getString(R.string.data_backup_file_open_failed))
-                val summary = output.use { onExport(it) }
+                val summary = withContext(Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(uri)
+                        ?: error(context.getString(R.string.data_backup_file_open_failed))
+                    output.use { onExport(it) }
+                }
                 showSuccess(
                     context.getString(
                         R.string.data_backup_exported,
@@ -129,9 +133,11 @@ internal fun DataBackupScreen(
                 busy = true
                 failure = null
                 try {
-                    val input = context.contentResolver.openInputStream(uri)
-                        ?: error(context.getString(R.string.data_backup_file_open_failed))
-                    val summary = input.use { onImport(it) }
+                    val summary = withContext(Dispatchers.IO) {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error(context.getString(R.string.data_backup_file_open_failed))
+                        input.use { onImport(it) }
+                    }
                     showSuccess(
                         context.getString(
                             R.string.data_backup_imported,

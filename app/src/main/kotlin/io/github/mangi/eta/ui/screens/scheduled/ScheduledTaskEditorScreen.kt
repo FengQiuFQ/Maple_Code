@@ -62,7 +62,6 @@ import io.github.mangi.eta.data.model.ScheduledTaskQuietHours
 import io.github.mangi.eta.data.model.ScheduledTaskSchedule
 import io.github.mangi.eta.data.model.ScheduledTaskSessionMode
 import io.github.mangi.eta.data.model.ScheduledTaskTriggerKind
-import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
@@ -79,7 +78,7 @@ import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
-import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.mangi.eta.ui.screens.settings.rememberSettingsModelProjection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,6 +95,8 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.UUID
+
+private data class SchedulePreview(val error: String?, val nextRunAt: Long?)
 
 @Composable
 internal fun ScheduledTaskEditorScreen(
@@ -194,30 +195,32 @@ internal fun ScheduledTaskEditorScreen(
 
     val previewNowMs = remember(currentSchedule, quietHoursEnabled) { System.currentTimeMillis() }
     val previewQuietHours = remember(quietHoursEnabled) { ScheduledTaskQuietHours(enabled = quietHoursEnabled) }
-    val scheduleError = ScheduledTaskScheduleCalculator.validateSchedule(currentSchedule, previewNowMs)
-    val nextRunTimestamp = remember(currentSchedule, previewNowMs, previewQuietHours, scheduleError) {
-        if (scheduleError != null) {
-            null
-        } else {
-            ScheduledTaskScheduleCalculator.computeNextRunAt(
-                schedule = currentSchedule,
-                afterMs = previewNowMs,
-                quietHours = previewQuietHours,
+    var schedulePreview by remember(currentSchedule, previewNowMs, previewQuietHours) {
+        mutableStateOf<SchedulePreview?>(null)
+    }
+    LaunchedEffect(currentSchedule, previewNowMs, previewQuietHours) {
+        schedulePreview = withContext(Dispatchers.Default) {
+            val error = ScheduledTaskScheduleCalculator.validateSchedule(currentSchedule, previewNowMs)
+            SchedulePreview(
+                error = error,
+                nextRunAt = if (error != null) null else ScheduledTaskScheduleCalculator.computeNextRunAt(
+                    schedule = currentSchedule,
+                    afterMs = previewNowMs,
+                    quietHours = previewQuietHours,
+                ),
             )
         }
     }
-    val nextRunPreview = scheduleError
+    val scheduleError = schedulePreview?.error
+    val nextRunPreview = if (schedulePreview == null) stringResource(R.string.maple_state_loading) else scheduleError
         ?: stringResource(
             R.string.scheduled_next_run_prefix,
-            ScheduledTaskScheduleCalculator.formatNextRunLabel(nextRunTimestamp, previewNowMs),
+            ScheduledTaskScheduleCalculator.formatNextRunLabel(schedulePreview?.nextRunAt, previewNowMs),
         )
 
-    val pickerState = remember(providers, primaryProviderId, primaryModelId) {
-        AgentModelPickerProjector.project(providers, primaryProviderId, primaryModelId)
-    }
-    val resolvedCustom = remember(providers, selectedModelId) {
-        selectedModelId?.takeIf { it.isNotBlank() }?.let { providers.enabledModel(it) }
-    }
+    val modelProjection by rememberSettingsModelProjection(providers, primaryProviderId, primaryModelId, selectedModelId)
+    val pickerState = modelProjection.picker
+    val resolvedCustom = modelProjection.customModel
     val primaryModelName = pickerState.selectedModel?.displayName
     val followTitle = stringResource(R.string.scheduled_model_follow_default)
     val followSubtitle = if (primaryModelName != null) {
@@ -231,10 +234,7 @@ internal fun ScheduledTaskEditorScreen(
             stringResource(R.string.scheduled_model_follow_default_named, primaryModelName)
         else -> followTitle
     }
-    val effectiveCapabilities = remember(providers, resolvedCustom, primaryModelId) {
-        val target = resolvedCustom ?: providers.enabledModel(primaryModelId)
-        target?.let { (provider, model) -> RuntimeConfigRepository.reasoningCapabilities(provider, model) }
-    }
+    val effectiveCapabilities = modelProjection.capabilities
     val effortOptions = remember(effectiveCapabilities) {
         listOf<ReasoningEffort?>(null) + effectiveCapabilities?.selectableEfforts.orEmpty()
     }
@@ -250,7 +250,7 @@ internal fun ScheduledTaskEditorScreen(
         effortOptions.indexOf(current).takeIf { it >= 0 } ?: 0
     }
 
-    val canSave = initialized && !saving && nameState.text.isNotBlank() && promptState.text.isNotBlank() && scheduleError == null
+    val canSave = initialized && schedulePreview != null && !saving && nameState.text.isNotBlank() && promptState.text.isNotBlank() && scheduleError == null
     val onSaveClick: () -> Unit = {
         if (canSave) {
             saving = true

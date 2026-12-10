@@ -115,7 +115,7 @@ object CloudSyncRepository {
                 )
                 MapleAppResult.SignedOut -> CloudSyncState.SignedOut
                 is MapleAppResult.Unavailable -> CloudSyncState.Unavailable(result.reason)
-                is MapleAppResult.Failure -> CloudSyncState.Failed(result.message)
+                is MapleAppResult.Failure -> CloudSyncState.Failed(SyncErrors.failure(result))
             }
         }
     }
@@ -124,7 +124,7 @@ object CloudSyncRepository {
     suspend fun unlock(passphrase: CharArray): String? = try {
         mutex.withLock {
             val identity = session.identity ?: return@withLock "signed_out"
-            val ready = mutableState.value as? CloudSyncState.Ready ?: return@withLock null
+            val ready = mutableState.value as? CloudSyncState.Ready ?: return@withLock SyncErrors.notReady()
             if (readyIdentity != identity) return@withLock "signed_out"
             session.run(identity) {
                 try {
@@ -133,9 +133,11 @@ object CloudSyncRepository {
                         val body = MapleAppApi.json.encodeToString(
                             JsonObject.serializer(), JsonObject(mapOf("key_check" to JsonPrimitive(check))),
                         )
-                        when (val put = call(identity, "PUT", "/api/app/sync/key-check", body) { }) {
-                            is MapleAppResult.Success -> Unit
-                            is MapleAppResult.Failure -> return@run put.message
+                        val server = when (val put = call(identity, "PUT", "/api/app/sync/key-check", body) { data ->
+                            MapleAppApi.json.decodeFromJsonElement(SyncServerState.serializer(), requireNotNull(data) { "data=null" })
+                        }) {
+                            is MapleAppResult.Success -> put.value
+                            is MapleAppResult.Failure -> return@run SyncErrors.failure(put)
                             MapleAppResult.SignedOut -> return@run "signed_out"
                             is MapleAppResult.Unavailable -> return@run put.reason ?: "unavailable"
                         }
@@ -143,7 +145,7 @@ object CloudSyncRepository {
                         mutableState.value = ready.copy(
                             unlocked = true,
                             firstSetup = false,
-                            server = ready.server.copy(keyCheck = check, enabled = true),
+                            server = server,
                         )
                     } else {
                         val derived = withContext(Dispatchers.Default) { SyncCrypto.unlock(passphrase, ready.server.keyCheck.orEmpty()) }
@@ -153,6 +155,11 @@ object CloudSyncRepository {
                     null
                 } catch (_: SyncPassphraseException) {
                     "wrong_passphrase"
+                } catch (_: SyncKeyCheckException) {
+                    SyncErrors.invalidKeyCheck()
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    failure.message ?: SyncErrors.notReady()
                 }
             }
         }
@@ -174,6 +181,23 @@ object CloudSyncRepository {
         session.run(identity) {
             mutableState.value = ready.copy(syncing = true, lastError = null, progress = null)
             try {
+                val latest = when (val result = call(identity, "GET", "/api/app/sync/state") { data ->
+                    MapleAppApi.json.decodeFromJsonElement(SyncServerState.serializer(), requireNotNull(data) { "data=null" })
+                }) {
+                    is MapleAppResult.Success -> result.value
+                    is MapleAppResult.Failure -> error(SyncErrors.failure(result))
+                    MapleAppResult.SignedOut -> throw SyncSessionChangedException()
+                    is MapleAppResult.Unavailable -> error(result.reason ?: SyncErrors.notReady())
+                }
+                if (!latest.enabled || latest.keyCheck != ready.server.keyCheck) {
+                    session.clearKey()
+                    mutableState.value = ready.copy(
+                        server = latest, unlocked = false, firstSetup = latest.keyCheck.isNullOrBlank(),
+                        lastError = SyncErrors.keyChanged(),
+                    )
+                    return@run null
+                }
+                val quota = SyncQuota(latest)
                 val store = store()
                 val engine = CloudSyncEngine(
                     sources = sources,
@@ -181,6 +205,7 @@ object CloudSyncRepository {
                     store = store,
                     currentIdentity = { session.identity },
                     progress = { kind -> mutableState.update { (it as? CloudSyncState.Ready)?.copy(progress = kind) ?: it } },
+                    quota = quota,
                 )
                 val summary = withContext(Dispatchers.IO) { engine.run(identity, currentKey) }
                 session.check(identity)
@@ -190,6 +215,7 @@ object CloudSyncRepository {
                         progress = null,
                         lastSyncAt = store.load(identity.accountId).lastSyncAt,
                         lastResult = "${summary.pushed}/${summary.pulled}/${summary.conflicts}",
+                        server = latest.copy(usedBytes = quota.usedBytes),
                     ) ?: it
                 }
                 summary
@@ -226,7 +252,7 @@ object CloudSyncRepository {
                     }
                     null
                 }
-                is MapleAppResult.Failure -> result.message
+                is MapleAppResult.Failure -> SyncErrors.failure(result)
                 MapleAppResult.SignedOut -> "signed_out"
                 is MapleAppResult.Unavailable -> result.reason ?: "unavailable"
             }

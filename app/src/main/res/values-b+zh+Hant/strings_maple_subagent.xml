@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subagent_notice_background_returned">背景子代理結果已送回</string>
+    <string name="subagent_notice_background_returned_count">背景子代理結果已送回 · %1$d 個</string>
+    <string name="subagent_status_background">背景執行中</string>
+    <string name="subagent_badge_background">背景</string>
+    <string name="subagent_action_move_background">轉到背景</string>
+    <string name="subagent_action_moving_background">正在轉到背景…</string>
+    <string name="subagent_action_move_background_failed">沒有轉到背景，子代理仍在前景執行</string>
+    <string name="subagent_background_hint">轉到背景後主對話立即繼續，子代理結束時結果會自動送回模型。</string>
+    <string name="subagent_background_running_hint">正在背景執行，結束時結果會自動送回模型。</string>
+    <string name="subagent_shelf_label">子代理</string>
+    <string name="subagent_shelf_count">共 %1$d 個</string>
+    <string name="subagent_shelf_running">%1$d 個執行中</string>
+    <string name="subagent_shelf_background">%1$d 個在背景</string>
+    <string name="subagent_shelf_sheet_title">本對話的子代理</string>
+    <string name="subagent_shelf_back">返回列表</string>
+    <string name="subagent_shelf_open">開啟子代理列表</string>
+</resources>

@@ -136,6 +136,7 @@ import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
+import io.github.mangi.eta.ui.components.rememberPageGlassBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -197,6 +198,9 @@ internal fun AgentChatBody(
     modifier: Modifier = Modifier,
     ultraMode: Boolean = false,
     onUltraModeChange: (Boolean) -> Unit = {},
+    goalMode: AgentGoalModeUi = AgentGoalModeUi(),
+    onGoalModeArmedChange: (Boolean) -> Unit = {},
+    onDraftGoalMaxContinuationsChange: (Int) -> Unit = {},
     showModelSetup: Boolean = false,
     onOpenMapleAccount: () -> Unit = {},
     onOpenModelProviders: () -> Unit = {},
@@ -341,6 +345,9 @@ internal fun AgentChatBody(
             topInset = topInset,
             ultraMode = ultraMode,
             onUltraModeChange = onUltraModeChange,
+            goalMode = goalMode,
+            onGoalModeArmedChange = onGoalModeArmedChange,
+            onDraftGoalMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
             showModelSetup = showModelSetup,
             onOpenMapleAccount = onOpenMapleAccount,
             onOpenModelProviders = onOpenModelProviders,
@@ -410,6 +417,9 @@ private fun AgentChatScaffold(
     topInset: Dp,
     ultraMode: Boolean,
     onUltraModeChange: (Boolean) -> Unit,
+    goalMode: AgentGoalModeUi,
+    onGoalModeArmedChange: (Boolean) -> Unit,
+    onDraftGoalMaxContinuationsChange: (Int) -> Unit,
     showModelSetup: Boolean,
     onOpenMapleAccount: () -> Unit,
     onOpenModelProviders: () -> Unit,
@@ -476,6 +486,9 @@ private fun AgentChatScaffold(
                 onCancelMessageEdit = onCancelMessageEdit,
                 ultraMode = ultraMode,
                 onUltraModeChange = onUltraModeChange,
+                goalMode = goalMode,
+                onGoalModeArmedChange = onGoalModeArmedChange,
+                onDraftGoalMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
             )
             if (selecting) {
                 Box(
@@ -617,7 +630,18 @@ internal fun AgentConversationMessages(
             ?.id
     }
     // 首个片段到达前空白回答会被过滤，列表尾部仍是用户消息：此时显示真实的等待状态。
-    val awaitingFirstOutput = isStreaming && !assistantOverlay && visibleMessages.lastOrNull() is UserMessageUi
+    // 已收起的重试提示不显示，跳过它看尾部：重试成功后、首个片段到达前同样显示等待状态。
+    // 目标续跑标记之后、下一轮首个片段到达前同样是等待状态。
+    val awaitingFirstOutput = isStreaming && !assistantOverlay && visibleMessages.lastOrNull { message ->
+        !(message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && !message.running)
+    }.let { tail ->
+        tail is UserMessageUi || (
+            tail is SystemNoticeMessageUi && (
+                tail.code == SystemNoticeCode.GoalContinued ||
+                    tail.code == SystemNoticeCode.BackgroundSubagentsReturned
+                )
+            )
+    }
     val haptics = rememberMapleHaptics()
     val context = LocalContext.current
     // 流式消息的渲染会话按 id 提升到列表层持有：item 滚出视口被 LazyColumn 销毁后，
@@ -864,8 +888,11 @@ internal fun AgentConversationMessages(
 
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
-    val messagesBackdrop = if (assistantOverlay) null else rememberGlassBackdrop()
-    val messagesGlass = rememberRigidMotionBackdrop(messagesBackdrop)
+    val showScrollToBottom = !keepBottomAnchored && !isAtBottom
+    val messagesCapture = rememberPageGlassBackdrop(
+        captureRequired = !assistantOverlay && showScrollToBottom,
+        containerColor = MiuixTheme.colorScheme.surface,
+    )
     val displayRegex = rememberDisplayRegexEngine()
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem, LocalDisplayRegex provides displayRegex) {
         Box(modifier = modifier.clipToBounds()) {
@@ -874,7 +901,7 @@ internal fun AgentConversationMessages(
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
                     .fillMaxSize()
-                    .captureGlassBackdrop(messagesBackdrop)
+                    .captureGlassBackdrop(if (messagesCapture.captureActive) messagesCapture.source else null)
                     .scrollEndHaptic()
                     .nestedScroll(historyPaging.scrollConnection)
                     .overScrollVertical(),
@@ -986,7 +1013,7 @@ internal fun AgentConversationMessages(
             }
 
             AnimatedVisibility(
-                visible = !keepBottomAnchored && !isAtBottom,
+                visible = showScrollToBottom,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = bottomInset + 8.dp),
@@ -1003,7 +1030,7 @@ internal fun AgentConversationMessages(
                 }
                 GlassIconButton(
                     onClick = scrollToBottom,
-                    backdrop = messagesGlass,
+                    backdrop = if (assistantOverlay) null else messagesCapture.overlay,
                     size = 40.dp,
                 ) {
                     Icon(
@@ -1285,6 +1312,9 @@ private fun AgentChatBottomBar(
     onCancelMessageEdit: () -> Unit,
     ultraMode: Boolean,
     onUltraModeChange: (Boolean) -> Unit,
+    goalMode: AgentGoalModeUi,
+    onGoalModeArmedChange: (Boolean) -> Unit,
+    onDraftGoalMaxContinuationsChange: (Int) -> Unit,
 ) {
     val surface = MiuixTheme.colorScheme.surface
     val bottomBarInsets = rememberFloatingBottomBarInsets(
@@ -1303,8 +1333,8 @@ private fun AgentChatBottomBar(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.26f to surface.copy(alpha = 0.86f),
-                        0.55f to surface.copy(alpha = 0.98f),
+                        0.26f to surface.copy(alpha = surface.alpha * 0.86f),
+                        0.55f to surface.copy(alpha = surface.alpha * 0.98f),
                         1.0f to surface,
                     ),
                 ),
@@ -1351,6 +1381,9 @@ private fun AgentChatBottomBar(
                 modifier = Modifier.fillMaxWidth(),
                 ultraMode = ultraMode,
                 onUltraModeChange = onUltraModeChange,
+                goalMode = goalMode,
+                onGoalModeArmedChange = onGoalModeArmedChange,
+                onDraftGoalMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
             )
         }
     }

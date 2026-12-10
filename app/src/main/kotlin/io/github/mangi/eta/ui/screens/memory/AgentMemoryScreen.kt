@@ -217,6 +217,12 @@ private fun MemorySettingsGroup(
 ) {
     val scope = rememberCoroutineScope()
     val writes = remember { Mutex() }
+    var autoUpdate by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(writes) {
+        writes.withLock {
+            autoUpdate = withContext(Dispatchers.IO) { Prefs.memoryAutoUpdateEnabled() }
+        }
+    }
     SettingsGroupCard(modifier = Modifier.padding(top = 8.dp)) {
         SwitchPreference(
             title = stringResource(R.string.ui_enable_memory_4b69b7),
@@ -226,16 +232,13 @@ private fun MemorySettingsGroup(
             onCheckedChange = { onAction(AgentMemoryAction.ToggleEnabled(it)) },
         )
         // 记忆自动更新：本地开关，运行时由 AgentModelClient 读取并附加说明。
-        var autoUpdate by remember {
-            mutableStateOf(Prefs.memoryAutoUpdateEnabled())
-        }
         SwitchPreference(
             title = stringResource(R.string.data_memory_auto_update),
             summary = stringResource(
                 if (enabled) R.string.data_memory_auto_update_summary else R.string.data_memory_auto_update_needs_memory,
             ),
-            checked = autoUpdate && enabled,
-            enabled = !isLoading && enabled,
+            checked = autoUpdate == true && enabled,
+            enabled = !isLoading && enabled && autoUpdate != null,
             onCheckedChange = { checked ->
                 scope.launch {
                     writes.withLock {

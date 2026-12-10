@@ -14,9 +14,12 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -28,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.localserver.LocalChatServer
 import io.github.mangi.eta.agent.localserver.LocalChatServerService
 import io.github.mangi.eta.agent.localserver.LocalServerConfig
@@ -39,6 +43,7 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
@@ -47,6 +52,12 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -63,16 +74,49 @@ internal fun LocalServerScreen(onBack: () -> Unit) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val serverState by LocalChatServer.state.collectAsStateWithLifecycle()
-    var config by remember { mutableStateOf(LocalServerSettings.load(context)) }
+    val appContext = context.applicationContext
+    val pageScope = rememberCoroutineScope()
+    val saveScope = (appContext as? EtaApp)?.container?.applicationScope ?: pageScope
+    var loadedConfig by remember { mutableStateOf(LocalServerSettings.cachedForUi()) }
+    var configRevision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(appContext) {
+        val revision = configRevision
+        val fresh = withContext(Dispatchers.IO) {
+            LocalServerSettings.uiWriteMutex.withLock { LocalServerSettings.load(appContext) }
+        }
+        if (configRevision == revision) loadedConfig = fresh
+    }
     var showToken by remember { mutableStateOf(false) }
     var showRegenerate by remember { mutableStateOf(false) }
     var showPortDialog by remember { mutableStateOf(false) }
     var copiedMessage by remember { mutableStateOf<String?>(null) }
+    val config = loadedConfig
+    if (config == null) {
+        ScaffoldPage(title = stringResource(R.string.data_local_server_title), onBack = onBack) {
+            item(key = "loading") { MapleLoadingState(text = stringResource(R.string.maple_state_loading)) }
+        }
+        return
+    }
 
-    fun applyConfig(next: LocalServerConfig) {
-        config = next
-        LocalServerSettings.save(context, next)
-        if (next.enabled) LocalChatServerService.start(context) else LocalChatServerService.stop(context)
+    fun applyConfig(next: LocalServerConfig, regenerateToken: Boolean = false) {
+        loadedConfig = next
+        val revision = ++configRevision
+        // 保存由应用作用域持有，退出页面仍按点击顺序落盘并应用到服务。
+        saveScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            LocalServerSettings.uiWriteMutex.withLock {
+                val saved = withContext(NonCancellable + Dispatchers.IO) {
+                    val ready = if (regenerateToken || next.enabled && next.token.isBlank()) {
+                        next.copy(token = LocalServerSettings.newToken())
+                    } else next
+                    LocalServerSettings.save(appContext, ready)
+                    if (ready.enabled) LocalChatServerService.start(appContext) else LocalChatServerService.stop(appContext)
+                    ready
+                }
+                withContext(Dispatchers.Main) {
+                    if (configRevision == revision) loadedConfig = saved
+                }
+            }
+        }
     }
 
     val status = serverState.status
@@ -94,9 +138,8 @@ internal fun LocalServerScreen(onBack: () -> Unit) {
                 checked = config.enabled,
                 startAction = { SettingsIcon(Icons.Rounded.Dns) },
                 onCheckedChange = { enabled ->
-                    val token = config.token.ifBlank { LocalServerSettings.newToken() }
                     if (enabled && config.token.isBlank()) showToken = true
-                    applyConfig(config.copy(enabled = enabled, token = token))
+                    applyConfig(config.copy(enabled = enabled))
                 },
             )
             BasicComponent(
@@ -240,11 +283,7 @@ internal fun LocalServerScreen(onBack: () -> Unit) {
             onConfirm = {
                 showRegenerate = false
                 showToken = true
-                val next = config.copy(token = LocalServerSettings.newToken())
-                if (next.enabled) applyConfig(next) else {
-                    config = next
-                    LocalServerSettings.save(context, next)
-                }
+                applyConfig(config, regenerateToken = true)
             },
         )
     }

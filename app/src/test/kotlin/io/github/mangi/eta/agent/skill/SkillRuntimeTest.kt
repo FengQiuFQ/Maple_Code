@@ -74,14 +74,25 @@ class SkillRuntimeTest {
     fun seedBuiltinSkillsRemovesRetiredBuiltinsWithoutTouchingUserSkills() {
         val context = RuntimeEnvironment.getApplication()
         val skillsRoot = temporaryFolder.newFolder("retired-skills")
-        val retiredDir = File(skillsRoot, "self-improving-agent").apply { mkdirs() }
-        File(retiredDir, "SKILL.md").writeText("---\nname: self-improving-agent\ndescription: legacy\n---\n")
+        val retiredDir = File(skillsRoot, "retired-builtin-probe").apply { mkdirs() }
+        File(retiredDir, "SKILL.md").writeText("---\nname: retired-builtin-probe\ndescription: legacy\n---\n")
+        val userFile = File(skillsRoot, "retired-user-probe/SKILL.md").also { it.parentFile.mkdirs() }
+        val userContent = "---\nname: retired-user-probe\ndescription: User-managed skill.\n---\nUser instructions."
+        userFile.writeText(userContent)
         kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             EtaDatabase.get(context).skillDao().upsertRegistryEntry(
                 io.github.mangi.eta.data.db.SkillRegistryEntity(
-                    skillId = "self-improving-agent",
+                    skillId = "retired-builtin-probe",
                     enabled = false,
                     source = BUILTIN_SKILL_SOURCE,
+                    installState = "installed",
+                ),
+            )
+            EtaDatabase.get(context).skillDao().upsertRegistryEntry(
+                io.github.mangi.eta.data.db.SkillRegistryEntity(
+                    skillId = "retired-user-probe",
+                    enabled = false,
+                    source = USER_SKILL_SOURCE,
                     installState = "installed",
                 ),
             )
@@ -91,8 +102,16 @@ class SkillRuntimeTest {
         val entries = service.listSkillsForManagement(forceRefresh = true)
 
         assertFalse(retiredDir.exists())
-        assertTrue(entries.none { it.id == "self-improving-agent" })
-        assertEquals(setOf("skill-creator", "skill-installer", "apk-reverse"), entries.map { it.id }.toSet())
+        assertTrue(entries.none { it.id == "retired-builtin-probe" })
+        assertEquals(userContent, userFile.readText())
+        val userEntry = entries.single { it.id == "retired-user-probe" }
+        assertEquals(USER_SKILL_SOURCE, userEntry.source)
+        assertFalse(userEntry.enabled)
+        val manifest = context.assets.open("builtin_skills/manifest.json").bufferedReader().use {
+            JSONObject(it.readText()).getJSONArray("skills")
+        }
+        val builtinIds = (0 until manifest.length()).map { manifest.getJSONObject(it).getString("id") }.toSet()
+        assertEquals(builtinIds + "retired-user-probe", entries.map { it.id }.toSet())
     }
 
     @Test

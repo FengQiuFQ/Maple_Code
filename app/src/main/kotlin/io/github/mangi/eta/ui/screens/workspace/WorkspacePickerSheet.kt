@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.data.workspace.WorkspaceFolder
 import io.github.mangi.eta.data.workspace.WorkspaceProblem
 import io.github.mangi.eta.data.workspace.WorkspaceSelectionException
@@ -44,6 +46,13 @@ import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -61,23 +70,37 @@ internal fun WorkspacePickerSheet(show: Boolean, onDismissRequest: () -> Unit) {
     val haptics = rememberMapleHaptics()
     val selection by WorkspaceSelectionStore.state.collectAsStateWithLifecycle()
     var error by remember { mutableStateOf<WorkspaceActionError?>(null) }
+    val pageScope = rememberCoroutineScope()
+    val writeScope = (context.applicationContext as? EtaApp)?.container?.applicationScope ?: pageScope
+    val operations = remember { Mutex() }
 
     // 从系统设置授予权限回来后重新检查自选文件夹。
-    LifecycleResumeEffect(Unit) {
-        WorkspaceSelectionStore.refresh()
-        onPauseOrDispose { }
+    LifecycleResumeEffect(show) {
+        val refresh = if (show) pageScope.launch {
+            operations.withLock { withContext(Dispatchers.IO) { WorkspaceSelectionStore.refresh() } }
+        } else null
+        onPauseOrDispose { refresh?.cancel() }
     }
 
-    fun trySelect(path: String) {
-        try {
-            WorkspaceSelectionStore.select(path)
-            error = null
-            haptics.confirm()
-        } catch (failure: WorkspaceSelectionException) {
-            error = WorkspaceActionError(failure.problem, failure.path)
-            haptics.reject()
+    fun updateSelection(confirm: Boolean = true, action: () -> Unit) {
+        writeScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            operations.withLock {
+                try {
+                    withContext(NonCancellable + Dispatchers.IO) { action() }
+                    withContext(Dispatchers.Main) {
+                        error = null
+                        if (confirm) haptics.confirm()
+                    }
+                } catch (failure: WorkspaceSelectionException) {
+                    withContext(Dispatchers.Main) {
+                        error = WorkspaceActionError(failure.problem, failure.path)
+                        haptics.reject()
+                    }
+                }
+            }
         }
     }
+    fun trySelect(path: String) = updateSelection { WorkspaceSelectionStore.select(path) }
 
     val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -177,9 +200,7 @@ internal fun WorkspacePickerSheet(show: Boolean, onDismissRequest: () -> Unit) {
                         summary = stringResource(R.string.maple_workspace_use_default_summary),
                         startAction = { SettingsIcon(Icons.Rounded.FolderSpecial) },
                         onClick = {
-                            WorkspaceSelectionStore.useDefault()
-                            error = null
-                            haptics.confirm()
+                            updateSelection { WorkspaceSelectionStore.useDefault() }
                         },
                     )
                 }
@@ -189,7 +210,7 @@ internal fun WorkspacePickerSheet(show: Boolean, onDismissRequest: () -> Unit) {
                         onSelect = { trySelect(folder.path) },
                         onForget = {
                             haptics.click()
-                            WorkspaceSelectionStore.forget(folder.path)
+                            updateSelection(confirm = false) { WorkspaceSelectionStore.forget(folder.path) }
                         },
                     )
                 }

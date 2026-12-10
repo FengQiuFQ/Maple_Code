@@ -1,5 +1,9 @@
 package io.github.mangi.eta.data.sync
 
+import java.util.Base64
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,6 +22,40 @@ class SyncCryptoAndMergeTest {
 
         val unlocked = SyncCrypto.unlock("correct horse".toCharArray(), check)
         assertArrayEquals("hello".toByteArray(), SyncCrypto.decrypt(unlocked, blob, "memory/m1"))
+    }
+
+    @Test
+    fun keyCheckUsesTheServersPaddedBase64WireFormat() {
+        val (_, check) = keyCheck("correct horse")
+        assertEquals(0, check.length % 4)
+        val bytes = Base64.getDecoder().decode(check)
+        assertEquals(check, Base64.getEncoder().encodeToString(bytes))
+        val document = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+        assertEquals("argon2id", document.getValue("kdf").jsonPrimitive.content)
+        assertEquals("1", document.getValue("v").jsonPrimitive.content)
+    }
+
+    @Test
+    fun legacyJsonKeyChecksStillUnlock() {
+        val (key, wrapped) = keyCheck("legacy passphrase")
+        val legacy = Base64.getDecoder().decode(wrapped).decodeToString()
+        val unlocked = SyncCrypto.unlock("legacy passphrase".toCharArray(), legacy)
+        val encrypted = SyncCrypto.encrypt(key, "retained".toByteArray(), "memory/global")
+        assertArrayEquals("retained".toByteArray(), SyncCrypto.decrypt(unlocked, encrypted, "memory/global"))
+    }
+
+    @Test
+    fun invalidKeyCheckAndExcessiveKdfParametersFailBeforeDerivation() {
+        val (_, wrapped) = keyCheck("passphrase")
+        val legacy = Base64.getDecoder().decode(wrapped).decodeToString()
+        val excessive = legacy.replace("\"m\":1024", "\"m\":2147483647")
+        listOf("invalid base64", excessive).forEach { invalid ->
+            try {
+                SyncCrypto.unlock("passphrase".toCharArray(), invalid)
+                fail("expected invalid key check")
+            } catch (_: SyncKeyCheckException) {
+            }
+        }
     }
 
     @Test

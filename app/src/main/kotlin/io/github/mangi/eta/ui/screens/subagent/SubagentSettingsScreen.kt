@@ -59,9 +59,11 @@ import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
-import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.mangi.eta.ui.screens.settings.rememberSettingsModelProjection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -110,8 +112,16 @@ internal fun SubagentSettingsScreen(
     val haptics = rememberMapleHaptics()
     val agentPrefs = remember { Prefs.localAgentPreferences() }
     val defaultEnabled = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED)
+    val preferenceWrites = remember { Mutex() }
     var subagentEnabled by remember(agentPrefs) {
-        mutableStateOf(agentPrefs?.getBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, defaultEnabled) ?: defaultEnabled)
+        mutableStateOf<Boolean?>(null)
+    }
+    LaunchedEffect(agentPrefs) {
+        preferenceWrites.withLock {
+            subagentEnabled = withContext(Dispatchers.IO) {
+                agentPrefs?.getBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, defaultEnabled) ?: defaultEnabled
+            }
+        }
     }
 
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -132,14 +142,9 @@ internal fun SubagentSettingsScreen(
         reloadCustomProfiles()
     }
 
-    val pickerState = remember(providers, primaryProviderId, primaryModelId) {
-        AgentModelPickerProjector.project(providers, primaryProviderId, primaryModelId)
-    }
-    val resolvedSecondary = remember(providers, subagentSettings.modelId) {
-        subagentSettings.modelId?.takeIf { it.isNotBlank() }?.let { id ->
-            providers.enabledModel(id)
-        }
-    }
+    val modelProjection by rememberSettingsModelProjection(providers, primaryProviderId, primaryModelId, subagentSettings.modelId)
+    val pickerState = modelProjection.picker
+    val resolvedSecondary = modelProjection.customModel
     val primaryModelName = pickerState.selectedModel?.displayName
     val secondarySummary = when {
         resolvedSecondary != null -> {
@@ -153,12 +158,7 @@ internal fun SubagentSettingsScreen(
         else -> stringResource(R.string.subagent_settings_follow_primary)
     }
 
-    val effectiveCapabilities = remember(providers, resolvedSecondary, primaryProviderId, primaryModelId) {
-        val target = resolvedSecondary ?: providers.enabledModel(primaryModelId)
-        target?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)
-        }
-    }
+    val effectiveCapabilities = modelProjection.capabilities
     val effortOptions = remember(effectiveCapabilities) {
         val efforts = effectiveCapabilities?.selectableEfforts.orEmpty()
         listOf<ReasoningEffort?>(null) + efforts
@@ -198,11 +198,20 @@ internal fun SubagentSettingsScreen(
 
     val onToggleSubagent: (Boolean) -> Unit = { checked ->
         val targetPrefs = agentPrefs
-        if (targetPrefs != null && targetPrefs.edit().putBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked).commit()) {
-            subagentEnabled = checked
-            Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+        if (targetPrefs != null) {
             scope.launch {
-                RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                preferenceWrites.withLock {
+                    val committed = withContext(Dispatchers.IO) {
+                        targetPrefs.edit().putBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked).commit()
+                    }
+                    if (committed) {
+                        subagentEnabled = checked
+                        withContext(Dispatchers.IO) {
+                            Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+                            RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                        }
+                    }
+                }
             }
         }
     }
@@ -499,14 +508,14 @@ internal fun SubagentSettingsScreen(
         settingsGroup(key = "config_group", titleRes = R.string.subagent_settings_group_general) {
             SwitchPreference(
                 title = stringResource(R.string.subagent_settings_enable),
-                checked = subagentEnabled,
-                enabled = agentPrefs != null,
+                checked = subagentEnabled == true,
+                enabled = agentPrefs != null && subagentEnabled != null,
                 onCheckedChange = onToggleSubagent,
             )
             ArrowPreference(
                 title = stringResource(R.string.subagent_settings_model),
                 summary = secondarySummary,
-                enabled = subagentEnabled,
+                enabled = subagentEnabled == true && pickerState.isLoaded,
                 onClick = {
                     haptics.click()
                     showModelSheet = true
@@ -519,7 +528,7 @@ internal fun SubagentSettingsScreen(
                     labels = effortLabels,
                     selectedIndex = selectedEffortIndex,
                     onSelectedIndexChange = onEffortChange,
-                    enabled = subagentEnabled,
+                    enabled = subagentEnabled == true,
                 )
             }
         }

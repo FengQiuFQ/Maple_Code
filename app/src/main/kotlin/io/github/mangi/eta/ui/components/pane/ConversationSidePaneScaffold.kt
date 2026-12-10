@@ -55,6 +55,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.GlassRigidMotionEffect
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
+import io.github.mangi.eta.ui.components.pageContainerColor
+import io.github.mangi.eta.ui.components.maple.LocalMapleBannerActive
 import androidx.compose.runtime.getValue
 
 private object ConversationPaneMetrics {
@@ -144,6 +146,8 @@ fun ConversationSidePaneScaffold(
         }
         // 侧栏按延迟读取的方式拿到展开状态：开合起点不重组整个侧栏，只有用到它的底栏重组。
         val isRevealedProvider = remember(paneDragState) { { isRevealed } }
+        // 侧栏展开时聊天页被遮住，页内品牌 Banner 的扫光停下。
+        val chatBannerActive = remember(paneDragState) { { !isRevealed } }
         // 拖动或回弹期间侧栏与聊天页整体平移，玻璃不随位置逐帧重画。
         GlassRigidMotionEffect { isDragging || paneDragState.isAnimationRunning }
         val panelListState = rememberLazyListState()
@@ -209,7 +213,7 @@ fun ConversationSidePaneScaffold(
         Box(
             modifier = Modifier.fillMaxSize()
                 .clipToBounds()
-                .background(conversationPaneContainerColor())
+                .background(pageContainerColor(conversationPaneContainerColor()))
                 // 手势由共同容器拥有，侧栏和聊天舞台均可拖动；子级先处理滚动与选择。
                 .anchoredDraggable(
                     state = paneDragState,
@@ -268,7 +272,9 @@ fun ConversationSidePaneScaffold(
                                 .focusGroup()
                                 .then(if (isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
                         ) {
-                            content()
+                            CompositionLocalProvider(LocalMapleBannerActive provides chatBannerActive) {
+                                content()
+                            }
                         }
                         // 遮罩单独一层，只改图层透明度：开合时不重录聊天页的绘制内容。
                         Box(

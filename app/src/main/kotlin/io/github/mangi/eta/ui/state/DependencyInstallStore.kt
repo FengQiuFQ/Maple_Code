@@ -10,13 +10,17 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -55,6 +59,8 @@ internal class DependencyInstallStore(
     private val lock = Any()
     private val queue = ArrayDeque<Request>()
     private var draining = false
+    private var drainToken: Any? = null
+    private val preparations = mutableMapOf<DependencyTargetId, Deferred<DependencyInstallState.Installed>>()
 
     private val _states = MutableStateFlow<Map<String, DependencyInstallState>>(emptyMap())
 
@@ -69,6 +75,10 @@ internal class DependencyInstallStore(
     /** 有日志可看的目标标识。 */
     val logsAvailable: StateFlow<Set<String>> = logBook.available
 
+    init {
+        scope.launch(ioDispatcher) { logBook.restoreAvailable() }
+    }
+
     fun state(id: DependencyTargetId): DependencyInstallState =
         _states.value[id.value] ?: DependencyInstallState.NotInstalled
 
@@ -81,6 +91,46 @@ internal class DependencyInstallStore(
 
     /** 重新安装失败的目标：日志在分隔线后接着写，保留上一次的完整过程。 */
     fun retry(id: DependencyTargetId): Boolean = enqueue(Request(id, retry = true))
+
+    /** 按依赖顺序准备一个目标；多个入口共用同一队列、状态和日志。 */
+    fun installWithDependencies(id: DependencyTargetId, reinstall: Boolean = false): List<DependencyTargetId> =
+        generateSequence(id.target) { it.requires }.toList().asReversed().mapNotNull { target ->
+            val dependency = DependencyTargetId(id.distribution, target)
+            val current = state(dependency)
+            when {
+                current.isPending -> null
+                current is DependencyInstallState.Installed && !(dependency == id && reinstall) -> null
+                enqueue(Request(dependency, retry = current is DependencyInstallState.Failed || reinstall && dependency == id)) -> dependency
+                else -> null
+            }
+        }
+
+    /** 模型与手动入口共用安装队列；多个等待者只准备一次，取消等待不会取消别人正在使用的安装。 */
+    suspend fun prepareAndAwait(id: DependencyTargetId, reinstall: Boolean = false): DependencyInstallState.Installed {
+        val pending = synchronized(lock) {
+            preparations[id]?.takeUnless { it.isCompleted } ?: scope.async(start = CoroutineStart.LAZY) {
+                val targets = generateSequence(id.target) { it.requires }.toList().asReversed()
+                    .map { DependencyTargetId(id.distribution, it) }
+                refreshNow(targets)
+                installWithDependencies(id, reinstall)
+                when (val result = states.first { current ->
+                    val target = current[id.value]
+                    target is DependencyInstallState.Installed || target is DependencyInstallState.Failed
+                }[id.value]) {
+                    is DependencyInstallState.Installed -> result
+                    is DependencyInstallState.Failed -> error(result.reason)
+                    else -> error("Dependency preparation ended without a result")
+                }
+            }.also { preparations[id] = it }
+        }
+        pending.invokeOnCompletion {
+            synchronized(lock) {
+                if (preparations[id] === pending) preparations.remove(id)
+            }
+        }
+        pending.start()
+        return pending.await()
+    }
 
     /**
      * 全部安装：按依赖顺序把 [distribution] 上可用、尚未安装也不在队列里的目标依次排队，返回实际排队的目标。
@@ -142,7 +192,7 @@ internal class DependencyInstallStore(
     fun logText(id: DependencyTargetId): String = logBook.text(id.value)
 
     private fun enqueue(request: Request): Boolean {
-        val startDrain = synchronized(lock) {
+        val token = synchronized(lock) {
             if (queue.any { it.id == request.id }) return false
             // 结果已写入但队列循环还没清掉 activeId 的瞬间，目标已不在运行：此时的“重试”要接受，
             // 否则失败后立刻点重试会被当成重复请求丢掉。
@@ -150,18 +200,22 @@ internal class DependencyInstallStore(
             queue.addLast(request)
             setState(request.id, DependencyInstallState.Queued)
             if (draining) {
-                false
+                null
             } else {
                 draining = true
-                true
+                Any().also { drainToken = it }
             }
         }
-        if (startDrain) launchDrain()
+        if (token != null) launchDrain(token)
         return true
     }
 
-    private fun launchDrain() {
-        if (foreground.launch(scope) { drain() } != null) return
+    private fun launchDrain(token: Any) {
+        val job = foreground.launch(scope) { drain() }
+        if (job != null) {
+            observeDrainCancellation(job, token)
+            return
+        }
         // 取不到前台执行资格：不依赖前台执行的（chroot）照常安装，其余如实标记失败，不假装在排队。
         val reason = appContext.getString(R.string.capability_background_failed)
         val rejected = synchronized(lock) {
@@ -176,7 +230,28 @@ internal class DependencyInstallStore(
         }
         logBook.publish()
         val remaining = synchronized(lock) { queue.isNotEmpty() }
-        if (remaining) scope.launch { drain() }
+        if (remaining) observeDrainCancellation(scope.launch { drain() }, token)
+    }
+
+    /** 前台资格已获取但 Job 在进入 drain 前被取消时，也要终结排队状态。 */
+    private fun observeDrainCancellation(job: Job, token: Any) {
+        job.invokeOnCompletion { failure ->
+            if (failure == null) return@invokeOnCompletion
+            val abandoned = synchronized(lock) {
+                if (drainToken !== token || !draining) return@synchronized emptyList<Request>()
+                queue.toList().also {
+                    queue.clear()
+                    draining = false
+                    _activeId.value = null
+                }
+            }
+            val reason = appContext.getString(R.string.maple_dependencies_reason_stopped)
+            abandoned.forEach { request ->
+                logBook.append(request.id.value, appContext.getString(R.string.maple_dependencies_log_failed, stageLabel(DependencyInstallStage.WAITING), reason))
+                setState(request.id, DependencyInstallState.Failed(DependencyInstallStage.WAITING, reason))
+            }
+            logBook.publish()
+        }
     }
 
     private suspend fun drain() {
@@ -383,7 +458,6 @@ internal class DependencyInstallStore(
                 instance = store
                 // 启动预热会先取一次 Store；在 Linux 环境里运行的 stdio MCP 进程池随之拿到应用上下文。
                 McpStdioProcessPool.initialize(context.applicationContext)
-                store.refresh()
             }
         }
 

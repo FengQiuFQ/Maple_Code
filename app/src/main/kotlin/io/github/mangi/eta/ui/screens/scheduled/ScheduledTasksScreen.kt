@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -33,7 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskHealthChecker
@@ -79,19 +79,15 @@ internal fun ScheduledTasksScreen(
     val tasks by remember(context) { ScheduledTaskRepository.observeTasks(context) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val activeTaskIds by ScheduledTaskRunner.activeTaskIds.collectAsStateWithLifecycle()
-    var health by remember(context) { mutableStateOf(ScheduledTaskHealthChecker.inspect(context)) }
+    var health by remember(context) { mutableStateOf<ScheduledTaskHealthSnapshot?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                health = ScheduledTaskHealthChecker.inspect(context)
-                nowMs = System.currentTimeMillis()
-            }
+    LaunchedEffect(lifecycleOwner, context) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            health = withContext(Dispatchers.IO) { ScheduledTaskHealthChecker.inspect(context) }
+            nowMs = System.currentTimeMillis()
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val onToggleEnabled: (ScheduledTask, Boolean) -> Unit = { task, enabled ->
@@ -112,7 +108,7 @@ internal fun ScheduledTasksScreen(
     }
 
     val onFixHealth: () -> Unit = {
-        openPrimaryHealthFix(context, health)
+        health?.let { openPrimaryHealthFix(context, it) }
     }
 
     val title = stringResource(R.string.route_scheduled_tasks)
@@ -129,10 +125,11 @@ internal fun ScheduledTasksScreen(
             )
         },
     ) {
-        if (!health.allHealthy) {
+        val currentHealth = health
+        if (currentHealth != null && !currentHealth.allHealthy) {
             item(key = "health_banner") {
                 HealthBannerCard(
-                    health = health,
+                    health = currentHealth,
                     onFix = onFixHealth,
                     modifier = mapleAnimateItem(),
                 )

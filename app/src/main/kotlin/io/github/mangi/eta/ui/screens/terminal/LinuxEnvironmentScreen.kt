@@ -11,8 +11,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
@@ -22,6 +24,7 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -32,11 +35,13 @@ import io.github.mangi.eta.ui.state.DependencyTargetId
 import io.github.mangi.eta.ui.state.isPending
 import io.github.mangi.eta.ui.state.labelRes
 import io.github.mangi.eta.ui.state.packageSummaryRes
-import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.state.titleRes
 import io.github.mangi.eta.ui.state.unavailableReasonRes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,6 +72,7 @@ private val optionalToolUis = listOf(
         debianSummaryRes = R.string.maple_dependencies_apk_summary_debian,
         debianReadyRes = R.string.maple_dependencies_apk_ready_debian,
     ),
+    OptionalToolUi(DependencyTarget.REA, R.string.maple_rea_summary, R.string.maple_rea_ready),
 )
 
 private sealed interface StatusAction {
@@ -80,6 +86,7 @@ private sealed interface StatusAction {
  * Linux 环境与依赖。安装状态、进度与日志全部来自 [DependencyInstallStore]，
  * 页面只负责展示和发起动作；离开页面后安装继续，回来时看到的是同一份状态。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 internal fun LinuxEnvironmentScreen(
     context: Context,
@@ -88,32 +95,39 @@ internal fun LinuxEnvironmentScreen(
 ) {
     val appContext = context.applicationContext
     val store = remember(appContext) { DependencyInstallStore.get(appContext) }
-    val capabilities = rememberDeviceCapabilities()
+    val root by RootAccess.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(appContext) {
+        RootAccess.refresh(appContext)
+        onPauseOrDispose { }
+    }
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
     val coroutineScope = rememberCoroutineScope()
-    val selectionFlow = remember(appContext) {
-        LinuxEnvironmentSettingsRepository.selectedFlow(appContext)
+    val configurationFlow = remember(appContext, root.isGranted) {
+        LinuxEnvironmentSettingsRepository.selectedFlow(appContext).flatMapLatest { distribution ->
+            LinuxEnvironmentSettingsRepository.backendFlow(appContext, distribution).map { distribution to it }
+        }.flowOn(Dispatchers.IO)
     }
-    val initialDistribution = remember(appContext) { LinuxEnvironmentSettingsRepository.current(appContext) }
-    val selectedDistribution by selectionFlow.collectAsStateWithLifecycle(
-        initialValue = initialDistribution,
-    )
-    val backendFlow = remember(appContext, selectedDistribution, capabilities.root.isGranted) {
-        LinuxEnvironmentSettingsRepository.backendFlow(appContext, selectedDistribution)
+    val configuration by configurationFlow.collectAsStateWithLifecycle(initialValue = null)
+    val currentConfiguration = configuration
+    if (currentConfiguration == null) {
+        ScaffoldPage(title = stringResource(R.string.ui_linux_tool_environment_314d22), onBack = onBack) {
+            item(key = "loading") {
+                MapleLoadingState(
+                    text = stringResource(R.string.maple_state_loading),
+                    modifier = mapleAnimateItem(),
+                )
+            }
+        }
+        return
     }
-    val initialBackend = remember(appContext, selectedDistribution) {
-        LinuxEnvironmentSettingsRepository.backend(appContext, selectedDistribution)
-    }
-    val backend by backendFlow.collectAsStateWithLifecycle(
-        initialValue = initialBackend,
-    )
+    val (selectedDistribution, backend) = currentConfiguration
     // 页面结构只关心阶段和结果；字节、包计数与日志更新由对应安装行独立消费。
     val overviewFlow = remember(store) {
         store.states.map(::dependencyOverviewStates).distinctUntilChanged()
     }
     val initialOverview = remember(store) { dependencyOverviewStates(store.states.value) }
     val states by overviewFlow.collectAsStateWithLifecycle(initialValue = initialOverview)
-    val requiresRoot = backend == LinuxExecutionBackend.CHROOT && !capabilities.root.isGranted
+    val requiresRoot = backend == LinuxExecutionBackend.CHROOT && !root.isGranted
 
     // 进入页面、切换发行版或执行方式时重新探测完成标记；探测完成前状态卡显示“加载中”而不是猜测。
     var probed by remember(selectedDistribution, backend) { mutableStateOf(false) }
@@ -135,15 +149,7 @@ internal fun LinuxEnvironmentScreen(
         if (requiresRoot) return
         // 通知权限只能在界面里申请；前台执行资格由 Store 在开始安装时取得。
         if (backend == LinuxExecutionBackend.PROOT) requestExecutionNotifications()
-        // 前置目标没装时先按依赖顺序把它们排进队列（例如 Kimi CLI 需要 Python 组件里的 uv）。
-        generateSequence(target.requires) { it.requires }.toList().asReversed().forEach { requirement ->
-            val requirementState = store.state(idOf(requirement))
-            if (requirementState !is DependencyInstallState.Installed && !requirementState.isPending) {
-                store.install(idOf(requirement))
-            }
-        }
-        val id = idOf(target)
-        if (retry) store.retry(id) else store.install(id)
+        store.installWithDependencies(idOf(target), reinstall = retry)
     }
 
     fun installAll() {
@@ -253,7 +259,7 @@ internal fun LinuxEnvironmentScreen(
             LinuxEnvironmentConfigurationRows(
                 distribution = selectedDistribution,
                 backend = backend,
-                rootGranted = capabilities.root.isGranted,
+                rootGranted = root.isGranted,
                 // 安装或排队期间锁定：队列里的目标按当时的发行版与执行方式定位 rootfs。
                 enabled = !anyPending,
                 onDistributionSelected = { distribution ->
@@ -263,7 +269,7 @@ internal fun LinuxEnvironmentScreen(
                 },
                 onBackendSelected = { selectedBackend ->
                     if (!anyPending && selectedBackend != backend &&
-                        (selectedBackend == LinuxExecutionBackend.PROOT || capabilities.root.isGranted)
+                        (selectedBackend == LinuxExecutionBackend.PROOT || root.isGranted)
                     ) {
                         coroutineScope.launch {
                             LinuxEnvironmentSettingsRepository.selectBackend(selectedDistribution, selectedBackend)
@@ -377,8 +383,10 @@ internal fun LinuxEnvironmentScreen(
                     onOpenLog = { onNavigate(AppRoute.InstallLog(idOf(DependencyTarget.KIMI_CLI).value)) },
                     extraActionText = stringResource(R.string.maple_dependencies_kimi_open),
                     onExtraAction = {
-                        kimiLaunchFailed = !KimiCliLauncher.launch(appContext, selectedDistribution)
-                        if (!kimiLaunchFailed) onNavigate(AppRoute.Terminal)
+                        coroutineScope.launch {
+                            kimiLaunchFailed = !KimiCliLauncher.launch(appContext, selectedDistribution)
+                            if (!kimiLaunchFailed) onNavigate(AppRoute.Terminal)
+                        }
                     },
                 )
                 MapleInlineError(

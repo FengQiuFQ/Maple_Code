@@ -127,7 +127,7 @@ internal object MapleAccountMessages {
 
     fun verificationUnsupported() = AppStrings.get(
         R.string.maple_account_data_error_verification_unsupported,
-        "该账户要求的登录验证方式无法在 Maple_Code 内完成，请在 Maple_AI 网站登录",
+        "该账户要求的登录验证方式无法在 Maple Code 内完成，请在 Maple_AI 网站登录",
     )
 
     fun twoFactorExpired() =
@@ -144,7 +144,7 @@ internal object MapleAccountMessages {
 
     fun tokenUnusable(name: String, group: String) = AppStrings.get(
         R.string.maple_account_data_error_token_unusable,
-        "Maple_AI 密钥“%1\$s”（分组 %2\$s）已停用或过期。请在 Maple_AI 控制台启用它，或删除后由 Maple_Code 重新创建",
+        "Maple_AI 密钥“%1\$s”（分组 %2\$s）已停用或过期。请在 Maple_AI 控制台启用它，或删除后由 Maple Code 重新创建",
         name,
         group,
     )

@@ -262,7 +262,8 @@ internal fun ChatShareSheet(
         assistant = stringResource(R.string.maple_brand_app_name),
     )
     val chooserTitle = stringResource(R.string.data_share_action)
-    val background = MiuixTheme.colorScheme.background
+    // 导出的长图要有实底：主题壁纸模式下背景色是透明的，这里恢复为不透明。
+    val background = MiuixTheme.colorScheme.background.copy(alpha = 1f)
     val busy = state is ShareTaskState.Working
     val stamp = remember(show) { SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) }
 

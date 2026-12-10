@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.StatusWarning
 import kotlin.math.roundToInt
@@ -129,6 +130,33 @@ fun LazyListScope.settingsGroup(
     }
     item(key = key, contentType = "settings_group") {
         SettingsGroupCard(modifier = mapleAnimateItem(), content = content)
+    }
+}
+
+/** 长分组按稳定行标识懒组合；首尾仍绘制与整张设置卡片相同的圆角和间距。 */
+internal fun LazyListScope.settingsGroupItems(
+    key: String,
+    @StringRes titleRes: Int? = null,
+    rowKeys: List<String>,
+    content: @Composable (String) -> Unit,
+) {
+    if (titleRes != null) {
+        item(key = "${key}_title", contentType = "settings_group_title") {
+            SmallTitle(text = stringResource(titleRes), modifier = mapleAnimateItem())
+        }
+    }
+    items(
+        count = rowKeys.size,
+        key = { index -> "${key}_${rowKeys[index]}" },
+        contentType = { "settings_group_row" },
+    ) { index ->
+        PreferenceGroupItem(
+            isFirst = index == 0,
+            isLast = index == rowKeys.lastIndex,
+            modifier = mapleAnimateItem(),
+        ) {
+            content(rowKeys[index])
+        }
     }
 }
 

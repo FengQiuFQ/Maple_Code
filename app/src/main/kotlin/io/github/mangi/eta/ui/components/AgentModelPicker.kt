@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,15 +33,16 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +75,7 @@ import io.github.mangi.eta.data.account.MapleAccountState
 import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.color
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
@@ -84,9 +87,12 @@ import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.model.AgentModelOptionUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.filterGroups
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
@@ -403,7 +409,7 @@ internal data class ModelPickerFollowOption(
     val sourceType: String?,
 )
 
-private sealed interface ModelSheetEntry {
+internal sealed interface ModelSheetEntry {
     val key: String
 
     data class Follow(val option: ModelPickerFollowOption) : ModelSheetEntry {
@@ -422,6 +428,130 @@ private sealed interface ModelSheetEntry {
     data class KeyMissing(val model: AgentModelOptionUi, val providerId: String, val providerName: String) : ModelSheetEntry {
         override val key: String get() = "key_missing:$providerId:${model.id}"
     }
+}
+
+internal class ModelSheetRequest(
+    val pickerState: AgentModelPickerUiState,
+    val selectedModelId: String?,
+    val query: String,
+    val providerFilter: String?,
+    val followOption: ModelPickerFollowOption?,
+    val showKeyMissing: Boolean,
+) {
+    override fun equals(other: Any?): Boolean = other is ModelSheetRequest &&
+        pickerState.providerGroups === other.pickerState.providerGroups &&
+        pickerState.selectedKeyMissing == other.pickerState.selectedKeyMissing &&
+        pickerState.selectedModel == other.pickerState.selectedModel &&
+        selectedModelId == other.selectedModelId && query == other.query &&
+        providerFilter == other.providerFilter && followOption == other.followOption &&
+        showKeyMissing == other.showKeyMissing
+
+    // 目录只按引用识别，缓存查询不遍历模型列表。
+    override fun hashCode(): Int =
+        (System.identityHashCode(pickerState.providerGroups) * 31 + query.hashCode()) * 31 + selectedModelId.hashCode()
+}
+
+internal class ModelSheetProjection(
+    val request: ModelSheetRequest,
+    val entries: List<ModelSheetEntry>,
+    val selectedIndex: Int,
+)
+
+/** 仅保存最近两份完整结果；弹层销毁重入可直接复用，目录或筛选变化不会冒用旧结果。 */
+private object ModelSheetProjectionCache {
+    private const val CAPACITY = 2
+    private val recent = LinkedHashMap<ModelSheetRequest, ModelSheetProjection>(CAPACITY, 0.75f, true)
+
+    @Synchronized
+    fun get(request: ModelSheetRequest): ModelSheetProjection? = recent[request]?.let {
+        ModelSheetProjection(request, it.entries, it.selectedIndex)
+    }
+
+    @Synchronized
+    fun put(projection: ModelSheetProjection) {
+        recent[projection.request] = projection
+        while (recent.size > CAPACITY) recent.remove(recent.keys.first())
+    }
+}
+
+internal class ModelSheetState(val projection: ModelSheetProjection?, val listState: LazyListState)
+
+/** 复用目录里的已排序模型，仅在后台搜索、展开列表与定位；搜索框和分组无需等待这一步。 */
+@Composable
+internal fun rememberModelSheetState(
+    pickerState: AgentModelPickerUiState,
+    selectedModelId: String?,
+    query: String,
+    providerFilter: String?,
+    followOption: ModelPickerFollowOption?,
+    showKeyMissing: Boolean,
+): ModelSheetState {
+    val request = remember(
+        PageDataKey(pickerState.providerGroups),
+        pickerState.selectedKeyMissing,
+        pickerState.selectedModel,
+        selectedModelId,
+        query,
+        providerFilter,
+        followOption,
+        showKeyMissing,
+    ) {
+        ModelSheetRequest(pickerState, selectedModelId, query, providerFilter, followOption, showKeyMissing)
+    }
+    val cached = remember(request) { ModelSheetProjectionCache.get(request) }
+    val prepared by produceState(cached, request) {
+        value = cached ?: withContext(Dispatchers.Default) { projectModelSheet(request) }.also {
+            currentCoroutineContext().ensureActive()
+            ModelSheetProjectionCache.put(it)
+        }
+    }
+    // produceState 换键时会保留旧值；旧查询或旧目录的列表不可作为当前查询结果显示。
+    val projection = prepared?.takeIf { it.request === request } ?: cached
+    val listState = rememberLazyListState()
+    var displayedFilters by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    val filters = query to providerFilter
+    SideEffect {
+        if (projection != null && displayedFilters != filters) {
+            val initialPosition = if (displayedFilters == null && query.isBlank() && providerFilter == null) {
+                (projection.selectedIndex - 2).coerceAtLeast(0)
+            } else {
+                0
+            }
+            // 在新结果首帧布局前设置位置，避免先显示列表顶部再跳到当前模型。
+            listState.requestScrollToItem(initialPosition)
+            displayedFilters = filters
+        }
+    }
+    return ModelSheetState(projection, listState)
+}
+
+internal fun projectModelSheet(request: ModelSheetRequest): ModelSheetProjection = with(request) {
+    val entries = buildList<ModelSheetEntry> {
+        if (query.isBlank() && providerFilter == null) {
+            followOption?.let { add(ModelSheetEntry.Follow(it)) }
+            val missing = pickerState.selectedKeyMissing
+            val selected = pickerState.selectedModel
+            if (showKeyMissing && missing != null && selected != null) {
+                add(ModelSheetEntry.KeyMissing(selected, missing.providerId, missing.providerName))
+            }
+        }
+        pickerState.filterGroups(query).forEach { group ->
+            if (providerFilter == null || group.providerId == providerFilter) {
+                // 单个服务商的筛选标签已说明归属，不重复显示标题。
+                if (providerFilter == null) add(ModelSheetEntry.Header(group.providerId, group.providerName))
+                group.models.forEach { add(ModelSheetEntry.Option(it)) }
+            }
+        }
+    }
+    val selectedIndex = entries.indexOfFirst { entry ->
+        when (entry) {
+            is ModelSheetEntry.Follow -> selectedModelId == null
+            is ModelSheetEntry.Option -> entry.model.id == selectedModelId
+            is ModelSheetEntry.KeyMissing -> true
+            is ModelSheetEntry.Header -> false
+        }
+    }
+    ModelSheetProjection(request, entries, selectedIndex)
 }
 
 @Composable
@@ -458,55 +588,17 @@ internal fun ModelPickerSheetContent(
 ) {
     var query by remember { mutableStateOf("") }
     var providerFilter by remember { mutableStateOf<String?>(null) }
-    val showKeyMissing = onFixKey != null
-    val entries = remember(
-        pickerState.providerGroups,
-        pickerState.selectedKeyMissing,
-        pickerState.selectedModel,
-        query,
-        providerFilter,
-        followOption,
-        showKeyMissing,
-    ) {
-        val followEntries = if (followOption != null && query.isBlank() && providerFilter == null) {
-            listOf(ModelSheetEntry.Follow(followOption))
-        } else {
-            emptyList()
-        }
-        val keyMissing = pickerState.selectedKeyMissing
-        val keyMissingModel = pickerState.selectedModel
-        val keyMissingEntries = if (showKeyMissing && keyMissing != null && keyMissingModel != null &&
-            query.isBlank() && providerFilter == null
-        ) {
-            listOf(ModelSheetEntry.KeyMissing(keyMissingModel, keyMissing.providerId, keyMissing.providerName))
-        } else {
-            emptyList()
-        }
-        val groupEntries = pickerState.filterGroups(query)
-            .filter { providerFilter == null || it.providerId == providerFilter }
-            .flatMap { group ->
-                // 只看一个服务商时，筛选标签已经说明了归属，分组标题只会重复。
-                val header = if (providerFilter == null) {
-                    listOf(ModelSheetEntry.Header(group.providerId, group.providerName))
-                } else {
-                    emptyList()
-                }
-                header + group.models.map(ModelSheetEntry::Option)
-            }
-        followEntries + keyMissingEntries + groupEntries
+    val accountIdentity by MapleAccountRepository.sessionIdentity.collectAsStateWithLifecycle()
+    val refreshMapleGroups = header != null &&
+        (providerFilter ?: pickerState.providerGroups.singleOrNull()?.providerId ?: pickerState.selectedModel?.providerId) == MapleBrand.PROVIDER_ID
+    // 每次进入 Maple_AI 面板刷新一次；分组结果和选择变化不触发重复请求。
+    LaunchedEffect(accountIdentity, refreshMapleGroups) {
+        if (accountIdentity != null && refreshMapleGroups) MapleAccountRepository.refreshGroups()
     }
-    val selectedIndex = entries.indexOfFirst { entry ->
-        when (entry) {
-            is ModelSheetEntry.Follow -> selectedModelId == null
-            is ModelSheetEntry.Option -> entry.model.id == selectedModelId
-            is ModelSheetEntry.KeyMissing -> true
-            is ModelSheetEntry.Header -> false
-        }
-    }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0))
-    LaunchedEffect(listState) {
-        snapshotFlow { query to providerFilter }.drop(1).collect { listState.scrollToItem(0) }
-    }
+    val list = rememberModelSheetState(
+        pickerState, selectedModelId, query, providerFilter, followOption, showKeyMissing = onFixKey != null,
+    )
+    val entries = list.projection?.entries.orEmpty()
     val select = rememberConfirmedSelection(onSelectModel)
     val effectiveSelectedId = select.pending?.let { it.modelId } ?: selectedModelId
     val isFollowSelected = if (select.pending != null) {
@@ -562,13 +654,15 @@ internal fun ModelPickerSheetContent(
             }
         }
         LazyColumn(
-            state = listState,
+            state = list.listState,
             contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            if (entries.isEmpty()) {
+            if (list.projection == null) {
+                item(key = "loading") { MapleLoadingState(text = stringResource(R.string.maple_state_loading)) }
+            } else if (entries.isEmpty()) {
                 item(key = "empty") {
                     Text(
                         text = stringResource(R.string.page_no_matching_model_found_ae7e96),

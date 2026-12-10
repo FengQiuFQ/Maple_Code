@@ -70,6 +70,7 @@ import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -78,6 +79,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -175,20 +177,20 @@ internal class MapleModelAccessStore(private val scope: CoroutineScope) {
         load = MapleGroupOffersLoad.Loading
         loadJob = scope.launch {
             val results = coroutineScope {
-                groups.map { group -> async { group to MapleAccountRepository.groupModels(group.name) } }.awaitAll()
+                groups.map { group -> async(Dispatchers.IO) { group to MapleAccountRepository.groupModels(group.name) } }.awaitAll()
             }
-            val loaded = mutableListOf<MapleGroupOffer>()
-            for ((group, result) in results) {
-                when (result) {
-                    is MapleResult.Success -> loaded += MapleGroupOffer(group, MapleModelFamily.countsOf(result.value))
-                    is MapleResult.Failure -> {
-                        load = MapleGroupOffersLoad.Failed(result.message)
-                        return@launch
+            val prepared = withContext(Dispatchers.Default) {
+                val loaded = mutableListOf<MapleGroupOffer>()
+                for ((group, result) in results) {
+                    when (result) {
+                        is MapleResult.Success -> loaded += MapleGroupOffer(group, MapleModelFamily.countsOf(result.value))
+                        is MapleResult.Failure -> return@withContext MapleGroupOffersLoad.Failed(result.message)
                     }
                 }
+                MapleGroupOffersLoad.Ready(loaded)
             }
-            load = MapleGroupOffersLoad.Ready(loaded)
-            applyPreselection()
+            load = prepared
+            if (prepared is MapleGroupOffersLoad.Ready) applyPreselection()
         }
     }
 

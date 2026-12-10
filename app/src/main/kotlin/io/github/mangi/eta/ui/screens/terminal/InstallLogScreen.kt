@@ -43,6 +43,8 @@ import io.github.mangi.eta.ui.state.isPending
 import io.github.mangi.eta.ui.state.label
 import io.github.mangi.eta.ui.state.titleRes
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -78,6 +80,7 @@ internal fun InstallLogScreen(targetId: String, onBack: () -> Unit) {
     }
 
     val store = remember(appContext) { DependencyInstallStore.get(appContext) }
+    LaunchedEffect(store, id) { store.refreshNow(listOf(id)) }
     val logFlow = remember(store, id) { store.log(id) }
     val snapshot by logFlow.collectAsStateWithLifecycle()
     val stateFlow = remember(store, id) {
@@ -105,8 +108,8 @@ internal fun InstallLogScreen(targetId: String, onBack: () -> Unit) {
                 contentDescription = stringResource(R.string.maple_action_copy),
                 enabled = lines.isNotEmpty(),
                 onClick = {
-                    val text = store.logText(id)
                     scope.launch {
+                        val text = withContext(Dispatchers.IO) { store.logText(id) }
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(targetId, text)))
                         haptics.confirm()
                     }

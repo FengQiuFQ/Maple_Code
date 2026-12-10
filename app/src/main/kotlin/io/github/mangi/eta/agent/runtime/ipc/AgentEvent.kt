@@ -189,6 +189,25 @@ internal sealed interface AgentEvent {
             "user_supplement_received index=$index, chars=${text.length}"
     }
 
+    /** 后台子代理结束，[count] 个结果作为第 [index] 条后台结果消息送回模型，下一轮从 [round] 开始。 */
+    data class BackgroundSubagentsReturned(
+        val round: Int,
+        val index: Int,
+        val count: Int,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "background_subagents_returned round=$round, index=$index, count=$count"
+    }
+
+    /** 目标仍在进行中，Runtime 在模型自然结束一轮后自动续跑；[turn] 是本次运行内的续跑序号。 */
+    data class GoalContinued(
+        val round: Int,
+        val turn: Int,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "goal_continued round=$round, turn=$turn"
+    }
+
     data class ToolStarted(
         val round: Int,
         val toolCallId: String,

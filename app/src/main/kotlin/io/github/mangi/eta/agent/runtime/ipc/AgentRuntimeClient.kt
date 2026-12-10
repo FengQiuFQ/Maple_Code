@@ -165,6 +165,16 @@ internal class AgentRuntimeClient(
         }
     }
 
+    /** 请求把运行中的前台子代理转到后台；结果以子代理快照的后台标记为准。 */
+    fun moveSubagentToBackground(runId: String, toolCallId: String) {
+        if (runId.isBlank() || toolCallId.isBlank()) return
+        withRuntimeMessenger(Unit) { serviceMessenger ->
+            val msg = Message.obtain(null, AgentRuntimeWire.MSG_BACKGROUND_SUBAGENT)
+            msg.data = AgentRuntimeWire.backgroundSubagentBundle(runId, toolCallId)
+            serviceMessenger.send(msg)
+        }
+    }
+
     fun steerRun(runId: String, text: String): SteerOutcome {
         val trimmed = text.trim()
         if (runId.isBlank() || trimmed.isBlank()) return SteerOutcome.Rejected

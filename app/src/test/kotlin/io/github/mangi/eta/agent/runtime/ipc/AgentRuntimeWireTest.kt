@@ -296,6 +296,24 @@ class AgentRuntimeWireTest {
     }
 
     @Test
+    fun goalContinuationEventSurvivesIpcAndArchiveJson() {
+        val event = AgentEvent.GoalContinued(round = 5, turn = 2)
+        assertEquals(event, AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)))
+        assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+    }
+
+    @Test
+    fun backgroundSubagentEventsAndCommandSurviveIpc() {
+        val event = AgentEvent.BackgroundSubagentsReturned(round = 4, index = 2, count = 3)
+        assertEquals(event, AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)))
+        assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+
+        val command = AgentRuntimeWire.backgroundSubagentBundle("run-1", "call-7")
+        assertEquals("run-1", AgentRuntimeWire.runIdFromBundle(command))
+        assertEquals("call-7", AgentRuntimeWire.toolCallIdFromBundle(command))
+    }
+
+    @Test
     fun attachResponsePreservesRunIdentityAndDecision() {
         val accepted = AgentRuntimeWire.attachRunResponseBundle("run-1", attached = true)
         val rejected = AgentRuntimeWire.attachRunResponseBundle("run-2", attached = false)

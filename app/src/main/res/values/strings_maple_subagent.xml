@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subagent_notice_background_returned">Background subagent results returned</string>
+    <string name="subagent_notice_background_returned_count">Background subagent results returned: %1$d</string>
+    <string name="subagent_status_background">Running in background</string>
+    <string name="subagent_badge_background">Background</string>
+    <string name="subagent_action_move_background">Move to background</string>
+    <string name="subagent_action_moving_background">Moving to background…</string>
+    <string name="subagent_action_move_background_failed">Not moved: the subagent is still running in the foreground</string>
+    <string name="subagent_background_hint">In the background the main conversation continues right away, and the subagent\'s result is sent back to the model when it finishes.</string>
+    <string name="subagent_background_running_hint">Running in the background. Its result is sent back to the model when it finishes.</string>
+    <string name="subagent_shelf_label">Subagents</string>
+    <string name="subagent_shelf_count">%1$d total</string>
+    <string name="subagent_shelf_running">Running: %1$d</string>
+    <string name="subagent_shelf_background">In background: %1$d</string>
+    <string name="subagent_shelf_sheet_title">Subagents in this conversation</string>
+    <string name="subagent_shelf_back">Back to list</string>
+    <string name="subagent_shelf_open">Open subagent list</string>
+</resources>

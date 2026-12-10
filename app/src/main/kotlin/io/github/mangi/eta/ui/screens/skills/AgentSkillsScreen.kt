@@ -3,25 +3,30 @@ package io.github.mangi.eta.ui.screens.skills
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
@@ -31,10 +36,12 @@ import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.canDeleteUserSkill
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -44,6 +51,9 @@ fun AgentSkillsScreen(
     onAction: (AgentSkillsAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showCreateGroup by remember { mutableStateOf(false) }
+    var moveTarget by remember { mutableStateOf<SkillItemUi?>(null) }
+    var collapsedGroups by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var deleteTarget by remember { mutableStateOf<SkillItemUi?>(null) }
     var retainedDeleteTarget by remember { mutableStateOf<SkillItemUi?>(null) }
     if (deleteTarget != null) retainedDeleteTarget = deleteTarget
@@ -51,7 +61,7 @@ fun AgentSkillsScreen(
     if (state.replacement != null) retainedReplacement = state.replacement
     var retainedNotice by remember { mutableStateOf(state.notice) }
     if (state.notice != null) retainedNotice = state.notice
-    val operationPending = state.isImporting || state.busySkillId != null
+    val operationPending = state.isImporting || state.busySkillId != null || state.isUpdatingGroups
     val haptics = rememberMapleHaptics()
     // 安装、替换、删除的结果都以通知弹出，弹出时按成败给出确认或拒绝触感。
     LaunchedEffect(state.notice) {
@@ -73,10 +83,14 @@ fun AgentSkillsScreen(
         )
     }
 
-    val installed = state.skills.filter { it.installed }
-    val builtinInstalled = installed.filter { it.source == "builtin" }
-    val userInstalled = installed.filter { it.canDeleteUserSkill }
-    val removed = state.skills.filter { !it.installed }
+    val groupedSkills = remember(state.groups, state.skills) {
+        val installedById = state.skills.filter { it.installed }.associateBy { it.id }
+        state.groups.map { group ->
+            group to group.skillIds.mapNotNull(installedById::get)
+        }
+    }
+    val groupNames = remember(state.groups) { state.groups.map { it.name } }
+    val removed = remember(state.skills) { state.skills.filter { !it.installed } }
 
     ScaffoldPage(
         title = stringResource(R.string.route_skills),
@@ -84,6 +98,26 @@ fun AgentSkillsScreen(
         modifier = modifier,
         overlay = {
             val overlayBackdrop = currentGlassOverlayBackdrop()
+            CreateSkillGroupDialog(
+                show = showCreateGroup,
+                groups = state.groups,
+                enabled = !operationPending,
+                onDismiss = { showCreateGroup = false },
+                onCreate = { name ->
+                    showCreateGroup = false
+                    onAction(AgentSkillsAction.CreateGroup(name))
+                },
+            )
+            MoveSkillGroupDialog(
+                target = moveTarget,
+                groups = state.groups,
+                enabled = !operationPending,
+                onDismiss = { moveTarget = null },
+                onMove = { skillId, groupId ->
+                    moveTarget = null
+                    onAction(AgentSkillsAction.MoveSkill(skillId, groupId))
+                },
+            )
             val activeReplacement = state.replacement ?: retainedReplacement
             GlassDialog(
                 show = state.replacement != null,
@@ -157,6 +191,21 @@ fun AgentSkillsScreen(
         },
     ) {
         settingsGroup(key = "zip-import", titleRes = R.string.ui_install_087db6) {
+            if (state.groups.isNotEmpty()) {
+                GlassDropdownPreference(
+                    title = stringResource(R.string.maple_skills_group_import_target),
+                    items = groupNames,
+                    selectedIndex = state.groups.indexOfFirst { it.id == state.importGroupId }.coerceAtLeast(0),
+                    backdrop = currentGlassOverlayBackdrop(),
+                    startAction = { SettingsIcon(Icons.Rounded.Folder, enabled = !operationPending) },
+                    enabled = !operationPending,
+                    onSelectedIndexChange = { index ->
+                        state.groups.getOrNull(index)?.let { group ->
+                            onAction(AgentSkillsAction.SelectImportGroup(group.id))
+                        }
+                    },
+                )
+            }
             ArrowPreference(
                 title = if (state.isImporting) stringResource(R.string.skills_checking_package) else stringResource(R.string.skills_import_zip),
                 summary = if (state.isImporting) {
@@ -166,7 +215,7 @@ fun AgentSkillsScreen(
                 },
                 endActions = {
                     if (state.isImporting) {
-                        InfiniteProgressIndicator(size = 20.dp)
+                        InfiniteProgressIndicator(size = MapleDimens.ButtonIconSize)
                     }
                 },
                 enabled = !operationPending,
@@ -175,35 +224,73 @@ fun AgentSkillsScreen(
                     openZipPicker()
                 },
             )
+            ArrowPreference(
+                title = stringResource(R.string.maple_skills_group_create),
+                summary = if (state.isUpdatingGroups) stringResource(R.string.maple_skills_group_updating) else null,
+                startAction = { SettingsIcon(Icons.Rounded.Add, enabled = !operationPending) },
+                endActions = {
+                    if (state.isUpdatingGroups) {
+                        InfiniteProgressIndicator(size = MapleDimens.ButtonIconSize)
+                    }
+                },
+                enabled = !operationPending,
+                onClick = {
+                    haptics.click()
+                    showCreateGroup = true
+                },
+            )
         }
 
-        if (builtinInstalled.isNotEmpty()) {
-            settingsGroup(key = "builtin", titleRes = R.string.ui_built_in_skills_1ceedf) {
-                builtinInstalled.forEach { skill ->
-                    key(skill.id) {
-                        SkillSwitchRow(
-                            skill = skill,
-                            enabled = !operationPending,
-                            onToggle = { enabled ->
-                                onAction(AgentSkillsAction.ToggleSkill(skill.id, enabled))
-                            },
-                        )
-                    }
-                }
+        if (groupedSkills.isNotEmpty()) {
+            item(key = "skill_groups_title", contentType = "settings_group_title") {
+                SmallTitle(stringResource(R.string.maple_skills_groups), modifier = mapleAnimateItem())
             }
         }
-
-        if (userInstalled.isNotEmpty()) {
-            settingsGroup(key = "user", titleRes = R.string.ui_user_skills_748e7f) {
-                userInstalled.forEach { skill ->
-                    key(skill.id) {
+        groupedSkills.forEachIndexed { groupIndex, (group, skills) ->
+            val expanded = group.id !in collapsedGroups
+            item(key = "skill_group:${group.id}", contentType = "skill_group_header") {
+                PreferenceGroupItem(
+                    isFirst = true,
+                    isLast = !expanded || skills.isEmpty(),
+                    modifier = mapleAnimateItem(),
+                ) {
+                    SkillGroupHeader(
+                        group = group,
+                        enabledCount = remember(skills) { skills.count { it.enabled } },
+                        totalCount = skills.size,
+                        expanded = expanded,
+                        enabled = !operationPending,
+                        canMoveUp = groupIndex > 0,
+                        canMoveDown = groupIndex < groupedSkills.lastIndex,
+                        onExpand = {
+                            collapsedGroups = if (expanded) collapsedGroups + group.id else collapsedGroups - group.id
+                        },
+                        onToggle = { enabled ->
+                            onAction(AgentSkillsAction.ToggleGroup(group.id, enabled))
+                        },
+                        onMove = { offset -> onAction(AgentSkillsAction.MoveGroup(group.id, offset)) },
+                    )
+                }
+            }
+            if (expanded) {
+                itemsIndexed(
+                    skills,
+                    key = { _, skill -> "skill:${skill.id}" },
+                    contentType = { _, _ -> "skill" },
+                ) { index, skill ->
+                    PreferenceGroupItem(
+                        isFirst = false,
+                        isLast = index == skills.lastIndex,
+                        modifier = mapleAnimateItem(),
+                    ) {
                         SkillSwitchRow(
                             skill = skill,
                             enabled = !operationPending,
                             onToggle = { enabled ->
                                 onAction(AgentSkillsAction.ToggleSkill(skill.id, enabled))
                             },
-                            onDelete = { deleteTarget = skill },
+                            onDelete = if (skill.canDeleteUserSkill) ({ deleteTarget = skill }) else null,
+                            onMove = { moveTarget = skill },
                         )
                     }
                 }
@@ -211,19 +298,28 @@ fun AgentSkillsScreen(
         }
 
         if (removed.isNotEmpty()) {
-            settingsGroup(key = "removed", titleRes = R.string.ui_removed_4e5c49) {
-                removed.forEach { skill ->
-                    key(skill.id) {
-                        BasicComponent(
-                            title = skill.name,
-                            summary = stringResource(R.string.ui_click_to_reinstall_dc60de),
-                            enabled = !operationPending,
-                            onClick = {
-                                haptics.click()
-                                onAction(AgentSkillsAction.ReinstallBuiltin(skill.id))
-                            },
-                        )
-                    }
+            item(key = "removed_title", contentType = "settings_group_title") {
+                SmallTitle(stringResource(R.string.ui_removed_4e5c49), modifier = mapleAnimateItem())
+            }
+            itemsIndexed(
+                removed,
+                key = { _, skill -> "removed:${skill.id}" },
+                contentType = { _, _ -> "removed_skill" },
+            ) { index, skill ->
+                PreferenceGroupItem(
+                    isFirst = index == 0,
+                    isLast = index == removed.lastIndex,
+                    modifier = mapleAnimateItem(),
+                ) {
+                    BasicComponent(
+                        title = skill.name,
+                        summary = stringResource(R.string.ui_click_to_reinstall_dc60de),
+                        enabled = !operationPending,
+                        onClick = {
+                            haptics.click()
+                            onAction(AgentSkillsAction.ReinstallBuiltin(skill.id))
+                        },
+                    )
                 }
             }
         }

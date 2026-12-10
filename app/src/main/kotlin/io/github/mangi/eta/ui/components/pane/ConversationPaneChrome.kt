@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -42,19 +42,15 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -68,7 +64,6 @@ import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -95,6 +90,11 @@ import io.github.mangi.eta.ui.components.TopBarBackdrop
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
+import io.github.mangi.eta.ui.components.maple.MAPLE_BANNER_ASPECT_RATIO
+import io.github.mangi.eta.ui.components.maple.MAPLE_BANNER_LEADING_INSET
+import io.github.mangi.eta.ui.components.maple.MAPLE_CODE_BANNER_OPTICAL_DROP
+import io.github.mangi.eta.ui.components.maple.MapleBanner
+import io.github.mangi.eta.ui.components.maple.MapleWordmark
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -106,7 +106,8 @@ internal object ConversationPanelMetrics {
     val BottomDockGap = 8.dp
     val DockButtonSize = 44.dp
     val DockIconSize = 20.dp
-    val BrandBadgeSize = 26.dp
+    /** 侧栏顶部字标宽度：高约 51dp，在 56dp 顶栏里留出上下余量。 */
+    val BrandBannerWidth = 176.dp
     val BrandIconSize = 16.dp
     val NewChatIconSize = 19.dp
 
@@ -161,6 +162,7 @@ internal fun conversationPaneEdgeBorderColor(): Color =
 internal fun ConversationPaneTopBar(
     containerColor: Color,
     backdrop: Backdrop?,
+    isRevealed: () -> Boolean,
     onNewConversation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -187,7 +189,7 @@ internal fun ConversationPaneTopBar(
                 .height(ConversationPanelMetrics.TopBarHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PaneBrandHeader(modifier = Modifier.weight(1f))
+            PaneBrandHeader(isRevealed = isRevealed, modifier = Modifier.weight(1f))
             PaneNewChatButton(
                 backdrop = backdrop,
                 onClick = onNewConversation,
@@ -197,28 +199,23 @@ internal fun ConversationPaneTopBar(
 }
 
 @Composable
-private fun PaneBrandHeader(modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 与启动图标同一幅画面（tools/render_app_icons.py --picture 生成）。
-        Image(
-            painter = painterResource(R.drawable.maple_app_avatar),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(ConversationPanelMetrics.BrandBadgeSize)
-                .clip(CircleShape),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MiuixTheme.textStyles.title3,
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+private fun PaneBrandHeader(isRevealed: () -> Boolean, modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+        // 品牌字标始终显示，不做揭幕：侧栏每次展开时流光从左侧扫过一遍，之后循环；收起后停下。
+        // 位图左侧自带一段留白，向左移回，让字形左缘与下方会话列表对齐；
+        // 字形的视觉中线比位图中线偏上，向下移回，与右侧新建按钮视觉居中。
+        val bannerWidth = ConversationPanelMetrics.BrandBannerWidth
+        MapleBanner(
+            wordmark = MapleWordmark.MapleCode,
+            maxWidth = bannerWidth,
+            sweep = true,
+            reveal = false,
+            isActive = isRevealed,
+            replayOnActive = true,
+            modifier = Modifier.offset(
+                x = -bannerWidth * MAPLE_BANNER_LEADING_INSET,
+                y = bannerWidth / MAPLE_BANNER_ASPECT_RATIO * MAPLE_CODE_BANNER_OPTICAL_DROP,
+            ),
         )
     }
 }

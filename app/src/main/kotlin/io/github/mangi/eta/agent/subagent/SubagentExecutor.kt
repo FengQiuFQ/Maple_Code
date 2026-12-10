@@ -2,6 +2,8 @@ package io.github.mangi.eta.agent.subagent
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
+import io.github.mangi.eta.agent.model.AgentBackgroundResult
+import io.github.mangi.eta.agent.model.AgentBackgroundWork
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
@@ -12,6 +14,11 @@ import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.core.AppStrings
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -30,7 +37,15 @@ internal class SubagentExecutor(
     private val executionContext: TerminalExecutionContext?,
     private val onProgress: (AgentEvent.SubagentProgress) -> Unit,
     private val nanoTime: () -> Long = System::nanoTime,
-) {
+) : AgentBackgroundWork {
+    private val stateLock = ReentrantLock()
+    private val stateChanged = stateLock.newCondition()
+    /** 仍在运行的子代理（前台或后台），按父级工具调用 id 索引，供“转到后台”定位。 */
+    private val activeRuns = linkedMapOf<String, ActiveSubagent>()
+    private val finishedBackground = mutableListOf<AgentBackgroundResult>()
+    /** 已转到后台、结果尚未被主循环取走的子代理数。 */
+    private var pendingBackground = 0
+
     fun execute(
         parentRound: Int,
         toolCall: AgentModelClient.ToolCall,
@@ -51,6 +66,7 @@ internal class SubagentExecutor(
         }
 
         val resumeId = args.optString("resume").trim()
+        val runInBackground = args.optBoolean("run_in_background", false)
         val requestedType = args.optString("subagent_type").trim().lowercase()
         val isResume = resumeId.isNotEmpty()
 
@@ -110,33 +126,25 @@ internal class SubagentExecutor(
             model = modelLabel,
             resumed = isResume,
         )
-
-        var lastEmitNanos = 0L
-        var lastEmittedJson: String? = null
-        fun publishSnapshot(force: Boolean): String {
-            val now = nanoTime()
-            if (!force && lastEmittedJson != null && now - lastEmitNanos < PROGRESS_THROTTLE_NANOS) {
-                return lastEmittedJson.orEmpty()
-            }
-            val encoded = tracker.snapshot().encodeForWire()
-            if (!force && encoded == lastEmittedJson) {
-                return encoded
-            }
-            lastEmitNanos = now
-            lastEmittedJson = encoded
-            onProgress(
-                AgentEvent.SubagentProgress(
-                    round = parentRound,
-                    toolCallId = toolCall.id,
-                    subagentId = subagentId,
-                    subagentType = profile.name,
-                    snapshotJson = encoded,
-                ),
-            )
-            return encoded
-        }
-
-        publishSnapshot(force = true)
+        val active = ActiveSubagent(
+            toolCallId = toolCall.id,
+            subagentId = subagentId,
+            subagentType = profile.name,
+            description = description,
+            modelLabel = modelLabel,
+            childController = childController,
+            tracker = tracker,
+            publisher = SnapshotPublisher(
+                tracker = tracker,
+                parentRound = parentRound,
+                toolCallId = toolCall.id,
+                subagentId = subagentId,
+                subagentType = profile.name,
+            ),
+        )
+        stateLock.withLock { activeRuns[toolCall.id] = active }
+        // 模型要求后台运行：子代理开始前就转入后台，首帧快照即带后台标记。
+        if (runInBackground) moveRunToBackground(active) else active.publisher.publish(force = true)
 
         val childToolExecutor = AgentModelClient.ToolExecutor { subCall ->
             childController.throwIfCancelled()
@@ -161,6 +169,140 @@ internal class SubagentExecutor(
             subagentTools = false,
         )
 
+        // 子代理在独立线程运行，前台调用只等待它结束或被转到后台；转到后台后结果改由 [drainFinished] 送回主循环。
+        childPool.execute {
+            val result = try {
+                runChild(active, subagentConfig, prompt, priorHistory, childToolExecutor, profile)
+            } catch (throwable: Throwable) {
+                // runChild 自行处理全部失败，这里只兜住意外，避免工作线程异常退出。
+                SubagentSessionStore.releaseRunning(conversationKey, subagentId)
+                errorResult("SUBAGENT_FAILED", throwable.message ?: throwable.javaClass.simpleName)
+            } finally {
+                controllerBinding.close()
+            }
+            finishRun(active, result)
+        }
+
+        val foregroundResult = awaitForeground(active) ?: return backgroundAck(active)
+        if (parentController.isCancelled) throw AgentRunCancelledException()
+        return foregroundResult
+    }
+
+    /**
+     * 把前台运行中的子代理转到后台（用户点击或模型要求）。父级 `subagent` 调用立即返回，
+     * 子代理继续运行，结束后结果在下一个轮次边界送回模型。已结束或已在后台时返回 false。
+     */
+    fun moveToBackground(toolCallId: String): Boolean {
+        val active = stateLock.withLock { activeRuns[toolCallId] } ?: return false
+        return moveRunToBackground(active)
+    }
+
+    /** 父运行结束时停止仍在后台的子代理：它们的结果已无处送回。 */
+    fun stopBackgroundRuns() {
+        val background = stateLock.withLock {
+            activeRuns.values.filter { it.state == RunState.BACKGROUND }
+        }
+        background.forEach { it.childController.cancel() }
+    }
+
+    override fun drainFinished(): List<AgentBackgroundResult> = stateLock.withLock {
+        val drained = finishedBackground.toList()
+        finishedBackground.clear()
+        pendingBackground = (pendingBackground - drained.size).coerceAtLeast(0)
+        drained
+    }
+
+    override fun hasPending(): Boolean = stateLock.withLock { pendingBackground > 0 }
+
+    override fun awaitFinished(timeoutMs: Long) {
+        stateLock.withLock {
+            if (finishedBackground.isEmpty() && pendingBackground > 0) {
+                stateChanged.await(timeoutMs, TimeUnit.MILLISECONDS)
+            }
+        }
+    }
+
+    private fun moveRunToBackground(active: ActiveSubagent): Boolean {
+        val moved = stateLock.withLock {
+            if (active.state != RunState.FOREGROUND) return@withLock false
+            active.state = RunState.BACKGROUND
+            pendingBackground += 1
+            // 先标记快照再唤醒前台等待，父级调用返回的快照一定带后台标记，卡片才会继续接收进度。
+            active.tracker.markBackground()
+            stateChanged.signalAll()
+            true
+        }
+        if (moved) active.publisher.publish(force = true)
+        return moved
+    }
+
+    private fun finishRun(active: ActiveSubagent, result: AgentModelClient.ToolResult) {
+        stateLock.withLock {
+            activeRuns.remove(active.toolCallId)
+            active.result = result
+            if (active.state == RunState.BACKGROUND) {
+                finishedBackground += AgentBackgroundResult(
+                    id = active.subagentId,
+                    label = active.description,
+                    content = result.content,
+                )
+            } else {
+                active.state = RunState.DELIVERED
+            }
+            stateChanged.signalAll()
+        }
+    }
+
+    /** 等到子代理结束（返回结果）或被转到后台（返回 null）。 */
+    private fun awaitForeground(active: ActiveSubagent): AgentModelClient.ToolResult? {
+        stateLock.lock()
+        try {
+            while (active.state == RunState.FOREGROUND) stateChanged.await()
+            return if (active.state == RunState.BACKGROUND) {
+                null
+            } else {
+                active.result ?: errorResult("SUBAGENT_FAILED", "子代理没有返回结果")
+            }
+        } catch (interrupted: InterruptedException) {
+            active.childController.cancel()
+            Thread.currentThread().interrupt()
+            throw AgentRunCancelledException()
+        } finally {
+            stateLock.unlock()
+        }
+    }
+
+    private fun backgroundAck(active: ActiveSubagent): AgentModelClient.ToolResult =
+        AgentModelClient.ToolResult(
+            content = JSONObject()
+                .put("ok", true)
+                .put("subagent_id", active.subagentId)
+                .put("subagent_type", active.subagentType)
+                .put("description", active.description)
+                .put("model", active.modelLabel)
+                .put("status", SubagentActivitySnapshot.RESULT_STATUS_BACKGROUND)
+                .put(
+                    "message",
+                    "子代理已转到后台运行，结束时结果会作为一条消息自动送回给你。这期间可以继续其他工作；" +
+                        "不要为同一任务重复派发，结果送达前也不要 resume 它。",
+                )
+                .toString(),
+            command = active.tracker.snapshot().encodeForWire(),
+        )
+
+    private fun runChild(
+        active: ActiveSubagent,
+        subagentConfig: AgentModelClient.ModelConfig,
+        prompt: String,
+        priorHistory: List<AgentModelClient.ConversationMessage>,
+        childToolExecutor: AgentModelClient.ToolExecutor,
+        profile: SubagentProfile,
+    ): AgentModelClient.ToolResult {
+        val subagentId = active.subagentId
+        val description = active.description
+        val modelLabel = active.modelLabel
+        val tracker = active.tracker
+        val childController = active.childController
         return try {
             val response = AgentModelClient.complete(
                 config = subagentConfig,
@@ -174,11 +316,11 @@ internal class SubagentExecutor(
                 executionContext = executionContext,
                 capabilitiesProvider = capabilitiesProvider,
                 sessionId = "$conversationKey-$subagentId",
-                operationId = "${toolCall.id}-$subagentId",
+                operationId = "${active.toolCallId}-$subagentId",
                 toolFilter = profile::filterTools,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)
-                    publishSnapshot(force = force)
+                    active.publisher.publish(force = force)
                 },
             )
             val updatedHistory = priorHistory +
@@ -186,7 +328,7 @@ internal class SubagentExecutor(
                 response.transcript
             SubagentSessionStore.complete(conversationKey, subagentId, updatedHistory)
             tracker.markCompleted(response.content)
-            val terminalSnapshot = publishSnapshot(force = true)
+            val terminalSnapshot = active.publisher.publish(force = true)
 
             AgentModelClient.ToolResult(
                 content = JSONObject()
@@ -230,11 +372,7 @@ internal class SubagentExecutor(
             } else {
                 tracker.markFailed(errorMessage, partial)
             }
-            val terminalSnapshot = publishSnapshot(force = true)
-
-            if (parentController.isCancelled) {
-                throw AgentRunCancelledException()
-            }
+            val terminalSnapshot = active.publisher.publish(force = true)
 
             AgentModelClient.ToolResult(
                 content = JSONObject()
@@ -265,8 +403,62 @@ internal class SubagentExecutor(
                     .toString(),
                 command = terminalSnapshot,
             )
-        } finally {
-            controllerBinding.close()
+        }
+    }
+
+    private enum class RunState { FOREGROUND, BACKGROUND, DELIVERED }
+
+    private class ActiveSubagent(
+        val toolCallId: String,
+        val subagentId: String,
+        val subagentType: String,
+        val description: String,
+        val modelLabel: String,
+        val childController: AgentRunController,
+        val tracker: StepTracker,
+        val publisher: SnapshotPublisher,
+    ) {
+        /** 只在 [stateLock] 内读写。 */
+        var state: RunState = RunState.FOREGROUND
+        var result: AgentModelClient.ToolResult? = null
+    }
+
+    /** 节流发布实时快照；前台调用线程、子代理线程与“转到后台”请求可能同时发布，统一加锁。 */
+    private inner class SnapshotPublisher(
+        private val tracker: StepTracker,
+        private val parentRound: Int,
+        private val toolCallId: String,
+        private val subagentId: String,
+        private val subagentType: String,
+    ) {
+        private var lastEmitNanos = 0L
+        private var lastEmittedJson: String? = null
+
+        @Synchronized
+        fun publish(force: Boolean): String {
+            val now = nanoTime()
+            if (!force && lastEmittedJson != null && now - lastEmitNanos < PROGRESS_THROTTLE_NANOS) {
+                return lastEmittedJson.orEmpty()
+            }
+            val encoded = tracker.snapshot().encodeForWire()
+            if (!force && encoded == lastEmittedJson) {
+                return encoded
+            }
+            lastEmitNanos = now
+            lastEmittedJson = encoded
+            // 后台子代理可能在父运行收尾时才结束，这时进度通道已关闭；快照仍作为工具结果返回，不因此判失败。
+            runCatching {
+                onProgress(
+                    AgentEvent.SubagentProgress(
+                        round = parentRound,
+                        toolCallId = toolCallId,
+                        subagentId = subagentId,
+                        subagentType = subagentType,
+                        snapshotJson = encoded,
+                    ),
+                )
+            }
+            return encoded
         }
     }
 
@@ -406,6 +598,7 @@ internal class SubagentExecutor(
         private val steps = mutableListOf<SubagentStepSnapshot>()
         private var totalToolSteps = 0
         private var status = SubagentActivitySnapshot.STATUS_RUNNING
+        private var background = false
         private var currentAction = AppStrings.get(R.string.subagent_i18n_action_thinking, "正在思考…")
         private val roundTexts = linkedMapOf<Int, StringBuilder>()
         private var finalOutput = ""
@@ -560,6 +753,10 @@ internal class SubagentExecutor(
             }
         }
 
+        fun markBackground() = synchronized(lock) {
+            background = true
+        }
+
         fun markCompleted(content: String) = synchronized(lock) {
             finishRunningThinkingSteps()
             status = SubagentActivitySnapshot.STATUS_COMPLETED
@@ -637,6 +834,7 @@ internal class SubagentExecutor(
                 prompt = prompt,
                 model = model,
                 resumed = resumed,
+                background = background,
                 status = status,
                 currentAction = currentAction,
                 steps = retainedSteps,
@@ -670,6 +868,10 @@ internal class SubagentExecutor(
     }
 
     companion object {
+        /** 子代理工作线程：按需创建、空闲回收；守护线程不阻止进程退出。 */
+        private val childPool: ExecutorService = Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "maple-subagent").apply { isDaemon = true }
+        }
         private const val PROGRESS_THROTTLE_NANOS = 200_000_000L
         private const val MAX_SNAPSHOT_PROMPT_CHARS = 4_000
         private const val MAX_STEP_DETAIL_CHARS = 2_000

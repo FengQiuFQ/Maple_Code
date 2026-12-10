@@ -49,6 +49,7 @@ import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -56,6 +57,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Refresh
@@ -117,10 +119,12 @@ internal class MapleAccountOrdersStore(private val scope: CoroutineScope) {
         if (items.isEmpty()) load = MapleOrdersLoad.Loading
         job = scope.launch {
             try {
-                when (val result = MapleAccountRepository.topUpOrders(page = FIRST_PAGE, pageSize = PAGE_SIZE)) {
+                when (val result = withContext(Dispatchers.IO) {
+                    MapleAccountRepository.topUpOrders(page = FIRST_PAGE, pageSize = PAGE_SIZE)
+                }) {
                     is MapleResult.Success -> {
                         val page = result.value
-                        items = page.items.distinctBy { it.id }
+                        items = withContext(Dispatchers.Default) { page.items.distinctBy { it.id } }
                         total = page.total
                         hasMore = page.hasMore && page.items.isNotEmpty()
                         nextPage = page.page + 1
@@ -145,11 +149,16 @@ internal class MapleAccountOrdersStore(private val scope: CoroutineScope) {
         val page = nextPage
         job = scope.launch {
             try {
-                when (val result = MapleAccountRepository.topUpOrders(page = page, pageSize = PAGE_SIZE)) {
+                when (val result = withContext(Dispatchers.IO) {
+                    MapleAccountRepository.topUpOrders(page = page, pageSize = PAGE_SIZE)
+                }) {
                     is MapleResult.Success -> {
                         val value = result.value
-                        val known = items.mapTo(HashSet()) { it.id }
-                        items = items + value.items.filter { known.add(it.id) }
+                        val previous = items
+                        items = withContext(Dispatchers.Default) {
+                            val known = previous.mapTo(HashSet()) { it.id }
+                            previous + value.items.filter { known.add(it.id) }
+                        }
                         total = value.total
                         hasMore = value.hasMore && value.items.isNotEmpty()
                         nextPage = value.page + 1

@@ -50,7 +50,6 @@ internal object PhoneControlSettingsStore {
         synchronized(this) {
             if (preferences != null) return
             val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            preferences = prefs
             state.value = PhoneControlSettings(
                 enabled = prefs.getBoolean("enabled", false),
                 consentAccepted = prefs.getBoolean("consent", false),
@@ -66,6 +65,7 @@ internal object PhoneControlSettingsStore {
                 learningEnabled = prefs.getBoolean("learning", true),
                 autoRestoreAccessibility = prefs.getBoolean("auto_restore_a11y", false),
             )
+            preferences = prefs
         }
     }
 

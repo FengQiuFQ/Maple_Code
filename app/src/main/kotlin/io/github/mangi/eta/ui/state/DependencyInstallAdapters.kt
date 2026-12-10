@@ -21,6 +21,9 @@ import io.github.mangi.eta.agent.terminal.linux.DebianInstallStage
 import io.github.mangi.eta.agent.terminal.linux.InstallFailure
 import io.github.mangi.eta.agent.terminal.linux.InstallLogSink
 import io.github.mangi.eta.agent.terminal.linux.LinuxApkAnalysisInstaller
+import io.github.mangi.eta.agent.terminal.linux.LinuxReaInstaller
+import io.github.mangi.eta.agent.terminal.linux.ReaInstallResult
+import io.github.mangi.eta.agent.terminal.linux.ReaInstallStage
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfile
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfileInstaller
@@ -29,6 +32,7 @@ import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallProgress
 import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallResult
 import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallStage
 import io.github.mangi.eta.agent.terminal.linux.linuxApkAnalysisReady
+import io.github.mangi.eta.agent.terminal.linux.linuxReaReady
 import io.github.mangi.eta.agent.terminal.linux.linuxPackageProfileReady
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
 import java.io.File
@@ -61,11 +65,13 @@ internal class LinuxDependencyInstaller(
                 LinuxDistribution.DEBIAN -> DebianEnvironmentInstaller.commonToolsReadyAt(root)
             }
             DependencyTarget.APK_ANALYSIS -> runCatching { linuxApkAnalysisReady(root) }.getOrDefault(false)
+            DependencyTarget.REA -> runCatching { linuxReaReady(root) }.getOrDefault(false)
             else -> runCatching { linuxPackageProfileReady(root, profileOf(id.target)) }.getOrDefault(false)
         }
         if (!ready) return DependencyProbe.Missing
         val version = when (id.target) {
             DependencyTarget.BASE, DependencyTarget.BASE_TOOLS -> readBaseVersion(root)
+            DependencyTarget.REA -> LinuxReaInstaller.VERSION
             else -> null
         }
         return DependencyProbe.Ready(version)
@@ -94,6 +100,18 @@ internal class LinuxDependencyInstaller(
         DependencyTarget.APK_ANALYSIS -> LinuxApkAnalysisInstaller(context, distribution)
             .install(log) { progress -> progress.toDependency()?.let { onProgress(it) } }
             .toOutcome()
+        DependencyTarget.REA -> when (val result = LinuxReaInstaller(context, distribution).install(log) { progress ->
+            onProgress(DependencyInstallProgress(
+                stage = progress.stage.toDependency(),
+                downloadedBytes = progress.downloadedBytes,
+                totalBytes = progress.totalBytes,
+                item = if (progress.stage == ReaInstallStage.DOWNLOADING) "REA / JADX MCP" else null,
+                extractedEntries = progress.extractedEntries,
+            ))
+        }) {
+            ReaInstallResult.Installed -> DependencyInstallOutcome.Succeeded(LinuxReaInstaller.VERSION)
+            is ReaInstallResult.Failed -> failed(result.stage.toDependency(), dependencyFailureReason(context, result.stage.toDependency(), null, null, result.cause))
+        }
         else -> if (!id.target.availableOn(distribution)) {
             failed(DependencyInstallStage.CHECKING, context.getString(id.target.unavailableReasonRes(distribution)))
         } else {
@@ -198,7 +216,7 @@ internal class LinuxDependencyInstaller(
             DependencyTarget.NATIVE_TOOLS -> LinuxPackageProfiles.NATIVE_TOOLS
             DependencyTarget.ANDROID_BUILD -> LinuxPackageProfiles.ANDROID_BUILD
             DependencyTarget.KIMI_CLI -> LinuxPackageProfiles.KIMI_CLI
-            DependencyTarget.BASE, DependencyTarget.BASE_TOOLS, DependencyTarget.APK_ANALYSIS ->
+            DependencyTarget.BASE, DependencyTarget.BASE_TOOLS, DependencyTarget.APK_ANALYSIS, DependencyTarget.REA ->
                 error("not a package profile: $target")
         }
 
@@ -238,6 +256,15 @@ private fun ApkAnalysisInstallStage.toDependency(): DependencyInstallStage = whe
     ApkAnalysisInstallStage.INSTALLING_JAVA -> DependencyInstallStage.INSTALLING_JAVA
     ApkAnalysisInstallStage.ACTIVATING -> DependencyInstallStage.ACTIVATING
     ApkAnalysisInstallStage.VERIFYING, ApkAnalysisInstallStage.COMPLETE -> DependencyInstallStage.VERIFYING
+}
+
+private fun ReaInstallStage.toDependency(): DependencyInstallStage = when (this) {
+    ReaInstallStage.CHECKING -> DependencyInstallStage.CHECKING
+    ReaInstallStage.DOWNLOADING -> DependencyInstallStage.DOWNLOADING
+    ReaInstallStage.PREPARING -> DependencyInstallStage.PREPARING
+    ReaInstallStage.INSTALLING_JAVA -> DependencyInstallStage.INSTALLING_JAVA
+    ReaInstallStage.ACTIVATING -> DependencyInstallStage.ACTIVATING
+    ReaInstallStage.VERIFYING -> DependencyInstallStage.VERIFYING
 }
 
 // 完成（COMPLETE）不作为进度上报：结果由返回值决定，避免界面在结果到达前先显示“完成”。
@@ -282,6 +309,7 @@ internal val DependencyTarget.titleRes: Int
         DependencyTarget.NODE -> R.string.linux_node_tools
         DependencyTarget.SSH -> R.string.linux_ssh_tools
         DependencyTarget.APK_ANALYSIS -> R.string.ui_apk_analysis_95ad17
+        DependencyTarget.REA -> R.string.maple_rea_title
         DependencyTarget.DEVELOPMENT -> R.string.maple_dependencies_target_development
         DependencyTarget.GIT -> R.string.maple_dependencies_target_git
         DependencyTarget.MEDIA -> R.string.maple_dependencies_target_media

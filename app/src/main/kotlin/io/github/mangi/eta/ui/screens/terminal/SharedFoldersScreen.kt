@@ -90,17 +90,19 @@ internal fun SharedFoldersScreen(
     DisposableEffect(Unit) {
         onDispose { shellSupervisor.beginClosing() }
     }
-    val rootfsPaths = remember(context.applicationContext) {
-        listOf(
-            AlpineEnvironmentPaths.rootfsDir(context.applicationContext).absolutePath,
-            LinuxEnvironmentPaths.rootfsDir(
-                context.applicationContext,
-                LinuxDistribution.DEBIAN,
-            ).absolutePath,
-        )
+    var rootfsPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadedMounts by remember { mutableStateOf<List<SharedFolderMount>?>(null) }
+    val mounts = loadedMounts.orEmpty()
+    LaunchedEffect(context.applicationContext) {
+        val (paths, currentMounts) = withContext(Dispatchers.IO) {
+            listOf(
+                AlpineEnvironmentPaths.rootfsDir(context.applicationContext).absolutePath,
+                LinuxEnvironmentPaths.rootfsDir(context.applicationContext, LinuxDistribution.DEBIAN).absolutePath,
+            ) to SharedFolderMounts.current()
+        }
+        rootfsPaths = paths
+        loadedMounts = currentMounts
     }
-
-    var mounts by remember { mutableStateOf(SharedFolderMounts.current()) }
     var sourceExists by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var showPicker by remember { mutableStateOf(false) }
     var pickerSession by remember { mutableIntStateOf(0) }
@@ -108,77 +110,92 @@ internal fun SharedFoldersScreen(
     var retainedRemoveTarget by remember { mutableStateOf<SharedFolderMount?>(null) }
     if (removeTarget != null) retainedRemoveTarget = removeTarget
     var notice by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
     val haptics = rememberMapleHaptics()
     val publicAccessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Environment.isExternalStorageManager()) {
-            pickerSession += 1
-            showPicker = true
-        } else {
-            notice = context.getString(R.string.capability_workspace_public_denied)
-        }
-    }
-
-    fun refreshSources(list: List<SharedFolderMount>) {
-        if (list.isEmpty()) {
-            sourceExists = emptyMap()
-            return
-        }
         coroutineScope.launch {
-            sourceExists = withContext(Dispatchers.IO) { probeSources(shellSupervisor, list) }
-        }
-    }
-
-    LaunchedEffect(Unit) { refreshSources(mounts) }
-
-    val onAddMountClick: () -> Unit = {
-        if (TerminalRuntime.rootAvailable || Environment.isExternalStorageManager()) {
-            pickerSession += 1
-            showPicker = true
-        } else {
-            try {
-                publicAccessLauncher.launch(
-                    Intent(
-                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:${context.packageName}"),
-                    ),
-                )
-            } catch (_: android.content.ActivityNotFoundException) {
+            if (withContext(Dispatchers.IO) { Environment.isExternalStorageManager() }) {
+                pickerSession += 1
+                showPicker = true
+            } else {
                 notice = context.getString(R.string.capability_workspace_public_denied)
             }
         }
     }
+
+    LaunchedEffect(mounts) {
+        sourceExists = if (mounts.isEmpty()) emptyMap() else withContext(Dispatchers.IO) {
+            probeSources(shellSupervisor, mounts)
+        }
+    }
+
+    val onAddMountClick: () -> Unit = {
+        coroutineScope.launch {
+            if (withContext(Dispatchers.IO) { TerminalRuntime.rootAvailable || Environment.isExternalStorageManager() }) {
+                pickerSession += 1
+                showPicker = true
+            } else {
+                try {
+                    publicAccessLauncher.launch(
+                        Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:${context.packageName}"),
+                        ),
+                    )
+                } catch (_: android.content.ActivityNotFoundException) {
+                    notice = context.getString(R.string.capability_workspace_public_denied)
+                }
+            }
+        }
+    }
     val onConfirmPicker: (String, String) -> Unit = { source, name ->
-        val updated = mounts + SharedFolderMount(name = name, sourcePath = source)
-        if (SharedFolderMounts.save(updated)) {
-            haptics.confirm()
-            mounts = updated
-            refreshSources(updated)
-            showPicker = false
-        } else {
-            haptics.reject()
-            notice = context.getString(R.string.shared_folders_error_save)
+        if (!saving) {
+            saving = true
+            val updated = mounts + SharedFolderMount(name = name, sourcePath = source)
+            coroutineScope.launch {
+                try {
+                    if (withContext(Dispatchers.IO) { SharedFolderMounts.save(updated) }) {
+                        haptics.confirm()
+                        loadedMounts = updated
+                        showPicker = false
+                    } else {
+                        haptics.reject()
+                        notice = context.getString(R.string.shared_folders_error_save)
+                    }
+                } finally {
+                    saving = false
+                }
+            }
         }
     }
     val activeRemoveTarget = removeTarget ?: retainedRemoveTarget
     val onConfirmRemove: (SharedFolderMount) -> Unit = { target ->
-        val updated = mounts.filterNot { it.name == target.name }
-        if (SharedFolderMounts.save(updated)) {
-            mounts = updated
-            removeTarget = null
-            refreshSources(updated)
-            coroutineScope.launch(Dispatchers.IO) {
-                runOneShotShell(
-                    processSupervisor = shellSupervisor,
-                    identity = TerminalRuntime.defaultIdentity(TerminalEnvironment.ANDROID),
-                    command = "rmdir " +
-                        shellQuote("${SharedFolderMounts.ANDROID_MOUNTS_ROOT}/${target.name}") +
-                        " 2>/dev/null",
-                    timeoutSeconds = 10,
-                )
+        if (!saving) {
+            saving = true
+            val updated = mounts.filterNot { it.name == target.name }
+            coroutineScope.launch {
+                try {
+                    if (withContext(Dispatchers.IO) { SharedFolderMounts.save(updated) }) {
+                        loadedMounts = updated
+                        removeTarget = null
+                        coroutineScope.launch(Dispatchers.IO) {
+                            runOneShotShell(
+                                processSupervisor = shellSupervisor,
+                                identity = TerminalRuntime.defaultIdentity(TerminalEnvironment.ANDROID),
+                                command = "rmdir " +
+                                    shellQuote("${SharedFolderMounts.ANDROID_MOUNTS_ROOT}/${target.name}") +
+                                    " 2>/dev/null",
+                                timeoutSeconds = 10,
+                            )
+                        }
+                    } else {
+                        notice = context.getString(R.string.shared_folders_error_save)
+                        removeTarget = null
+                    }
+                } finally {
+                    saving = false
+                }
             }
-        } else {
-            notice = context.getString(R.string.shared_folders_error_save)
-            removeTarget = null
         }
     }
 
@@ -193,6 +210,7 @@ internal fun SharedFoldersScreen(
                 supervisor = shellSupervisor,
                 existing = mounts,
                 extraForbiddenRoots = rootfsPaths,
+                saving = saving,
                 onDismiss = { showPicker = false },
                 onConfirm = onConfirmPicker,
             )
@@ -207,9 +225,9 @@ internal fun SharedFoldersScreen(
                 onDismissFinished = { if (removeTarget == null) retainedRemoveTarget = null },
             ) {
                 DialogActions(
-                    confirmText = stringResource(R.string.action_delete),
+                    confirmText = stringResource(if (saving) R.string.ui_misc_saving else R.string.action_delete),
                     destructive = true,
-                    confirmEnabled = activeRemoveTarget != null,
+                    confirmEnabled = activeRemoveTarget != null && !saving,
                     onCancel = { removeTarget = null },
                     onConfirm = { activeRemoveTarget?.let(onConfirmRemove) },
                 )
@@ -223,7 +241,10 @@ internal fun SharedFoldersScreen(
                     .padding(top = 8.dp)
                     .mapleAnimateContentSize(),
             ) {
-                MapleExpand(visible = mounts.isEmpty()) {
+                if (loadedMounts == null) {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                }
+                MapleExpand(visible = loadedMounts != null && mounts.isEmpty()) {
                     BasicComponent(
                         title = stringResource(R.string.shared_folders_empty),
                         summary = stringResource(R.string.shared_folders_entry_summary),
@@ -253,6 +274,7 @@ internal fun SharedFoldersScreen(
                         ),
                         endActions = {
                             IconButton(
+                                enabled = !saving,
                                 onClick = {
                                     haptics.click()
                                     removeTarget = mount
@@ -270,6 +292,7 @@ internal fun SharedFoldersScreen(
                 }
                 BasicComponent(
                     title = stringResource(R.string.shared_folders_add),
+                    enabled = loadedMounts != null && !saving,
                     titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
                     startAction = {
                         SettingsIcon(icon = Icons.Rounded.Add, tint = MiuixTheme.colorScheme.primary)
@@ -326,6 +349,7 @@ private fun SharedFolderPickerDialog(
     supervisor: ShellProcessSupervisor,
     existing: List<SharedFolderMount>,
     extraForbiddenRoots: List<String>,
+    saving: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (sourcePath: String, name: String) -> Unit,
 ) {
@@ -342,6 +366,7 @@ private fun SharedFolderPickerDialog(
                 supervisor = supervisor,
                 existing = existing,
                 extraForbiddenRoots = extraForbiddenRoots,
+                saving = saving,
                 onDismiss = onDismiss,
                 onConfirm = onConfirm,
             )
@@ -356,6 +381,7 @@ private fun SharedFolderPickerBody(
     supervisor: ShellProcessSupervisor,
     existing: List<SharedFolderMount>,
     extraForbiddenRoots: List<String>,
+    saving: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (sourcePath: String, name: String) -> Unit,
 ) {
@@ -386,24 +412,25 @@ private fun SharedFolderPickerBody(
     LaunchedEffect(show, path) {
         if (!show) return@LaunchedEffect
         entries = null
-        val result = withContext(Dispatchers.IO) {
-            runOneShotShell(
+        val directories = withContext(Dispatchers.IO) {
+            val result = runOneShotShell(
                 processSupervisor = supervisor,
                 identity = TerminalRuntime.defaultIdentity(TerminalEnvironment.ANDROID),
                 command = "cd ${shellQuote(path)} && find . -mindepth 1 -maxdepth 1 -type d",
                 timeoutSeconds = 15,
             )
-        }
-        if (result.exitCode != 0) {
-            browseError = context.getString(R.string.shared_folders_browse_unavailable)
-            entries = emptyList()
-        } else {
-            browseError = null
-            entries = result.output.decodeToString().lineSequence()
+            if (result.exitCode != 0) null else result.output.decodeToString().lineSequence()
                 .map { it.removePrefix("./") }
                 .filter { it.isNotBlank() && !it.startsWith(".") }
                 .sorted()
                 .toList()
+        }
+        if (directories == null) {
+            browseError = context.getString(R.string.shared_folders_browse_unavailable)
+            entries = emptyList()
+        } else {
+            browseError = null
+            entries = directories
         }
     }
 
@@ -523,7 +550,8 @@ private fun SharedFolderPickerBody(
             )
         }
         DialogActions(
-            confirmText = stringResource(R.string.shared_folders_add),
+            confirmText = stringResource(if (saving) R.string.ui_misc_saving else R.string.shared_folders_add),
+            confirmEnabled = !saving,
             onCancel = onDismiss,
             onConfirm = onValidateAndConfirm,
             modifier = Modifier.padding(top = 12.dp),

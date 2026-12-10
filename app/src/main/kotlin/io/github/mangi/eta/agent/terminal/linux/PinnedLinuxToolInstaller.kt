@@ -193,7 +193,7 @@ internal class PinnedLinuxToolInstaller(
 
 internal object PinnedLinuxToolArtifacts {
     private const val UV_VERSION = "0.12.7"
-    private const val NODE_VERSION = "26.8.1"
+    private const val NODE_VERSION = "26.15.0"
 
     fun artifactFor(
         tool: ManagedLinuxTool,
@@ -264,13 +264,13 @@ internal object PinnedLinuxToolArtifacts {
             when (abi) {
                 "arm64-v8a" -> nodeArtifact(
                     architecture = "arm64",
-                    sha256 = "23c1b4d19e2f12a7d06fe8aa3d6e0e4923cf77a47e13c5ccdf32fadaa33960f2",
-                    sizeBytes = 32_709_132L,
+                    sha256 = "9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af",
+                    sizeBytes = 33_372_680L,
                 )
                 "x86_64" -> nodeArtifact(
                     architecture = "x64",
-                    sha256 = "3e301118d7df53d563b7e96c1617545f26e2f76f9724be668d6cab65c15dda5d",
-                    sizeBytes = 33_703_524L,
+                    sha256 = "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6",
+                    sizeBytes = 34_798_980L,
                 )
                 else -> null
             }

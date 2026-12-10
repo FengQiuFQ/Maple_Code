@@ -23,7 +23,7 @@ internal object ProviderReasoning {
         ) {
             return
         }
-        if (effort == ReasoningEffort.DEFAULT) {
+        if (effort == ReasoningEffort.DEFAULT && !NativeUltraEffort.active(config)) {
             applyProviderDefault(request, config, sourceType)
             return
         }
@@ -38,11 +38,11 @@ internal object ProviderReasoning {
             ProviderSourceTypes.MOONSHOT -> applyMoonshot(request, config, effort)
             ProviderSourceTypes.MIMO -> applyToggleOnlyProvider(request, "MiMo", effort)
             ProviderSourceTypes.MINIMAX -> unsupportedEffort("MiniMax", effort)
-            ProviderSourceTypes.OPENROUTER -> applyOpenRouter(request, effort)
+            ProviderSourceTypes.OPENROUTER -> applyOpenRouter(request, effort, config)
             ProviderSourceTypes.STEPFUN -> applyStepFun(request, config, effort)
-            ProviderSourceTypes.OPENAI -> applyNamedReasoningEffort(request, effort)
+            ProviderSourceTypes.OPENAI -> applyNamedReasoningEffort(request, effort, config)
             ProviderSourceTypes.XAI -> applyNamedReasoningEffort(request, effort)
-            ProviderSourceTypes.CUSTOM -> applyNamedReasoningEffort(request, effort)
+            ProviderSourceTypes.CUSTOM -> applyNamedReasoningEffort(request, effort, config)
         }
     }
 
@@ -59,7 +59,10 @@ internal object ProviderReasoning {
                     put("effort", "none")
                 } else {
                     put("summary", "auto")
-                    if (effort != ReasoningEffort.DEFAULT) put("effort", effort.wireValue)
+                    when {
+                        NativeUltraEffort.active(config) -> put("effort", NativeUltraEffort.WIRE_VALUE)
+                        effort != ReasoningEffort.DEFAULT -> put("effort", effort.wireValue)
+                    }
                 }
             },
         )
@@ -267,7 +270,7 @@ internal object ProviderReasoning {
                 }
             ProviderSourceTypes.MIMO -> applyToggleOnlyProvider(request, "MiMo", effort)
             ProviderSourceTypes.STEPFUN -> applyStepFun(request, config.copy(model = model), effort)
-            else -> applyNamedReasoningEffort(request, effort)
+            else -> applyNamedReasoningEffort(request, effort, config)
         }
     }
 
@@ -309,14 +312,32 @@ internal object ProviderReasoning {
         request.put("thinking", thinking)
     }
 
-    private fun applyOpenRouter(request: JSONObject, effort: ReasoningEffort) {
+    private fun applyOpenRouter(
+        request: JSONObject,
+        effort: ReasoningEffort,
+        config: AgentModelClient.ModelConfig,
+    ) {
         val reasoning = request.optJSONObject("reasoning") ?: JSONObject()
-        reasoning.put("effort", if (effort == ReasoningEffort.OFF) "none" else effort.wireValue)
+        reasoning.put("effort", namedEffortWire(effort, config))
         request.put("reasoning", reasoning)
     }
 
-    private fun applyNamedReasoningEffort(request: JSONObject, effort: ReasoningEffort) {
-        request.put("reasoning_effort", if (effort == ReasoningEffort.OFF) "none" else effort.wireValue)
+    private fun applyNamedReasoningEffort(
+        request: JSONObject,
+        effort: ReasoningEffort,
+        config: AgentModelClient.ModelConfig? = null,
+    ) {
+        request.put("reasoning_effort", namedEffortWire(effort, config))
+    }
+
+    /**
+     * OpenAI 写法的强度字符串。Ultra 模式下带原生 `ultra` 档的模型写 `ultra`（服务端不接受时
+     * [NativeUltraFallbackClient] 降到最高档重发），其余按档位原样写出。
+     */
+    private fun namedEffortWire(effort: ReasoningEffort, config: AgentModelClient.ModelConfig?): String = when {
+        effort == ReasoningEffort.OFF -> "none"
+        config != null && NativeUltraEffort.active(config) -> NativeUltraEffort.WIRE_VALUE
+        else -> effort.wireValue
     }
 
     private fun unsupportedEffort(providerName: String, effort: ReasoningEffort): Nothing =

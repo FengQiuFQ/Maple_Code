@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -77,6 +78,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
 internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
+    val writer = rememberPhoneSettingsWriter(context)
     val drafts by PhoneSkillDrafts.drafts.collectAsStateWithLifecycle()
     val ledger by PhoneSkillLedger.records.collectAsStateWithLifecycle()
     val settings by PhoneControlSettingsStore.settings.collectAsStateWithLifecycle()
@@ -183,7 +185,7 @@ internal fun PhoneSkillsPage(context: Context, onBack: () -> Unit) {
                 title = stringResource(R.string.maple_phone_ui_learning),
                 summary = stringResource(R.string.maple_phone_ui_learning_summary),
                 checked = settings.learningEnabled,
-                onCheckedChange = { on -> PhoneControlSettingsStore.update(context) { it.copy(learningEnabled = on) } },
+                onCheckedChange = { on -> writer.submit({ PhoneControlSettingsStore.update(context) { it.copy(learningEnabled = on) } }) },
                 startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
             )
             BasicComponent(
@@ -492,6 +494,9 @@ internal fun PhoneLogPage(onBack: () -> Unit) {
     var all by remember { mutableStateOf(false) }
     val shown = if (all) log else log.take(RECENT_LOG)
     val context = androidx.compose.ui.platform.LocalContext.current
+    val timeFormat by produceState<java.text.DateFormat?>(null, context) {
+        value = withContext(Dispatchers.IO) { DateFormat.getTimeFormat(context) }
+    }
     ScaffoldPage(title = stringResource(R.string.maple_phone_ui_log), onBack = onBack) {
         item(key = "log_note") { PhoneSectionNote(stringResource(R.string.maple_phone_ui_log_note)) }
         if (log.isEmpty()) {
@@ -511,7 +516,7 @@ internal fun PhoneLogPage(onBack: () -> Unit) {
                 SettingsGroupCard(modifier = mapleAnimateItem()) {
                     BasicComponent(
                         title = stringResource(PhoneTexts.kindLabel(step.kind)) + (step.appLabel?.let { " · $it" } ?: ""),
-                        summary = DateFormat.getTimeFormat(context).format(step.atEpochMs) +
+                        summary = timeFormat?.format(step.atEpochMs).orEmpty() +
                             (if (step.role.isNotBlank()) " · ${step.role}" else ""),
                         endActions = {
                             StatusText(

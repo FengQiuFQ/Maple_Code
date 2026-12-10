@@ -78,7 +78,7 @@ internal fun ConversationShareScreen(
 
     LaunchedEffect(reload) {
         linkState = LinkListState.Loading
-        linkState = when (val result = MapleShareLinkClient.list()) {
+        linkState = when (val result = withContext(Dispatchers.IO) { MapleShareLinkClient.list() }) {
             is MapleAppResult.Success -> LinkListState.Loaded(result.value)
             MapleAppResult.SignedOut -> LinkListState.SignedOut
             is MapleAppResult.Unavailable -> LinkListState.Unavailable(result.reason)
@@ -96,7 +96,7 @@ internal fun ConversationShareScreen(
                         ?: error(resources.getString(R.string.data_transfer_open_failed))
                     stream.use { it.readBytes().toString(Charsets.UTF_8) }
                 }
-                ConversationShareCodec.parse(text)
+                withContext(Dispatchers.Default) { ConversationShareCodec.parse(text) }
                     .onSuccess { pendingImport = it }
                     .onFailure {
                         haptics.reject()
@@ -226,7 +226,7 @@ internal fun ConversationShareScreen(
                 val target = revokeTarget ?: return@DialogActions
                 scope.launch {
                     revoking = true
-                    when (val result = MapleShareLinkClient.revoke(target.id)) {
+                    when (val result = withContext(Dispatchers.IO) { MapleShareLinkClient.revoke(target.id) }) {
                         is MapleAppResult.Success -> {
                             revokeTarget = null
                             reload += 1

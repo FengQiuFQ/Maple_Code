@@ -51,6 +51,9 @@ object MapleMotion {
     /** 整块区域的出现、页面级状态切换。 */
     const val EMPHASIZED_MILLIS = 380
 
+    /** 品牌 Banner 开场揭幕：字标从左向右显出的时长。 */
+    const val BRAND_REVEAL_MILLIS = 900
+
     /** 进入：先快后慢，落点干净。 */
     val Decelerate: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
@@ -59,6 +62,9 @@ object MapleMotion {
 
     /** 位置不变、仅数值变化（颜色、计数）。 */
     val Standard: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+    /** 品牌揭幕：起步克制、收尾长而平，与 Maple_Detect 的品牌 Banner 同一条曲线。 */
+    val BrandReveal: Easing = CubicBezierEasing(0.32f, 0f, 0.24f, 1f)
 
     // 弹簧刚度：数值越大越快。约 0.32 秒落定的展开、0.26 秒的收起、0.55 秒的进度。
     private const val SPATIAL_STIFFNESS = 420f
@@ -78,6 +84,8 @@ object MapleMotion {
     fun <T> emphasized(): FiniteAnimationSpec<T> = tween(EMPHASIZED_MILLIS, easing = Decelerate)
 
     fun <T> exit(): FiniteAnimationSpec<T> = tween(FAST_MILLIS, easing = Accelerate)
+
+    fun <T> brandReveal(): FiniteAnimationSpec<T> = tween(BRAND_REVEAL_MILLIS, easing = BrandReveal)
 
     /** 空间量的默认规格：无过冲弹簧，可打断。尺寸、位移、缩放、圆角等都用它。 */
     fun <T> spatial(): FiniteAnimationSpec<T> = spring(

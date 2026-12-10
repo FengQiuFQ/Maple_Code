@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import io.github.mangi.eta.ui.app.TerminalSessionLease
 
@@ -94,8 +96,8 @@ internal class ConsoleStore(
         linuxSharedMountsProvider = { SharedFolderMounts.current() },
     )
     private val bufferLock = Any()
-    private val initialLinuxEnvironment =
-        LinuxEnvironmentSettingsRepository.current(appContext).terminalEnvironment
+    private val linuxRefreshMutex = Mutex()
+    private var linuxEnvironmentInitialized = false
 
     /** 每个会话独立的屏幕缓冲区；写入只能在 IO 线程持锁进行，UI 线程持锁读快照。 */
     private val buffers = mutableMapOf<String, TerminalScreenBuffer>()
@@ -104,16 +106,7 @@ internal class ConsoleStore(
     private var themeColors = 0xFF000000L to 0xFFFFFFFFL
     private val sessionSizes = ConcurrentHashMap<String, Pair<Int, Int>>()
 
-    private val _uiState = MutableStateFlow(
-        ConsoleUiState(
-            environment = if (isReady(initialLinuxEnvironment)) {
-                initialLinuxEnvironment
-            } else {
-                TerminalEnvironment.ANDROID
-            },
-            linuxEnvironment = initialLinuxEnvironment,
-        )
-    )
+    private val _uiState = MutableStateFlow(ConsoleUiState())
     val uiState: StateFlow<ConsoleUiState> = _uiState.asStateFlow()
 
     // PTY 读线程与主线程都会触发发布帧。
@@ -129,21 +122,27 @@ internal class ConsoleStore(
     private var lastRows = 0
 
     /** 探测 PTY 前提；结果缓存进状态，不支持时入口回退到块式终端。 */
-    fun probePtySupport() {
-        scope.launch {
-            val supported = withContext(Dispatchers.IO) { ptySupported() }
-            _uiState.update { it.copy(ptySupported = supported) }
-        }
+    suspend fun probePtySupport() {
+        val supported = withContext(Dispatchers.IO) { ptySupported() }
+        _uiState.update { it.copy(ptySupported = supported) }
     }
 
-    fun refreshLinuxEnvironment() {
-        val selected = LinuxEnvironmentSettingsRepository.current(appContext).terminalEnvironment
+    suspend fun refreshLinuxEnvironment() = linuxRefreshMutex.withLock {
+        val (selected, ready) = withContext(Dispatchers.IO) {
+            val environment = LinuxEnvironmentSettingsRepository.current(appContext).terminalEnvironment
+            environment to (!linuxEnvironmentInitialized && isReady(environment))
+        }
         _uiState.update { state ->
             state.copy(
                 linuxEnvironment = selected,
-                environment = if (state.environment.isLinux) selected else state.environment,
+                environment = when {
+                    !linuxEnvironmentInitialized -> if (ready) selected else TerminalEnvironment.ANDROID
+                    state.environment.isLinux -> selected
+                    else -> state.environment
+                },
             )
         }
+        linuxEnvironmentInitialized = true
     }
 
     /**

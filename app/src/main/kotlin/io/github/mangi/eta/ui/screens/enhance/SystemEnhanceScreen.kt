@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.enhance
 
+import android.content.SharedPreferences
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -47,8 +48,12 @@ import io.github.mangi.eta.ui.screens.settings.SwitchPref
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+
+@Volatile
+private var cachedVirtualDisplayEnabled: Boolean? = null
 
 /** Root 页里 Root 授权的展示状态。PARTIAL 表示已授权但真实检查发现部分能力不可用。 */
 private enum class RootUiStatus { CHECKING, GRANTED, PARTIAL, NOT_GRANTED, DENIED, TIMED_OUT, UNAVAILABLE }
@@ -80,6 +85,28 @@ fun SystemEnhanceScreen(
     val agentPrefs = remember { Prefs.localAgentPreferences() }
     val history = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
     val linux = rememberLinuxBackendState(root.isGranted)
+    val virtualDisplayOn by produceState(
+        initialValue = cachedVirtualDisplayEnabled
+            ?: Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED),
+        agentPrefs,
+    ) {
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED) changes.trySend(Unit)
+        }
+        agentPrefs?.registerOnSharedPreferenceChangeListener(listener)
+        try {
+            changes.trySend(Unit)
+            for (ignored in changes) {
+                val current = withContext(Dispatchers.IO) { Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED) }
+                cachedVirtualDisplayEnabled = current
+                value = current
+            }
+        } finally {
+            agentPrefs?.unregisterOnSharedPreferenceChangeListener(listener)
+            changes.close()
+        }
+    }
 
     ScaffoldPage(
         title = stringResource(R.string.capability_enhancements),
@@ -170,7 +197,6 @@ fun SystemEnhanceScreen(
             )
             // 虚拟屏开关只在 设置 › 工具与运行环境 一处；这里只显示后端可用性与当前开关状态。
             val virtualDisplayBackend = root.isGranted || capabilities.xposedConnected
-            val virtualDisplayOn = Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)
             BasicComponent(
                 title = stringResource(R.string.maple_system_feature_virtual_display),
                 summary = stringResource(

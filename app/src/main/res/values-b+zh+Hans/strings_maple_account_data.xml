@@ -11,12 +11,12 @@
     <string name="maple_account_data_error_session_expired">Maple_AI 登录已过期，请重新登录</string>
     <string name="maple_account_data_error_no_session">Maple_AI 已接受登录，但没有签发会话</string>
     <string name="maple_account_data_error_invalid_account">Maple_AI 返回的账户缺少 ID</string>
-    <string name="maple_account_data_error_verification_unsupported">该账户要求的登录验证方式无法在 Maple_Code 内完成，请在 Maple_AI 网站登录</string>
+    <string name="maple_account_data_error_verification_unsupported">该账户要求的登录验证方式无法在 Maple Code 内完成，请在 Maple_AI 网站登录</string>
     <string name="maple_account_data_error_two_factor_expired">验证步骤已结束，请重新登录</string>
     <string name="maple_account_data_error_login_encryption">无法用 Maple_AI 提供的公钥加密密码</string>
     <string name="maple_account_data_error_group_unknown">该账户不能使用分组 %1$s</string>
     <string name="maple_account_data_error_choice_required">先选择想用的模型与分组，再创建 API Key</string>
-    <string name="maple_account_data_error_token_unusable">Maple_AI 密钥“%1$s”（分组 %2$s）已停用或过期。请在 Maple_AI 控制台启用它，或删除后由 Maple_Code 重新创建</string>
+    <string name="maple_account_data_error_token_unusable">Maple_AI 密钥“%1$s”（分组 %2$s）已停用或过期。请在 Maple_AI 控制台启用它，或删除后由 Maple Code 重新创建</string>
     <string name="maple_account_data_error_token_missing">Maple_AI 已创建密钥，但列表中查不到它</string>
     <string name="maple_account_data_error_key_unusable">Maple_AI 没有返回可用的密钥</string>
     <string name="maple_account_data_error_no_models">分组 %1$s 下没有该账户可用的对话模型</string>

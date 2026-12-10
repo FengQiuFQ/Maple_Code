@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 聊天標記 -->
+    <string name="goal_notice_continued">目標續跑</string>
+    <string name="goal_notice_continued_turn">目標未完成 · 自動繼續第 %1$d 輪</string>
+
+    <!-- 輸入列 -->
+    <string name="goal_button">目標模式：%1$s</string>
+    <string name="goal_button_state_armed">下一則訊息設為目標</string>
+    <string name="goal_button_state_off">未開啟</string>
+    <string name="goal_strip_active">目標進行中</string>
+    <string name="goal_strip_paused">目標已暫停</string>
+    <string name="goal_strip_blocked">目標受阻</string>
+    <string name="goal_strip_complete">目標已完成</string>
+    <string name="goal_strip_plan">任務清單</string>
+    <string name="goal_continuations">已自動繼續 %1$d 輪</string>
+    <string name="goal_progress_short">%1$d/%2$d</string>
+
+    <!-- 面板 -->
+    <string name="goal_sheet_title">目標與任務</string>
+    <string name="goal_section_goal">對話目標</string>
+    <string name="goal_section_plan">任務清單</string>
+    <string name="goal_status_active">進行中</string>
+    <string name="goal_status_paused">已暫停</string>
+    <string name="goal_status_blocked">受阻</string>
+    <string name="goal_status_complete">已完成</string>
+    <string name="goal_summary_no_continuation">還沒有自動繼續過</string>
+    <string name="goal_note_title">Agent 說明</string>
+    <string name="goal_action_pause">暫停目標</string>
+    <string name="goal_action_pause_summary">目前這一輪結束後，Agent 不再自動繼續</string>
+    <string name="goal_action_resume">恢復目標</string>
+    <string name="goal_action_resume_summary_idle">恢復後立即傳送「繼續推進目標。」</string>
+    <string name="goal_action_resume_summary_running">恢復後由目前的執行或你的下一則訊息接著推進</string>
+    <string name="goal_resume_prompt">繼續推進目標。</string>
+    <string name="goal_action_edit">編輯目標</string>
+    <string name="goal_action_edit_summary_complete">修改已完成的目標會讓它重新進入進行中</string>
+    <string name="goal_action_clear">清除目標</string>
+    <string name="goal_action_failed">目標更新失敗：%1$s</string>
+    <string name="goal_edit_title">編輯目標</string>
+    <string name="goal_edit_summary">Agent 從下一輪起按新目標推進。</string>
+    <string name="goal_edit_label">目標內容</string>
+    <string name="goal_edit_save">儲存</string>
+    <string name="goal_clear_title">清除這個目標？</string>
+    <string name="goal_clear_summary">目標內容和狀態會被刪除，對話記錄和任務清單保留。</string>
+    <string name="goal_clear_confirm">清除</string>
+    <string name="goal_plan_progress">已完成 %1$d/%2$d</string>
+    <string name="goal_plan_finished">全部完成</string>
+    <string name="goal_plan_clear">清除任務清單</string>
+    <string name="goal_plan_step_description">第 %1$d 步：%2$s，%3$s</string>
+    <string name="goal_plan_step_pending">未開始</string>
+    <string name="goal_plan_step_in_progress">進行中</string>
+    <string name="goal_plan_step_completed">已完成</string>
+    <string name="goal_mode_switch">目標模式</string>
+    <string name="goal_mode_switch_summary">傳送的下一則訊息會成為本對話的目標</string>
+    <string name="goal_mode_switch_summary_replace">傳送的下一則訊息會取代目前的目標</string>
+    <string name="goal_rounds_title">自動續跑輪數</string>
+    <string name="goal_rounds_summary">每次執行最多自動續跑 %1$d 輪，不含你傳送訊息的首輪；修改後下次執行生效</string>
+    <string name="goal_rounds_label">輪數</string>
+    <string name="goal_rounds_value">%1$d 輪</string>
+    <string name="goal_rounds_range">輸入 %1$d 到 %2$d 之間的整數</string>
+    <string name="goal_sheet_footnote">目標未完成時，Agent 每輪結束會自動繼續，每次執行最多續跑 %1$d 輪，不含你傳送訊息的首輪；逐條核對完成、回報受阻或你暫停時結束。連續三輪沒有實際操作時，本次執行停止，目標保持進行中。</string>
+    <string name="goal_start_failed">目標儲存失敗：%1$s</string>
+
+    <!-- 執行軌跡 -->
+    <string name="trace_arg_update_plan">更新任務清單</string>
+    <string name="trace_arg_get_goal">讀取對話目標</string>
+    <string name="trace_arg_create_goal">設定對話目標</string>
+    <string name="trace_arg_goal_complete">標記目標完成</string>
+    <string name="trace_arg_goal_blocked">標記目標受阻</string>
+    <string name="trace_arg_goal_paused">暫停目標</string>
+    <string name="trace_arg_goal_update">更新目標狀態</string>
+    <string name="trace_res_plan_cleared">任務清單已清除</string>
+    <string name="trace_res_plan_updated">任務清單 %1$d/%2$d</string>
+    <string name="trace_res_goal_none">目前沒有目標</string>
+    <string name="trace_res_goal_read">已讀取目標</string>
+    <string name="trace_res_goal_created">目標已設定</string>
+    <string name="trace_res_goal_complete">目標已完成</string>
+    <string name="trace_res_goal_blocked">目標已標記受阻</string>
+    <string name="trace_res_goal_paused">目標已暫停</string>
+</resources>

@@ -253,6 +253,7 @@ internal fun ConversationPanePanel(
                     ConversationPaneTopBar(
                         containerColor = containerColor,
                         backdrop = paneGlass,
+                        isRevealed = isRevealed,
                         onNewConversation = onNewConversation,
                     )
                     ConversationPaneBottomDock(

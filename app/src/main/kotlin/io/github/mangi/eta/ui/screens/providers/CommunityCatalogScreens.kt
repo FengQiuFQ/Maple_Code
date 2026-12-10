@@ -13,7 +13,9 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,8 +27,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.data.provider.CommunityCatalog
 import io.github.mangi.eta.data.provider.CommunityCatalogProvider
+import io.github.mangi.eta.data.provider.CommunityCatalogModel
 import io.github.mangi.eta.data.provider.CommunityCatalogSource
 import io.github.mangi.eta.ui.state.CommunityCatalogStore
 import io.github.mangi.eta.ui.components.ListEmptyState
@@ -45,7 +49,9 @@ import io.github.mangi.eta.ui.navigation.AppRoute
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -69,15 +75,21 @@ internal fun CommunityCatalogScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val catalog = store.catalog
-    val providers = remember(catalog, query) {
-        val term = query.trim()
-        catalog?.providers.orEmpty().filter { provider ->
-            term.isEmpty() ||
-                provider.name.contains(term, ignoreCase = true) ||
-                provider.id.contains(term, ignoreCase = true) ||
-                provider.baseUrl.contains(term, ignoreCase = true)
+    val preparedProviders by key(PageDataKey(catalog), query) {
+        val currentQuery = query
+        produceState<List<CommunityCatalogProvider>?>(null) {
+            value = withContext(Dispatchers.Default) {
+                val term = currentQuery.trim()
+                catalog?.providers.orEmpty().filter { provider ->
+                    term.isEmpty() ||
+                        provider.name.contains(term, ignoreCase = true) ||
+                        provider.id.contains(term, ignoreCase = true) ||
+                        provider.baseUrl.contains(term, ignoreCase = true)
+                }
+            }
         }
     }
+    val providers = preparedProviders.orEmpty()
 
     LaunchedEffect(Unit) { store.openCatalog() }
     val haptics = rememberMapleHaptics()
@@ -165,7 +177,7 @@ internal fun CommunityCatalogScreen(
         item(key = "results_title") {
             SmallTitle(stringResource(R.string.catalog_i18n_importable_providers, providers.size))
         }
-        if (catalog == null && store.loading) {
+        if ((catalog == null && store.loading) || (catalog != null && preparedProviders == null)) {
             item(key = "loading") { CatalogLoadingState() }
         } else if (providers.isEmpty()) {
             item(key = "empty") {
@@ -219,14 +231,20 @@ internal fun CommunityCatalogProviderScreen(
     var importInFlight by remember { mutableStateOf(false) }
     var selection by remember(catalogId) { mutableStateOf<CommunityCatalogProvider?>(null) }
     val provider = selection ?: store.catalog?.providers?.firstOrNull { it.id == catalogId }
-    val filteredModels = remember(provider, query) {
-        val term = query.trim()
-        provider?.models.orEmpty().filter { model ->
-            term.isEmpty() ||
-                model.displayName.contains(term, ignoreCase = true) ||
-                model.modelId.contains(term, ignoreCase = true)
+    val preparedModels by key(PageDataKey(provider), query) {
+        val currentQuery = query
+        produceState<List<CommunityCatalogModel>?>(null) {
+            value = withContext(Dispatchers.Default) {
+                val term = currentQuery.trim()
+                provider?.models.orEmpty().filter { model ->
+                    term.isEmpty() ||
+                        model.displayName.contains(term, ignoreCase = true) ||
+                        model.modelId.contains(term, ignoreCase = true)
+                }
+            }
         }
     }
+    val filteredModels = preparedModels.orEmpty()
 
     LaunchedEffect(catalogId) { store.ensureLoaded() }
     LaunchedEffect(provider) {
@@ -370,7 +388,9 @@ internal fun CommunityCatalogProviderScreen(
                 }
             }
         }
-        if (filteredModels.isEmpty()) {
+        if (preparedModels == null) {
+            item(key = "loading_models") { CatalogLoadingState() }
+        } else if (filteredModels.isEmpty()) {
             item(key = "empty_models") {
                 ListEmptyState(title = stringResource(R.string.catalog_i18n_no_matching_models))
             }

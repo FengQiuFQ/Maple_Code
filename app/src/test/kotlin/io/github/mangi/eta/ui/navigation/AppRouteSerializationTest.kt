@@ -46,6 +46,7 @@ class AppRouteSerializationTest {
             AppRoute.SystemEnhance,
             AppRoute.Settings,
             AppRoute.AppearanceSettings,
+            AppRoute.ThemeStore,
             AppRoute.SpeechSettings,
             AppRoute.SpeechRecognition,
             AppRoute.SpeechSynthesis,

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +21,11 @@ import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
+import java.util.WeakHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,6 +47,19 @@ internal class FrameworkPreferencesState(
         internal set
 }
 
+private var knownFrameworkConnection = false
+
+/** 主线程只访问已经读到的值；SharedPreferences 和远端读取留在 IO。 */
+private object SettingsBooleanCache {
+    private val snapshots = WeakHashMap<SharedPreferences?, MutableMap<String, Boolean>>()
+
+    @Synchronized fun get(prefs: SharedPreferences?, key: String): Boolean? = snapshots[prefs]?.get(key)
+
+    @Synchronized fun put(prefs: SharedPreferences?, key: String, value: Boolean) {
+        snapshots.getOrPut(prefs) { mutableMapOf() }[key] = value
+    }
+}
+
 /**
  * 绑定 XposedService：service 到达时切换到 RemotePreferences，并顺带对齐本地 Agent 配置与运行时配置；
  * 首帧只读进程内缓存，避免进入页面时在主线程触发同步 Binder。设置主页、系统入口与权限页共用这一份逻辑。
@@ -54,21 +72,30 @@ internal fun rememberFrameworkPreferences(
     val state = remember(history) {
         FrameworkPreferencesState(
             initialPrefs = Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance),
-            initialConnected = history.hasConnected,
+            initialConnected = knownFrameworkConnection,
         )
+    }
+    LaunchedEffect(history, state) {
+        if (withContext(Dispatchers.IO) { history.hasConnected }) {
+            knownFrameworkConnection = true
+            state.hasConnectedFramework = true
+        }
     }
     DisposableEffect(state) {
         var lastService = EtaApp.serviceInstance
+        var binding: Job? = null
         val initialCached = Prefs.cachedRemotePreferencesForUi(lastService)
         if (initialCached != null) {
             state.prefs = initialCached
             state.hasConnectedFramework = true
+            knownFrameworkConnection = true
         }
         val listener = object : EtaApp.ServiceStateListener {
             override fun onServiceStateChanged(service: io.github.libxposed.service.XposedService?) {
                 if (service === lastService && state.prefs != null) return
                 lastService = service
-                coroutineScope.launch {
+                binding?.cancel()
+                binding = coroutineScope.launch {
                     val resolvedPrefs = withContext(Dispatchers.IO) {
                         Prefs.remotePreferencesForUi(service).also { connected ->
                             if (connected != null) {
@@ -81,12 +108,16 @@ internal fun rememberFrameworkPreferences(
                     state.prefs = resolvedPrefs
                     if (resolvedPrefs != null) {
                         state.hasConnectedFramework = true
+                        knownFrameworkConnection = true
                     }
                 }
             }
         }
         EtaApp.addServiceStateListener(listener, notifyImmediately = initialCached == null)
-        onDispose { EtaApp.removeServiceStateListener(listener) }
+        onDispose {
+            binding?.cancel()
+            EtaApp.removeServiceStateListener(listener)
+        }
     }
     return state
 }
@@ -94,6 +125,7 @@ internal fun rememberFrameworkPreferences(
 /**
  * 布尔开关行：读写给定的 SharedPreferences，并监听外部改动；[prefs] 为 null 时禁用并显示历史值。
  * 本地 Agent 键写入后回写框架，保持 Hook 入口拿到一致的初始配置。
+ * 懒列表页面传入页面级写入作用域与锁，行移出视口时仍按顺序完成已发起的保存。
  */
 @Composable
 internal fun SwitchPref(
@@ -106,29 +138,45 @@ internal fun SwitchPref(
     history: EnhancementSettingsHistory = remember(context.applicationContext) {
         EnhancementSettingsHistory(context)
     },
+    writeScope: CoroutineScope = rememberCoroutineScope(),
+    writeMutex: Mutex = remember(prefs, key) { Mutex() },
 ) {
-    val enabled = prefs != null
-    val scope = rememberCoroutineScope()
-    val writes = remember(prefs, key) { Mutex() }
     val default = Prefs.Keys.BOOLEAN_DEFAULTS[key] ?: true
+    val initialChecked = remember(prefs, key) { SettingsBooleanCache.get(prefs, key) }
     var checked by remember(prefs, key) {
-        mutableStateOf(prefs?.getBoolean(key, default) ?: history.checked(key, default))
+        mutableStateOf(initialChecked ?: default)
     }
-    DisposableEffect(prefs, key) {
-        val targetPrefs = prefs ?: return@DisposableEffect onDispose {}
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, changedKey ->
-            if (changedKey == key) {
-                checked = changedPrefs.getBoolean(key, default)
+    var loaded by remember(prefs, key) { mutableStateOf(initialChecked != null) }
+    val updates = remember(prefs, key) { Channel<Unit>(Channel.CONFLATED) }
+    LaunchedEffect(prefs, key, history, writeMutex) {
+        for (ignored in updates) {
+            writeMutex.withLock {
+                val value = withContext(Dispatchers.IO) {
+                    prefs?.getBoolean(key, default) ?: history.checked(key, default)
+                }
+                checked = value
+                loaded = true
+                SettingsBooleanCache.put(prefs, key, value)
             }
         }
-        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+    DisposableEffect(prefs, key) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == null || changedKey == key) updates.trySend(Unit)
+        }
+        prefs?.registerOnSharedPreferenceChangeListener(listener)
+        updates.trySend(Unit)
+        onDispose {
+            prefs?.unregisterOnSharedPreferenceChangeListener(listener)
+            updates.close()
+        }
+    }
+    val enabled = prefs != null && loaded
     val onToggle: (Boolean) -> Unit = { value ->
         val targetPrefs = prefs
         if (targetPrefs != null) {
-            scope.launch {
-                writes.withLock {
+            writeScope.launch {
+                writeMutex.withLock {
                     val committed = withContext(Dispatchers.IO) {
                         putBooleanSync(targetPrefs, key, value).also { saved ->
                             if (saved) history.recordCommittedBoolean(key, value)
@@ -136,6 +184,7 @@ internal fun SwitchPref(
                     }
                     if (committed) {
                         checked = value
+                        SettingsBooleanCache.put(targetPrefs, key, value)
                         if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
                             withContext(Dispatchers.IO) {
                                 Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)

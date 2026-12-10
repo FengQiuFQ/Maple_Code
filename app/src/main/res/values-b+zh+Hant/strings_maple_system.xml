@@ -8,10 +8,10 @@
     <string name="maple_system_root_status_denied">已拒絕</string>
     <string name="maple_system_root_status_timed_out">已逾時</string>
     <string name="maple_system_root_status_unavailable">無法使用</string>
-    <string name="maple_system_root_summary_granted">su 已為 Maple_Code 提供 Root Shell。點按「重新檢查」可再次測試。</string>
+    <string name="maple_system_root_summary_granted">su 已為 Maple Code 提供 Root Shell。點按「重新檢查」可再次測試。</string>
     <string name="maple_system_root_summary_partial">Root 已授權。%1$s</string>
-    <string name="maple_system_root_summary_not_granted">已偵測到 su，但 Maple_Code 尚未取得授權。點按「授權」向 Root 管理器申請。</string>
-    <string name="maple_system_root_summary_denied">Root 管理器拒絕了 Maple_Code。請在管理器中允許後點按「授權」。</string>
+    <string name="maple_system_root_summary_not_granted">已偵測到 su，但 Maple Code 尚未取得授權。點按「授權」向 Root 管理器申請。</string>
+    <string name="maple_system_root_summary_denied">Root 管理器拒絕了 Maple Code。請在管理器中允許後點按「授權」。</string>
     <string name="maple_system_root_summary_timed_out">su 未及時回應。點按「授權」重新申請。</string>
     <string name="maple_system_root_summary_unavailable">本機找不到 su。安裝 Root 管理器後點按「重新檢查」。</string>
     <string name="maple_system_root_manager">Root 管理器</string>
@@ -44,7 +44,7 @@
     <!-- 系統應用程式轉換 -->
     <string name="maple_system_group_systemizer">轉為系統應用程式</string>
     <string name="maple_system_google_app">Google 應用程式</string>
-    <string name="maple_system_systemizer_self">將 Maple_Code 轉為系統應用程式</string>
+    <string name="maple_system_systemizer_self">將 Maple Code 轉為系統應用程式</string>
     <string name="maple_system_systemizer_google">將 Google 應用程式轉為系統應用程式</string>
     <string name="maple_system_systemizer_google_note">成為系統應用程式後，Google 應用程式可取得語音喚醒所需的特權權限。</string>
     <string name="maple_system_systemizer_status_checking">檢查中</string>
@@ -60,7 +60,7 @@
     <string name="maple_system_systemizer_checking">正在讀取應用程式資訊並偵測 Root 管理器…</string>
     <string name="maple_system_systemizer_app_missing">Google 應用程式缺失：本機未安裝。安裝後點按「重新檢查」。</string>
     <string name="maple_system_systemizer_already_system">%1$s 已是系統應用程式。</string>
-    <string name="maple_system_systemizer_already_system_module">%1$s 已透過 Maple_Code 模組成為系統應用程式。</string>
+    <string name="maple_system_systemizer_already_system_module">%1$s 已透過 Maple Code 模組成為系統應用程式。</string>
     <string name="maple_system_systemizer_root_required">打包和安裝模組需要 Root。點按「授權」向 Root 管理器申請。</string>
     <string name="maple_system_systemizer_no_manager">找不到支援的 Root 管理器。安裝需要 Magisk、KernelSU 或 APatch。</string>
     <string name="maple_system_systemizer_metamodule_missing">KernelSU %1$s 沒有已啟用的元模組，模組中的系統檔案可能不會掛載。核心 overlayfs：%2$s。</string>
@@ -82,7 +82,7 @@
     <string name="maple_system_systemizer_action_reboot">立即重新啟動</string>
     <string name="maple_system_systemizer_action_view_output">查看輸出</string>
     <string name="maple_system_systemizer_install_title">將 %1$s 安裝為系統應用程式？</string>
-    <string name="maple_system_systemizer_install_summary">Maple_Code 會把 %1$s 連同特權權限清單打包為 /system/priv-app 下的模組，並用 %2$s 安裝。重新啟動後生效。</string>
+    <string name="maple_system_systemizer_install_summary">Maple Code 會把 %1$s 連同特權權限清單打包為 /system/priv-app 下的模組，並用 %2$s 安裝。重新啟動後生效。</string>
     <string name="maple_system_systemizer_remove_title">移除模組？</string>
     <string name="maple_system_systemizer_remove_summary">下次重新啟動後 %1$s 不再是系統應用程式，資料保留。</string>
     <string name="maple_system_systemizer_reboot_title">立即重新啟動？</string>
@@ -190,7 +190,7 @@
     <plurals name="maple_system_workspace_imported_all">
         <item quantity="other">已匯入 %1$d 個檔案</item>
     </plurals>
-    <string name="maple_permission_accessibility_not_connected">系統裡已開啟，但服務沒有連上。在無障礙設定裡關掉再打開一次；小米等機型還需要允許 Maple_Code 自動啟動。</string>
+    <string name="maple_permission_accessibility_not_connected">系統裡已開啟，但服務沒有連上。在無障礙設定裡關掉再打開一次；小米等機型還需要允許 Maple Code 自動啟動。</string>
     <string name="maple_permission_accessibility_restricted">系統限制了從安裝包安裝的應用開啟這項設定，開關是灰的。到應用程式資訊右上角選單裡選「允許受限設定」，再回來開啟。</string>
     <string name="maple_permission_accessibility_allow_restricted">去允許</string>
 </resources>

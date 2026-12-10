@@ -7,6 +7,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 /**
  * 循环型指示（扫光、呼吸）与逐字显现的帧节拍：最多约 60 帧/秒。
@@ -32,18 +35,25 @@ internal object MapleFrameClock {
 
 /**
  * 匀速循环进度 0..1（周期 [periodMillis]），用于扫光一类循环指示。按 [MapleFrameClock] 推进，
- * 调用方只在绘制阶段读取，帧间不触发重组；离开组合即停止。
+ * 调用方只在绘制阶段读取，帧间不触发重组；页面被覆盖时停钟，恢复时沿原时间基准续接。
  */
 @Composable
 internal fun rememberMapleLoopProgress(periodMillis: Int): State<Float> {
     val progress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(periodMillis) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(periodMillis, lifecycle) {
         val periodNanos = periodMillis.coerceAtLeast(1) * 1_000_000L
-        val start = withFrameNanos { it }
-        var previous = start
-        while (true) {
-            previous = MapleFrameClock.awaitFrame(previous)
-            progress.floatValue = ((previous - start) % periodNanos).toFloat() / periodNanos
+        var start = 0L
+        var previous = 0L
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (start == 0L) {
+                start = withFrameNanos { it }
+                previous = start
+            }
+            while (true) {
+                previous = MapleFrameClock.awaitFrame(previous)
+                progress.floatValue = ((previous - start) % periodNanos).toFloat() / periodNanos
+            }
         }
     }
     return progress
@@ -63,15 +73,22 @@ internal fun rememberMaplePulse(
 ): State<Float>? {
     if (!active) return null
     val value = remember { mutableFloatStateOf(from) }
-    LaunchedEffect(halfPeriodMillis, from, to) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(halfPeriodMillis, from, to, lifecycle) {
         val cycleNanos = halfPeriodMillis.coerceAtLeast(1) * 2_000_000L
-        val start = withFrameNanos { it }
-        var previous = start
-        while (true) {
-            previous = MapleFrameClock.awaitFrame(previous)
-            val phase = ((previous - start) % cycleNanos).toFloat() / cycleNanos
-            val leg = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-            value.floatValue = from + (to - from) * FastOutSlowInEasing.transform(leg)
+        var start = 0L
+        var previous = 0L
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (start == 0L) {
+                start = withFrameNanos { it }
+                previous = start
+            }
+            while (true) {
+                previous = MapleFrameClock.awaitFrame(previous)
+                val phase = ((previous - start) % cycleNanos).toFloat() / cycleNanos
+                val leg = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
+                value.floatValue = from + (to - from) * FastOutSlowInEasing.transform(leg)
+            }
         }
     }
     return value

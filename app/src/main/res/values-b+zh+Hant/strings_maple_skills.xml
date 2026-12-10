@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_skills_group_workflow">工作流程與任務</string>
+    <string name="maple_skills_group_documents">文件與資料</string>
+    <string name="maple_skills_group_research">研究與資料</string>
+    <string name="maple_skills_group_mobile">APK 與行動應用程式</string>
+    <string name="maple_skills_group_software">軟體與系統分析</string>
+    <string name="maple_skills_group_web">Web 與協定</string>
+    <string name="maple_skills_group_graphics">遊戲與圖形</string>
+    <string name="maple_skills_group_ungrouped">未分組</string>
+    <string name="maple_skills_groups">Skill 分組</string>
+    <string name="maple_skills_group_import_target">匯入至分組</string>
+    <string name="maple_skills_group_create">新增分組</string>
+    <string name="maple_skills_group_create_title">建立 Skill 分組</string>
+    <string name="maple_skills_group_name">分組名稱</string>
+    <string name="maple_skills_group_count">已啟用 %1$d / %2$d</string>
+    <string name="maple_skills_group_updating">正在更新分組…</string>
+    <string name="maple_skills_group_move_skill">移動至分組</string>
+    <string name="maple_skills_group_move_title">移動「%1$s」</string>
+    <string name="maple_skills_group_move_target">目標分組</string>
+    <string name="maple_skills_group_move_confirm">移動</string>
+    <string name="maple_skills_group_move_up">上移分組</string>
+    <string name="maple_skills_group_move_down">下移分組</string>
+    <string name="maple_skills_group_expanded">已展開</string>
+    <string name="maple_skills_group_collapsed">已收合</string>
+    <string name="maple_skills_group_toggle_named">切換「%1$s」中的全部 Skill</string>
+    <string name="maple_skills_group_operation_failed">分組操作失敗</string>
+    <string name="maple_skills_group_name_required">請輸入分組名稱</string>
+    <string name="maple_skills_group_name_duplicate">已存在同名分組</string>
+    <string name="maple_skills_group_name_too_long">分組名稱最多 80 個字元</string>
+    <string name="maple_skills_group_not_found">分組不存在，請重新整理後重試</string>
+    <string name="maple_skills_group_skill_not_found">Skill 未安裝，請重新整理後重試</string>
+    <string name="maple_skills_group_error_retry">%1$s。請重試</string>
+    <string name="maple_skills_group_import_failed">Skill 已安裝，分組儲存失敗：%1$s</string>
+</resources>

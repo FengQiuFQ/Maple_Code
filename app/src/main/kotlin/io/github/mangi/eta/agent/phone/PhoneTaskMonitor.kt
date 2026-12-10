@@ -5,7 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import androidx.core.graphics.drawable.toBitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -272,6 +278,71 @@ internal object PhoneApps {
     fun icon(context: Context, packageName: String): Drawable? = runCatching {
         context.packageManager.getApplicationIcon(packageName)
     }.getOrNull()
+
+    /**
+     * 铺满正方形的应用图标位图，外形交给显示处统一裁圆角。
+     * 自适应图标直接叠背景层与前景层，不套系统图标形状；其余图标（含主题图标）裁掉四周的透明留白再铺满。
+     * 不这样做时，系统形状或留白会让显示处的圆角落在透明区域里，看起来仍是方的。
+     */
+    fun iconBitmap(context: Context, packageName: String, sizePx: Int): Bitmap? {
+        val drawable = icon(context, packageName) ?: return null
+        return runCatching { fullBleedIcon(drawable.mutate(), sizePx.coerceAtLeast(1)) }.getOrNull()
+    }
+
+    private fun fullBleedIcon(drawable: Drawable, sizePx: Int): Bitmap {
+        if (drawable is AdaptiveIconDrawable) {
+            val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            // 图层是 108 单位见方，图标形状只露出中间 72 单位：每边向外扩 1/4，让中间部分正好铺满。
+            val bleed = sizePx / 4
+            listOfNotNull(drawable.background, drawable.foreground).forEach { layer ->
+                layer.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
+                layer.draw(canvas)
+            }
+            return output
+        }
+        // 先按两倍尺寸画，裁掉留白后缩小，边缘不发虚。
+        val raw = drawable.toBitmap(sizePx * 2, sizePx * 2, Bitmap.Config.ARGB_8888)
+        val bounds = opaqueBounds(raw) ?: return Bitmap.createScaledBitmap(raw, sizePx, sizePx, true)
+        val side = maxOf(bounds.width(), bounds.height())
+        val left = (bounds.centerX() - side / 2).coerceIn(0, raw.width - side)
+        val top = (bounds.centerY() - side / 2).coerceIn(0, raw.height - side)
+        val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        Canvas(output).drawBitmap(
+            raw,
+            Rect(left, top, left + side, top + side),
+            Rect(0, 0, sizePx, sizePx),
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
+        )
+        return output
+    }
+
+    /** 不透明像素的外接矩形；整张透明时返回 null。 */
+    private fun opaqueBounds(bitmap: Bitmap): Rect? {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                if ((pixels[row + x] ushr 24) > ICON_ALPHA_THRESHOLD) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+        return if (right < left || bottom < top) null else Rect(left, top, right + 1, bottom + 1)
+    }
+
+    /** 低于这个透明度的像素算留白（阴影、抗锯齿边缘不算图标本体）。 */
+    private const val ICON_ALPHA_THRESHOLD = 24
 
     fun isInstalled(context: Context, packageName: String): Boolean = runCatching {
         context.packageManager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))

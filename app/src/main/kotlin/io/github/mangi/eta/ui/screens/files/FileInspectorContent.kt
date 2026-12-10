@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -63,6 +62,7 @@ import io.github.mangi.eta.ui.state.isPending
 import io.github.mangi.eta.ui.state.titleRes
 import io.github.mangi.eta.ui.state.unavailableReasonRes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,6 +98,8 @@ internal class FileInspectorState internal constructor(
         private set
     var viewResult by mutableStateOf<Outcome<String>?>(null)
         internal set
+    var outputChunks by mutableStateOf<List<String>>(emptyList())
+        internal set
     var archiveResult by mutableStateOf<Outcome<List<LinuxFileInspector.ArchiveEntry>>?>(null)
         internal set
     var extractTarget by mutableStateOf<LinuxFileInspector.ArchiveEntry?>(null)
@@ -129,6 +131,7 @@ internal class FileInspectorState internal constructor(
     fun closeView() {
         selectedView = null
         viewResult = null
+        outputChunks = emptyList()
         archiveResult = null
         extractOutcome = null
     }
@@ -185,11 +188,17 @@ internal fun rememberFileInspector(
         val file = detected ?: return@LaunchedEffect
         val view = state.selectedView ?: return@LaunchedEffect
         state.viewResult = null
+        state.outputChunks = emptyList()
         state.archiveResult = null
         if (view == View.ENTRIES) {
             state.archiveResult = withContext(Dispatchers.IO) { LinuxFileInspector.listArchive(supervisor, environment, path) }
         } else {
-            state.viewResult = withContext(Dispatchers.IO) { LinuxFileInspector.view(supervisor, environment, path, file.kind, view) }
+            val (result, chunks) = withContext(Dispatchers.IO) {
+                val result = LinuxFileInspector.view(supervisor, environment, path, file.kind, view)
+                result to ((result as? Outcome.Success)?.value?.let(::inspectorOutputChunks).orEmpty())
+            }
+            state.outputChunks = chunks
+            state.viewResult = result
         }
     }
     return state
@@ -268,6 +277,7 @@ internal fun LazyListScope.fileInspectorContent(
         )
         else -> outputView(
             outcome = state.viewResult,
+            chunks = state.outputChunks,
             distribution = distribution,
             onRetry = state::retryView,
             onNavigate = onNavigate,
@@ -414,6 +424,7 @@ private fun LazyListScope.archiveView(
 
 private fun LazyListScope.outputView(
     outcome: Outcome<String>?,
+    chunks: List<String>,
     distribution: LinuxDistribution,
     onRetry: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
@@ -438,15 +449,13 @@ private fun LazyListScope.outputView(
                     )
                 }
             }
-            val text = outcome.value.trimEnd()
-            if (text.isEmpty()) {
+            if (chunks.isEmpty()) {
                 item(key = "output-empty") {
                     ListEmptyState(title = stringResource(R.string.maple_files_output_empty), modifier = mapleAnimateItem())
                 }
             } else {
                 // 长输出按行分块成多个 Lazy 条目，滚动时只组合可见部分。
-                val chunks = text.lines().chunked(OUTPUT_CHUNK_LINES).mapIndexed { index, lines -> index to lines.joinToString("\n") }
-                items(chunks, key = { (index, _) -> "output-$index" }) { (_, chunk) ->
+                itemsIndexed(chunks, key = { index, _ -> "output-$index" }) { _, chunk ->
                     SettingsGroupCard(modifier = mapleAnimateItem()) {
                         SelectionContainer {
                             Text(
@@ -469,6 +478,9 @@ private fun LazyListScope.outputView(
         }
     }
 }
+
+internal fun inspectorOutputChunks(output: String): List<String> = output.trimEnd().takeIf { it.isNotEmpty() }
+    ?.lineSequence()?.chunked(OUTPUT_CHUNK_LINES)?.map { it.joinToString("\n") }?.toList().orEmpty()
 
 @Composable
 private fun ExtractResult(outcome: Outcome<String>?, onOpen: (String) -> Unit) {
@@ -511,6 +523,9 @@ private fun MissingToolState(
     val states by store.states.collectAsStateWithLifecycle()
     val logsAvailable by store.logsAvailable.collectAsStateWithLifecycle()
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
+    val installScope = rememberCoroutineScope()
+    var preparing by remember(distribution) { mutableStateOf(false) }
+    var preparationError by remember(distribution) { mutableStateOf<String?>(null) }
     val candidates = outcome.groups.map { it.dependencyTarget() }
     val target = candidates.firstOrNull { it.availableOn(distribution) }
     val tools = outcome.tools.joinToString(", ").ifBlank { "—" }
@@ -528,16 +543,28 @@ private fun MissingToolState(
     }
 
     fun startInstall(dependency: DependencyTarget, retry: Boolean) {
-        if (LinuxEnvironmentSettingsRepository.backend(appContext, distribution) == LinuxExecutionBackend.PROOT) {
-            requestExecutionNotifications()
-        }
-        generateSequence(dependency.requires) { it.requires }.toList().asReversed().forEach { requirement ->
-            val requirementState = stateOf(requirement)
-            if (requirementState !is DependencyInstallState.Installed && !requirementState.isPending) {
-                store.install(idOf(requirement))
+        if (preparing) return
+        preparing = true
+        preparationError = null
+        installScope.launch {
+            try {
+                val backend = withContext(Dispatchers.IO) {
+                    LinuxEnvironmentSettingsRepository.backend(appContext, distribution)
+                }
+                if (backend == LinuxExecutionBackend.PROOT) requestExecutionNotifications()
+                val requirements = generateSequence(dependency) { it.requires }
+                    .map { idOf(it) }.toList()
+                store.refreshNow(requirements)
+                val id = idOf(dependency)
+                store.installWithDependencies(id, reinstall = retry || store.state(id) is DependencyInstallState.Installed)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                preparationError = failure.message ?: failure.javaClass.simpleName
+            } finally {
+                preparing = false
             }
         }
-        if (retry) store.retry(idOf(dependency)) else store.install(idOf(dependency))
     }
 
     Column(modifier = modifier) {
@@ -552,7 +579,7 @@ private fun MissingToolState(
                     description = stringResource(R.string.maple_files_missing_install_hint),
                     state = stateOf(target),
                     hasLog = idOf(target).value in logsAvailable,
-                    enabled = true,
+                    enabled = !preparing,
                     onInstall = { startInstall(target, retry = false) },
                     onRetry = { startInstall(target, retry = true) },
                     onOpenLog = { onNavigate(AppRoute.InstallLog(idOf(target).value)) },
@@ -565,6 +592,7 @@ private fun MissingToolState(
                     summary = stringResource(R.string.maple_files_missing_manual, tools),
                 )
             }
+            MapleInlineError(message = preparationError)
             if (targetState == null || targetState is DependencyInstallState.Installed) {
                 MapleArrowPreference(
                     title = stringResource(R.string.maple_action_retry),

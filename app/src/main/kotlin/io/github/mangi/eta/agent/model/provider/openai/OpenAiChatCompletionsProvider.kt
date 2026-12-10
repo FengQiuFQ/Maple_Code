@@ -291,7 +291,10 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                 finishReason = reason
             }
             if (reason == "error") {
-                error(AppStrings.get(R.string.provider_err_sse_ended_error, "模型接口 SSE 以 error 结束"))
+                // 服务端以 error 结束这次生成，属于一次性故障：按流未完成处理，交给重试。
+                throw AgentModelFailure.incompleteStream(
+                    AppStrings.get(R.string.provider_err_sse_ended_error, "模型接口 SSE 以 error 结束"),
+                )
             }
             val delta = choice.optJSONObject("delta") ?: JSONObject()
             val reasoningDelta = visibleReasoningDelta(delta)

@@ -78,6 +78,10 @@ import io.github.mangi.eta.ui.state.DependencyTargetId
 import io.github.mangi.eta.ui.state.isPending
 import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.state.titleRes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -452,8 +456,8 @@ private fun PermissionsStepBody(
 
 /** Linux 这一步：所选发行版与执行方式、基础环境与基础工具的真实安装状态。 */
 private class LinuxStepState(
-    val distribution: LinuxDistribution,
-    val backend: LinuxExecutionBackend,
+    val distribution: LinuxDistribution?,
+    val backend: LinuxExecutionBackend?,
     val rootGranted: Boolean,
     val probed: Boolean,
     val states: Map<String, DependencyInstallState>,
@@ -462,7 +466,7 @@ private class LinuxStepState(
     val selectBackend: (LinuxExecutionBackend) -> Unit,
     val startInstall: (DependencyTarget, Boolean) -> Unit,
 ) {
-    fun idOf(target: DependencyTarget) = DependencyTargetId(distribution, target)
+    fun idOf(target: DependencyTarget) = DependencyTargetId(requireNotNull(distribution), target)
 
     fun stateOf(target: DependencyTarget): DependencyInstallState =
         states[idOf(target).value] ?: DependencyInstallState.NotInstalled
@@ -487,22 +491,31 @@ private fun rememberLinuxStep(): LinuxStepState {
     val capabilities = rememberDeviceCapabilities()
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
     val coroutineScope = rememberCoroutineScope()
-    val selectionFlow = remember(appContext) { LinuxEnvironmentSettingsRepository.selectedFlow(appContext) }
+    val selectionFlow = remember(appContext) {
+        LinuxEnvironmentSettingsRepository.selectedFlow(appContext).flowOn(Dispatchers.IO)
+    }
     val distribution by selectionFlow.collectAsStateWithLifecycle(
-        initialValue = LinuxEnvironmentSettingsRepository.current(appContext),
+        initialValue = LinuxEnvironmentSettingsRepository.cachedSelectionForUi(),
     )
     val backendFlow = remember(appContext, distribution, capabilities.root.isGranted) {
-        LinuxEnvironmentSettingsRepository.backendFlow(appContext, distribution)
+        val selected = distribution
+        val flow: Flow<LinuxExecutionBackend?> = if (selected == null) flowOf(null) else {
+            LinuxEnvironmentSettingsRepository.backendFlow(appContext, selected).flowOn(Dispatchers.IO)
+        }
+        flow
     }
     val backend by backendFlow.collectAsStateWithLifecycle(
-        initialValue = LinuxEnvironmentSettingsRepository.backend(appContext, distribution),
+        initialValue = distribution?.let(LinuxEnvironmentSettingsRepository::cachedBackendForUi),
     )
     val states by store.states.collectAsStateWithLifecycle()
     val logsAvailable by store.logsAvailable.collectAsStateWithLifecycle()
     var probed by remember(distribution, backend) { mutableStateOf(false) }
     LaunchedEffect(store, distribution, backend) {
-        store.refreshNow(listOf(DependencyTarget.BASE, DependencyTarget.BASE_TOOLS).map { DependencyTargetId(distribution, it) })
-        probed = true
+        val selected = distribution
+        if (selected != null && backend != null) {
+            store.refreshNow(listOf(DependencyTarget.BASE, DependencyTarget.BASE_TOOLS).map { DependencyTargetId(selected, it) })
+            probed = true
+        }
     }
     val rootGranted = capabilities.root.isGranted
     val anyPending = states.values.any { it.isPending }
@@ -519,21 +532,24 @@ private fun rememberLinuxStep(): LinuxStepState {
             }
         },
         selectBackend = { selected ->
-            if (!anyPending && selected != backend && (selected == LinuxExecutionBackend.PROOT || rootGranted)) {
-                coroutineScope.launch { LinuxEnvironmentSettingsRepository.selectBackend(distribution, selected) }
+            val selectedDistribution = distribution
+            if (selectedDistribution != null && !anyPending && selected != backend &&
+                (selected == LinuxExecutionBackend.PROOT || rootGranted)) {
+                coroutineScope.launch { LinuxEnvironmentSettingsRepository.selectBackend(selectedDistribution, selected) }
             }
         },
         startInstall = { target, retry ->
+            val selected = distribution
             val requiresRoot = backend == LinuxExecutionBackend.CHROOT && !rootGranted
-            if (!requiresRoot) {
+            if (selected != null && backend != null && !requiresRoot) {
                 // 通知权限只能在界面里申请；前台执行资格由安装 Store 在开始安装时取得。
                 if (backend == LinuxExecutionBackend.PROOT) requestExecutionNotifications()
                 generateSequence(target.requires) { it.requires }.toList().asReversed().forEach { requirement ->
-                    val id = DependencyTargetId(distribution, requirement)
+                    val id = DependencyTargetId(selected, requirement)
                     val current = states[id.value] ?: DependencyInstallState.NotInstalled
                     if (current !is DependencyInstallState.Installed && !current.isPending) store.install(id)
                 }
-                val id = DependencyTargetId(distribution, target)
+                val id = DependencyTargetId(selected, target)
                 if (retry) store.retry(id) else store.install(id)
             }
         },
@@ -547,14 +563,21 @@ private fun LinuxStepBody(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsGroupCard {
-            LinuxEnvironmentConfigurationRows(
-                distribution = linux.distribution,
-                backend = linux.backend,
-                rootGranted = linux.rootGranted,
-                enabled = !linux.anyPending,
-                onDistributionSelected = linux.selectDistribution,
-                onBackendSelected = linux.selectBackend,
-            )
+            val configuration = linux.distribution?.let { distribution -> linux.backend?.let { distribution to it } }
+            MapleCrossfade(state = configuration) { configured ->
+                if (configured != null) {
+                    LinuxEnvironmentConfigurationRows(
+                        distribution = configured.first,
+                        backend = configured.second,
+                        rootGranted = linux.rootGranted,
+                        enabled = !linux.anyPending,
+                        onDistributionSelected = linux.selectDistribution,
+                        onBackendSelected = linux.selectBackend,
+                    )
+                } else {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                }
+            }
         }
         SettingsGroupCard {
             MapleCrossfade(

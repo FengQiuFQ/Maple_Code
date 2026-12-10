@@ -161,7 +161,7 @@ internal object McpStdioProcessPool {
 
     private fun acquire(server: McpServerSetting): Entry {
         synchronized(lockFor(server.id)) {
-            val environment = launchEnvironment()
+            val environment = launchEnvironment(server)
             val config = server.stdio ?: throw McpStdioException(invalidConfigMessage())
             val fingerprint = McpStdioConfigs.fingerprint(config, environment.distribution.wireName)
             val existing = entries[server.id]
@@ -181,7 +181,7 @@ internal object McpStdioProcessPool {
     private fun startLocked(
         server: McpServerSetting,
         generation: McpStdioLifecycle.Generation = lifecycleFor(server.id).beginGeneration(),
-        environment: LaunchEnvironment = launchEnvironment(),
+        environment: LaunchEnvironment = launchEnvironment(server),
     ): Entry {
         val config = server.stdio ?: throw McpStdioException(invalidConfigMessage())
         if (McpStdioConfigs.validate(config).isNotEmpty()) throw McpStdioException(invalidConfigMessage())
@@ -428,10 +428,10 @@ internal object McpStdioProcessPool {
 
     private fun lifecycleFor(serverId: String): McpStdioLifecycle = lifecycles.getOrPut(serverId) { McpStdioLifecycle() }
 
-    private fun launchEnvironment(): LaunchEnvironment {
+    private fun launchEnvironment(server: McpServerSetting): LaunchEnvironment {
         val context = appContext ?: throw McpStdioException(notReadyMessage())
-        val distribution = LinuxEnvironmentSettingsRepository.current(context)
-        val backend = LinuxEnvironmentSettingsRepository.backend(context, distribution)
+        val distribution = BuiltinReaMcp.distribution(server) ?: LinuxEnvironmentSettingsRepository.current(context)
+        val backend = BuiltinReaMcp.backend(server) ?: LinuxEnvironmentSettingsRepository.backend(context, distribution)
         return LaunchEnvironment(
             distribution,
             LinuxEnvironmentPaths.rootfsDir(context, distribution, backend).absolutePath,

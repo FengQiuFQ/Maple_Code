@@ -46,6 +46,7 @@ import io.github.mangi.eta.ui.components.TopBarBackdrop
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.pageContainerColor
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
@@ -135,6 +136,8 @@ internal fun AgentAppShell(
         val pageGlass = rememberRigidMotionBackdrop(pageBackdrop)
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            // 主题壁纸在页面条目里画在下面（glassEntry），壳层底色此时透明。
+            containerColor = pageContainerColor(),
             contentWindowInsets = WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
             ),
@@ -529,5 +532,6 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     )
     is AppRoute.RegexRules -> stringResource(R.string.maple_regex_title)
     is AppRoute.QuickMessages -> stringResource(R.string.maple_quick_title)
+    is AppRoute.ThemeStore -> stringResource(R.string.theme_store_title)
     null -> stringResource(R.string.app_name)
 }

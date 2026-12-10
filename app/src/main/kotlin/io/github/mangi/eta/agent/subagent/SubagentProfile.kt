@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.subagent
 import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.context.PersonalSearchTools
+import io.github.mangi.eta.agent.mcp.isMcpToolName
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
@@ -67,7 +68,7 @@ internal data class SubagentProfile(
             return true
         }
         if (!allowWriteFilesAndTerminal) return false
-        return toolName in CODER_EXTRA_TOOLS || toolName.startsWith("mcp_")
+        return toolName in CODER_EXTRA_TOOLS || isMcpToolName(toolName)
     }
 
     companion object {

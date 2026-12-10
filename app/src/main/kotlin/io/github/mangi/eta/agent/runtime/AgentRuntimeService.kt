@@ -60,6 +60,7 @@ import io.github.mangi.eta.agent.runtime.archive.AgentRuntimeResultStore
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeImageTransfer
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
+import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentWireText
 
@@ -236,6 +237,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
                 AgentRuntimeWire.MSG_STEER -> {
                     steerRun(msg.data, msg.replyTo)
+                }
+
+                AgentRuntimeWire.MSG_BACKGROUND_SUBAGENT -> {
+                    val data = msg.data ?: return
+                    SubagentBackgroundRegistry.moveToBackground(
+                        runId = AgentRuntimeWire.runIdFromBundle(data),
+                        toolCallId = AgentRuntimeWire.toolCallIdFromBundle(data),
+                    )
                 }
 
                 AgentRuntimeWire.MSG_ACK_RESULT -> {

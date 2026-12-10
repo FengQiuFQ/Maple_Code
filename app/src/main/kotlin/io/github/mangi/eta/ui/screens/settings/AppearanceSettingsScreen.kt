@@ -44,8 +44,13 @@ import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.settingsGroup
+import io.github.mangi.eta.ui.screens.settings.theme.ActiveThemeApplySheet
+import io.github.mangi.eta.ui.screens.settings.theme.DeactivateThemeDialog
+import io.github.mangi.eta.ui.screens.settings.theme.ThemeSettingsGroupContent
+import io.github.mangi.eta.ui.screens.settings.theme.rememberThemeStoreService
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -54,10 +59,16 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
-internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
+internal fun AppearanceSettingsScreen(
+    onBack: () -> Unit,
+    onOpenThemeStore: () -> Unit = {},
+) {
     val appearance = LocalAppearanceSettings.current
     val coroutineScope = rememberCoroutineScope()
     var showScaleDialog by remember { mutableStateOf(false) }
+    val themeStore = rememberThemeStoreService()
+    var showThemeParts by remember { mutableStateOf(false) }
+    var showDeactivateTheme by remember { mutableStateOf(false) }
 
     fun update(transform: (AppearanceSettings) -> AppearanceSettings) {
         coroutineScope.launch {
@@ -95,12 +106,30 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         stringResource(R.string.appearance_accent_yellow),
         stringResource(R.string.appearance_accent_green),
         stringResource(R.string.appearance_accent_teal),
+        // 与 AppearanceAccentColor.CUSTOM 对齐：主题或取色写入的任意强调色。
+        stringResource(R.string.appearance_accent_custom),
     )
 
     ScaffoldPage(
         title = stringResource(R.string.appearance_title),
         onBack = onBack,
     ) {
+        settingsGroup(
+            key = "appearance_theme",
+            titleRes = R.string.theme_group_title,
+        ) {
+            if (themeStore == null) {
+                MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+            } else {
+                ThemeSettingsGroupContent(
+                    service = themeStore,
+                    onOpenStore = onOpenThemeStore,
+                    onChangeParts = { showThemeParts = true },
+                    onDeactivate = { showDeactivateTheme = true },
+                )
+            }
+        }
+
         settingsGroup(
             key = "appearance_color",
             titleRes = R.string.appearance_group_color,
@@ -213,6 +242,19 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 startAction = { SettingsIcon(Icons.Rounded.TouchApp) },
             )
         }
+    }
+
+    if (themeStore != null) {
+        ActiveThemeApplySheet(
+            show = showThemeParts,
+            service = themeStore,
+            onDismiss = { showThemeParts = false },
+        )
+        DeactivateThemeDialog(
+            show = showDeactivateTheme,
+            service = themeStore,
+            onDismiss = { showDeactivateTheme = false },
+        )
     }
 
     InterfaceScaleDialog(

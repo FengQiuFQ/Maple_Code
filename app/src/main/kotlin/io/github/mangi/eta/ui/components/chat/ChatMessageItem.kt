@@ -54,6 +54,8 @@ import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
@@ -114,9 +116,11 @@ import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.state.AgentRunMessageProjector
+import io.github.mangi.eta.ui.theme.LocalThemeWallpaper
+import io.github.mangi.eta.ui.theme.ThemeWallpaperMath
 import io.github.mangi.eta.ui.components.SpeechReadAloudButton
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -136,6 +140,7 @@ import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.rememberMaplePulse
@@ -323,6 +328,10 @@ internal fun ChatMessageItem(
         )
         is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
             ContextCompactionMarker(message = message, modifier = modifier)
+        } else if (message.code == SystemNoticeCode.GoalContinued) {
+            GoalContinuationMarker(message = message, modifier = modifier)
+        } else if (message.code == SystemNoticeCode.BackgroundSubagentsReturned) {
+            BackgroundSubagentsReturnedMarker(message = message, modifier = modifier)
         } else if (message.rendersAsNoticeBox()) {
             ChatNoticeBox(
                 message = message,
@@ -341,6 +350,9 @@ internal fun ChatMessageItem(
                                     SystemNoticeCode.Stopped -> R.string.system_notice_stopped
                                     SystemNoticeCode.EmptyResult -> R.string.system_notice_empty_result
                                     SystemNoticeCode.ContextCompaction -> R.string.context_compaction
+                                    SystemNoticeCode.GoalContinued -> R.string.goal_notice_continued
+                                    SystemNoticeCode.BackgroundSubagentsReturned ->
+                                        R.string.subagent_notice_background_returned
                                     SystemNoticeCode.ModelRetry -> R.string.system_notice_model_retry
                                     SystemNoticeCode.RuntimeFailed -> R.string.system_notice_runtime_failed
                                     SystemNoticeCode.Interrupted -> R.string.system_notice_interrupted
@@ -554,7 +566,7 @@ private fun UserMessageBubble(
                                 color = if (assistantOverlay) {
                                     overlayBubbleColor
                                 } else {
-                                    MiuixTheme.colorScheme.surfaceContainerHigh
+                                    chatBubbleColor(MiuixTheme.colorScheme.surfaceContainerHigh, raised = true)
                                 },
                                 shape = bubbleShape,
                             )
@@ -861,6 +873,100 @@ private fun ContextCompactionMarker(
     }
 }
 
+/** 目标模式下模型自然结束一轮、目标仍未完成时，运行自动继续的分隔标记。 */
+@Composable
+private fun GoalContinuationMarker(
+    message: SystemNoticeMessageUi,
+    modifier: Modifier = Modifier,
+) {
+    val turn = AgentRunMessageProjector.goalContinuationTurn(message.id)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MiuixTheme.colorScheme.surface)
+                .border(
+                    0.5.dp,
+                    MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    RoundedCornerShape(percent = 50),
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Flag,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MiuixTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (turn != null) {
+                    stringResource(R.string.goal_notice_continued_turn, turn)
+                } else {
+                    stringResource(R.string.goal_notice_continued)
+                },
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 后台子代理的结果送回模型、运行继续：与目标续跑同一种分隔胶囊。 */
+@Composable
+private fun BackgroundSubagentsReturnedMarker(
+    message: SystemNoticeMessageUi,
+    modifier: Modifier = Modifier,
+) {
+    val count = AgentRunMessageProjector.backgroundReturnCount(message.id)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MiuixTheme.colorScheme.surface)
+                .border(
+                    0.5.dp,
+                    MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    RoundedCornerShape(percent = 50),
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Inventory2,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MiuixTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (count != null) {
+                    stringResource(R.string.subagent_notice_background_returned_count, count)
+                } else {
+                    stringResource(R.string.subagent_notice_background_returned)
+                },
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 // ── Agent 结果 ───────────────────────────────────────────────────────
 
 @Composable
@@ -916,14 +1022,30 @@ private fun AgentMessageBlock(
         }
     }
 
+    // 主题壁纸下，回答放进与用户气泡同族的半透明卡片（分组卡片色，透明度见 chatBubbleColor），
+    // 正文不直接压在图片上。卡片贴页边距，内边距与用户气泡一致，首尾行不压在圆角里。
+    val onWallpaper = !assistantOverlay && LocalThemeWallpaper.current != null
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(
-                start = if (assistantOverlay) 16.dp else 20.dp,
-                end = if (assistantOverlay) 16.dp else 20.dp,
-                top = 4.dp,
-                bottom = 6.dp,
+            .then(
+                if (onWallpaper) {
+                    Modifier
+                        .padding(horizontal = MapleDimens.PageHorizontal)
+                        .padding(top = 4.dp, bottom = 6.dp)
+                        .squircleSurface(
+                            color = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainer, raised = false),
+                            cornerRadius = AnswerCardCorner,
+                        )
+                        .padding(horizontal = AnswerCardHorizontalPadding, vertical = AnswerCardVerticalPadding)
+                } else {
+                    Modifier.padding(
+                        start = if (assistantOverlay) 16.dp else 20.dp,
+                        end = if (assistantOverlay) 16.dp else 20.dp,
+                        top = 4.dp,
+                        bottom = 6.dp,
+                    )
+                },
             ),
     ) {
         when {
@@ -1085,6 +1207,22 @@ private fun AgentMessageBlock(
 
 /** 思考卡片与运行记录等全宽描边卡片共用的圆角与描边强度，相邻时轮廓一致。 */
 private val ChatCardCorner = 12.dp
+
+/** 主题壁纸下助手回答卡片的圆角与内边距，与用户气泡同族（22dp 圆角、16dp 横向内边距）。 */
+private val AnswerCardCorner = 22.dp
+private val AnswerCardHorizontalPadding = 16.dp
+private val AnswerCardVerticalPadding = 14.dp
+
+/**
+ * 聊天气泡底色：主题壁纸下按 [ThemeWallpaperMath.chatBubbleAlpha] 换成更透的不透明度（RGB 不变），
+ * 让壁纸从气泡后面透出来；没有壁纸时原样返回 [base]。[raised] 为用户消息气泡。
+ */
+@Composable
+private fun chatBubbleColor(base: Color, raised: Boolean): Color {
+    val wallpaper = LocalThemeWallpaper.current ?: return base
+    val darkNeutrals = MiuixTheme.colorScheme.onSurface.luminance() > 0.5f
+    return base.copy(alpha = ThemeWallpaperMath.chatBubbleAlpha(wallpaper.opacity, darkNeutrals, raised))
+}
 private const val ChatCardOutlineAlpha = 0.5f
 
 /** 回答操作按钮的布局尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
@@ -1205,17 +1343,8 @@ internal fun ThinkingRow(
     )
 
     // 思考进行中按秒走表：加密推理可能持续几十秒且没有文字，计时让用户看到模型仍在工作。
-    var liveSeconds by remember(message.id) { androidx.compose.runtime.mutableIntStateOf(message.elapsedSeconds ?: 0) }
-    if (message.isStreaming) {
-        LaunchedEffect(message.id) {
-            val base = android.os.SystemClock.elapsedRealtime() - (message.elapsedSeconds ?: 0) * 1000L
-            while (true) {
-                val elapsed = android.os.SystemClock.elapsedRealtime() - base
-                liveSeconds = (elapsed / 1000L).toInt()
-                delay(1000L - elapsed % 1000L)
-            }
-        }
-    }
+    // 第一段思考文字到达时运行时把计时归零（之前是排队与预填充），走表跟着从新的起点重新开始。
+    val liveSeconds by rememberThinkingSeconds(message)
 
     // compact 模式渲染在工作过程时间线内，节点徽章已承担图标，这里只保留文字与展开控制。
     val containerModifier = if (compact) {

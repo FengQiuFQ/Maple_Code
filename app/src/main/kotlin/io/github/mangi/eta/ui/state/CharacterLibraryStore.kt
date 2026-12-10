@@ -6,7 +6,9 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.mangi.eta.R
@@ -30,7 +32,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 
 internal class CharacterLibraryViewModel(application: Application) : AndroidViewModel(application) {
     val store = CharacterLibraryStore(application, viewModelScope)
@@ -52,6 +56,10 @@ internal class CharacterLibraryStore(
         private set
     var draftName by mutableStateOf("")
         private set
+    var editorWorldbook by mutableStateOf<CharacterBookDraft?>(null, referentialEqualityPolicy())
+        private set
+    var isLoadingWorldbook by mutableStateOf(false)
+        private set
     var persona by mutableStateOf(UserPersona())
         private set
     var personaDraft by mutableStateOf(UserPersona())
@@ -71,23 +79,35 @@ internal class CharacterLibraryStore(
     var notice by mutableStateOf<String?>(null)
         private set
     private var operation: Job? = null
+    private var operationLocksUi = false
     private var pendingLoad: (() -> Unit)? = null
+    private var pendingWrite: (() -> Unit)? = null
     private var editingProfile: CharacterProfile? = null
     private var editorKey: String? = null
     private var editorLoaded = false
+    private var editorEpoch = 0L
+    private var worldbookLoad: Job? = null
+    private var worldbookDirty = false
     private var personaLoaded = false
     private var memoryCharacterId: String? = null
     private var memorySnapshot: AgentMemorySnapshot? = null
-    /** 收藏置顶，其余按最近更新排列；搜索同时匹配名称与标签。 */
-    val filteredCharacters: List<CharacterProfile>
-        get() {
-            val term = query.trim()
-            return characters.filter {
-                term.isEmpty() ||
-                    it.card.name.contains(term, ignoreCase = true) ||
-                    it.card.tags.any { tag -> tag.contains(term, ignoreCase = true) }
-            }.sortedWith(compareByDescending<CharacterProfile> { it.card.favorite }.thenByDescending { it.updatedAt })
+    var filteredCharacters by mutableStateOf<List<CharacterProfile>>(emptyList())
+        private set
+    private var filteredSource by mutableStateOf<List<CharacterProfile>>(emptyList())
+    private var filteredQuery by mutableStateOf("")
+    val isFilteringCharacters: Boolean
+        get() = filteredSource !== characters || filteredQuery != query
+
+    init {
+        scope.launch {
+            snapshotFlow { characters to query }.collectLatest { (source, term) ->
+                val result = withContext(Dispatchers.Default) { filterCharacterLibrary(source, term) }
+                filteredCharacters = result
+                filteredSource = source
+                filteredQuery = term
+            }
         }
+    }
 
     fun loadLibrary() {
         isLoadingLibrary = true
@@ -149,6 +169,7 @@ internal class CharacterLibraryStore(
             draftName = ""
             editorKey = null
             editorLoaded = true
+            loadWorldbook()
             return
         }
         val cached = selected?.takeIf { it.id == id } ?: characters.firstOrNull { it.id == id }
@@ -158,6 +179,7 @@ internal class CharacterLibraryStore(
             draftName = cached.card.name
             editorKey = id
             editorLoaded = true
+            loadWorldbook()
         } else {
             discardEditor()
         }
@@ -172,6 +194,7 @@ internal class CharacterLibraryStore(
         prepareEditor(id)
         if (editorLoaded && editorKey == id && draft != null) return
         isLoadingEditor = true
+        val epoch = editorEpoch
         runOperation(
             R.string.character_error_load_editor,
             "角色读取失败，请重试",
@@ -180,35 +203,82 @@ internal class CharacterLibraryStore(
             onFinally = { isLoadingEditor = false },
         ) {
             val profile = io { CharacterRepository.get(id) } ?: error("CHARACTER_NOT_FOUND")
+            if (editorEpoch != epoch) return@runOperation
             editingProfile = profile
             draft = profile.card
             draftName = profile.card.name
             editorKey = id
             editorLoaded = true
+            loadWorldbook()
         }
     }
 
     fun discardEditor() {
+        editorEpoch++
+        worldbookLoad?.cancel()
+        worldbookLoad = null
+        editorWorldbook = null
+        isLoadingWorldbook = false
+        worldbookDirty = false
         editorLoaded = false
         editorKey = null
         editingProfile = null
         draft = null
     }
     fun updateDraft(update: (CharacterCard) -> CharacterCard) {
-        if (!busy) draft = draft?.let(update)
+        if (busy) return
+        val previous = draft ?: return
+        val updated = update(previous)
+        draft = updated
+        if (previous.characterBook !== updated.characterBook) loadWorldbook()
     }
 
     fun updateName(name: String) { if (!busy) draftName = name }
 
     fun updateWorldbook(update: (CharacterBookDraft) -> CharacterBookDraft) {
         if (busy) return
+        val current = editorWorldbook ?: return
         try {
-            draft = draft?.let { it.withWorldbook(update(it.worldbookDraft())) }
+            val updated = update(current)
+            require(updated.scanDepth == null || updated.scanDepth >= 0)
+            require(updated.tokenBudget == null || updated.tokenBudget >= 0)
+            require(updated.entries.all { entry ->
+                entry.position == "before_char" || entry.position == "after_char" ||
+                    entry.position == (entry.raw["position"] as? JsonPrimitive)?.content.orEmpty()
+            })
+            editorWorldbook = updated
+            worldbookDirty = true
         } catch (_: IllegalArgumentException) {
             notice = AppStrings.get(
                 R.string.character_error_invalid_worldbook,
                 "世界书设置无效，请检查扫描深度、预算与条目位置",
             )
+        }
+    }
+
+    fun loadWorldbook() {
+        val card = draft ?: return
+        val source = card.characterBook
+        val epoch = ++editorEpoch
+        worldbookLoad?.cancel()
+        editorWorldbook = null
+        worldbookDirty = false
+        isLoadingWorldbook = true
+        worldbookLoad = scope.launch {
+            try {
+                val book = withContext(Dispatchers.Default) { card.worldbookDraft() }
+                if (editorEpoch == epoch && draft?.characterBook === source && !worldbookDirty) {
+                    editorWorldbook = book
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (editorEpoch == epoch) {
+                    notice = AppStrings.get(R.string.character_editor_load_failed, "角色读取失败")
+                }
+            } finally {
+                if (editorEpoch == epoch) isLoadingWorldbook = false
+            }
         }
     }
 
@@ -233,17 +303,23 @@ internal class CharacterLibraryStore(
             notice = AppStrings.get(R.string.character_error_name_required, "请填写角色名称")
             return
         }
-        val card = originalDraft.withEdits(name = draftName)
+        val name = draftName
+        val worldbook = editorWorldbook.takeIf { worldbookDirty }
         val original = editingProfile ?: selected?.takeIf { it.id == editorKey }
+        val epoch = editorEpoch
+        val key = editorKey
         runOperation(R.string.character_error_save, "角色保存失败，请重试") {
             val profile = io {
+                val named = originalDraft.withEdits(name = name)
+                val card = if (worldbook == null) named else named.withWorldbook(worldbook)
                 if (original == null) CharacterRepository.create(card)
                 else CharacterRepository.save(original.copy(card = card))
             }
+            characters = io { CharacterRepository.list() }
+            if (editorEpoch != epoch || editorKey != key) return@runOperation
             selected = profile
             compatibilityWarnings = emptyList()
             discardEditor()
-            characters = io { CharacterRepository.list() }
             onSaved(profile.id)
         }
     }
@@ -413,20 +489,27 @@ internal class CharacterLibraryStore(
         block: suspend () -> Unit,
     ) {
         if (operation?.isActive == true) {
-            if (queueIfBusy) {
-                pendingLoad = {
-                    runOperation(
-                        failureRes = failureRes,
-                        failureFallback = failureFallback,
-                        queueIfBusy = true,
-                        lockUi = lockUi,
-                        onFinally = onFinally,
-                        block = block,
-                    )
-                }
+            val retry = {
+                runOperation(
+                    failureRes = failureRes,
+                    failureFallback = failureFallback,
+                    queueIfBusy = queueIfBusy,
+                    lockUi = lockUi,
+                    diagnoseCardImport = diagnoseCardImport,
+                    onFinally = onFinally,
+                    block = block,
+                )
+            }
+            if (lockUi && !operationLocksUi && pendingWrite == null) {
+                // 页面读取不锁输入；用户保存必须保留，且先于后续读取执行。
+                busy = true
+                pendingWrite = retry
+            } else if (!lockUi && queueIfBusy) {
+                pendingLoad = retry
             }
             return
         }
+        operationLocksUi = lockUi
         operation = scope.launch {
             if (lockUi) busy = true
             try {
@@ -444,12 +527,26 @@ internal class CharacterLibraryStore(
                 if (lockUi) busy = false
                 onFinally()
                 operation = null
-                val next = pendingLoad
-                pendingLoad = null
+                operationLocksUi = false
+                val next = if (pendingWrite != null) {
+                    pendingWrite.also { pendingWrite = null }
+                } else {
+                    pendingLoad.also { pendingLoad = null }
+                }
                 next?.invoke()
             }
         }
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+}
+
+/** 收藏置顶，其余按最近更新排列；搜索同时匹配名称与标签。 */
+internal fun filterCharacterLibrary(characters: List<CharacterProfile>, query: String): List<CharacterProfile> {
+    val term = query.trim()
+    return characters.filter {
+        term.isEmpty() ||
+            it.card.name.contains(term, ignoreCase = true) ||
+            it.card.tags.any { tag -> tag.contains(term, ignoreCase = true) }
+    }.sortedWith(compareByDescending<CharacterProfile> { it.card.favorite }.thenByDescending { it.updatedAt })
 }

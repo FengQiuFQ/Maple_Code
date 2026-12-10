@@ -5,12 +5,18 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.linux.InstallLogSink
 import java.io.File
+import java.io.FileFilter
 import java.util.Collections
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -71,6 +77,196 @@ class DependencyInstallStoreTest {
 
     private fun installer(id: DependencyTargetId): FakeInstaller =
         synchronized(installers) { installers.getOrPut(id) { FakeInstaller(id) } }
+
+    @Test
+    fun constructionDoesNotProbeOrInstallAnyEnvironment() {
+        val store = store()
+
+        assertTrue(store.states.value.isEmpty())
+        assertTrue(installers.isEmpty())
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun concurrentPreparationWaitersShareOneInstallationAndReturnOnlyAfterVerification() = runBlocking {
+        val store = store()
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        val gate = CompletableDeferred<Unit>()
+        installer(rea).behavior = { _, _ -> gate.await(); DependencyInstallOutcome.Succeeded("6.10.1") }
+        val first = async { store.prepareAndAwait(rea) }
+        val second = async { store.prepareAndAwait(rea) }
+        eventually { store.state(rea) as? DependencyInstallState.Installing }
+
+        assertFalse(first.isCompleted)
+        assertFalse(second.isCompleted)
+        assertEquals(1, executed.count { it == rea })
+        gate.complete(Unit)
+        assertEquals(DependencyInstallState.Installed("6.10.1"), first.await())
+        assertEquals(first.await(), second.await())
+        assertEquals(1, executed.count { it == rea })
+    }
+
+    @Test
+    fun preparationSharesAnAlreadyQueuedManualInstallation() = runBlocking {
+        val store = store()
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        val gate = CompletableDeferred<Unit>()
+        installer(rea).behavior = { _, _ -> gate.await(); DependencyInstallOutcome.Succeeded(null) }
+        store.installWithDependencies(rea)
+        eventually { store.state(rea) as? DependencyInstallState.Installing }
+        val result = async { store.prepareAndAwait(rea) }
+
+        gate.complete(Unit)
+        assertEquals(DependencyInstallState.Installed(null), result.await())
+        assertEquals(1, executed.count { it == rea })
+        assertEquals(4, executed.size)
+    }
+
+    @Test
+    fun preparationFailureRetainsItsReasonAndANewCallRetries() = runBlocking {
+        val store = store()
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        installer(rea).behavior = { _, _ -> DependencyInstallOutcome.Failed(DependencyInstallStage.DOWNLOADING, "HTTP 403") }
+
+        val failure = runCatching { store.prepareAndAwait(rea) }.exceptionOrNull()
+        assertEquals("HTTP 403", failure?.message)
+        assertTrue(store.logText(rea).contains("HTTP 403"))
+        installer(rea).behavior = { _, _ -> DependencyInstallOutcome.Succeeded("6.10.1") }
+        assertEquals(DependencyInstallState.Installed("6.10.1"), store.prepareAndAwait(rea))
+        assertEquals(2, executed.count { it == rea })
+    }
+
+    @Test
+    fun cancellingAWaiterDoesNotCancelSharedPreparation() = runBlocking {
+        val store = store()
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        val gate = CompletableDeferred<Unit>()
+        installer(rea).behavior = { _, _ -> gate.await(); DependencyInstallOutcome.Succeeded(null) }
+        val waiter = async { store.prepareAndAwait(rea) }
+        eventually { store.state(rea) as? DependencyInstallState.Installing }
+
+        waiter.cancelAndJoin()
+        assertTrue(store.state(rea).isPending)
+        gate.complete(Unit)
+        assertEquals(DependencyInstallState.Installed(null), store.prepareAndAwait(rea))
+        assertEquals(1, executed.count { it == rea })
+    }
+
+    @Test
+    fun foregroundDenialFinishesPreparationWithARealFailure() = runBlocking {
+        val store = store(foregroundAvailable = false)
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        val failure = withTimeout(3_000) { runCatching { store.prepareAndAwait(rea) }.exceptionOrNull() }
+
+        assertEquals(context.getString(R.string.capability_background_failed), failure?.message)
+        assertTrue(store.state(rea) is DependencyInstallState.Failed)
+        assertFalse(store.busy)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun cancellationBeforeDrainStartsDoesNotLeavePreparationWaiting() = runBlocking {
+        val store = DependencyInstallStore(
+            context = context,
+            scope = scope,
+            installerFor = ::installer,
+            foreground = { launchScope, block -> launchScope.launch(start = CoroutineStart.LAZY) { block() }.apply { cancel() } },
+            logDirectory = logDirectory,
+        )
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        val failure = withTimeout(3_000) { runCatching { store.prepareAndAwait(rea) }.exceptionOrNull() }
+
+        assertEquals(context.getString(R.string.maple_dependencies_reason_stopped), failure?.message)
+        assertTrue(store.state(rea) is DependencyInstallState.Failed)
+        assertFalse(store.busy)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun prepareReaQueuesOnlyRequiredTargets() = runBlocking {
+        val store = store()
+        val node = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.NODE)
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        val expected = listOf(base, tools, node, rea)
+
+        assertEquals(expected, store.installWithDependencies(rea))
+
+        eventually { store.state(rea) as? DependencyInstallState.Installed }
+        assertEquals(expected, executed.toList())
+    }
+
+    @Test
+    fun prepareReaSkipsReadyAndPendingDependencies() = runBlocking {
+        val store = store()
+        val node = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.NODE)
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        installer(base).ready = true
+        installer(tools).ready = true
+        store.refreshNow(listOf(base, tools))
+        val gate = CompletableDeferred<Unit>()
+        installer(node).behavior = { _, _ ->
+            gate.await()
+            DependencyInstallOutcome.Succeeded(null)
+        }
+        assertTrue(store.install(node))
+        assertEquals(listOf(rea), store.installWithDependencies(rea))
+        assertTrue(store.installWithDependencies(rea).isEmpty())
+
+        gate.complete(Unit)
+        eventually { store.state(rea) as? DependencyInstallState.Installed }
+        assertEquals(listOf(node, rea), executed.toList())
+    }
+
+    @Test
+    fun prepareReaCanRestoreRegistrationWithoutReinstallingDependencies() = runBlocking {
+        val store = store()
+        val node = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.NODE)
+        val rea = DependencyTargetId(LinuxDistribution.ALPINE, DependencyTarget.REA)
+        val targets = listOf(base, tools, node, rea)
+        targets.forEach { installer(it).ready = true }
+        store.refreshNow(targets)
+
+        assertTrue(store.installWithDependencies(rea).isEmpty())
+        assertEquals(listOf(rea), store.installWithDependencies(rea, reinstall = true))
+
+        eventually { if (executed.toList() == listOf(rea) && !store.busy) Unit else null }
+        assertEquals(listOf(rea), executed.toList())
+    }
+
+    @Test
+    fun restoredLogsWaitForTheIoDispatcher() {
+        File(logDirectory, "${base.value}.log").writeText("123\tprevious output\n")
+        var scans = 0
+        val observedDirectory = object : File(logDirectory.path) {
+            override fun listFiles(filter: FileFilter?): Array<File>? {
+                scans++
+                return super.listFiles(filter)
+            }
+        }
+        val ioTasks = ArrayDeque<Runnable>()
+        val ioDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                ioTasks.addLast(block)
+            }
+        }
+        val store = DependencyInstallStore(
+            context = context,
+            scope = scope,
+            installerFor = ::installer,
+            foreground = { _, _ -> null },
+            logDirectory = observedDirectory,
+            ioDispatcher = ioDispatcher,
+        )
+
+        assertEquals(0, scans)
+        assertTrue(store.logsAvailable.value.isEmpty())
+        assertEquals(1, ioTasks.size)
+
+        ioTasks.removeFirst().run()
+
+        assertEquals(1, scans)
+        assertEquals(setOf(base.value), store.logsAvailable.value)
+    }
 
     @Test
     fun successfulInstallReportsRealProgressThenInstalled(): Unit = runBlocking {

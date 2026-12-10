@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -14,7 +15,9 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,12 +36,15 @@ import io.github.mangi.eta.data.lore.LoreEntry
 import io.github.mangi.eta.data.lore.LorePosition
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.PageDataKey
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
@@ -83,6 +89,15 @@ internal fun LoreBookDetailScreen(
     var editingDescription by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var query by rememberSaveable(bookId) { mutableStateOf("") }
+    val entries = book?.entries.orEmpty()
+    val shown = key(PageDataKey(entries), query) {
+        if (query.isBlank()) entries else {
+            val result by produceState<List<LoreEntry>?>(null) {
+                value = withContext(Dispatchers.Default) { filterLoreEntries(entries, query) }
+            }
+            result
+        }
+    }
 
     fun save(transform: (LoreBook) -> LoreBook) {
         val current = book ?: return
@@ -188,16 +203,28 @@ internal fun LoreBookDetailScreen(
                 )
             }
         }
-        val shown = book.entries.filter { it.matches(query) }
-        settingsGroup(key = "lore_entries") {
-            when {
-                book.entries.isEmpty() -> ListEmptyState(
+        if (shown == null) {
+            item(key = "lore_entries_loading") {
+                MapleLoadingState(
+                    text = stringResource(R.string.maple_state_loading),
+                    modifier = mapleAnimateItem(),
+                )
+            }
+        } else if (shown.isEmpty()) {
+            settingsGroup(key = "lore_entries") {
+                if (book.entries.isEmpty()) ListEmptyState(
                     title = stringResource(R.string.maple_lore_entries_empty),
                     summary = stringResource(R.string.maple_lore_entries_empty_summary),
                 )
-                shown.isEmpty() -> ListEmptyState(title = stringResource(R.string.maple_lore_search_no_match))
+                else ListEmptyState(title = stringResource(R.string.maple_lore_search_no_match))
             }
-            shown.forEach { entry ->
+        }
+        if (shown != null) itemsIndexed(shown, key = { _, entry -> "lore_entry_${entry.id}" }, contentType = { _, _ -> "settings_group_row" }) { index, entry ->
+            PreferenceGroupItem(
+                isFirst = index == 0,
+                isLast = index == shown.lastIndex,
+                modifier = mapleAnimateItem(),
+            ) {
                 LoreEntryRow(
                     entry = entry,
                     onOpen = { onEditEntry(entry.id) },
@@ -310,11 +337,13 @@ private fun LoreEntryRow(entry: LoreEntry, onOpen: () -> Unit, onToggle: (Boolea
     )
 }
 
-private fun LoreEntry.matches(query: String): Boolean {
+internal fun filterLoreEntries(entries: List<LoreEntry>, query: String): List<LoreEntry> {
     val needle = query.trim()
-    if (needle.isEmpty()) return true
-    return name.contains(needle, ignoreCase = true) ||
-        keys.any { it.contains(needle, ignoreCase = true) } ||
-        secondaryKeys.any { it.contains(needle, ignoreCase = true) } ||
-        content.contains(needle, ignoreCase = true)
+    if (needle.isEmpty()) return entries
+    return entries.filter { entry ->
+        entry.name.contains(needle, ignoreCase = true) ||
+            entry.keys.any { it.contains(needle, ignoreCase = true) } ||
+            entry.secondaryKeys.any { it.contains(needle, ignoreCase = true) } ||
+            entry.content.contains(needle, ignoreCase = true)
+    }
 }

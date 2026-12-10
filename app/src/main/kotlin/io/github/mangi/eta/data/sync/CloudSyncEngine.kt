@@ -7,7 +7,6 @@ import io.github.mangi.eta.data.account.MapleSessionIdentity
 import io.github.mangi.eta.data.share.MapleAppResult
 import java.io.File
 import java.net.URLEncoder
-import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -45,7 +44,7 @@ private data class PutSyncResult(val rev: Long = 0)
 
 /** 每个条目上次实际采用的状态，用于判断本机变化及上传版本。 */
 @Serializable
-internal data class SyncedSyncItem(val rev: Long, val hash: String, val updatedAt: Long)
+internal data class SyncedSyncItem(val rev: Long, val hash: String, val updatedAt: Long, val size: Long = -1)
 
 @Serializable
 internal data class SyncLocalState(
@@ -90,23 +89,33 @@ internal object SyncRecordCodec {
         val plain = syncWireJson.encodeToString(
             SealedSyncRecord.serializer(), SealedSyncRecord(record.updatedAt, record.deleted, record.payload),
         ).toByteArray()
-        return SyncCrypto.encrypt(key, plain, SyncCrypto.itemAad(record.kind, record.id)).also(::checkSize)
+        return SyncCrypto.encrypt(key, SyncCompression.encode(plain), SyncCrypto.itemAad(record.kind, record.id)).also(::checkSize)
     }
 
     fun decode(key: SyncCrypto.SyncKey, item: RemoteSyncItem): SyncRecord {
         if (item.deleted) return SyncRecord(item.kind, item.id, item.updatedAt * 1000, deleted = true)
         val blob = requireNotNull(item.blob?.takeIf { it.isNotEmpty() }) { MapleAccountMessages.invalidResponse(200) }
         checkSize(blob)
-        val plain = SyncCrypto.decrypt(key, blob, SyncCrypto.itemAad(item.kind, item.id))
+        val plain = SyncCompression.decode(SyncCrypto.decrypt(key, blob, SyncCrypto.itemAad(item.kind, item.id)))
         val sealed = syncWireJson.decodeFromString(SealedSyncRecord.serializer(), plain.decodeToString())
         return SyncRecord(item.kind, item.id, sealed.updatedAt, sealed.deleted, sealed.payload)
     }
 
     private fun checkSize(blob: String) {
-        val size = Base64.getDecoder().decode(blob).size
-        check(size <= MAX_BLOB_BYTES) {
-            AppStrings.get(R.string.data_sync_payload_too_large, "同步条目超过 4 MiB 上限")
+        // 先按带 padding Base64 的长度限流，避免为了计数额外分配一整份密文字节。
+        require(blob.length % 4 == 0) { "invalid sync ciphertext encoding" }
+        check(blobSize(blob) <= MAX_BLOB_BYTES) {
+            AppStrings.get(R.string.data_sync_payload_too_large, "压缩后的同步条目超过 4 MiB 上限")
         }
+    }
+
+    fun blobSize(blob: String): Long {
+        val padding = when {
+            blob.endsWith("==") -> 2
+            blob.endsWith("=") -> 1
+            else -> 0
+        }
+        return blob.length.toLong() / 4 * 3 - padding
     }
 }
 
@@ -118,6 +127,7 @@ internal class CloudSyncEngine(
     private val currentIdentity: () -> MapleSessionIdentity?,
     private val clock: () -> Long = System::currentTimeMillis,
     private val progress: (String) -> Unit = {},
+    private val quota: SyncQuota? = null,
 ) {
     suspend fun run(identity: MapleSessionIdentity, key: SyncCrypto.SyncKey): CloudSyncSummary {
         checkSession(identity)
@@ -130,12 +140,14 @@ internal class CloudSyncEngine(
             checkSession(identity)
             progress(source.kind)
             val remote = linkedMapOf<String, RemoteSyncItem>()
-            var cursor = local.cursors[source.kind]
+            // 旧基线没有字节数，只在升级后的首次同步补齐该类条目的大小。
+            val needsSizes = quota != null && local.items.any { (id, item) -> id.startsWith("${source.kind}/") && item.size < 0 }
+            var cursor = local.cursors[source.kind].takeUnless { needsSizes }
             var resetCursor = false
             while (true) {
                 val query = buildString {
                     append("/api/app/sync/items?kind=").append(source.kind).append("&limit=200")
-                    if (!cursor.isNullOrEmpty()) append("&cursor=").append(URLEncoder.encode(cursor, "UTF-8"))
+                    if (!cursor.isNullOrEmpty()) append("&since=").append(URLEncoder.encode(cursor, "UTF-8"))
                 }
                 val result = request(identity, "GET", query)
                 if (result is MapleAppResult.Failure && result.status == 409 && result.code == "sync_cursor_expired" && !resetCursor) {
@@ -180,6 +192,7 @@ internal class CloudSyncEngine(
                 val remoteItem = remote[id]
                 val remoteRecord = remoteItem?.let { SyncRecordCodec.decode(key, it) }
                 val baseRev = remoteItem?.rev ?: synced?.rev ?: 0
+                val previousSize = remoteItem?.storedSize() ?: synced?.size?.coerceAtLeast(0) ?: 0
                 val localChanged = localRecord != null && localRecord.hash != synced?.hash
                 val decision = when {
                     // 无基线时本机时间未知；已有云端记录是首次恢复的依据。
@@ -193,16 +206,16 @@ internal class CloudSyncEngine(
                 when (decision) {
                     SyncMergeDecision.InSync -> {
                         val record = localRecord ?: remoteRecord
-                        if (record != null) local = local.withRecord(itemKey, baseRev, record)
+                        if (record != null) local = local.withRecord(itemKey, baseRev, record, previousSize)
                     }
                     is SyncMergeDecision.ApplyRemote -> {
                         val adopted = apply(identity, source, decision.record)
-                        local = local.withRecord(itemKey, baseRev, adopted)
+                        local = local.withRecord(itemKey, baseRev, adopted, previousSize)
                         pulled++
                     }
                     is SyncMergeDecision.PushLocal -> {
-                        val outcome = push(identity, key, source, decision.record, baseRev)
-                        local = local.withRecord(itemKey, outcome.rev, outcome.record)
+                        val outcome = push(identity, key, source, decision.record, baseRev, previousSize)
+                        local = local.withRecord(itemKey, outcome.rev, outcome.record, outcome.size)
                         if (outcome.uploaded) pushed++ else if (outcome.applied) pulled++
                         if (outcome.conflicted && !hadConflict) conflicts++
                     }
@@ -216,31 +229,43 @@ internal class CloudSyncEngine(
         return CloudSyncSummary(pushed, pulled, conflicts)
     }
 
-    private data class PushOutcome(val record: SyncRecord, val rev: Long, val uploaded: Boolean, val applied: Boolean = false, val conflicted: Boolean = false)
+    private data class PushOutcome(val record: SyncRecord, val rev: Long, val uploaded: Boolean, val applied: Boolean = false, val conflicted: Boolean = false, val size: Long = 0)
 
-    private suspend fun push(identity: MapleSessionIdentity, key: SyncCrypto.SyncKey, source: SyncSource, record: SyncRecord, baseRev: Long): PushOutcome {
+    private suspend fun push(identity: MapleSessionIdentity, key: SyncCrypto.SyncKey, source: SyncSource, record: SyncRecord, baseRev: Long, previousSize: Long): PushOutcome {
         val blob = if (record.deleted) "" else SyncRecordCodec.encode(key, record)
+        val nextSize = SyncRecordCodec.blobSize(blob)
         val path = "/api/app/sync/items/${record.kind}/${URLEncoder.encode(record.id, "UTF-8")}"
-        suspend fun put(rev: Long) = request(identity, "PUT", path,
-            syncWireJson.encodeToString(PutSyncItem.serializer(), PutSyncItem(rev, blob, record.deleted)),
-        )
-        val result = put(baseRev)
+        suspend fun put(rev: Long, oldSize: Long): MapleAppResult<JsonElement?> {
+            quota?.checkChange(oldSize, nextSize)
+            return request(identity, "PUT", path,
+                syncWireJson.encodeToString(PutSyncItem.serializer(), PutSyncItem(rev, blob, record.deleted)),
+            )
+        }
+        val result = put(baseRev, previousSize)
         if (result is MapleAppResult.Failure && result.status == 409) {
-            val data = result.data as? JsonObject ?: error(result.message)
+            val data = result.data as? JsonObject ?: error(SyncErrors.failure(result))
             val server = syncWireJson.decodeFromJsonElement(
                 RemoteSyncItem.serializer(), JsonObject(data + ("kind" to kotlinx.serialization.json.JsonPrimitive(record.kind)) + ("id" to kotlinx.serialization.json.JsonPrimitive(record.id))),
             )
+            val serverSize = server.storedSize()
+            quota?.applyChange(previousSize, serverSize)
             val serverRecord = SyncRecordCodec.decode(key, server)
             return when (val decision = SyncMerge.decide(record, serverRecord)) {
-                is SyncMergeDecision.PushLocal -> PushOutcome(record, decodePut(expect(put(server.rev))).rev, uploaded = true, conflicted = true)
+                is SyncMergeDecision.PushLocal -> {
+                    val written = decodePut(expect(put(server.rev, serverSize)))
+                    quota?.applyChange(serverSize, nextSize)
+                    PushOutcome(record, written.rev, uploaded = true, conflicted = true, size = nextSize)
+                }
                 is SyncMergeDecision.ApplyRemote -> {
                     val adopted = apply(identity, source, decision.record)
-                    PushOutcome(adopted, server.rev, uploaded = false, applied = true, conflicted = true)
+                    PushOutcome(adopted, server.rev, uploaded = false, applied = true, conflicted = true, size = serverSize)
                 }
-                SyncMergeDecision.InSync -> PushOutcome(serverRecord, server.rev, uploaded = false, conflicted = true)
+                SyncMergeDecision.InSync -> PushOutcome(serverRecord, server.rev, uploaded = false, conflicted = true, size = serverSize)
             }
         }
-        return PushOutcome(record, decodePut(expect(result)).rev, uploaded = true)
+        val written = decodePut(expect(result))
+        quota?.applyChange(previousSize, nextSize)
+        return PushOutcome(record, written.rev, uploaded = true, size = nextSize)
     }
 
     private fun decodePut(data: JsonElement?) = syncWireJson.decodeFromJsonElement(PutSyncResult.serializer(), requireNotNull(data))
@@ -272,11 +297,13 @@ internal class CloudSyncEngine(
 
     private fun <T> expect(result: MapleAppResult<T>): T = when (result) {
         is MapleAppResult.Success -> result.value
-        is MapleAppResult.Failure -> error(result.message)
+        is MapleAppResult.Failure -> error(SyncErrors.failure(result))
         MapleAppResult.SignedOut -> throw SyncSessionChangedException()
         is MapleAppResult.Unavailable -> error(result.reason ?: MapleAccountMessages.requestFailed())
     }
 
-    private fun SyncLocalState.withRecord(itemKey: String, rev: Long, record: SyncRecord) =
-        copy(items = items + (itemKey to SyncedSyncItem(rev, record.hash, record.updatedAt)))
+    private fun RemoteSyncItem.storedSize(): Long = if (deleted) 0 else blob?.let(SyncRecordCodec::blobSize) ?: size
+
+    private fun SyncLocalState.withRecord(itemKey: String, rev: Long, record: SyncRecord, size: Long) =
+        copy(items = items + (itemKey to SyncedSyncItem(rev, record.hash, record.updatedAt, size)))
 }

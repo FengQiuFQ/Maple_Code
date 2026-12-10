@@ -4,7 +4,7 @@
     <string name="maple_account_restoring">Reading the sign-in status saved on this device</string>
 
     <!-- 未登录：品牌头与服务配置 -->
-    <string name="maple_account_intro">After you sign in, Maple_AI models are added to Maple_Code automatically. Balance and usage are shown here.</string>
+    <string name="maple_account_intro">After you sign in, Maple_AI models are added to Maple Code automatically. Balance and usage are shown here.</string>
     <string name="maple_account_status_loading">Reading Maple_AI sign-in options</string>
     <string name="maple_account_status_failed_title">Could not read Maple_AI sign-in options</string>
     <string name="maple_account_web_only">Maple_AI currently requires human verification to sign in or register. Complete it on the Maple_AI website.</string>
@@ -65,7 +65,7 @@
     <string name="maple_account_models_resyncing">Syncing models for group %1$s</string>
     <string name="maple_account_models_failed_kept">The last sync failed. Showing the result of the previous sync.</string>
     <string name="maple_account_models_failed">Could not connect models</string>
-    <string name="maple_account_models_none">Connect to add the Maple_AI models to Maple_Code</string>
+    <string name="maple_account_models_none">Connect to add the Maple_AI models to Maple Code</string>
     <plurals name="maple_account_models_connected">
         <item quantity="one">%1$d model · group %2$s</item>
         <item quantity="other">%1$d models · group %2$s</item>
@@ -175,7 +175,7 @@
     <string name="maple_account_topup_unavailable">Online top-up is off</string>
     <string name="maple_account_topup_unavailable_summary">Maple_AI has not turned on online payment. You can use Redeem code further down the account page.</string>
     <string name="maple_account_topup_waiting">Waiting for payment</string>
-    <string name="maple_account_topup_waiting_summary">Finish paying on the page that opened. When you come back, Maple_Code checks the order and updates the balance.</string>
+    <string name="maple_account_topup_waiting_summary">Finish paying on the page that opened. When you come back, Maple Code checks the order and updates the balance.</string>
     <string name="maple_account_topup_checking">Checking the latest order</string>
     <string name="maple_account_topup_check_failed">Could not check the order: %1$s</string>
     <string name="maple_account_topup_no_order">No top-up order yet</string>

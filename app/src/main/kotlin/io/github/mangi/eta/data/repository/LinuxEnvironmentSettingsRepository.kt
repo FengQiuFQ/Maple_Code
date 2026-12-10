@@ -17,6 +17,11 @@ internal object LinuxEnvironmentSettingsRepository {
     private var cachedSelection: LinuxDistribution? = null
     private val cachedBackends = java.util.concurrent.ConcurrentHashMap<LinuxDistribution, LinuxExecutionBackend>()
 
+    /** 页面首帧只取已读取的值；缺失时由后台 Flow 解析真实环境。 */
+    fun cachedSelectionForUi(): LinuxDistribution? = cachedSelection
+
+    fun cachedBackendForUi(distribution: LinuxDistribution): LinuxExecutionBackend? = cachedBackends[distribution]
+
     fun backend(context: Context, distribution: LinuxDistribution): LinuxExecutionBackend =
         cachedBackends[distribution] ?: defaultBackend(context, distribution)
 

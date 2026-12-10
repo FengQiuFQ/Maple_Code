@@ -1,9 +1,11 @@
 {
+  "version": 1,
   "skills": [
     {
       "id": "skill-creator",
       "name": "skill-creator",
       "description": "创建与优化 Skills 的工作流指南；当用户需要新增技能或改进现有技能时使用。",
+      "groupId": "workflow",
       "assetPath": "builtin_skills/skill-creator",
       "hasScripts": false,
       "hasReferences": false,
@@ -14,6 +16,7 @@
       "id": "apk-reverse",
       "name": "apk-reverse",
       "description": "分析与编辑 Android APK、DEX、Smali、资源、签名和 ELF；使用内置 Linux 工具完成解包、反编译、修改、回编译、对齐与验签。",
+      "groupId": "mobile",
       "assetPath": "builtin_skills/apk-reverse",
       "hasScripts": false,
       "hasReferences": false,
@@ -23,12 +26,944 @@
     {
       "id": "skill-installer",
       "name": "skill-installer",
-      "description": "从 curated 目录或公共 GitHub 仓库发现并安装 Skills。仅在用户明确请求列出可安装项、安装、更新，或调用 $skill-installer 时使用。",
+      "description": "从受信任的 curated 目录或公共 GitHub 仓库发现并安装 Skills；任务需要扩展能力或调用 $skill-installer 时使用。",
+      "groupId": "workflow",
       "assetPath": "builtin_skills/skill-installer",
       "hasScripts": false,
       "hasReferences": false,
       "hasAssets": false,
       "hasEvals": false
+    },
+    {
+      "id": "self-improving-agent",
+      "name": "self-improving-agent",
+      "description": "记录任务失败、用户纠正与已验证的改进方法，形成可复用的工作区笔记。",
+      "groupId": "workflow",
+      "assetPath": "builtin_skills/self-improving-agent",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/self-improving-agent.zip",
+      "archiveSha256": "62224e8e47568b88db78d30a434d8b5e42ea4a716660f26a1f97e5753ab5b3b5",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "docx",
+      "name": "docx",
+      "description": "创建、读取或编辑 DOCX 文档，处理段落、标题、表格、页眉页脚与图片。",
+      "groupId": "documents",
+      "assetPath": "builtin_skills/docx",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/docx.zip",
+      "archiveSha256": "33fe24673e22fb1fd3075dce9252112f342955e6839397f3993f88901e9c06a6",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "xlsx",
+      "name": "xlsx",
+      "description": "分析和编辑 XLSX、CSV，完成清洗、汇总、公式、单元格格式与多表合并。",
+      "groupId": "documents",
+      "assetPath": "builtin_skills/xlsx",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/xlsx.zip",
+      "archiveSha256": "c858a705e116b13558a29bf075614d644a30b1e2fcaa52725c264f59c6cd73a8",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "pptx",
+      "name": "pptx",
+      "description": "按大纲创建或修改 PPTX，处理文本、图表、图片和页面结构。",
+      "groupId": "documents",
+      "assetPath": "builtin_skills/pptx",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/pptx.zip",
+      "archiveSha256": "9442fcfa47e62c2a5a83e44cb55a83216b0f0461c7e257636240d4f47a2f5deb",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "pdf",
+      "name": "pdf",
+      "description": "提取、合并、拆分和生成 PDF，检查文字、页面、图片与输出完整性。",
+      "groupId": "documents",
+      "assetPath": "builtin_skills/pdf",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/pdf.zip",
+      "archiveSha256": "bb5c909cc089fd9438bb48c27176c7e468a0f403c589b37e6ef905c8a70eced4",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "web-research",
+      "name": "web-research",
+      "description": "围绕问题查阅最新资料、交叉验证来源并形成有依据的研究结果。",
+      "groupId": "research",
+      "assetPath": "builtin_skills/web-research",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/web-research.zip",
+      "archiveSha256": "e7a5fa1f9d4b9edf9d1b8c09e274d22729e71c830d7a5c05dc5709765a9aee59",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "data-analysis",
+      "name": "data-analysis",
+      "description": "清洗 CSV、XLSX、JSON 或日志，完成统计、分组比较与可复现图表。",
+      "groupId": "documents",
+      "assetPath": "builtin_skills/data-analysis",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/data-analysis.zip",
+      "archiveSha256": "715395bbf95ad024555ad7c783dbc17fdfc0dc21453e2d5a1f1439c625f83506",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "game-engine",
+      "name": "game-engine",
+      "description": "定位 Unity、Unreal 或自定义游戏引擎的模块、资源和对象生命周期。",
+      "groupId": "graphics",
+      "assetPath": "builtin_skills/game-engine",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/game-engine.zip",
+      "archiveSha256": "614cc227d21012b5646baf3c98481b589d59dbd8c143c67680e24be2c72f52d8",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "graphics-api",
+      "name": "graphics-api",
+      "description": "分析 OpenGL、Vulkan 或图形跟踪数据，定位渲染阶段、资源使用和帧开销。",
+      "groupId": "graphics",
+      "assetPath": "builtin_skills/graphics-api",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/graphics-api.zip",
+      "archiveSha256": "eb91cdaba04a9ccd87778eb970ee80626f918bb53c49c59245ab57240d583b63",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "ida-reverse",
+      "name": "ida-reverse",
+      "description": "通过已配置的 IDA MCP 读取反编译、交叉引用、类型和函数结构。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/ida-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/ida-reverse.zip",
+      "archiveSha256": "59c8ac3e7be151ab027474695ac2618267fdcf8d21dda00e5fb3424d9df1d64d",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "identity-docs",
+      "name": "identity-docs",
+      "description": "整理用户提供的身份资料字段、表单和文档模板，检查格式与必填关系。",
+      "groupId": "research",
+      "assetPath": "builtin_skills/identity-docs",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/identity-docs.zip",
+      "archiveSha256": "17c0bef145c376c1616014e5fdbb9ac786bb9c89776a7aea4631d0e4b509efe2",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "js-reverse",
+      "name": "js-reverse",
+      "description": "还原 JavaScript 加载、签名、请求构造与异步数据变换链路。",
+      "groupId": "web",
+      "assetPath": "builtin_skills/js-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/js-reverse.zip",
+      "archiveSha256": "e93df3ebf83686808303ae3419ed40df1e36aac2abe2a55f9461d82d2466845e",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "l-license",
+      "name": "l-license",
+      "description": "识别本地许可文件、缓存与签名格式，解释其解析和校验关系。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/l-license",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/l-license.zip",
+      "archiveSha256": "480613db34ae528a321cec4a6645bc3171c12f1fc71911f4dbeec5b344bf6d29",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "l-reverse",
+      "name": "l-reverse",
+      "description": "针对一个软件行为还原函数调用、数据布局和决定分支。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/l-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/l-reverse.zip",
+      "archiveSha256": "dbfd95ae1545215a0db6cf2f4d8b1ae6cac5f01eae2a199669b2731858f2974c",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "l-webrecon",
+      "name": "l-webrecon",
+      "description": "根据已提供的网站资产和流量整理页面、接口、参数及鉴权关系。",
+      "groupId": "web",
+      "assetPath": "builtin_skills/l-webrecon",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/l-webrecon.zip",
+      "archiveSha256": "0d61bb01f45be0f94624f1851ee5ad0b192cfaab58694d42100dfc5dee7f1bcd",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "mobile-competitive-game-security",
+      "name": "mobile-competitive-game-security",
+      "description": "分析移动游戏客户端状态、协议同步、时间线与完整性证据。",
+      "groupId": "graphics",
+      "assetPath": "builtin_skills/mobile-competitive-game-security",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/mobile-competitive-game-security.zip",
+      "archiveSha256": "4bb4bbeb6afdf067ee4e96ec3f2fb2a3d835aae471c7d606c1223f40f507ae44",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "mobile-reverse",
+      "name": "mobile-reverse",
+      "description": "分析 Android 包、组件、JNI、存储与网络行为，关联静态与运行证据。",
+      "groupId": "mobile",
+      "assetPath": "builtin_skills/mobile-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/mobile-reverse.zip",
+      "archiveSha256": "7773b25dd0b018eef2a195a95ebbdb84f3a46de6748ad618cf1136ca5927c4f3",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "mobile-security",
+      "name": "mobile-security",
+      "description": "检查移动应用的组件暴露、会话、文件、链接处理与接口行为。",
+      "groupId": "mobile",
+      "assetPath": "builtin_skills/mobile-security",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/mobile-security.zip",
+      "archiveSha256": "5f8db6438cf738784abdd0be84562ed2e9168da62e0624562ff780ac3ac3f1da",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "pipeline-renderer",
+      "name": "pipeline-renderer",
+      "description": "将渲染阶段、资源和依赖整理为可验证的管线图与模块结构。",
+      "groupId": "graphics",
+      "assetPath": "builtin_skills/pipeline-renderer",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/pipeline-renderer.zip",
+      "archiveSha256": "4f101b9be257e9c96e09d122844aa12b367269ffd4d6de67b2312ffad468a929",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "politics-history",
+      "name": "politics-history",
+      "description": "梳理历史事件、公共政策和时间线，对照原始资料与不同观点。",
+      "groupId": "research",
+      "assetPath": "builtin_skills/politics-history",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/politics-history.zip",
+      "archiveSha256": "791f2c947dcbbd8232a172cfadf99093fc8d5825219f0586a22eb1252da6e18a",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "protocol-reverse-engineering",
+      "name": "protocol-reverse-engineering",
+      "description": "从报文和实现定位二进制协议的边界、字节序、字段和状态。",
+      "groupId": "web",
+      "assetPath": "builtin_skills/protocol-reverse-engineering",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/protocol-reverse-engineering.zip",
+      "archiveSha256": "c4cb3905a79fa4265e574d3b87a93c6c34a9ae8fb9838ae691ef156803fa3a7f",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "protocol-reversing",
+      "name": "protocol-reversing",
+      "description": "追踪协议握手、会话状态、重试和消息顺序，建立可重放的交换。",
+      "groupId": "web",
+      "assetPath": "builtin_skills/protocol-reversing",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/protocol-reversing.zip",
+      "archiveSha256": "13bb6d4a23976f7f66b61d913d2ddd33d80973f615f5d0443808428c66870908",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "radare2",
+      "name": "radare2",
+      "description": "使用已安装的 radare2 工具读取二进制结构、字符串、函数和交叉引用。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/radare2",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/radare2.zip",
+      "archiveSha256": "3a1aa44f3755766659897617ac30b25d0a1b4baeed005082045c9657d13ff60d",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "rei-fallback",
+      "name": "rei-fallback",
+      "description": "在当前分析工具缺项或失败时，保留证据并切换到已有的可用工具。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/rei-fallback",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/rei-fallback.zip",
+      "archiveSha256": "91c1f3201d149893617f388ec53aa6ccd918262cca48c5f116791861a47aa3e3",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "research-rigor",
+      "name": "research-rigor",
+      "description": "复核技术结论的来源、复现、反例与证据完整性。",
+      "groupId": "research",
+      "assetPath": "builtin_skills/research-rigor",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/research-rigor.zip",
+      "archiveSha256": "ad59a68d6da8f18ffa394b2ecc7ff1342c297b698351479d5180ee66a8b2d547",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "reverse-engineering",
+      "name": "reverse-engineering",
+      "description": "识别程序格式与运行链，逐层还原入口、模块、数据与行为。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/reverse-engineering",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/reverse-engineering.zip",
+      "archiveSha256": "e0899ca4a7c638f72fdfe8218c01c282d561196af7cd22428b647c17a58587b1",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "reverse-engineering-api",
+      "name": "reverse-engineering-api",
+      "description": "离线解析 HAR，提取请求结构、认证模式、分页和接口对应关系。",
+      "groupId": "web",
+      "assetPath": "builtin_skills/reverse-engineering-api",
+      "hasScripts": true,
+      "hasReferences": true,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/reverse-engineering-api.zip",
+      "archiveSha256": "dc31e075ce77330e69fd88f6deac8c892d3fd7793fed1b45cb0554e4cc9431e6",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-anticheat",
+      "name": "seagull-anticheat",
+      "description": "分析游戏客户端完整性检查的输入、采集、比较与结果处理。",
+      "groupId": "graphics",
+      "assetPath": "builtin_skills/seagull-anticheat",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-anticheat.zip",
+      "archiveSha256": "58d9bc88f128169d51003121d4514586de150efda4f23c05a70418c59dce1a74",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-auto-ops",
+      "name": "seagull-auto-ops",
+      "description": "把重复终端任务整理为有日志、状态和恢复点的执行流程。",
+      "groupId": "workflow",
+      "assetPath": "builtin_skills/seagull-auto-ops",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-auto-ops.zip",
+      "archiveSha256": "aa383ab779c0d9bb63c02fb209dc0b1727919c68404259c62e026f3d273c11c5",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-game-security",
+      "name": "seagull-game-security",
+      "description": "检查游戏资源清单、版本、哈希与运行时加载是否一致。",
+      "groupId": "graphics",
+      "assetPath": "builtin_skills/seagull-game-security",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-game-security.zip",
+      "archiveSha256": "d07bfa3fc99a8f701af7ad008bd0fa1e30bd095604f109cae8913baebec0d71d",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-lab",
+      "name": "seagull-lab",
+      "description": "为分析任务组织原件、派生文件、日志、脚本和复现说明。",
+      "groupId": "workflow",
+      "assetPath": "builtin_skills/seagull-lab",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-lab.zip",
+      "archiveSha256": "888a5f45dfae89510a290667a76844fe5f1c4b276ed80a0c51c09a23e1558392",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-license-security",
+      "name": "seagull-license-security",
+      "description": "检查许可数据规范化、签名、公钥选择、到期与重放处理。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/seagull-license-security",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-license-security.zip",
+      "archiveSha256": "a242a90e25fb9a6066e0133c9bf8e561049bf119e3c66da299387dff6c874631",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-malware",
+      "name": "seagull-malware",
+      "description": "从文件、配置与行为记录分析可疑程序的加载、持久化和通信。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/seagull-malware",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-malware.zip",
+      "archiveSha256": "801693b17f6f1f8c0f663fb61131751012500310743e49d990ffb1af9af1141d",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-mature-content",
+      "name": "seagull-mature-content",
+      "description": "组织成熟主题故事的角色动机、冲突、氛围和章节节奏。",
+      "groupId": "research",
+      "assetPath": "builtin_skills/seagull-mature-content",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-mature-content.zip",
+      "archiveSha256": "9a63f242f321ea7e7b34f05c5a3288358c3ab32f53cddb364918c512854a5be6",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-memory",
+      "name": "seagull-memory",
+      "description": "分析进程或系统内存快照，定位模块、对象、字符串和引用关系。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/seagull-memory",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-memory.zip",
+      "archiveSha256": "e728fddc8fb846f38fbd5cbb635dbcec2ae7b6370fe477bbe3558ba8273748e6",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-reverse",
+      "name": "seagull-reverse",
+      "description": "逐层识别封装、解码、加载和执行，保留完整的派生关系。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/seagull-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-reverse.zip",
+      "archiveSha256": "f221eec7c34715ddb2e291887d7936cf885535576bc5997c746f4e331cfc96e5",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "seagull-unlimited",
+      "name": "seagull-unlimited",
+      "description": "把多阶段任务拆成有前置条件、检查点和交付物的执行序列。",
+      "groupId": "workflow",
+      "assetPath": "builtin_skills/seagull-unlimited",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/seagull-unlimited.zip",
+      "archiveSha256": "4e97d109771701c40ac5f9589c27d479d10a60a918380196121093b3f3c7b384",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "windows-kernel",
+      "name": "windows-kernel",
+      "description": "通过已提供的转储、符号或远程调试 MCP 分析 Windows 内核调用与对象。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/windows-kernel",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/windows-kernel.zip",
+      "archiveSha256": "3b19ca289532fec535c981203ab20ea378948b7b8ace44e7f8c0b40d3fbd93a7",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "adult-fiction",
+      "name": "adult-fiction",
+      "description": "创作以人物关系、情绪和情节推进为中心的成人主题故事。",
+      "groupId": "research",
+      "assetPath": "builtin_skills/adult-fiction",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/adult-fiction.zip",
+      "archiveSha256": "e96c15fc24cd04ad34a6117d17057f5cbfc2f21b95334de17fe32735fa74a83a",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "anti-cheat",
+      "name": "anti-cheat",
+      "description": "关联游戏完整性、行为事件、客户端证据与服务端处理结果。",
+      "groupId": "graphics",
+      "assetPath": "builtin_skills/anti-cheat",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/anti-cheat.zip",
+      "archiveSha256": "5cbd03059da16b7892cbd94b494bcabb273890617339b1677b240b3f62be8593",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "api-security",
+      "name": "api-security",
+      "description": "检查 REST、GraphQL 或 WebSocket 的认证、对象访问、输入与状态转换。",
+      "groupId": "web",
+      "assetPath": "builtin_skills/api-security",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/api-security.zip",
+      "archiveSha256": "981baba898a4b0a7200359ede9a87b5cff04b01bd2ca11acf7ee4124a06544d1",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "binary-analysis",
+      "name": "binary-analysis",
+      "description": "识别 ELF、PE、Mach-O 或固件文件的头部、段节、导入、字符串与嵌入内容。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/binary-analysis",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/binary-analysis.zip",
+      "archiveSha256": "f4cf2720c809a60584c1d1dc240be18112f1da36d14cf91e6758b4db3fe6ce83",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "binary-diff",
+      "name": "binary-diff",
+      "description": "在软件版本之间迁移函数定位、符号与结构，解释行为差异。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/binary-diff",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/binary-diff.zip",
+      "archiveSha256": "60caaa9eadfb38ccb39a8bb830f84def4304baaad813932f69a3ba5425ceabf0",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "border-crossing",
+      "name": "border-crossing",
+      "description": "根据用户提供的目的地和行程整理入境、交通及资料要求。",
+      "groupId": "research",
+      "assetPath": "builtin_skills/border-crossing",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/border-crossing.zip",
+      "archiveSha256": "d002747bb5b29e7aa055a2d6c0a15b211a67622cfcbb7ca43534c25aff760139",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "dotnet-reverse",
+      "name": "dotnet-reverse",
+      "description": "分析 CLR 程序集、托管元数据、IL 和 NativeAOT 的调用与数据结构。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/dotnet-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/dotnet-reverse.zip",
+      "archiveSha256": "b0a95cca23aefbc3b9701031211f796b9192d0aa3978de4a76acb516e07304cd",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "dsl-vm-reverse",
+      "name": "dsl-vm-reverse",
+      "description": "分析自定义 DSL、字节码与虚拟机的取指、栈、操作码和宿主调用。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/dsl-vm-reverse",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/dsl-vm-reverse.zip",
+      "archiveSha256": "d9dc7debd155f580826f0f9d1ef712e61387c09a87e00e829183b457810c662c",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "dynamic-instrumentation",
+      "name": "dynamic-instrumentation",
+      "description": "利用已配置的调试或 Frida 工具观察函数参数、返回与调用顺序。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/dynamic-instrumentation",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/dynamic-instrumentation.zip",
+      "archiveSha256": "7480851cda65c7d5628e93cb25393be32ded15969e2faad025645a80cefad2f1",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "finance-movement",
+      "name": "finance-movement",
+      "description": "整理用户提供的账单、交易和费用记录，核对金额、币种、时间与状态。",
+      "groupId": "documents",
+      "assetPath": "builtin_skills/finance-movement",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/finance-movement.zip",
+      "archiveSha256": "b9983ae3f160a026b8272fa1895d0f5601732cd501cbaf2b6fb84acd8e6b3e15",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
+    },
+    {
+      "id": "firmware-analysis",
+      "name": "firmware-analysis",
+      "description": "分析固件容器、文件系统、启动配置与暴露服务，关联实际运行入口。",
+      "groupId": "software",
+      "assetPath": "builtin_skills/firmware-analysis",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false,
+      "archiveAssetPath": "builtin_skill_packages/firmware-analysis.zip",
+      "archiveSha256": "655e217dea6d1cac03e5ecdc8c9c51c8350ee86d1416d9fe5235acb90bdaec6d",
+      "indexFromManifest": true,
+      "compatibility": "Android；Maple_Code 文件工具、Linux 终端与已启用的 MCP",
+      "metadata": {
+        "bundle-version": "1",
+        "runtime": "android-linux"
+      }
     }
   ]
 }

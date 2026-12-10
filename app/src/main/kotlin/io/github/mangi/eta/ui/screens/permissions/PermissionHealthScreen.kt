@@ -54,6 +54,7 @@ import io.github.mangi.eta.ui.model.PermissionHealthUiState
 import io.github.mangi.eta.ui.screens.settings.rememberFrameworkPreferences
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -94,9 +95,11 @@ fun PermissionHealthScreen(
         mutableStateOf(cachedAccessibilitySystemStatus ?: AccessibilitySystemStatus())
     }
     var accessibilityProtectionPending by remember { mutableStateOf(false) }
+    var statusRefreshJob by remember { mutableStateOf<Job?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val refreshSystemStatuses: () -> Unit = {
-        coroutineScope.launch {
+        statusRefreshJob?.cancel()
+        statusRefreshJob = coroutineScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
                 AccessibilitySystemStatus(
                     accessibilityGranted = BackgroundRunAccess.isAccessibilityServiceEnabled(context),
@@ -122,6 +125,7 @@ fun PermissionHealthScreen(
     val onAccessibilityProtectionToggle: (Boolean) -> Unit = { enabled ->
         if (!accessibilityProtectionPending) {
             accessibilityProtectionPending = true
+            statusRefreshJob?.cancel()
             AccessibilityProtectionClient.setEnabled(
                 context = context,
                 enabled = enabled,
@@ -129,10 +133,10 @@ fun PermissionHealthScreen(
                 accessibilityProtectionPending = false
                 val updated = systemStatus.copy(
                     accessibilityProtectionEnabled = result.enabled,
-                    accessibilityGranted = BackgroundRunAccess.isAccessibilityServiceEnabled(context),
                 )
                 cachedAccessibilitySystemStatus = updated
                 systemStatus = updated
+                refreshSystemStatuses()
                 val failureMessage = when (result.status) {
                     AccessibilityProtectionClient.ControlStatus.APPLIED -> null
                     AccessibilityProtectionClient.ControlStatus.UNAVAILABLE ->

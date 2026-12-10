@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.color
@@ -51,6 +54,33 @@ internal fun SystemNoticeMessageUi.rendersAsNoticeBox(): Boolean =
  */
 @Composable
 internal fun ChatNoticeBox(
+    message: SystemNoticeMessageUi,
+    actionsEnabled: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (message.code == SystemNoticeCode.ModelRetry) {
+        // 重试提示只在等待或正在重试时出现：重试后的请求成功、或整个运行结束后收起。
+        // 历史里恢复的旧提示没有进行中标记，不再显示。
+        MapleExpand(visible = message.running, modifier = modifier) {
+            NoticeBoxCard(
+                message = message,
+                actionsEnabled = actionsEnabled,
+                onRetry = onRetry,
+            )
+        }
+        return
+    }
+    NoticeBoxCard(
+        message = message,
+        actionsEnabled = actionsEnabled,
+        onRetry = onRetry,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun NoticeBoxCard(
     message: SystemNoticeMessageUi,
     actionsEnabled: Boolean,
     onRetry: () -> Unit,
@@ -98,7 +128,10 @@ internal fun ChatNoticeBox(
                     fontWeight = FontWeight.SemiBold,
                     color = accent,
                 )
-                if (detail.isNotEmpty()) {
+                if (!failed && message.running && message.retryAttempt > 0 && message.retryAtElapsedMs > 0L) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    RetryCountdownText(message)
+                } else if (detail.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     SelectionContainer {
                         Text(
@@ -136,4 +169,44 @@ internal fun ChatNoticeBox(
             }
         }
     }
+}
+
+/**
+ * 重试提示的实时说明：每到整秒刷新剩余秒数，到点后换成“正在重新请求”，直到后续请求成功、提示收起。
+ */
+@Composable
+private fun RetryCountdownText(message: SystemNoticeMessageUi) {
+    val retryAt = message.retryAtElapsedMs
+    var remainingSeconds by remember(message.id, retryAt) { mutableIntStateOf(secondsUntil(retryAt)) }
+    LaunchedEffect(message.id, retryAt) {
+        while (true) {
+            remainingSeconds = secondsUntil(retryAt)
+            val remainingMs = retryAt - SystemClock.elapsedRealtime()
+            if (remainingMs <= 0L) break
+            // 对齐到下一个整秒再刷新，显示的秒数与实际剩余一致。
+            delay((remainingMs - 1L) % 1_000L + 1L)
+        }
+    }
+    val counting = remainingSeconds > 0
+    MapleCrossfade(state = counting) { waiting ->
+        Text(
+            text = if (waiting) {
+                stringResource(
+                    R.string.model_retry_scheduled,
+                    remainingSeconds.coerceAtLeast(1),
+                    message.retryAttempt,
+                    message.retryMaxAttempts,
+                )
+            } else {
+                stringResource(R.string.model_retry_in_progress, message.retryAttempt, message.retryMaxAttempts)
+            },
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+        )
+    }
+}
+
+private fun secondsUntil(atElapsedMs: Long): Int {
+    val remainingMs = atElapsedMs - SystemClock.elapsedRealtime()
+    return if (remainingMs <= 0L) 0 else ((remainingMs + 999L) / 1_000L).toInt()
 }

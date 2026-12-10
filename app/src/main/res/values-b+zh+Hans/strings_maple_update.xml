@@ -35,7 +35,7 @@
     <string name="maple_update_confirm_summary">系统正在等待你确认安装。打开安装确认后点“安装”。</string>
     <string name="maple_update_installing_summary">正在把安装包交给系统安装</string>
     <string name="maple_update_permission_title">允许安装更新</string>
-    <string name="maple_update_permission_summary">需要先为 Maple_Code 打开系统的“安装未知应用”，才能安装更新。</string>
+    <string name="maple_update_permission_summary">需要先为 Maple Code 打开系统的“安装未知应用”，才能安装更新。</string>
     <string name="maple_update_permission_off">未允许</string>
     <string name="maple_update_permission_action">去设置</string>
     <string name="maple_update_open_failed">无法打开系统页面：%1$s</string>

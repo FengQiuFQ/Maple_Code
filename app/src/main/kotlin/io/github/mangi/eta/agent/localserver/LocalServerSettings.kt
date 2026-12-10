@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.localserver
 import android.content.Context
 import android.util.Base64
 import java.security.SecureRandom
+import kotlinx.coroutines.sync.Mutex
 
 /** 本机对话服务的设置；默认关闭。令牌在第一次开启时生成。 */
 internal data class LocalServerConfig(
@@ -22,6 +23,12 @@ internal object LocalServerSettings {
     const val MIN_PORT = 1024
     const val MAX_PORT = 65535
 
+    @Volatile private var cachedConfig: LocalServerConfig? = null
+    internal val uiWriteMutex = Mutex()
+
+    fun cachedForUi(): LocalServerConfig? = cachedConfig
+
+    @Synchronized
     fun load(context: Context): LocalServerConfig {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return LocalServerConfig(
@@ -29,9 +36,10 @@ internal object LocalServerSettings {
             token = prefs.getString(KEY_TOKEN, null).orEmpty(),
             lanAccess = prefs.getBoolean(KEY_LAN, false),
             port = prefs.getInt(KEY_PORT, DEFAULT_PORT),
-        )
+        ).also { cachedConfig = it }
     }
 
+    @Synchronized
     fun save(context: Context, config: LocalServerConfig) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ENABLED, config.enabled)
@@ -39,6 +47,7 @@ internal object LocalServerSettings {
             .putBoolean(KEY_LAN, config.lanAccess)
             .putInt(KEY_PORT, config.port)
             .apply()
+        cachedConfig = config
     }
 
     /** 256 位随机令牌。 */

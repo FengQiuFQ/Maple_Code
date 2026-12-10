@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.mcp.McpConnectionStatus
+import io.github.mangi.eta.agent.mcp.BuiltinReaMcp
 import io.github.mangi.eta.agent.mcp.McpConnectionStatusStore
 import io.github.mangi.eta.agent.mcp.McpServerManager
 import io.github.mangi.eta.agent.mcp.McpStdioConfigs
@@ -74,6 +75,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassOverlayTextFieldColors
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
@@ -113,7 +115,9 @@ internal fun McpServersScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val servers by McpServerRepository.serversFlow().collectAsStateWithLifecycle(initialValue = emptyList())
+    val serversFlow = remember { McpServerRepository.serversFlow() }
+    val loadedServers by serversFlow.collectAsStateWithLifecycle(initialValue = null)
+    val servers = loadedServers.orEmpty()
     var showAdd by remember { mutableStateOf(false) }
     val nameState = remember { TextFieldState() }
     val urlState = remember { TextFieldState() }
@@ -323,6 +327,14 @@ internal fun McpServersScreen(
             }
         },
     ) {
+        if (loadedServers != null) {
+            settingsGroup(key = "builtin-rea", titleRes = R.string.maple_rea_group) {
+                BuiltinReaSetupRow(
+                    onNavigate = onNavigate,
+                    server = servers.firstOrNull { it.id == BuiltinReaMcp.SERVER_ID },
+                )
+            }
+        }
         item(key = "servers") {
             Row(
                 modifier = Modifier
@@ -341,7 +353,9 @@ internal fun McpServersScreen(
                 }
             }
             SettingsGroupCard {
-                if (servers.isEmpty()) {
+                if (loadedServers == null) {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                } else if (servers.isEmpty()) {
                     ListEmptyState(
                         title = stringResource(R.string.mcp_empty_title),
                         summary = stringResource(R.string.mcp_empty_summary),
@@ -367,7 +381,9 @@ internal fun McpServersScreen(
                         val toolsSummary = stringResource(summaryRes, server.activeTools.size, server.tools.size)
                         ArrowPreference(
                             title = server.name,
-                            summary = if (server.isStdio) {
+                            summary = if (BuiltinReaMcp.isVirtual(server)) {
+                                stringResource(R.string.maple_rea_builtin_summary) + " · " + toolsSummary
+                            } else if (server.isStdio) {
                                 stringResource(R.string.maple_mcp_transport_stdio) + " · " + toolsSummary
                             } else {
                                 toolsSummary
@@ -397,7 +413,9 @@ internal fun McpServerDetailScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val servers by McpServerRepository.serversFlow().collectAsStateWithLifecycle(initialValue = emptyList())
+    val serversFlow = remember { McpServerRepository.serversFlow() }
+    val loadedServers by serversFlow.collectAsStateWithLifecycle(initialValue = null)
+    val servers = loadedServers.orEmpty()
     val server = servers.firstOrNull { it.id == serverId }
     var working by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
@@ -493,7 +511,13 @@ internal fun McpServerDetailScreen(
         scope.launch {
             working = true
             val result = withContext(Dispatchers.IO) {
-                runCatching { McpServerManager.refresh(serverId) }
+                runCatching {
+                    if (server?.let(BuiltinReaMcp::isVirtual) == true) {
+                        McpServerRepository.refreshBuiltinCatalog()
+                    } else {
+                        McpServerManager.refresh(serverId)
+                    }
+                }
             }
             working = false
             if (result.isSuccess) haptics.confirm() else haptics.reject()
@@ -683,14 +707,20 @@ internal fun McpServerDetailScreen(
     ) {
         if (server == null) {
             item(key = "missing") {
-                ListEmptyState(title = stringResource(R.string.mcp_server_missing))
+                if (loadedServers == null) {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                } else {
+                    ListEmptyState(title = stringResource(R.string.mcp_server_missing))
+                }
             }
             return@ScaffoldPage
         }
         settingsGroup(key = "server", titleRes = R.string.mcp_server_settings) {
             SwitchPreference(
                 title = stringResource(R.string.mcp_enable_server),
-                summary = if (server.isStdio) {
+                summary = if (BuiltinReaMcp.isVirtual(server)) {
+                    stringResource(R.string.maple_rea_builtin_summary)
+                } else if (server.isStdio) {
                     server.stdio?.let(McpStdioConfigs::describeForLog).orEmpty()
                 } else {
                     server.url
@@ -698,7 +728,7 @@ internal fun McpServerDetailScreen(
                 checked = optimisticServerEnabled,
                 onCheckedChange = onToggleServerEnabled,
             )
-            if (server.isStdio) {
+            if (server.isStdio && !BuiltinReaMcp.isVirtual(server)) {
                 ArrowPreference(
                     title = stringResource(R.string.maple_mcp_stdio_launch_settings),
                     summary = stringResource(R.string.maple_mcp_stdio_launch_settings_summary),
@@ -707,7 +737,7 @@ internal fun McpServerDetailScreen(
                         openLaunchSettings()
                     },
                 )
-            } else {
+            } else if (!server.isStdio) {
                 ArrowPreference(
                     title = stringResource(R.string.mcp_update_token),
                     summary = stringResource(
@@ -723,7 +753,9 @@ internal fun McpServerDetailScreen(
                     },
                 )
             }
-            McpConnectionRow(server = server, onRestarted = onRefresh)
+            if (!BuiltinReaMcp.isVirtual(server)) {
+                McpConnectionRow(server = server, onRestarted = onRefresh)
+            }
         }
 
         val enabledCount = server.tools.count { it.name in optimisticEnabledTools }

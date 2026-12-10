@@ -97,6 +97,8 @@ internal class MapleAccountController(
 
     private val statusRequestLock = Any()
     private var statusRequest: Deferred<MapleServiceStatus>? = null
+    private val groupsRequestLock = Any()
+    private var groupsRequest: Pair<MapleSessionIdentity, Deferred<MapleResult<Unit>>>? = null
 
     @Volatile
     private var savedCookieRevision: Long = -1L
@@ -318,6 +320,37 @@ internal class MapleAccountController(
 
     suspend fun refresh(): MapleResult<Unit> =
         exclusive(onCancelled = { notSignedInFailure() }) { refreshLocked() }
+
+    /** 模型面板静默刷新分组：请求不占账户锁，回填时保留最新选择及其他账户状态。 */
+    suspend fun refreshGroups(): MapleResult<Unit> {
+        val expected = identity.value ?: return notSignedInFailure()
+        val pending = synchronized(groupsRequestLock) {
+            groupsRequest?.takeIf { it.first == expected && !it.second.isCompleted }?.second
+                ?: scope.async {
+                    attempt("refresh groups") {
+                        val groups = withSession(lockHeld = false, expectedIdentity = expected) { api.groups(it) }
+                        mutex.withLock {
+                            currentCoroutineContext().ensureActive()
+                            requireIdentity(expected)
+                            val latest = session ?: throw notSignedIn()
+                            val storedGroups = groups.map { MapleStoredSession.StoredGroup.of(it) }
+                            if (latest.groups != storedGroups) {
+                                val refreshing = signedInState()?.refreshing ?: false
+                                publish(commit(latest.copy(groups = storedGroups)), refreshing = refreshing)
+                            }
+                        }
+                    }
+                }.also { work ->
+                    groupsRequest = expected to work
+                    work.invokeOnCompletion {
+                        synchronized(groupsRequestLock) {
+                            if (groupsRequest?.second === work) groupsRequest = null
+                        }
+                    }
+                }
+        }
+        return pending.await()
+    }
 
     suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> =
         exclusive(onCancelled = { notSignedInFailure() }) {

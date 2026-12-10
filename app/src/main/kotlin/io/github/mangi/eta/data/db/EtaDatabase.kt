@@ -22,13 +22,15 @@ import androidx.room.migration.Migration
         RuntimeInFlightRunEntity::class,
         RuntimeInFlightEventEntity::class,
         SkillRegistryEntity::class,
+        SkillGroupEntity::class,
+        SkillGroupMembershipEntity::class,
         McpServerEntity::class,
         CharacterEntity::class,
         UserPersonaEntity::class,
         ScheduledTaskEntity::class,
         ScheduledTaskRunEntity::class,
     ],
-    version = 32,
+    version = 33,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -78,6 +80,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_29_30,
                         MIGRATION_30_31,
                         MIGRATION_31_32,
+                        MIGRATION_32_33,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
@@ -233,6 +236,22 @@ internal abstract class EtaDatabase : RoomDatabase() {
         internal val MIGRATION_31_32 = Migration(31, 32) { database ->
             database.execSQL("ALTER TABLE mcp_servers ADD COLUMN transport TEXT NOT NULL DEFAULT 'http'")
             database.execSQL("ALTER TABLE mcp_servers ADD COLUMN stdio_config_json TEXT")
+        }
+
+        internal val MIGRATION_32_33 = Migration(32, 33) { database ->
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS skill_groups (" +
+                    "id TEXT NOT NULL, name TEXT NOT NULL, sort_order INTEGER NOT NULL, PRIMARY KEY(id))"
+            )
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS skill_group_memberships (" +
+                    "skill_id TEXT NOT NULL, group_id TEXT NOT NULL, PRIMARY KEY(skill_id), " +
+                    "FOREIGN KEY(group_id) REFERENCES skill_groups(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_skill_group_memberships_group_id " +
+                    "ON skill_group_memberships (group_id)"
+            )
         }
 
         private fun createTextChunkCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {

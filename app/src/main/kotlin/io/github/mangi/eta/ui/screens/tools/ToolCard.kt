@@ -53,6 +53,7 @@ internal fun ToolSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     rootGranted: Boolean,
     capabilities: AgentToolCapabilities,
+    capabilitiesReady: Boolean = true,
     onAction: (AgentToolsAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -62,9 +63,13 @@ internal fun ToolSwitchRow(
     } else {
         tool.summary
     }
-    val requirementText = toolRequirementText(tool.id, rootGranted, capabilities)
+    val requirementText = if (capabilitiesReady) {
+        toolRequirementText(tool.id, rootGranted, capabilities)
+    } else {
+        stringResource(R.string.maple_state_loading)
+    }
     val fullDescription = listOfNotNull(description, requirementText).joinToString("\n\n")
-    val action = toolCardAction(tool.id, capabilities)
+    val action = if (capabilitiesReady) toolCardAction(tool.id, capabilities) else null
     val actionLabel = when (action) {
         AgentToolsAction.OpenWebToolsSettings -> stringResource(R.string.web_tools_configure_action)
         AgentToolsAction.OpenImageGenSettings -> stringResource(R.string.image_gen_configure_action)

@@ -78,6 +78,10 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object AppearanceSettings : AppRoute
 
+    /** 主题商店：浏览、下载、导入与应用主题包。 */
+    @Serializable
+    data object ThemeStore : AppRoute
+
     @Serializable
     data object SpeechSettings : AppRoute
 

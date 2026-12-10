@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +38,9 @@ import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.components.rememberUnsavedChangesBack
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -127,20 +130,24 @@ internal fun LoreEntryEditorScreen(
     var saveError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val invalidRegex = if (draft.useRegex) {
-        LoreKeyMatcher.invalidRegexKeys(parseKeys(draft.keys) + parseKeys(draft.secondaryKeys), draft.caseSensitive)
-    } else {
-        emptyList()
+    var invalidRegex by remember(draft.useRegex, draft.keys, draft.secondaryKeys, draft.caseSensitive) {
+        mutableStateOf<List<String>?>(if (draft.useRegex) null else emptyList())
+    }
+    LaunchedEffect(draft.useRegex, draft.keys, draft.secondaryKeys, draft.caseSensitive) {
+        invalidRegex = withContext(Dispatchers.Default) {
+            if (draft.useRegex) LoreKeyMatcher.invalidRegexKeys(parseKeys(draft.keys) + parseKeys(draft.secondaryKeys), draft.caseSensitive)
+            else emptyList()
+        }
     }
     val validation: String? = when {
         draft.content.isBlank() -> stringResource(R.string.maple_lore_entry_need_content)
         !draft.constant && parseKeys(draft.keys).isEmpty() -> stringResource(R.string.maple_lore_entry_need_keys)
-        invalidRegex.isNotEmpty() -> stringResource(R.string.maple_lore_entry_bad_regex, invalidRegex.joinToString(", "))
+        !invalidRegex.isNullOrEmpty() -> stringResource(R.string.maple_lore_entry_bad_regex, invalidRegex.orEmpty().joinToString(", "))
         else -> null
     }
 
     fun save(onSaved: () -> Unit) {
-        if (validation != null || saving || book == null) return
+        if (validation != null || invalidRegex == null || saving || book == null) return
         saving = true
         saveError = null
         scope.launch {
@@ -321,7 +328,7 @@ internal fun LoreEntryEditorScreen(
                 MaplePrimaryButton(
                     text = stringResource(R.string.maple_lore_save),
                     onClick = { save(onBack) },
-                    enabled = validation == null,
+                    enabled = validation == null && invalidRegex != null,
                     loading = saving,
                     modifier = Modifier
                         .fillMaxWidth()

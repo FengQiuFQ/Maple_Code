@@ -33,10 +33,10 @@
     <string name="maple_dependencies_reason_not_ready">%1$s did not pass the installation readiness check</string>
     <string name="maple_dependencies_reason_unexpected">Unexpected error: %1$s</string>
     <string name="maple_dependencies_reason_stage_failed">%1$s failed</string>
-    <string name="maple_dependencies_reason_proot_missing">PRoot runtime files are missing from this installation of Maple_Code</string>
+    <string name="maple_dependencies_reason_proot_missing">PRoot runtime files are missing from this installation of Maple Code</string>
     <string name="maple_dependencies_reason_proot_start">PRoot could not start the new environment</string>
     <string name="maple_dependencies_reason_directory">Cannot create the environment directory</string>
-    <string name="maple_dependencies_reason_staging">An unfinished installation could not be cleaned up. Restart Maple_Code and retry</string>
+    <string name="maple_dependencies_reason_staging">An unfinished installation could not be cleaned up. Restart Maple Code and retry</string>
     <string name="maple_dependencies_reason_exists">An environment directory already exists and was kept unchanged</string>
     <string name="maple_dependencies_reason_activation">The new environment could not be moved into place</string>
     <string name="maple_dependencies_reason_io">Installation files could not be read or written</string>

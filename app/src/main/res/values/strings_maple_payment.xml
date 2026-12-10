@@ -13,6 +13,6 @@
     <string name="maple_account_payment_scan">Scan with the matching payment app.</string>
     <string name="maple_account_payment_abandon">Abandon order</string>
     <string name="maple_account_payment_abandon_title">Abandon this order</string>
-    <string name="maple_account_payment_abandon_summary">Order %1$s stays pending on Maple_AI and Maple_Code stops waiting for it. You go back to choosing an amount and method. A payment already sent is still credited and appears in your orders.</string>
+    <string name="maple_account_payment_abandon_summary">Order %1$s stays pending on Maple_AI and Maple Code stops waiting for it. You go back to choosing an amount and method. A payment already sent is still credited and appears in your orders.</string>
     <string name="maple_account_payment_abandon_keep">Keep paying</string>
 </resources>

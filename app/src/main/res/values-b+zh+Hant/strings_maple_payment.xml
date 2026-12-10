@@ -13,6 +13,6 @@
     <string name="maple_account_payment_scan">請使用對應的付款應用程式掃碼。</string>
     <string name="maple_account_payment_abandon">放棄訂單</string>
     <string name="maple_account_payment_abandon_title">放棄這筆訂單</string>
-    <string name="maple_account_payment_abandon_summary">訂單 %1$s 在 Maple_AI 仍為待付款，Maple_Code 不再等待它的結果，回到金額與方式選擇。已經付出的款項照常入帳，可在訂單紀錄裡查看。</string>
+    <string name="maple_account_payment_abandon_summary">訂單 %1$s 在 Maple_AI 仍為待付款，Maple Code 不再等待它的結果，回到金額與方式選擇。已經付出的款項照常入帳，可在訂單紀錄裡查看。</string>
     <string name="maple_account_payment_abandon_keep">繼續付款</string>
 </resources>

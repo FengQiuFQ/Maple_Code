@@ -14,6 +14,8 @@ class ConversationSearchTest {
             SystemNoticeCode.Stopped -> "Stopped"
             SystemNoticeCode.EmptyResult -> "Empty result"
             SystemNoticeCode.ContextCompaction -> "上下文压缩"
+            SystemNoticeCode.GoalContinued -> "目标续跑"
+            SystemNoticeCode.BackgroundSubagentsReturned -> "后台子代理结果已送回"
             SystemNoticeCode.ModelRetry -> "Retrying"
             SystemNoticeCode.RuntimeFailed -> "Runtime failed"
             SystemNoticeCode.Interrupted -> "Interrupted"

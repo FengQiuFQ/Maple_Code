@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -23,8 +24,8 @@ internal object KimiCliLauncher {
     private var pending: Job? = null
 
     /** 返回 false 表示本机不能开控制台会话（缺少 PTY 组件），调用方如实提示，不跳转。 */
-    fun launch(context: Context, distribution: LinuxDistribution): Boolean {
-        if (!ptySupported()) return false
+    suspend fun launch(context: Context, distribution: LinuxDistribution): Boolean {
+        if (!withContext(Dispatchers.IO) { ptySupported() }) return false
         val console = TerminalSessionHost.get(context.applicationContext).console
         val environment = distribution.terminalEnvironment
         val existing = console.uiState.value.sessions.map { it.id }.toSet()

@@ -33,8 +33,8 @@
     <string name="data_provider_export_done">Exported %1$d model services without API keys</string>
     <string name="data_provider_export_done_keys">Exported %1$d model services with API keys</string>
     <string name="data_provider_import">Import configuration</string>
-    <string name="data_provider_import_summary">Choose a JSON file exported by Maple_Code; you can review the changes before anything is written</string>
-    <string name="data_provider_import_invalid">Not a Maple_Code model service file (%1$s)</string>
+    <string name="data_provider_import_summary">Choose a JSON file exported by Maple Code; you can review the changes before anything is written</string>
+    <string name="data_provider_import_invalid">Not a Maple Code model service file (%1$s)</string>
     <string name="data_provider_import_empty">The file contains no model services</string>
     <string name="data_provider_import_preview_title">Import preview</string>
     <string name="data_provider_import_preview_summary">%1$d to add, %2$d to merge, %3$d to skip</string>
@@ -59,7 +59,7 @@
     <string name="data_share_select_all">Select all</string>
     <string name="data_share_sheet_title">Share %1$d messages</string>
     <string name="data_share_role_user">You</string>
-    <string name="data_share_image_footer">Shared from Maple_Code</string>
+    <string name="data_share_image_footer">Shared from Maple Code</string>
     <string name="data_share_preparing">Preparing…</string>
     <string name="data_share_failed">Sharing failed: %1$s</string>
     <string name="data_share_image">Long image</string>
@@ -71,7 +71,7 @@
     <string name="data_share_text">Plain text</string>
     <string name="data_share_text_summary">Sends the text directly to another app</string>
     <string name="data_share_file">Conversation file</string>
-    <string name="data_share_file_summary">Can be imported back into Maple_Code as a new conversation</string>
+    <string name="data_share_file_summary">Can be imported back into Maple Code as a new conversation</string>
     <string name="data_share_link">Web link</string>
     <string name="data_share_link_summary">Publishes the messages on Maple_AI and copies a link anyone can open</string>
     <string name="data_share_link_expiry">Link valid for</string>
@@ -95,7 +95,7 @@
     <string name="data_share_import_group">Import</string>
     <string name="data_share_import">Import conversation file</string>
     <string name="data_share_import_summary">Opens a .maplechat.json file as a new conversation</string>
-    <string name="data_share_import_invalid">Not a Maple_Code conversation file (%1$s)</string>
+    <string name="data_share_import_invalid">Not a Maple Code conversation file (%1$s)</string>
     <string name="data_share_import_confirm_title">Import as a new conversation</string>
     <string name="data_share_import_confirm_summary">“%1$s”, %2$d messages. A new conversation is created and opened.</string>
     <string name="data_share_import_confirm">Import</string>
@@ -173,7 +173,7 @@
     <string name="data_sync_options_group">Options</string>
     <string name="data_sync_include_keys">Sync API keys</string>
     <string name="data_sync_include_keys_summary">Model service keys, including backup keys, are encrypted and uploaded. Maple_AI is managed by your account and never synced.</string>
-    <string name="data_sync_encryption_note">Argon2id derives the key from your passphrase and every item is encrypted with AES-256-GCM. Maple_AI stores ciphertext only. Attachments and images are not synced.</string>
+    <string name="data_sync_encryption_note">Data is compressed before AES-256-GCM encryption, using a key derived from your passphrase with Argon2id. Cloud storage is limited to 8 MiB. Attachments and images are not synced.</string>
     <string name="data_sync_lock">Forget the key on this device</string>
     <string name="data_sync_lock_summary">The passphrase is asked again before the next sync</string>
     <string name="data_sync_delete">Clear cloud data</string>

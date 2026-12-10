@@ -97,11 +97,12 @@ internal object ChatFileOpener {
     /** 打开文件；成功返回 null，失败返回可直接显示的原因。 */
     suspend fun open(context: Context, file: AgentFileReference): String? {
         if (file.isLinux) {
-            val (distribution, rootfs) = withContext(Dispatchers.IO) {
+            val (distribution, rootfs, ready) = withContext(Dispatchers.IO) {
                 val selected = LinuxEnvironmentSettingsRepository.current(context)
-                selected to LinuxEnvironmentPaths.rootfsDir(context, selected).absolutePath
+                val path = LinuxEnvironmentPaths.rootfsDir(context, selected).absolutePath
+                Triple(selected, path, LinuxEnvironmentPaths.rootfsReady(path))
             }
-            if (!LinuxEnvironmentPaths.rootfsReady(rootfs)) {
+            if (!ready) {
                 return context.getString(R.string.linux_files_not_installed)
             }
             if (LinuxEnvironmentPaths.backendOf(rootfs) == LinuxExecutionBackend.PROOT) {

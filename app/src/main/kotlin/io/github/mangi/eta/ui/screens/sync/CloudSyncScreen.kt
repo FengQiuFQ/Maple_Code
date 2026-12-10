@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.sync.CloudSyncRepository
 import io.github.mangi.eta.data.sync.CloudSyncState
+import io.github.mangi.eta.data.sync.effectiveQuotaBytes
 import io.github.mangi.eta.data.sync.SyncKinds
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
@@ -40,7 +42,11 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -56,6 +62,8 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
     val haptics = rememberMapleHaptics()
     val state by CloudSyncRepository.state.collectAsStateWithLifecycle()
     var includeKeys by remember { mutableStateOf(false) }
+    var includeKeysRevision by remember { mutableIntStateOf(0) }
+    val preferenceWrites = remember { Mutex() }
     var showUnlock by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
     var unlocking by remember { mutableStateOf(false) }
@@ -65,9 +73,15 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
     val confirm = rememberTextFieldState()
 
     LaunchedEffect(Unit) {
-        CloudSyncRepository.init(context)
-        includeKeys = CloudSyncRepository.includeApiKeys()
-        CloudSyncRepository.refresh()
+        val revision = includeKeysRevision
+        val savedIncludeKeys = preferenceWrites.withLock {
+            withContext(Dispatchers.IO) {
+                CloudSyncRepository.init(context)
+                CloudSyncRepository.includeApiKeys()
+            }
+        }
+        if (revision == includeKeysRevision) includeKeys = savedIncludeKeys
+        withContext(Dispatchers.IO) { CloudSyncRepository.refresh() }
     }
 
     ScaffoldPage(title = stringResource(R.string.data_sync_title), onBack = onBack) {
@@ -96,7 +110,7 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                     action = {
                         io.github.mangi.eta.ui.components.maple.MapleInlineButton(
                             text = stringResource(R.string.maple_action_retry),
-                            onClick = { scope.launch { CloudSyncRepository.refresh() } },
+                            onClick = { scope.launch(Dispatchers.IO) { CloudSyncRepository.refresh() } },
                         )
                     },
                 )
@@ -106,7 +120,7 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                     message = current.message,
                     title = stringResource(R.string.data_sync_failed),
                     actionText = stringResource(R.string.maple_action_retry),
-                    onAction = { scope.launch { CloudSyncRepository.refresh() } },
+                    onAction = { scope.launch(Dispatchers.IO) { CloudSyncRepository.refresh() } },
                 )
             }
             is CloudSyncState.Ready -> {
@@ -123,7 +137,7 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                             stringResource(
                                 R.string.data_sync_usage,
                                 android.text.format.Formatter.formatShortFileSize(context, current.server.usedBytes),
-                                android.text.format.Formatter.formatShortFileSize(context, current.server.quotaBytes),
+                                android.text.format.Formatter.formatShortFileSize(context, current.server.effectiveQuotaBytes),
                             ),
                             if (current.lastSyncAt > 0) {
                                 stringResource(
@@ -180,7 +194,13 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                         checked = includeKeys,
                         onCheckedChange = {
                             includeKeys = it
-                            CloudSyncRepository.setIncludeApiKeys(it)
+                            includeKeysRevision++
+                            val selected = it
+                            scope.launch {
+                                preferenceWrites.withLock {
+                                    withContext(Dispatchers.IO) { CloudSyncRepository.setIncludeApiKeys(selected) }
+                                }
+                            }
                         },
                     )
                     Text(
@@ -239,8 +259,11 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                             unlockError = resources.getString(R.string.data_sync_passphrase_mismatch)
                         else -> scope.launch {
                             unlocking = true
-                            val error = CloudSyncRepository.unlock(text.toCharArray())
-                            unlocking = false
+                            val error = try {
+                                withContext(Dispatchers.IO) { CloudSyncRepository.unlock(text.toCharArray()) }
+                            } finally {
+                                unlocking = false
+                            }
                             if (error == null) {
                                 haptics.confirm()
                                 showUnlock = false
@@ -273,10 +296,10 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                 onCancel = { showDelete = false },
                 onConfirm = {
                     scope.launch {
-                        val error = CloudSyncRepository.deleteCloudData()
+                        val error = withContext(Dispatchers.IO) { CloudSyncRepository.deleteCloudData() }
                         if (error == null) {
                             showDelete = false
-                            CloudSyncRepository.refresh()
+                            withContext(Dispatchers.IO) { CloudSyncRepository.refresh() }
                         } else {
                             deleteError = resources.getString(R.string.data_sync_error, error)
                         }

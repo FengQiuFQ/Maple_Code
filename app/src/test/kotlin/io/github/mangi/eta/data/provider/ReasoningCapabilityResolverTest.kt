@@ -5,7 +5,9 @@ import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ReasoningEffort
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReasoningCapabilityResolverTest {
@@ -67,6 +69,22 @@ class ReasoningCapabilityResolverTest {
         assertEquals(ReasoningEffort.MEDIUM, sol61.defaultEffort)
         assertEquals(ReasoningEffort.MEDIUM, sol.defaultEffort)
         assertEquals(ReasoningEffort.MEDIUM, luna.defaultEffort)
+    }
+
+    @Test
+    fun nativeUltraIsDeclaredOnlyForSolAndAstraGptModels() {
+        for (model in listOf("gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-5.6-sol")) {
+            assertTrue(model, resolve(ProviderSourceTypes.OPENAI, model).nativeUltra)
+        }
+        for (model in listOf("gpt-6-luna", "gpt-5.6", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5")) {
+            assertFalse(model, resolve(ProviderSourceTypes.OPENAI, model).nativeUltra)
+        }
+        assertTrue(ReasoningCapabilityResolver.supportsNativeUltra("openai/gpt-6.2-astra-2026-11-01"))
+        assertFalse(ReasoningCapabilityResolver.supportsNativeUltra("gpt-6.2-luna"))
+        assertFalse(ReasoningCapabilityResolver.supportsNativeUltra("claude-opus-5-5"))
+        // 其他厂商的模型不会带原生 ultra 档，Ultra 模式下发送各自的最高档。
+        assertFalse(resolve(ProviderSourceTypes.ANTHROPIC, "claude-opus-5-5").nativeUltra)
+        assertFalse(resolve(ProviderSourceTypes.DEEPSEEK, "deepseek-v4-pro").nativeUltra)
     }
 
     @Test

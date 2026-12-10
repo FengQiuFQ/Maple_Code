@@ -111,11 +111,12 @@ internal fun ProviderTransferSection() {
                         ?: error(resources.getString(R.string.data_transfer_open_failed))
                     stream.use { it.readBytes().toString(Charsets.UTF_8) }
                 }
-                val file = ProviderConfigTransfer.parse(text).getOrElse {
+                val file = withContext(Dispatchers.Default) { ProviderConfigTransfer.parse(text) }.getOrElse {
                     fail(resources.getString(R.string.data_provider_import_invalid, it.message ?: it.javaClass.simpleName))
                     return@launch
                 }
-                val plan = ProviderConfigTransfer.plan(ProviderRepository.allProviders(), file)
+                val providers = ProviderRepository.allProviders()
+                val plan = withContext(Dispatchers.Default) { ProviderConfigTransfer.plan(providers, file) }
                 if (plan.isEmpty()) {
                     fail(resources.getString(R.string.data_provider_import_empty))
                 } else {
@@ -224,8 +225,11 @@ internal fun ProviderTransferSection() {
                     scope.launch {
                         working = true
                         try {
-                            val result = ProviderConfigTransfer.apply(items)
-                            RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                            val result = withContext(Dispatchers.IO) {
+                                ProviderConfigTransfer.apply(items).also {
+                                    RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                                }
+                            }
                             haptics.confirm()
                             message = resources.getString(
                                 R.string.data_provider_import_done,

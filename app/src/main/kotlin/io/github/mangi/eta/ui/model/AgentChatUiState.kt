@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.model
 
 import androidx.compose.runtime.Immutable
+import io.github.mangi.eta.agent.goal.ConversationTaskState
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
@@ -46,6 +47,10 @@ internal data class AgentChatUiState(
      * 不扩展 ReasoningEffort 这一协议枚举；开启时 [reasoningEffort] 恒为当前模型的最高档。
      */
     val ultraMode: Boolean = false,
+    /** 目标模式已开启：下一条发出的消息成为本会话的目标。只在内存里保留，发出后自动关闭。 */
+    val goalModeArmed: Boolean = false,
+    /** 未绑定会话的轮数设置；首次发送时写入该会话的 ConversationTaskRepository。 */
+    val draftGoalMaxContinuations: Int = ConversationTaskState.DEFAULT_MAX_CONTINUATIONS,
 ) {
     val canCompactContext: Boolean get() = !isStreaming && messageEdit == null && history.any {
         !it.contextSummary && (it.role == "assistant" || it.role == "tool")
@@ -90,6 +95,8 @@ enum class SystemNoticeCode(val wireValue: String) {
     RuntimeFailed("runtime_failed"),
     ModelRetry("model_retry"),
     ContextCompaction("context_compaction"),
+    GoalContinued("goal_continued"),
+    BackgroundSubagentsReturned("background_subagents_returned"),
     Interrupted("interrupted");
 
     companion object {
@@ -111,6 +118,13 @@ data class SystemNoticeMessageUi(
     val usage: TokenUsageUi? = null,
     val archiveId: String = "",
     val tokensBefore: Int? = null,
+    /**
+     * 模型重试提示：第几次、共几次，以及下一次请求发出的时刻（elapsedRealtime）。
+     * 只在运行期存在，供提示框实时倒计时；为 0 表示没有这些信息，只显示 [detail]。
+     */
+    val retryAttempt: Int = 0,
+    val retryMaxAttempts: Int = 0,
+    val retryAtElapsedMs: Long = 0L,
 ) : AgentChatMessageUi
 
 @Immutable
@@ -159,6 +173,8 @@ data class ThinkingMessageUi(
     val isStreaming: Boolean,
     val elapsedSeconds: Int? = null,
     val collapsed: Boolean = false,
+    /** 本进程单调时钟起点，仅用于流式计时，不随会话持久化。 */
+    val startedAtElapsedMs: Long? = null,
 ) : AgentChatMessageUi
 
 /**

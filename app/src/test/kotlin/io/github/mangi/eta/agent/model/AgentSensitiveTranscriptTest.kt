@@ -18,6 +18,9 @@ class AgentSensitiveTranscriptTest {
         assertTrue(AgentSensitiveToolPolicy.isSensitive("search_personal_orders"))
         assertTrue(AgentSensitiveToolPolicy.isSensitive("search_bills"))
         assertTrue(AgentSensitiveToolPolicy.isSensitive("mcp_server_search_deadbeef"))
+        assertTrue(AgentSensitiveToolPolicy.isSensitive("rea_search_tools"))
+        assertTrue(AgentSensitiveToolPolicy.isSensitive("rea_call_tool"))
+        assertFalse(AgentSensitiveToolPolicy.isSensitive("rea_unregistered"))
     }
 
     @Test

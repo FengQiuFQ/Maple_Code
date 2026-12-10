@@ -4,7 +4,7 @@
     <string name="maple_account_restoring">正在读取本机保存的登录状态</string>
 
     <!-- 未登录：品牌头与服务配置 -->
-    <string name="maple_account_intro">登录后 Maple_AI 模型会自动接入 Maple_Code，余额与用量在这里查看。</string>
+    <string name="maple_account_intro">登录后 Maple_AI 模型会自动接入 Maple Code，余额与用量在这里查看。</string>
     <string name="maple_account_status_loading">正在读取 Maple_AI 登录选项</string>
     <string name="maple_account_status_failed_title">无法读取 Maple_AI 登录选项</string>
     <string name="maple_account_web_only">Maple_AI 目前要求完成人机验证才能登录或注册，需要在 Maple_AI 网站完成。</string>
@@ -64,7 +64,7 @@
     <string name="maple_account_models_resyncing">正在同步分组 %1$s 的模型</string>
     <string name="maple_account_models_failed_kept">最近一次同步失败，下面是上一次同步的结果。</string>
     <string name="maple_account_models_failed">未能接入模型</string>
-    <string name="maple_account_models_none">接入后 Maple_AI 模型会出现在 Maple_Code 中</string>
+    <string name="maple_account_models_none">接入后 Maple_AI 模型会出现在 Maple Code 中</string>
     <plurals name="maple_account_models_connected">
         <item quantity="other">%1$d 个模型 · 分组 %2$s</item>
     </plurals>
@@ -171,7 +171,7 @@
     <string name="maple_account_topup_unavailable">未开启在线充值</string>
     <string name="maple_account_topup_unavailable_summary">Maple_AI 当前没有开启在线支付。可以在账户页下方的“兑换码充值”中使用兑换码。</string>
     <string name="maple_account_topup_waiting">等待支付结果</string>
-    <string name="maple_account_topup_waiting_summary">在打开的支付页完成付款。回到这里后，Maple_Code 会核对订单并更新余额。</string>
+    <string name="maple_account_topup_waiting_summary">在打开的支付页完成付款。回到这里后，Maple Code 会核对订单并更新余额。</string>
     <string name="maple_account_topup_checking">正在核对最近一笔订单</string>
     <string name="maple_account_topup_check_failed">无法核对订单：%1$s</string>
     <string name="maple_account_topup_no_order">还没有充值订单</string>

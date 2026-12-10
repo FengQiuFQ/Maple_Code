@@ -1,5 +1,9 @@
 # 第三方声明
 
+## 内置技能
+
+内置技能的独立版权与许可记录见本目录 `BUILTIN_SKILL_NOTICES.md`。离线 HAR 工具的 MIT 许可全文保留在 `builtin-har-MIT.txt` 及对应 Skill 包内。
+
 ## 终端原生组件
 
 Eta 的免 Root Linux 后端以独立进程运行 [PRoot](https://github.com/termux/proot)，并静态链接 [talloc](https://talloc.samba.org/) 与 [libandroid-shmem](https://github.com/termux/libandroid-shmem)。PRoot 源码采用 GPL-2.0-or-later；talloc 采用 LGPL-3.0-or-later；libandroid-shmem 采用 BSD-3-Clause。附带的组合 PRoot 可执行程序按 GPL-3.0-or-later 分发，各组件版权与许可证保留。
@@ -151,3 +155,18 @@ Maple_Code 在“APK 分析”安装档案中提供下列工具；Java 制品从
 JADX 的发行包许可证随所需 CLI 文件一并保留；Apktool、smali 与 baksmali 的许可证和第三方声明保留在各自 JAR 制品中，APKEditor 的许可证另存于 `licenses/APKEditor-LICENSE` 并随工具安装。Capstone 在 Debian 使用原生 cstool，在 Alpine 使用 Python 绑定及应用维护的命令入口。发行版安装的 Android 工具、binutils、Python 与 Capstone 继续保留各包的版权与许可文件。Maple_Code 不对这些工具重新授权。
 
 GitHub 的实际制品域名不可达或较慢时，安装器可能通过 `gh-proxy.com` 请求同一个公开 Release URL；Node.js 制品可能先通过 `cdn.npmmirror.com` 请求。下载入口会获知用户的网络地址及所请求的公开制品；Eta 不向其发送账号、Cookie、API Key 或其他 Eta 数据，并在落盘前继续校验内置的官方制品大小与 SHA-256。不希望使用下载入口的用户可以不安装对应可选档案。
+
+## 内置本地分析运行时
+
+Maple_Code 可在用户选定的 Linux 环境中安装并运行 REA 6.10.1 与 JADX headless MCP 0.7.1。REA 的 MIT 许可证、完整第三方声明与 `licenses/` 目录随运行时归档保留；JADX headless MCP 的 Apache-2.0 许可证随已校验的 JAR 制品保留。运行时归档只使用已固定 SHA-256 的制品，不执行归档中的安装脚本。
+
+## 主题包格式
+
+Maple_Code 的主题商店读取 FinaSU 与 SukiSU Nova 的主题包和主题目录，相关代码改编自下列项目，适用 GNU General Public License v3.0：
+
+| 项目 | 改编内容 | 许可证 |
+| --- | --- | --- |
+| [LyraVoid/FinaSU](https://github.com/LyraVoid/FinaSU) | `.fpt` 主题包容器（AES-CBC 加密的平铺 ZIP）、theme.json 字段语义与导入默认值、主题目录字段与地址改写规则 | [GPL-3.0](https://github.com/LyraVoid/FinaSU/blob/master/LICENSE) |
+| [SukiSU-Nova/SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) | `.sukisu` 主题包容器（`SKTH` + AES-GCM）、格式 1–6 的 theme.json 字段语义、`catalog.json` 目录与匿名设备访问协议 | [GPL-3.0](https://github.com/SukiSU-Nova/SukiSU-Nova/blob/main/LICENSE) |
+
+改编代码位于 `app/src/main/kotlin/io/github/mangi/eta/data/theme/`，各文件开头注明来源。两种容器格式中的密钥是公开的文件格式常量。主题包本身的版权归各自作者所有，按商店条目标注的许可证使用。

@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.TerminalKey
 import io.github.mangi.eta.agent.terminal.TerminalModifiers
@@ -48,6 +50,7 @@ import io.github.mangi.eta.ui.state.ConsoleUiState
 import io.github.mangi.eta.ui.state.UserTerminalStore
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -69,18 +72,29 @@ internal fun TerminalEntryScreen(
         initialValue = initialPtySupported,
     )
     var consoleMode by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        terminalStore.refreshLinuxReady()
-        consoleStore.refreshLinuxEnvironment()
-        consoleStore.probePtySupport()
+    var environmentReady by remember(terminalStore, consoleStore) { mutableStateOf(initialPtySupported != null) }
+    val scope = rememberCoroutineScope()
+    // 入口统一刷新，两个终端页面不再各自重复探测；首次真实状态就绪后才创建会话。
+    LifecycleStartEffect(terminalStore, consoleStore) {
+        val refresh = scope.launch {
+            terminalStore.refreshLinuxReady()
+            consoleStore.refreshLinuxEnvironment()
+            consoleStore.probePtySupport()
+            environmentReady = true
+            terminalStore.refreshDaemonTasks()
+        }
+        onStopOrDispose { refresh.cancel() }
     }
     when {
-        // 探测只检查随包组件，结果几乎立即返回；期间留白，避免先闪出块式终端再切换。
-        ptySupported == null -> Box(
+        // 冷进入只等待终端所需的真实配置；热进入立即复用会话，刷新在后台进行。
+        !environmentReady || ptySupported == null -> Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MiuixTheme.colorScheme.surface),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+        }
         consoleMode && ptySupported == true -> ConsoleScreen(
             store = consoleStore,
             terminalStore = terminalStore,

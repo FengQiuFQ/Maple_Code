@@ -113,17 +113,20 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
     var progress by remember { mutableStateOf<TransferProgress?>(null) }
     var report by remember { mutableStateOf<TransferReport?>(null) }
     var storage by remember { mutableStateOf<WorkspaceStorageStatus?>(null) }
-    var publicAccess by remember { mutableStateOf(Environment.isExternalStorageManager()) }
+    var publicAccess by remember { mutableStateOf<Boolean?>(null) }
+    var accessRequest by remember { mutableIntStateOf(0) }
     var accessError by remember { mutableStateOf<String?>(null) }
     /** Linux 环境未安装时，点按的文件名；非空时弹出说明与安装入口。 */
     var linuxMissingFor by remember { mutableStateOf<String?>(null) }
     val busy = progress != null
 
-    val refreshAccess: () -> Unit = {
-        publicAccess = Environment.isExternalStorageManager()
-        scope.launch {
-            storage = withContext(Dispatchers.IO) { TerminalPrivateStorage.workspaceStatus(context.filesDir) }
+    val refreshAccess: () -> Unit = { accessRequest++ }
+    LaunchedEffect(accessRequest) {
+        val (allowed, status) = withContext(Dispatchers.IO) {
+            Environment.isExternalStorageManager() to TerminalPrivateStorage.workspaceStatus(context.filesDir)
         }
+        publicAccess = allowed
+        storage = status
     }
     val accessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshAccess()
@@ -259,17 +262,22 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
     // 文件检查器在当前所选的 Linux 环境里读取 /workspace；只有 proot 环境的 /workspace 就是这里的私有工作区，
     // chroot 环境挂载的是另一处目录，此时点按仍是导出。
     fun openInInspector(entry: WorkspaceEntry) {
-        val distribution = LinuxEnvironmentSettingsRepository.current(context)
-        val rootfs = LinuxEnvironmentPaths.rootfsDir(context, distribution).absolutePath
-        when {
-            !LinuxEnvironmentPaths.rootfsReady(rootfs) -> linuxMissingFor = entry.name
-            LinuxEnvironmentPaths.backendOf(rootfs) == LinuxExecutionBackend.PROOT -> onNavigate(
-                AppRoute.LinuxFiles(
-                    distribution = distribution.wireName,
-                    openPath = "${TerminalRuntime.LINUX_WORKSPACE_PATH}/${entry.path}",
-                ),
-            )
-            else -> startExport(entry)
+        scope.launch {
+            val (distribution, ready, backend) = withContext(Dispatchers.IO) {
+                val selected = LinuxEnvironmentSettingsRepository.current(context)
+                val rootfs = LinuxEnvironmentPaths.rootfsDir(context, selected).absolutePath
+                Triple(selected, LinuxEnvironmentPaths.rootfsReady(rootfs), LinuxEnvironmentPaths.backendOf(rootfs))
+            }
+            when {
+                !ready -> linuxMissingFor = entry.name
+                backend == LinuxExecutionBackend.PROOT -> onNavigate(
+                    AppRoute.LinuxFiles(
+                        distribution = distribution.wireName,
+                        openPath = "${TerminalRuntime.LINUX_WORKSPACE_PATH}/${entry.path}",
+                    ),
+                )
+                else -> startExport(entry)
+            }
         }
     }
 
@@ -333,16 +341,27 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
             MapleArrowPreference(
                 title = stringResource(R.string.capability_workspace_public),
                 summary = stringResource(
-                    if (publicAccess) R.string.maple_system_workspace_public_granted_summary
-                    else R.string.maple_system_workspace_public_denied_summary,
+                    when (publicAccess) {
+                        true -> R.string.maple_system_workspace_public_granted_summary
+                        false -> R.string.maple_system_workspace_public_denied_summary
+                        null -> R.string.maple_state_loading
+                    },
                 ),
                 icon = Icons.Rounded.FolderShared,
                 endActions = {
                     StatusText(
                         text = stringResource(
-                            if (publicAccess) R.string.maple_system_status_granted else R.string.maple_system_status_not_granted,
+                            when (publicAccess) {
+                                true -> R.string.maple_system_status_granted
+                                false -> R.string.maple_system_status_not_granted
+                                null -> R.string.maple_state_loading
+                            },
                         ),
-                        tone = if (publicAccess) MapleTone.Positive else MapleTone.Warning,
+                        tone = when (publicAccess) {
+                            true -> MapleTone.Positive
+                            false -> MapleTone.Warning
+                            null -> MapleTone.Neutral
+                        },
                     )
                 },
                 onClick = onOpenPublicAccess,

@@ -8,12 +8,12 @@
     <string name="maple_workspace_pick_folder">选择文件夹</string>
     <string name="maple_workspace_pick_folder_summary">把本机任意文件夹设为工作区</string>
     <string name="maple_workspace_use_default">使用应用工作区</string>
-    <string name="maple_workspace_use_default_summary">回到 Maple_Code 的私有文件夹</string>
+    <string name="maple_workspace_use_default_summary">回到 Maple Code 的私有文件夹</string>
     <string name="maple_workspace_forget">从最近列表移除</string>
     <string name="maple_workspace_grant_access">授予所有文件访问权限</string>
     <string name="maple_workspace_footer">文件与终端工具默认从工作区开始。切换从下一次运行开始生效，正在进行的运行继续使用原来的文件夹。终端 HOME、自定义子代理与 Linux /workspace 仍在应用工作区。</string>
     <string name="maple_workspace_error_not_local">这个位置不是本机里的普通文件夹，拿不到文件路径。请从内部存储或 SD 卡里选择文件夹。</string>
-    <string name="maple_workspace_error_needs_access">这个文件夹在共享存储里。授予 Maple_Code 所有文件访问权限后再选一次。</string>
+    <string name="maple_workspace_error_needs_access">这个文件夹在共享存储里。授予 Maple Code 所有文件访问权限后再选一次。</string>
     <string name="maple_workspace_error_not_accessible">%1$s 不存在，或者无法读写。</string>
     <string name="maple_workspace_error_blocked">%1$s 在“AI 禁止访问的路径”里。到“工具与运行环境”移除这条规则后才能使用。</string>
 </resources>

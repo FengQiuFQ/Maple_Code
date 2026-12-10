@@ -1,11 +1,11 @@
 package io.github.mangi.eta.core
 
 /**
- * Maple_Code 的品牌与 Maple_AI 服务入口。界面与数据层都从这里取名称和地址，
+ * Maple Code 的品牌与 Maple_AI 服务入口。界面与数据层都从这里取名称和地址，
  * 更换域名或入口时只改这一处。
  */
 object MapleBrand {
-    const val APP_NAME = "Maple_Code"
+    const val APP_NAME = "Maple Code"
     const val SERVICE_NAME = "Maple_AI"
 
     /** 账户、余额、密钥等管理接口所在站点。 */
