@@ -155,6 +155,9 @@ internal object MapleAccountMessages {
     fun keyUnusable() =
         AppStrings.get(R.string.maple_account_data_error_key_unusable, "Maple_AI 没有返回可用的密钥")
 
+    fun tokenGroupMismatch() =
+        AppStrings.get(R.string.maple_account_data_error_token_group_mismatch, "Maple_AI 返回的密钥未关联到所选分组")
+
     fun noModels(group: String) =
         AppStrings.get(R.string.maple_account_data_error_no_models, "分组 %1\$s 下没有该账户可用的对话模型", group)
 
@@ -714,6 +717,8 @@ internal object MapleAccountWire {
                 description = (info?.text("desc") ?: info?.text("description"))?.trim().orEmpty(),
                 ratio = ratio ?: 1.0,
                 automatic = name == AUTO_GROUP || textualRatio,
+                label = info?.text("label")?.trim().orEmpty(),
+                platform = info?.text("platform")?.trim().orEmpty(),
             )
         }
     }

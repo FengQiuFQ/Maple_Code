@@ -160,6 +160,17 @@ GitHub 的实际制品域名不可达或较慢时，安装器可能通过 `gh-pr
 
 Maple_Code 可在用户选定的 Linux 环境中安装并运行 REA 6.10.1 与 JADX headless MCP 0.7.1。REA 的 MIT 许可证、完整第三方声明与 `licenses/` 目录随运行时归档保留；JADX headless MCP 的 Apache-2.0 许可证随已校验的 JAR 制品保留。运行时归档只使用已固定 SHA-256 的制品，不执行归档中的安装脚本。
 
+## 设备标识接口
+
+Android_CN_OAID 4.2.17 用于读取厂商开放设备标识，按 Mulan PSL v2 分发；许可证全文随应用保存在 `Android_CN_OAID-MulanPSL-2.0.txt`。固定 AAR 的 SHA-256 为 `505a052f4aa7cafa669e6655a3cf2f540981fccaed22628f74b05cdc49978e26`。
+
+该接口所需的厂商配套组件保留官方 AAR 原始内容及版权声明，各组件适用其官方 SDK 条款：
+
+| 组件 | 官方制品 | SHA-256 |
+| --- | --- | --- |
+| Huawei ads-identifier 3.4.62.300 | [Huawei Maven](https://developer.huawei.com/repo/com/huawei/hms/ads-identifier/3.4.62.300/ads-identifier-3.4.62.300.aar) | `12f9dce5b3f7449069c24a75944c0f2e873c19cf35e9b400665bd79abceaac7d` |
+| Honor ads-identifier 1.0.2.301 | [Honor Maven](https://developer.hihonor.com/repo/com/hihonor/mcs/ads-identifier/1.0.2.301/ads-identifier-1.0.2.301.aar) | `545a423c9eff6e113262a2e4219ee7797d0bfdbd7fdfda5391615b2e42a9d529` |
+
 ## 主题包格式
 
 Maple_Code 的主题商店读取 FinaSU 与 SukiSU Nova 的主题包和主题目录，相关代码改编自下列项目，适用 GNU General Public License v3.0：

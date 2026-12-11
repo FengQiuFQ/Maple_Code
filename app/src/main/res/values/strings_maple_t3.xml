@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_t3_http_error">Verification request failed (HTTP %1$d)</string>
+    <string name="maple_t3_invalid_response">The verification service returned invalid data</string>
+    <string name="maple_t3_connection_error">Verification service connection failed</string>
+    <string name="maple_t3_configuration_missing">Verification service is not configured</string>
+    <string name="maple_t3_invalid_session">The verification service did not return a valid session</string>
+    <string name="maple_t3_identity_error">Device identity could not be read</string>
+    <string name="maple_t3_account_disabled">Account disabled</string>
+    <string name="maple_t3_exit">Exit app</string>
+    <string name="maple_t3_notice_title">%1$s announcement</string>
+    <string name="maple_t3_update_title">%1$s update</string>
+    <string name="maple_t3_current_label">Current version</string>
+    <string name="maple_t3_latest_label">New version</string>
+    <string name="maple_t3_update_now">Update now</string>
+    <string name="maple_t3_update_later">Later</string>
+</resources>

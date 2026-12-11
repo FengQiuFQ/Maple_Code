@@ -3,6 +3,7 @@ package io.github.mangi.eta.ui.theme
 import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
@@ -82,6 +83,15 @@ internal fun observeThemeVideoPlayback(
     lifecycle.addObserver(observer)
     return observer
 }
+
+/**
+ * 视频壁纸的音轨（静音）走提示音用途：MediaPlayer 关不掉音轨，用默认的媒体用途时，
+ * 系统会把这条静音音轨当作“正在播放音乐”，主题背景音乐与其他应用都会误以为有媒体在放。
+ */
+private val VideoWallpaperAudio = AudioAttributes.Builder()
+    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+    .build()
 
 /** 播放器与 TextureView 的绑定。所有回调在主线程；只有打开文件在 IO 线程。 */
 private class ThemeVideoPlayer(
@@ -169,6 +179,7 @@ private class ThemeVideoPlayer(
         player = created
         try {
             created.setSurface(target)
+            created.setAudioAttributes(VideoWallpaperAudio)
             created.isLooping = true
             created.setVolume(0f, 0f)
             created.setOnPreparedListener {

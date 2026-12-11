@@ -52,9 +52,32 @@ enum class ThemePart {
 
     /** 界面字体。 */
     FONT,
+
+    /** 主题自带的背景音乐，应用在前台时播放。 */
+    MUSIC,
 }
 
-/** 包里有、但 Maple_Code 没有对应位置的内容，安装时保留原文件、不应用，详情页列出来。 */
+/**
+ * 主题自带的背景音乐（FinaSU 的 musicFilename / isAutoPlayEnabled / isLoopingEnabled / musicVolume）。
+ * [file] 指向安装目录 `assets/` 下的文件；[autoplay] 是用户没动过开关时的默认状态。
+ */
+@Serializable
+data class ThemeMusicSpec(
+    val file: String,
+    val volume: Float = DEFAULT_VOLUME,
+    val loop: Boolean = true,
+    val autoplay: Boolean = true,
+) {
+    companion object {
+        /** 主题没写音量时的默认值：垫在界面下面，不盖过提示音与朗读。 */
+        const val DEFAULT_VOLUME = 0.6f
+    }
+}
+
+/**
+ * 包里有、但 Maple_Code 没有对应位置的内容，安装时保留原文件、不应用，详情页列出来。
+ * [MUSIC] 只在音乐文件无法播放时出现；能播放的音乐记在 [ThemeManifest.music]。
+ */
 @Serializable
 enum class ThemeExtra { NAV_ICONS, MUSIC, SOUND_EFFECTS, HOME_LAYOUT, CARD_ARTWORK, TITLE_IMAGE, LANGUAGE, APP_ICON }
 
@@ -176,6 +199,8 @@ data class ThemeManifest(
     val dark: ThemeVariant? = null,
     /** 字体文件（ttf / otf）。 */
     val font: String? = null,
+    /** 背景音乐；没有或无法播放时为 null。 */
+    val music: ThemeMusicSpec? = null,
     /** 主题要求用壁纸主色作强调色（FinaSU wallpaper_use_color）。 */
     val wallpaperSeed: Boolean = false,
     /** 安装时从主页 / 主壁纸提取的主色（ARGB），供 [wallpaperSeed] 与预览使用。 */
@@ -205,6 +230,10 @@ data class ThemeAdjustments(
     val blurDp: Float? = null,
     /** 关闭后视频壁纸只显示首帧。 */
     val videoEnabled: Boolean = true,
+    /** 背景音乐开关；null 表示沿用主题的自动播放设置。 */
+    val musicEnabled: Boolean? = null,
+    /** 背景音乐音量 0..1；null 表示沿用主题的音量。 */
+    val musicVolume: Float? = null,
 )
 
 /** 正在使用的主题：安装目录 + 用户勾选的部分 + 调整。渲染层只读它。 */
@@ -215,9 +244,12 @@ data class ThemeRuntime(
     val adjustments: ThemeAdjustments,
 ) {
     /** 安装目录 `assets/` 下的文件；名字为空、越界或文件不存在时返回 null。 */
-    fun file(name: String?): File? {
+    fun file(name: String?): File? = path(name)?.takeIf { it.isFile }
+
+    /** 安装目录 `assets/` 下的路径，不检查文件是否存在（可在主线程调用）；名字为空或越界时返回 null。 */
+    fun path(name: String?): File? {
         if (name.isNullOrBlank() || name == "." || name == ".." || '/' in name || '\\' in name) return null
-        return File(directory, "assets/$name").takeIf { it.isFile }
+        return File(directory, "assets/$name")
     }
 
     fun has(part: ThemePart): Boolean = part in parts

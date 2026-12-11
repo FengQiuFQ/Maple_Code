@@ -79,13 +79,9 @@
     <string name="maple_account_models_synced_at">Last synced</string>
     <string name="maple_account_models_sync">Sync again</string>
     <string name="maple_account_models_connect">Connect models</string>
-    <string name="maple_account_providers">Model providers</string>
-    <string name="maple_account_providers_summary">View the Maple_AI provider and its models</string>
 
     <!-- 已登录：分组 -->
     <string name="maple_account_group_title">Group</string>
-    <string name="maple_account_group_row">Group</string>
-    <string name="maple_account_group_summary">Available models and prices follow the selected group</string>
     <string name="maple_account_group_option">%1$s · ×%2$s</string>
     <string name="maple_account_group_option_auto">%1$s · automatic</string>
     <string name="maple_account_group_switching">Switching to %1$s and syncing models</string>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 余额不足弹窗：其他服务商 -->
+    <string name="maple_balance_dialog_title_other">This provider is out of balance</string>
+    <string name="maple_balance_dialog_summary_other">We suggest Maple_AI: highly stable, all green with high cache hits, budget pricing, tuned for this agent, with cloud sync.</string>
+    <string name="maple_balance_dialog_switch">Use Maple_AI</string>
+    <string name="maple_balance_dialog_later">Later</string>
+    <!-- 错误卡片上的主按钮 -->
+    <string name="maple_balance_card_top_up">Top up</string>
+    <string name="maple_balance_card_switch">Use Maple_AI</string>
+    <!-- 充值到账后的结果 -->
+    <string name="maple_balance_switched">Top-up received. Now using Maple_AI</string>
+    <string name="maple_balance_recharged">Top-up received. You can continue</string>
+    <string name="maple_balance_switch_failed">Top-up received, but switching to Maple_AI failed: %1$s</string>
+    <!-- Failure reasons shown on the error card -->
+    <string name="maple_balance_err_balance">The model service balance is too low. Top up, then tap Retry to continue.</string>
+    <string name="maple_balance_err_key_quota">This API key has used up its limit. Raise the key limit or use another key, then retry.</string>
+</resources>

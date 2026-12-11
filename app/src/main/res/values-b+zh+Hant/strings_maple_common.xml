@@ -19,7 +19,25 @@
     <string name="maple_state_signed_out">未登入</string>
 
     <string name="maple_settings_group_account_models">帳戶與模型</string>
-    <string name="maple_settings_group_context_extensions">上下文與擴充</string>
+    <string name="maple_settings_group_agent">Agent 能力</string>
+    <string name="maple_settings_cat_conversation">對話與上下文</string>
+    <string name="maple_settings_cat_conversation_summary">提示詞、記憶、對話分組、自動壓縮、標題、快捷訊息</string>
+    <string name="maple_settings_cat_roleplay_summary">角色、世界書、正則規則</string>
+    <string name="maple_settings_cat_extensions">擴充與自動化</string>
+    <string name="maple_settings_cat_extensions_summary">技能、MCP 伺服器、子代理、排程任務</string>
+    <string name="maple_settings_cat_tools_summary">工具清單、網頁、AI 生圖、語音、終端機、Linux 環境</string>
+    <string name="maple_settings_cat_phone_system">手機與系統</string>
+    <string name="maple_settings_cat_phone_system_summary">手機操控、系統入口、權限、背景執行</string>
+    <string name="maple_settings_cat_data">資料與同步</string>
+    <string name="maple_settings_cat_data_summary">備份、雲端同步、對話分享</string>
+    <string name="maple_settings_sub_context">上下文</string>
+    <string name="maple_settings_sub_roleplay">角色扮演</string>
+    <string name="maple_settings_sub_extensions">擴充</string>
+    <string name="maple_settings_sub_automation">自動化</string>
+    <string name="maple_settings_sub_tools">工具</string>
+    <string name="maple_settings_sub_runtime">執行環境</string>
+    <string name="maple_settings_sub_phone">手機操控</string>
+    <string name="maple_settings_sub_system">系統</string>
     <string name="maple_settings_group_tools_runtime">工具與執行環境</string>
     <string name="maple_settings_group_app">應用程式設定</string>
 

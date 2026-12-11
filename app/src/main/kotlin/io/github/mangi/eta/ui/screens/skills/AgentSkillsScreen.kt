@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
@@ -57,17 +59,8 @@ fun AgentSkillsScreen(
     var deleteTarget by remember { mutableStateOf<SkillItemUi?>(null) }
     var retainedDeleteTarget by remember { mutableStateOf<SkillItemUi?>(null) }
     if (deleteTarget != null) retainedDeleteTarget = deleteTarget
-    var retainedReplacement by remember { mutableStateOf(state.replacement) }
-    if (state.replacement != null) retainedReplacement = state.replacement
-    var retainedNotice by remember { mutableStateOf(state.notice) }
-    if (state.notice != null) retainedNotice = state.notice
     val operationPending = state.isImporting || state.busySkillId != null || state.isUpdatingGroups
     val haptics = rememberMapleHaptics()
-    // 安装、替换、删除的结果都以通知弹出，弹出时按成败给出确认或拒绝触感。
-    LaunchedEffect(state.notice) {
-        val notice = state.notice ?: return@LaunchedEffect
-        if (notice.isError) haptics.reject() else haptics.confirm()
-    }
     val zipPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -118,25 +111,6 @@ fun AgentSkillsScreen(
                     onAction(AgentSkillsAction.MoveSkill(skillId, groupId))
                 },
             )
-            val activeReplacement = state.replacement ?: retainedReplacement
-            GlassDialog(
-                show = state.replacement != null,
-                backdrop = overlayBackdrop,
-                title = stringResource(R.string.ui_replace_user_skills_250e98),
-                summary = activeReplacement?.let { replacement ->
-                    stringResource(R.string.skills_replace_summary, replacement.name, replacement.id)
-                },
-                onDismissRequest = { onAction(AgentSkillsAction.CancelZipReplacement) },
-                onDismissFinished = { if (state.replacement == null) retainedReplacement = null },
-            ) {
-                DialogActions(
-                    confirmText = stringResource(R.string.skills_replace),
-                    confirmEnabled = !operationPending && activeReplacement != null,
-                    onCancel = { onAction(AgentSkillsAction.CancelZipReplacement) },
-                    onConfirm = { onAction(AgentSkillsAction.ConfirmZipReplacement) },
-                )
-            }
-
             val activeDeleteSkill = deleteTarget ?: retainedDeleteTarget
             GlassDialog(
                 show = deleteTarget != null,
@@ -161,33 +135,7 @@ fun AgentSkillsScreen(
                 )
             }
 
-            val activeNotice = state.notice ?: retainedNotice
-            GlassDialog(
-                show = state.notice != null,
-                backdrop = overlayBackdrop,
-                title = activeNotice?.title,
-                summary = activeNotice?.message,
-                onDismissRequest = { onAction(AgentSkillsAction.DismissNotice) },
-                onDismissFinished = { if (state.notice == null) retainedNotice = null },
-            ) {
-                GlassDialogButton(
-                    onClick = {
-                        haptics.click()
-                        onAction(AgentSkillsAction.DismissNotice)
-                    },
-                    role = if (activeNotice?.isError == true) {
-                        GlassDialogButtonRole.Normal
-                    } else {
-                        GlassDialogButtonRole.Primary
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.ui_knew_cb63c6),
-                        style = MiuixTheme.textStyles.button,
-                    )
-                }
-            }
+            SkillInstallDialogs(state = state, onAction = onAction)
         },
     ) {
         settingsGroup(key = "zip-import", titleRes = R.string.ui_install_087db6) {
@@ -206,6 +154,13 @@ fun AgentSkillsScreen(
                     },
                 )
             }
+            // Skill 库：下载安装社区 Skill（装入上面选的分组），或上传自己的 Skill 等待审核。
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_library_skill_title),
+                summary = stringResource(R.string.maple_library_skill_entry_summary),
+                icon = Icons.Rounded.Storefront,
+                onClick = { onAction(AgentSkillsAction.OpenLibrary) },
+            )
             ArrowPreference(
                 title = if (state.isImporting) stringResource(R.string.skills_checking_package) else stringResource(R.string.skills_import_zip),
                 summary = if (state.isImporting) {
@@ -349,6 +304,75 @@ fun AgentSkillsScreen(
                     },
                 )
             }
+        }
+    }
+}
+
+/**
+ * ZIP 安装的同名替换确认与结果通知。Skills 页与 Skill 库共用：两处安装走 [AgentSkillsStore] 的同一条流程，
+ * 替换确认和结果提示也是同一组弹窗。
+ */
+@Composable
+internal fun SkillInstallDialogs(
+    state: AgentSkillsUiState,
+    onAction: (AgentSkillsAction) -> Unit,
+) {
+    val overlayBackdrop = currentGlassOverlayBackdrop()
+    val haptics = rememberMapleHaptics()
+    val operationPending = state.isImporting || state.busySkillId != null || state.isUpdatingGroups
+    var retainedReplacement by remember { mutableStateOf(state.replacement) }
+    if (state.replacement != null) retainedReplacement = state.replacement
+    var retainedNotice by remember { mutableStateOf(state.notice) }
+    if (state.notice != null) retainedNotice = state.notice
+    // 安装、替换、删除的结果都以通知弹出，弹出时按成败给出确认或拒绝触感。
+    LaunchedEffect(state.notice) {
+        val notice = state.notice ?: return@LaunchedEffect
+        if (notice.isError) haptics.reject() else haptics.confirm()
+    }
+    val activeReplacement = state.replacement ?: retainedReplacement
+    GlassDialog(
+        show = state.replacement != null,
+        backdrop = overlayBackdrop,
+        title = stringResource(R.string.ui_replace_user_skills_250e98),
+        summary = activeReplacement?.let { replacement ->
+            stringResource(R.string.skills_replace_summary, replacement.name, replacement.id)
+        },
+        onDismissRequest = { onAction(AgentSkillsAction.CancelZipReplacement) },
+        onDismissFinished = { if (state.replacement == null) retainedReplacement = null },
+    ) {
+        DialogActions(
+            confirmText = stringResource(R.string.skills_replace),
+            confirmEnabled = !operationPending && activeReplacement != null,
+            onCancel = { onAction(AgentSkillsAction.CancelZipReplacement) },
+            onConfirm = { onAction(AgentSkillsAction.ConfirmZipReplacement) },
+        )
+    }
+
+    val activeNotice = state.notice ?: retainedNotice
+    GlassDialog(
+        show = state.notice != null,
+        backdrop = overlayBackdrop,
+        title = activeNotice?.title,
+        summary = activeNotice?.message,
+        onDismissRequest = { onAction(AgentSkillsAction.DismissNotice) },
+        onDismissFinished = { if (state.notice == null) retainedNotice = null },
+    ) {
+        GlassDialogButton(
+            onClick = {
+                haptics.click()
+                onAction(AgentSkillsAction.DismissNotice)
+            },
+            role = if (activeNotice?.isError == true) {
+                GlassDialogButtonRole.Normal
+            } else {
+                GlassDialogButtonRole.Primary
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = stringResource(R.string.ui_knew_cb63c6),
+                style = MiuixTheme.textStyles.button,
+            )
         }
     }
 }

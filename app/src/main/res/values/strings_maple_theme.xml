@@ -162,4 +162,26 @@
     <string name="theme_failure_not_found">This theme no longer exists</string>
     <string name="theme_failure_unknown">Unknown error</string>
     <string name="theme_failure_with_detail">%1$s (%2$s)</string>
+    <!-- Background music -->
+    <string name="theme_part_music">Background music</string>
+    <string name="theme_part_music_summary">The theme\'s own music, played while the app is open</string>
+    <string name="theme_adjust_music">Background music</string>
+    <string name="theme_adjust_music_volume">Music volume</string>
+    <string name="theme_music_state_off">Plays the theme\'s music while the app is open</string>
+    <string name="theme_music_state_loading">Opening the music file</string>
+    <string name="theme_music_state_playing">Playing</string>
+    <string name="theme_music_state_playing_loop">Playing on loop</string>
+    <string name="theme_music_state_paused">Paused while the app is in the background</string>
+    <string name="theme_music_state_other_audio">Another app is playing music. The theme music starts once it stops</string>
+    <string name="theme_music_state_interrupted">Paused by a call or other audio</string>
+    <string name="theme_music_state_speech">Paused during voice input and read-aloud</string>
+    <string name="theme_music_state_unplugged">Paused because the headphones disconnected</string>
+    <string name="theme_music_state_finished">Finished playing</string>
+    <string name="theme_music_state_failed">Could not play</string>
+    <string name="theme_music_resume">Resume playback</string>
+    <string name="theme_music_failed">Could not play the background music: %1$s</string>
+    <string name="theme_music_failure_missing">the music file is missing; reinstall the theme</string>
+    <string name="theme_music_failure_io">the music file could not be read</string>
+    <string name="theme_music_failure_unsupported">this device does not support the audio format</string>
+    <string name="theme_music_failure_player">player error (%1$d, %2$d)</string>
 </resources>

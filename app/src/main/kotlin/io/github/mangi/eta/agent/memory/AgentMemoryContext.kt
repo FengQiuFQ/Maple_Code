@@ -10,6 +10,8 @@ internal data class AgentMemoryContext(
     val coreTruncated: Boolean,
     val headingIndex: String,
     val coreBudgetChars: Int,
+    /** 会话所在分组的组内记忆；不在分组中时为 null。 */
+    val group: AgentGroupMemoryContext? = null,
 ) {
     companion object {
         val DISABLED = AgentMemoryContext(
@@ -23,6 +25,16 @@ internal data class AgentMemoryContext(
         )
     }
 }
+
+/** 组内记忆快照：由分组内所有对话共享，整份注入（超出预算时截断并提示按需读取）。 */
+internal data class AgentGroupMemoryContext(
+    val groupId: String,
+    val name: String,
+    val revision: String,
+    val byteSize: Int,
+    val content: String,
+    val truncated: Boolean,
+)
 
 internal object AgentMemoryContextBuilder {
     fun empty(contextWindow: Int?): AgentMemoryContext = build(
@@ -53,6 +65,25 @@ internal object AgentMemoryContextBuilder {
             coreTruncated = core.length > coreBudget,
             headingIndex = headings,
             coreBudgetChars = coreBudget,
+        )
+    }
+
+    /** 组内记忆的注入预算取核心记忆预算的一半。 */
+    fun buildGroup(
+        groupId: String,
+        name: String,
+        snapshot: AgentMemorySnapshot,
+        contextWindow: Int?,
+    ): AgentGroupMemoryContext {
+        val budget = coreBudgetChars(contextWindow) / 2
+        val content = snapshot.content.trim()
+        return AgentGroupMemoryContext(
+            groupId = groupId,
+            name = name,
+            revision = snapshot.revision,
+            byteSize = snapshot.byteSize,
+            content = content.take(budget),
+            truncated = content.length > budget,
         )
     }
 

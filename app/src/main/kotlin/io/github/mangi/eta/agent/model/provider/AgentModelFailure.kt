@@ -15,6 +15,7 @@ import java.security.cert.CertificateException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.Locale
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -32,6 +33,10 @@ internal class AgentModelFailure(
     cause: Throwable? = null,
     /** 服务端用 Retry-After 指定的最短等待时间，已截到上限。 */
     val retryAfterMs: Long? = null,
+    /** 账户余额不足：充值或换用 Maple_AI 就能继续，界面据此提示。 */
+    val balanceExhausted: Boolean = false,
+    /** API Key 自身的额度用完：充值不一定解除这个 Key 的限额，界面只给出原因，不提示充值。 */
+    val keyQuotaExhausted: Boolean = false,
 ) : IllegalStateException(message, cause) {
     companion object {
         private val transientStatus = setOf(408, 429, 500, 502, 503, 504, 524, 529)
@@ -80,6 +85,8 @@ internal class AgentModelFailure(
                 null
             }
             if (isCyberBlock(error)) return cyberBlocked(null)
+            // 保留 HTTP_<状态码>：多 Key 轮换按它判断。
+            quotaKind(status, error)?.let { return quotaFailure(it, "HTTP_$status") }
             authenticationFailure(error)?.let { return it }
             if (isContextOverflow(error)) return AgentModelFailure(
                 "CONTEXT_OVERFLOW",
@@ -122,6 +129,83 @@ internal class AgentModelFailure(
                 retryAfterMs = waitMs,
             )
         }
+
+        /** 额度类失败的性质，见 [quotaKind]。 */
+        internal enum class QuotaKind { Balance, KeyQuota }
+
+        /**
+         * 区分账户余额不足与 API Key 自身额度用完：前者充值（或换用 Maple_AI）即可继续，
+         * 后者充值到账也不一定解除这个 Key 的限额。只认下面这些明确的信号，
+         * 限流、权限不足等其他 401/403/429 不归入，避免把不同问题都引导成充值。
+         *
+         * - Maple_AI 两类都返回 403 + `INSUFFICIENT_BALANCE`（type 为 `insufficient_quota`），
+         *   Key 预扣不足时说明文字是 `token quota insufficient`，据此区分；说明文字只用于判断，不进入文案。
+         * - Key 在鉴权阶段已耗尽：401 + `insufficient_quota`（type 为 `authentication_error`）。
+         * - 兼容 `insufficient_user_quota`（账户）、`pre_consume_token_quota_failed`（Key）、
+         *   `insufficient_quota`（账户）与 HTTP 402；错误码不区分大小写。
+         * - 流式错误没有 HTTP 状态（[status] 为 null）：Chat Completions 传 `error` 对象，
+         *   Responses 的 `error` 事件传事件本身（顶层 `code`）。
+         * - Claude 原生 /v1/messages 的 `permission_error` 通过 `INSUFFICIENT_BALANCE` 分类。
+         * - Gemini 保留数值 403，从 Maple_AI 的标准 ErrorInfo 读取余额标记；普通权限和限流沿用原分类。
+         */
+        internal fun quotaKind(status: Int?, error: JSONObject?): QuotaKind? {
+            val code = error?.wireString("code").orEmpty()
+            val type = error?.wireString("type").orEmpty()
+            val message = error?.optString("message").orEmpty()
+            return when {
+                code == "insufficient_quota" && (status == HTTP_UNAUTHORIZED || type == "authentication_error") ->
+                    QuotaKind.KeyQuota
+                code in keyQuotaCodes -> QuotaKind.KeyQuota
+                code in balanceCodes || (code.isEmpty() && type in balanceCodes) || isGeminiBalanceError(status, error) ->
+                    if (keyQuotaMessage.containsMatchIn(message)) QuotaKind.KeyQuota else QuotaKind.Balance
+                status == HTTP_PAYMENT_REQUIRED || code == HTTP_PAYMENT_REQUIRED.toString() -> QuotaKind.Balance
+                code.isEmpty() && creditBalanceMessage.containsMatchIn(message) -> QuotaKind.Balance
+                else -> null
+            }
+        }
+
+        private fun isGeminiBalanceError(status: Int?, error: JSONObject?): Boolean {
+            if (error == null || (status != null && status != 403) || error.wireString("code") != "403" ||
+                error.wireString("status") != "permission_denied"
+            ) return false
+            val details = error.optJSONArray("details") ?: return false
+            return (0 until details.length()).any { index ->
+                val detail = details.optJSONObject(index) ?: return@any false
+                detail.optString("@type") == "type.googleapis.com/google.rpc.ErrorInfo" &&
+                    detail.wireString("reason") == "insufficient_balance" && detail.wireString("domain") == "mapleai.dev"
+            }
+        }
+
+        private fun quotaFailure(kind: QuotaKind, code: String): AgentModelFailure {
+            val balance = kind == QuotaKind.Balance
+            return AgentModelFailure(
+                code = code,
+                retryable = false,
+                message = if (balance) {
+                    AppStrings.get(R.string.maple_balance_err_balance, "模型服务余额不足，充值后点重试即可继续。")
+                } else {
+                    AppStrings.get(R.string.maple_balance_err_key_quota, "当前 API Key 的额度已用完，调高这个 Key 的额度或换一个 Key 后重试。")
+                },
+                balanceExhausted = balance,
+                keyQuotaExhausted = !balance,
+            )
+        }
+
+        /** 错误码统一成小写比较；JSON null 视为没有。 */
+        private fun JSONObject.wireString(key: String): String =
+            opt(key)?.takeUnless { it == JSONObject.NULL }?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+        private val balanceCodes = setOf("insufficient_balance", "insufficient_user_quota", "insufficient_quota")
+        private val keyQuotaCodes = setOf("pre_consume_token_quota_failed")
+        private val keyQuotaMessage = Regex("(?i)token quota|令牌额度|令牌額度")
+
+        /** Anthropic 官方接口的余额不足说明（400 + invalid_request_error，没有错误码）。 */
+        private val creditBalanceMessage = Regex("(?i)credit balance is too low")
+
+        private const val HTTP_UNAUTHORIZED = 401
+
+        /** HTTP 402：服务商要求付费，按余额不足处理。 */
+        private const val HTTP_PAYMENT_REQUIRED = 402
 
         /**
          * OpenAI 兼容服务（Maple_AI 等）用 `error.code` 标出失败性质。只认固定白名单里的错误码，
@@ -216,6 +300,7 @@ internal class AgentModelFailure(
 
         fun stream(error: JSONObject, message: String): AgentModelFailure {
             if (isCyberBlock(error)) return cyberBlocked(null)
+            quotaKind(null, error)?.let { return quotaFailure(it, "PROVIDER_STREAM_ERROR") }
             authenticationFailure(error)?.let { return it }
             if (isContextOverflow(error)) return AgentModelFailure(
                 "CONTEXT_OVERFLOW",
@@ -228,9 +313,10 @@ internal class AgentModelFailure(
                 error.optString("status"),
                 error.optJSONObject("metadata")?.optString("error_type").orEmpty(),
             )
+            val permanent = isPermanent(error, error.optString("message"))
             return AgentModelFailure(
                 code = "PROVIDER_STREAM_ERROR",
-                retryable = !isPermanent(error, error.optString("message")) &&
+                retryable = !permanent &&
                     codes.any { it in transientCodes || it.toIntOrNull() in transientStatus },
                 message = message,
             )

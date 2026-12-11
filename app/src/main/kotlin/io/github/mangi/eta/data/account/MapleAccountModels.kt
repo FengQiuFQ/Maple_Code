@@ -89,6 +89,7 @@ data class MapleServiceStatus(
 
 /** 分组：决定可用模型与计费倍率。 */
 data class MapleAccountGroup(
+    /** 请求与密钥绑定使用的稳定标识，和展示名分别保存。 */
     val name: String,
     val description: String,
     val ratio: Double,
@@ -97,7 +98,12 @@ data class MapleAccountGroup(
      * 此时服务端给的倍率是文字而非数值，[ratio] 置为 1.0，界面应展示“自动”而不是倍率。
      */
     val automatic: Boolean = false,
-)
+    val label: String = "",
+    /** 服务端声明的展示分类；缺失或未知时按模型家族兼容归类。 */
+    val platform: String = "",
+) {
+    val displayName: String get() = label.ifBlank { name }
+}
 
 /** 推理接入的当前状态：密钥已写入哪个服务商、同步了多少模型。 */
 data class MapleModelConnection(
@@ -136,7 +142,9 @@ sealed interface MapleAccountState {
          * 界面引导用户选择后调用 [MapleAccountRepository.confirmModelChoice]。
          */
         val awaitingChoice: Boolean = false,
-    ) : MapleAccountState
+    ) : MapleAccountState {
+        fun groupDisplayName(name: String): String = groups.firstOrNull { it.name == name }?.displayName ?: name
+    }
 }
 
 enum class MapleFailureKind {

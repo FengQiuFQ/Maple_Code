@@ -599,7 +599,7 @@ internal class DefaultThemeStoreService(
             val previous = readActiveRecord()
             val snapshot = previous?.snapshot ?: ThemeColorSnapshot.of(AppearanceSettingsRepository.settings())
             val adjustments = previous?.takeIf { it.themeId == themeId }?.adjustments ?: ThemeAdjustments()
-            val record = ActiveThemeRecord(themeId, chosen, adjustments, snapshot)
+            val record = ActiveThemeRecord(themeId, chosen, adjustments, snapshot, schema = ActiveThemeRecord.SCHEMA)
             writeActiveRecord(record)
             if (ThemePart.COLORS in chosen || ThemePart.DARK_MODE in chosen) {
                 AppearanceSettingsRepository.update { ThemeApplyRules.applyToSettings(it, manifest, chosen) }
@@ -627,7 +627,8 @@ internal class DefaultThemeStoreService(
     ): Unit = withContext(Dispatchers.IO) {
         stateLock.withLock {
             val current = _active.value ?: return@withLock
-            val record = readActiveRecord() ?: ActiveThemeRecord(current.manifest.id, current.parts, current.adjustments)
+            val record = readActiveRecord()
+                ?: ActiveThemeRecord(current.manifest.id, current.parts, current.adjustments, schema = ActiveThemeRecord.SCHEMA)
             val adjusted = ThemeApplyRules.sanitize(transform(record.adjustments))
             writeActiveRecord(record.copy(adjustments = adjusted))
             _active.value = current.copy(adjustments = adjusted)
@@ -681,17 +682,23 @@ internal class DefaultThemeStoreService(
         val manifest = directory?.let { dir ->
             ThemeFiles.readTextOrNull(File(dir, ThemeInstaller.MANIFEST), 4L * 1024 * 1024)?.let {
                 runCatching { ThemeJson.decodeFromString(ThemeManifest.serializer(), it) }.getOrNull()
-            }
+            }?.let { ThemeManifestUpgrade.upgrade(it, dir) }
         }
         if (directory == null || manifest == null) {
             // 主题目录已不在：停用记录作废（颜色保持当前设置）。
             activeFile.delete()
             return@runCatching null
         }
+        // 支持背景音乐之前应用的主题：补上音乐这一部分；播放与否仍按主题默认和“当前主题”里的开关。
+        var parts = record.parts
+        if (record.schema < ActiveThemeRecord.SCHEMA) {
+            if (ThemePart.MUSIC in manifest.parts) parts = parts + ThemePart.MUSIC
+            runCatching { writeActiveRecord(record.copy(parts = parts, schema = ActiveThemeRecord.SCHEMA)) }
+        }
         ThemeRuntime(
             manifest = manifest,
             directory = directory,
-            parts = record.parts intersect manifest.parts,
+            parts = parts intersect manifest.parts,
             adjustments = ThemeApplyRules.sanitize(record.adjustments),
         )
     }.getOrNull()

@@ -77,7 +77,16 @@ internal class MarkdownStyle(
 internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
     val colors = MiuixTheme.colorScheme
     val textStyles = MiuixTheme.textStyles
-    return remember(tone, colors, textStyles) {
+    // MIUIX 的 colorScheme / textStyles 是原地更新的可变持有者，实例始终不变，不能直接当缓存键：
+    // 主题字体在消息首次渲染之后才加载完成（例如启动时弹出公告、加载变慢）时，回答正文会一直停在默认字体。
+    // 缓存键取下面实际用到的字段值，字体或配色一变就重建。
+    val body1 = textStyles.body1
+    val body2 = textStyles.body2
+    val onSurface = colors.onSurface
+    val primary = colors.primary
+    val surface = colors.surface
+    val surfaceContainer = colors.surfaceContainer
+    return remember(tone, body1, body2, onSurface, primary, surface, surfaceContainer) {
         val answer = tone == MarkdownTone.Answer
         val isDark = colors.surface.luminance() < 0.5f
         // 统一将 onSurface 归一为纯墨色基色后再按层级分配浓度，确保细线、引用与正文视觉重量稳定。

@@ -6,6 +6,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -21,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +57,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +74,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import io.github.mangi.eta.ui.state.ComposerDraftStore
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -178,10 +186,39 @@ internal fun AgentChatInputBar(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val haptics = rememberMapleHaptics()
+    val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
-    val textFieldState = rememberTextFieldState(initialText = AppContextPromptCodec.parse(input).request)
-    // 附加的应用只在本地暂存，发送时以尾部块写进请求（见 AppContextPromptCodec）。
-    var pendingApps by remember { mutableStateOf(AppContextPromptCodec.parse(input).apps) }
+    // 草稿跟随输入框而不是会话：外部没有指定内容（分支、撤回排队消息、编辑）时，接上一次没发出去的草稿，
+    // 切换会话、新建会话或重新打开应用后都还在。
+    val initialDraft = remember {
+        AppContextPromptCodec.parse(if (isEditingMessage) input else input.ifEmpty { ComposerDraftStore.text(context) })
+    }
+    val textFieldState = rememberTextFieldState(initialText = initialDraft.request)
+    val conversationTitles = LocalConversationReferenceTitles.current
+    val unnamedConversation = stringResource(R.string.conversation_unnamed)
+    // 粘贴的会话 ID 显示成带下划线的标题；轻点打开预览（见 conversationLinkTaps）。
+    val conversationLinkStyle = conversationLinkStyle()
+    val conversationOutput = remember(conversationTitles, unnamedConversation, conversationLinkStyle) {
+        ConversationReferenceOutputTransformation(conversationTitles, unnamedConversation, conversationLinkStyle)
+    }
+    val inputScrollState = rememberScrollState()
+    val inputLayout = remember { ConversationTextLayoutHolder() }
+    // 从侧栏拖进来的会话（或菜单“插入引用”）：在光标处插入会话 ID，显示成链接，发送时带上标题快照。
+    val conversationDrag = io.github.mangi.eta.ui.components.pane.LocalConversationDragState.current
+    LaunchedEffect(conversationDrag, textFieldState) {
+        conversationDrag?.insertions?.collect { id -> textFieldState.insertConversationReference(id) }
+    }
+    // 附加的应用与“手机操控”只在本地暂存，发送时以尾部块写进请求（见 AppContextPromptCodec）。
+    var pendingApps by remember { mutableStateOf(initialDraft.apps) }
+    var phoneControl by remember { mutableStateOf(initialDraft.phoneControl) }
+    var showPhoneSetup by remember { mutableStateOf(false) }
+    // 输入内容实时写入草稿；编辑旧消息时输入框里是那条消息，不覆盖草稿。
+    val editingForDraft by rememberUpdatedState(isEditingMessage)
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl) }
+            .collect { draft -> if (!editingForDraft) ComposerDraftStore.update(context, draft) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { ComposerDraftStore.flush() }
     val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val recognitionEnabled = speechSettings?.recognitionEnabled == true
     val quickMessages by remember {
@@ -203,8 +240,9 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
-            onSubmit(AppContextPromptCodec.append(toSubmit, pendingApps))
+            onSubmit(AppContextPromptCodec.append(toSubmit, pendingApps, phoneControl))
             pendingApps = emptyList()
+            phoneControl = false
         },
         onResult = { recognized ->
             textFieldState.edit {
@@ -238,9 +276,13 @@ internal fun AgentChatInputBar(
         // 的消息流、滚动和 Markdown 一起带入重组。
         val versionChanged = inputSyncVersion != syncedVersion
         if (isEditingMessage || wasEditingMessage || versionChanged) {
-            val parsedInput = AppContextPromptCodec.parse(input)
+            // 退出编辑时外部给回的是空内容，接回编辑前的草稿。
+            val leavingEdit = wasEditingMessage && !isEditingMessage
+            val source = if (leavingEdit) input.ifEmpty { ComposerDraftStore.text(context) } else input
+            val parsedInput = AppContextPromptCodec.parse(source)
             textFieldState.setTextAndPlaceCursorAtEnd(parsedInput.request)
             pendingApps = parsedInput.apps
+            phoneControl = parsedInput.phoneControl
         }
         if (isEditingMessage || (versionChanged && input.isNotEmpty() && focusInputOnSync)) {
             focusRequester.requestFocus()
@@ -301,6 +343,17 @@ internal fun AgentChatInputBar(
             PendingAppStrip(
                 apps = pendingApps,
                 onRemove = { packageName -> pendingApps = pendingApps.filterNot { it.packageName == packageName } },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = phoneControl && !isEditingMessage,
+            enter = InputStripEnter,
+            exit = InputStripExit,
+        ) {
+            PhoneControlChip(
+                onRemove = { phoneControl = false },
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
@@ -377,6 +430,15 @@ internal fun AgentChatInputBar(
             label = "input_container_border_width",
         )
         val inputShape = remember { GlassShape(24.dp) }
+        // Ultra：两道流光线条沿输入框边缘快速流动，尾部散成小像素；按住说话时让位给语音描边。
+        val marqueeActive = ultraMode && !isHoldingSpeech
+        val marqueeClock = rememberUltraClock(marqueeActive)
+        val marqueePresence by animateFloatAsState(
+            targetValue = if (marqueeActive) 1f else 0f,
+            animationSpec = MapleMotion.standard(),
+            label = "ultra_marquee",
+        )
+        val marqueePalette = ultraPalette()
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
         Box(
             modifier = Modifier
@@ -417,6 +479,12 @@ internal fun AgentChatInputBar(
                         } else {
                             Modifier
                         },
+                    )
+                    .ultraPixelMarquee(
+                        palette = marqueePalette,
+                        cornerRadius = 24.dp,
+                        presence = { marqueePresence },
+                        time = { marqueeClock.floatValue },
                     )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
@@ -461,8 +529,12 @@ internal fun AgentChatInputBar(
                     }
                     BasicTextField(
                         state = textFieldState,
+                        outputTransformation = conversationOutput,
+                        onTextLayout = { getResult -> inputLayout.layout = getResult },
+                        scrollState = inputScrollState,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .conversationLinkTaps(textFieldState, inputScrollState, inputLayout)
                             .focusRequester(focusRequester),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
@@ -502,6 +574,14 @@ internal fun AgentChatInputBar(
                                 onAttachApp = { app ->
                                     if (pendingApps.none { it.packageName == app.packageName }) {
                                         pendingApps = pendingApps + app
+                                    }
+                                },
+                                onPhoneControl = {
+                                    if (PhoneControlReadiness.ready(context)) {
+                                        phoneControl = true
+                                        haptics.confirm()
+                                    } else {
+                                        showPhoneSetup = true
                                     }
                                 },
                             )
@@ -557,9 +637,12 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
-                                val submittedText = AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps)
+                                val submittedText = AppContextPromptCodec.append(
+                                    textFieldState.text.toString(), pendingApps, phoneControl,
+                                )
                                 textFieldState.clearText()
                                 pendingApps = emptyList()
+                                phoneControl = false
                                 if (interrupt) {
                                     onInterruptAndSubmit(submittedText)
                                 } else {
@@ -682,6 +765,16 @@ internal fun AgentChatInputBar(
             }
         }
     }
+
+    PhoneControlSetupDialog(
+        show = showPhoneSetup,
+        onDismiss = { showPhoneSetup = false },
+        onReady = {
+            showPhoneSetup = false
+            phoneControl = true
+            haptics.confirm()
+        },
+    )
 
     AgentGoalSheet(
         show = showGoalSheet,

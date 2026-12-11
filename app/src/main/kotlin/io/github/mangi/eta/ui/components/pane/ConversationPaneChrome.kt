@@ -61,6 +61,7 @@ import androidx.compose.ui.util.fastRoundToInt
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
+import io.github.mangi.eta.ui.theme.scaleAlpha
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
@@ -95,6 +96,7 @@ import io.github.mangi.eta.ui.components.maple.MAPLE_BANNER_LEADING_INSET
 import io.github.mangi.eta.ui.components.maple.MAPLE_CODE_BANNER_OPTICAL_DROP
 import io.github.mangi.eta.ui.components.maple.MapleBanner
 import io.github.mangi.eta.ui.components.maple.MapleWordmark
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -169,7 +171,7 @@ internal fun ConversationPaneTopBar(
     val fallbackBandBrush = remember(containerColor) {
         Brush.verticalGradient(
             0.0f to containerColor,
-            0.8f to containerColor.copy(alpha = 0.94f),
+            0.8f to containerColor.scaleAlpha(0.94f),
             1.0f to Color.Transparent,
         )
     }
@@ -266,11 +268,13 @@ internal fun ConversationPaneBottomDock(
     val activeBackdrop = if (isRuntimeShaderSupported()) backdrop else null
     val progressiveBackdrop = if (progressiveBlurEnabled) activeBackdrop else null
 
+    // 遮罩按侧栏底色自身的透明度缩放：主题壁纸下底色是半透明的，底栏与侧栏其余部分透出同样的壁纸，
+    // 不会被改成一块近乎不透明的色带；纯色底色下与原来一致。
     val bottomScrimBrush = remember(containerColor) {
         Brush.verticalGradient(
             0.0f to Color.Transparent,
-            0.25f to containerColor.copy(alpha = 0.72f),
-            0.55f to containerColor.copy(alpha = 0.94f),
+            0.25f to containerColor.scaleAlpha(0.72f),
+            0.55f to containerColor.scaleAlpha(0.94f),
             1.0f to containerColor,
         )
     }
@@ -285,7 +289,7 @@ internal fun ConversationPaneBottomDock(
                     blurRadius = 56f,
                     colors = BlurColors(
                         blendColors = listOf(
-                            BlendColorEntry(containerColor.copy(alpha = 0.36f)),
+                            BlendColorEntry(containerColor.scaleAlpha(0.36f)),
                         ),
                     ),
                 )
@@ -582,10 +586,12 @@ private fun PaneDockCircleButton(
     val colors = MiuixTheme.colorScheme
     val iconTint = colors.onSurface
     val badgeBorderColor = GlassTopAppBarDefaults.buttonFill()
+    // 设置、权限都是进入新页面的动作：点按即给一次轻触感，与顶栏按钮一致。
+    val hapticClick = rememberHapticClick(onClick)
 
     Box(modifier = Modifier.size(ConversationPanelMetrics.DockButtonSize)) {
         GlassIconButton(
-            onClick = { if (enabled) onClick() },
+            onClick = { if (enabled) hapticClick() },
             backdrop = backdrop,
             size = ConversationPanelMetrics.DockButtonSize,
             modifier = Modifier.fillMaxSize(),

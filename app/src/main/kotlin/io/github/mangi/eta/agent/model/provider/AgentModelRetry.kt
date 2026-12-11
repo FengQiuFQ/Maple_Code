@@ -46,6 +46,8 @@ internal class AgentModelRetry(
                 val classified = AgentModelFailure.transport(failure) ?: throw failure
                 if (hostedToolStarted) throw AgentModelFailure(
                     classified.code, false, classified.message.orEmpty(), classified,
+                    balanceExhausted = classified.balanceExhausted,
+                    keyQuotaExhausted = classified.keyQuotaExhausted,
                 )
                 if (!classified.retryable) throw classified
                 if (retries == MAX_RETRIES) {

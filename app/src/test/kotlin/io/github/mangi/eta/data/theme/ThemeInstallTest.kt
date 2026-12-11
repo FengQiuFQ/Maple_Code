@@ -49,6 +49,60 @@ class ThemeInstallTest {
     }
 
     @Test
+    fun finisherKeepsPlayableMusicAsPartAndListsBrokenMusicAsExtra() {
+        val install = temporaryFolder.newFolder("install-music")
+        val assets = File(install, "assets").apply { mkdirs() }
+        ThemeTestPackages.write(assets, "background_music_1.mp3", byteArrayOf(0x49, 0x44, 0x33, 0x04))
+        val draft = ThemeManifest(
+            id = "",
+            format = ThemePackageFormat.FINASU,
+            name = "Music",
+            music = ThemeMusicSpec(file = "background_music_1.mp3"),
+        )
+
+        val kept = ThemeManifestFinisher.finish(draft, assets, install, FakeThemeMedia())
+        assertEquals("background_music_1.mp3", kept.music?.file)
+        assertTrue(ThemePart.MUSIC in kept.parts)
+        assertFalse(ThemeExtra.MUSIC in kept.extras)
+
+        val missing = ThemeManifestFinisher.finish(
+            draft.copy(music = ThemeMusicSpec(file = "background_music_9.mp3")),
+            assets,
+            install,
+            FakeThemeMedia(),
+        )
+        assertNull(missing.music)
+        assertFalse(ThemePart.MUSIC in missing.parts)
+        assertTrue(ThemeExtra.MUSIC in missing.extras)
+    }
+
+    @Test
+    fun olderFinasuInstallsGainMusicFromSavedConfig() {
+        val directory = temporaryFolder.newFolder("old-install")
+        val assets = File(directory, ThemeInstaller.ASSETS).apply { mkdirs() }
+        ThemeTestPackages.write(assets, "background_music_7.mp3", byteArrayOf(0x49, 0x44, 0x33, 0x04))
+        File(directory, ThemeInstaller.ORIGINAL_CONFIG)
+            .writeText("""{"isMusicEnabled":true,"musicFilename":"background_music_7.mp3","musicVolume":0.3}""")
+        val old = ThemeManifest(
+            id = "old-install",
+            format = ThemePackageFormat.FINASU,
+            name = "Old",
+            parts = setOf(ThemePart.COLORS),
+            extras = setOf(ThemeExtra.MUSIC, ThemeExtra.NAV_ICONS),
+        )
+
+        val upgraded = ThemeManifestUpgrade.upgrade(old, directory)
+
+        assertEquals(ThemeMusicSpec(file = "background_music_7.mp3", volume = 0.3f), upgraded.music)
+        assertEquals(setOf(ThemePart.COLORS, ThemePart.MUSIC), upgraded.parts)
+        assertEquals(setOf(ThemeExtra.NAV_ICONS), upgraded.extras)
+        // 已经认识音乐、不是 FinaSU、或没有音乐的清单原样返回。
+        assertEquals(upgraded, ThemeManifestUpgrade.upgrade(upgraded, directory))
+        val suki = old.copy(format = ThemePackageFormat.SUKISU)
+        assertEquals(suki, ThemeManifestUpgrade.upgrade(suki, directory))
+    }
+
+    @Test
     fun finisherAddsExtensionsToSukisuEntriesAndPrefersStorePreview() {
         val install = temporaryFolder.newFolder("install-suki")
         val assets = File(install, "assets").apply { mkdirs() }

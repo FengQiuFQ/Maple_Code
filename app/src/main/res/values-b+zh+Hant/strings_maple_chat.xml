@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+    <string name="maple_chat_copy_conversation_id">複製對話 ID</string>
+    <string name="maple_chat_reference_not_mentioned">使用者訊息中尚未引用這個對話。</string>
+    <string name="maple_chat_reference_missing">引用的對話已不存在。</string>
+    <string name="maple_chat_branch_conversation">分支對話</string>
     <!-- 思考强度拉条 -->
     <string name="maple_chat_effort_sheet_title">思考強度</string>
     <string name="maple_chat_effort_name_off">關閉</string>

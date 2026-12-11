@@ -9,6 +9,7 @@ import io.github.mangi.eta.agent.memory.AgentMemoryContextBuilder
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
+import io.github.mangi.eta.data.repository.AgentMemorySource
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.model.AgentMemoryUiState
 import kotlinx.coroutines.CoroutineScope
@@ -16,10 +17,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 记忆页的读取、编辑与保存状态；与会话和 Agent run 无共享状态。 */
+/** 记忆页的读取、编辑与保存状态；与会话和 Agent run 无共享状态。[source] 决定读写全局记忆还是某个分组的组内记忆。 */
 internal class AgentMemoryStore(
     context: Context,
     private val scope: CoroutineScope,
+    private val source: AgentMemorySource = AgentMemorySource.Global,
 ) {
     private val appContext = context.applicationContext
 
@@ -34,7 +36,7 @@ internal class AgentMemoryStore(
         }
         scope.launch(Dispatchers.IO) {
             runCatching {
-                val snapshot = AgentMemoryRepository.snapshot()
+                val snapshot = source.snapshot()
                 val enabled = AgentMemoryRepository.isEnabled()
                 val contextWindow = RuntimeConfigRepository.currentRuntimeConfig()?.contextWindow
                 Triple(snapshot, enabled, AgentMemoryContextBuilder.coreBudgetChars(contextWindow))
@@ -105,7 +107,7 @@ internal class AgentMemoryStore(
         val target = memoryState.draft
         memoryState = memoryState.copy(isSaving = true, notice = null)
         scope.launch(Dispatchers.IO) {
-            runCatching { AgentMemoryRepository.replaceAll(target) }
+            runCatching { source.replaceAll(target) }
                 .fold(
                     onSuccess = { snapshot ->
                         withContext(Dispatchers.Main) {
@@ -141,7 +143,7 @@ internal class AgentMemoryStore(
         if (memoryState.isSaving) return
         memoryState = memoryState.copy(isSaving = true, notice = null)
         scope.launch(Dispatchers.IO) {
-            runCatching { AgentMemoryRepository.replaceAll("") }
+            runCatching { source.replaceAll("") }
                 .fold(
                     onSuccess = {
                         withContext(Dispatchers.Main) {

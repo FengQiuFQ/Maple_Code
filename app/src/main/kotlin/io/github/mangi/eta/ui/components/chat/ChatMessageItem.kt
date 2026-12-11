@@ -436,11 +436,13 @@ private fun UserMessageBubble(
     }
     // 附加的应用信息以尾部块写在请求里；气泡只显示用户写的请求，应用以卡片显示。
     val appPrompt = remember(visiblePrompt.request) { AppContextPromptCodec.parse(visiblePrompt.request) }
-    val displayRequest = rememberDisplayText(appPrompt.request, assistant = false)
+    // 会话引用显示成可点的超链接（点开预览），其余文字照常经过显示正则。
+    val displayRequest = rememberConversationReferenceLinks(appPrompt.request)
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
-    val hasTextBubble = visiblePrompt.references.isNotEmpty() || appPrompt.request.isNotBlank() || appPrompt.apps.isNotEmpty()
+    val hasTextBubble = visiblePrompt.references.isNotEmpty() || appPrompt.request.isNotBlank() ||
+        appPrompt.apps.isNotEmpty() || appPrompt.phoneControl
     val canCopy = message.content.isNotBlank()
     val bubbleContent: @Composable () -> Unit = {
         if (visiblePrompt.references.isNotEmpty()) {
@@ -454,6 +456,14 @@ private fun UserMessageBubble(
         if (appPrompt.apps.isNotEmpty()) {
             AttachedAppFlow(
                 apps = appPrompt.apps,
+                modifier = Modifier.padding(
+                    bottom = if (appPrompt.request.isNotBlank() || appPrompt.phoneControl) 8.dp else 0.dp,
+                ),
+            )
+        }
+        if (appPrompt.phoneControl) {
+            PhoneControlChip(
+                onRemove = null,
                 modifier = Modifier.padding(bottom = if (appPrompt.request.isNotBlank()) 8.dp else 0.dp),
             )
         }
@@ -557,30 +567,36 @@ private fun UserMessageBubble(
                     )
                 }
                 if (hasTextBubble) {
-                    val bubbleShape = if (assistantOverlay) OverlayUserBubbleShape else UserBubbleShape
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 316.dp)
-                            .clip(bubbleShape)
-                            .background(
-                                color = if (assistantOverlay) {
-                                    overlayBubbleColor
-                                } else {
-                                    chatBubbleColor(MiuixTheme.colorScheme.surfaceContainerHigh, raised = true)
-                                },
-                                shape = bubbleShape,
-                            )
+                    val bubbleSurface = if (assistantOverlay) {
+                        Modifier
+                            .clip(OverlayUserBubbleShape)
+                            .background(color = overlayBubbleColor, shape = OverlayUserBubbleShape)
                             .then(
                                 if (isEditing) {
                                     Modifier.border(
                                         width = 1.dp,
                                         color = MiuixTheme.colorScheme.primary,
-                                        shape = bubbleShape,
+                                        shape = OverlayUserBubbleShape,
                                     )
                                 } else {
                                     Modifier
                                 },
                             )
+                    } else {
+                        // 液态玻璃气泡：壁纸下实时模糊与边缘折射（见 chatGlassSurface）；编辑中外沿加主色描边。
+                        Modifier.chatGlassSurface(
+                            tint = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainerHigh, raised = true),
+                            topStart = UserBubbleCorner,
+                            topEnd = UserBubbleCorner,
+                            bottomEnd = UserBubbleTailCorner,
+                            bottomStart = UserBubbleCorner,
+                            outline = if (isEditing) MiuixTheme.colorScheme.primary else Color.Unspecified,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 316.dp)
+                            .then(bubbleSurface)
                             .padding(
                                 horizontal = if (assistantOverlay) 14.dp else 16.dp,
                                 vertical = if (assistantOverlay) 9.dp else 10.5.dp,
@@ -601,12 +617,8 @@ private fun UserMessageBubble(
 }
 
 /** 单行时左侧呈完整半胶囊弧度，右下角保留利落的 4dp 对话收角。 */
-private val UserBubbleShape = RoundedCornerShape(
-    topStart = 22.dp,
-    topEnd = 22.dp,
-    bottomEnd = 4.dp,
-    bottomStart = 22.dp,
-)
+private val UserBubbleCorner = 22.dp
+private val UserBubbleTailCorner = 4.dp
 
 private val OverlayUserBubbleShape = RoundedCornerShape(
     topStart = 14.dp,
@@ -1022,8 +1034,8 @@ private fun AgentMessageBlock(
         }
     }
 
-    // 主题壁纸下，回答放进与用户气泡同族的半透明卡片（分组卡片色，透明度见 chatBubbleColor），
-    // 正文不直接压在图片上。卡片贴页边距，内边距与用户气泡一致，首尾行不压在圆角里。
+    // 主题壁纸下，回答放进与用户气泡同族的液态玻璃卡片（分组卡片色，透明度见 chatBubbleColor，
+    // 光效见 chatGlassSurface），正文不直接压在图片上。卡片贴页边距，内边距与用户气泡一致，首尾行不压在圆角里。
     val onWallpaper = !assistantOverlay && LocalThemeWallpaper.current != null
     Column(
         modifier = modifier
@@ -1033,8 +1045,8 @@ private fun AgentMessageBlock(
                     Modifier
                         .padding(horizontal = MapleDimens.PageHorizontal)
                         .padding(top = 4.dp, bottom = 6.dp)
-                        .squircleSurface(
-                            color = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainer, raised = false),
+                        .chatGlassSurface(
+                            tint = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainer, raised = false),
                             cornerRadius = AnswerCardCorner,
                         )
                         .padding(horizontal = AnswerCardHorizontalPadding, vertical = AnswerCardVerticalPadding)
@@ -1225,6 +1237,26 @@ private fun chatBubbleColor(base: Color, raised: Boolean): Color {
 }
 private const val ChatCardOutlineAlpha = 0.5f
 
+/**
+ * 思考卡片与运行记录行的外壳：主题壁纸下换成与回答卡片同族的液态玻璃（12dp 圆角），
+ * 没有壁纸时保持页面底色加 0.5dp 描边。
+ */
+@Composable
+private fun Modifier.chatCardSurface(): Modifier =
+    if (LocalThemeWallpaper.current != null) {
+        chatGlassSurface(
+            tint = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainer, raised = false),
+            cornerRadius = ChatCardCorner,
+        )
+    } else {
+        squircleSurface(color = MiuixTheme.colorScheme.surface, cornerRadius = ChatCardCorner)
+            .squircleBorder(
+                width = 0.5.dp,
+                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
+                cornerRadius = ChatCardCorner,
+            )
+    }
+
 /** 回答操作按钮的布局尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
 internal val AnswerActionSize = 28.dp
 private val AnswerActionCenterOffset = 6.dp
@@ -1344,6 +1376,7 @@ internal fun ThinkingRow(
 
     // 思考进行中按秒走表：加密推理可能持续几十秒且没有文字，计时让用户看到模型仍在工作。
     // 第一段思考文字到达时运行时把计时归零（之前是排队与预填充），走表跟着从新的起点重新开始。
+    // 还没有传回思考文字时，前几秒只显示“正在思考…”，见 thinkingSecondsVisible。
     val liveSeconds by rememberThinkingSeconds(message)
 
     // compact 模式渲染在工作过程时间线内，节点徽章已承担图标，这里只保留文字与展开控制。
@@ -1353,15 +1386,7 @@ internal fun ThinkingRow(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .squircleSurface(
-                color = MiuixTheme.colorScheme.surface,
-                cornerRadius = ChatCardCorner,
-            )
-            .squircleBorder(
-                width = 0.5.dp,
-                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
-                cornerRadius = ChatCardCorner,
-            )
+            .chatCardSurface()
     }
 
     Column(modifier = containerModifier) {
@@ -1403,7 +1428,7 @@ internal fun ThinkingRow(
             ShimmerText(
                 active = message.isStreaming,
                 text = if (message.isStreaming) {
-                    if (liveSeconds > 0) {
+                    if (thinkingSecondsVisible(message, liveSeconds)) {
                         pluralStringResource(R.plurals.maple_chat_thinking_seconds, liveSeconds, liveSeconds)
                     } else {
                         stringResource(R.string.reasoning_in_progress)
@@ -1550,12 +1575,7 @@ private fun RunTraceRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .squircleSurface(color = MiuixTheme.colorScheme.surface, cornerRadius = ChatCardCorner)
-            .squircleBorder(
-                width = 0.5.dp,
-                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
-                cornerRadius = ChatCardCorner,
-            )
+            .chatCardSurface()
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,

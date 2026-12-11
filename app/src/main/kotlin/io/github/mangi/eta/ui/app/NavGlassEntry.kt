@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -7,6 +9,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.lifecycle.Lifecycle
@@ -38,15 +42,36 @@ internal inline fun <reified T : NavKey> NavEntryBuilder.glassEntry(
     entry<T>(swipeDismiss = swipeDismiss) { route ->
         NavTransitionGlassGate()
         val currentRoute = LocalNavAccessibleRoute.current
+        val active = currentRoute == null || currentRoute == route
         NavPageLifecycle {
-            ThemePageHost(
-                route = route,
-                modifier = Modifier.navPageSemantics(currentRoute == null || currentRoute == route),
-            ) {
-                content(route)
+            Box {
+                ThemePageHost(
+                    route = route,
+                    modifier = Modifier.navPageSemantics(active),
+                ) {
+                    content(route)
+                }
+                // 转场期间只挡住已不在栈顶的页面（正在退出或被覆盖的那一页）；栈顶页面从转场第一帧起就能点。
+                if (!active) NavInputShield()
             }
         }
     }
+}
+
+/** 覆盖整页的透明层，吞掉落在非栈顶页面上的点按与滑动，避免退出中的页面再响应操作。 */
+@Composable
+private fun BoxScope.NavInputShield() {
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                }
+            },
+    )
 }
 
 /**

@@ -125,6 +125,8 @@ data class SystemNoticeMessageUi(
     val retryAttempt: Int = 0,
     val retryMaxAttempts: Int = 0,
     val retryAtElapsedMs: Long = 0L,
+    /** 运行失败于余额或额度：错误框多一个“去充值 / 换用 Maple_AI”。只在运行期存在，不随消息持久化。 */
+    val balanceExhausted: Boolean = false,
 ) : AgentChatMessageUi
 
 @Immutable

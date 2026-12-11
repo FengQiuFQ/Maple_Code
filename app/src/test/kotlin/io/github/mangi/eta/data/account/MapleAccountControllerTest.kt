@@ -476,6 +476,140 @@ class MapleAccountControllerTest {
     }
 
     @Test
+    fun silentLabelRefreshKeepsTheExistingKeyAndRoutingSelection() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val before = state.value as MapleAccountState.SignedIn
+        val key = link.apiKey
+        val ensures = server.seen("POST", "/api/app/token/ensure").size
+        server.ok("GET", "/api/user/self/groups", """{"auto":{"label":"智能选择","ratio":"auto"},"default":{"label":"Codex 92+缓","ratio":0.32}}""")
+
+        assertTrue(controller.refreshGroups() is MapleResult.Success)
+
+        val refreshed = state.value as MapleAccountState.SignedIn
+        assertEquals("Codex 92+缓", refreshed.groupDisplayName("default"))
+        assertEquals(before.copy(groups = refreshed.groups), refreshed)
+        assertEquals(key, link.apiKey)
+        assertEquals(ensures, server.seen("POST", "/api/app/token/ensure").size)
+        assertEquals("Codex 92+缓", store.stored!!.groups.single { it.name == "default" }.toModel().displayName)
+    }
+
+    @Test
+    fun silentPlatformRefreshUpdatesTheCacheWithoutReplacingTheKey() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val before = state.value as MapleAccountState.SignedIn
+        val key = link.apiKey
+        val ensures = server.seen("POST", "/api/app/token/ensure").size
+        val updated = before.groups.map { it.copy(platform = "other") }
+        server.ok("GET", "/api/user/self/groups", """{"default":{"desc":"Default","ratio":1,"platform":"other"},"auto":{"desc":"Auto","ratio":"auto","platform":"other"}}""")
+
+        assertTrue(controller.refreshGroups() is MapleResult.Success)
+
+        val refreshed = state.value as MapleAccountState.SignedIn
+        assertEquals(before.copy(groups = updated), refreshed)
+        assertEquals(updated, store.stored!!.groups.map { it.toModel() })
+        assertEquals(key, link.apiKey)
+        assertEquals(ensures, server.seen("POST", "/api/app/token/ensure").size)
+    }
+
+    @Test
+    fun switchingRouteReplacesTheExistingKeyUsingTheRoutingNameRatherThanItsLabel() = runBlocking {
+        val route = "codex - 企业级高稳专线 - 满智商  - 90+缓（禁止破甲，蒸馏）"
+        val label = "Codex - 企业级高稳专线 - 满智商  - 92+缓（禁止破甲，蒸馏）"
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        server.ok("GET", "/api/user/self/groups", """{"$route":{"label":"$label","ratio":0.32},"auto":{"ratio":"auto"}}""")
+        controller.refreshGroups()
+        server.ok("POST", "/api/app/token/ensure", """{"id":43,"name":"$TOKEN_NAME","group":"$route","key":"sk-default-key"}""")
+
+        assertTrue(controller.selectGroup(route) is MapleResult.Success)
+
+        assertEquals("sk-default-key", link.apiKey)
+        val selected = state.value as MapleAccountState.SignedIn
+        assertEquals(route, selected.selectedGroup)
+        assertEquals(route, selected.connection!!.group)
+        assertEquals(label, selected.groupDisplayName(route))
+        val body = Json.parseToJsonElement(server.seen("POST", "/api/app/token/ensure").last().body).jsonObject
+        assertEquals(route, body["group"]!!.jsonPrimitive.content)
+        assertEquals(78, route.toByteArray(Charsets.UTF_8).size)
+        assertEquals(route, server.seen("GET", "/api/app/models").last().query["group"])
+    }
+
+    @Test
+    fun failedGroupSwitchKeepsThePreviousSelectionAndKey() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val before = state.value as MapleAccountState.SignedIn
+        val key = link.apiKey
+        server.on("POST", "/api/app/token/ensure") { Reply(400, """{"success":false,"message":"Invalid parameters"}""") }
+
+        assertTrue(controller.selectGroup("default") is MapleResult.Failure)
+
+        val after = state.value as MapleAccountState.SignedIn
+        assertEquals(before.selectedGroup, after.selectedGroup)
+        assertEquals(before.connection, after.connection)
+        assertEquals(key, link.apiKey)
+        assertEquals(before.selectedGroup, store.stored!!.selectedGroup)
+        assertNotNull(after.connectionError)
+    }
+
+    @Test
+    fun failedCatalogForANewGroupKeepsTheCurrentKeyAndModels() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val before = state.value as MapleAccountState.SignedIn
+        val key = link.apiKey
+        val models = link.applied
+        server.ok("POST", "/api/app/token/ensure", """{"id":43,"name":"$TOKEN_NAME","group":"default","key":"sk-default-key"}""")
+        server.on("GET", "/api/app/models") { rejected("catalog unavailable") }
+
+        assertTrue(controller.selectGroup("default") is MapleResult.Failure)
+
+        assertEquals(key, link.apiKey)
+        assertEquals(models, link.applied)
+        val after = state.value as MapleAccountState.SignedIn
+        assertEquals(before.selectedGroup, after.selectedGroup)
+        assertEquals(before.connection, after.connection)
+    }
+
+    @Test
+    fun aKeyForAnotherGroupDoesNotReplaceTheCurrentConnection() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val before = state.value as MapleAccountState.SignedIn
+        val key = link.apiKey
+        server.ok("POST", "/api/app/token/ensure", """{"id":43,"name":"$TOKEN_NAME","group":"auto","key":"sk-wrong-key"}""")
+
+        assertTrue(controller.selectGroup("default") is MapleResult.Failure)
+
+        assertEquals(key, link.apiKey)
+        assertEquals(before.selectedGroup, (state.value as MapleAccountState.SignedIn).selectedGroup)
+        assertEquals(before.connection, (state.value as MapleAccountState.SignedIn).connection)
+    }
+
+    @Test
+    fun restoringAFailedSelectionFromAnOlderVersionKeepsTheConnectedGroupAndKey() = runBlocking {
+        store.stored = savedSession("at-1").copy(selectedGroup = "default")
+        link.apiKey = "sk-existing"
+
+        controller.start().join()
+
+        val restored = state.value as MapleAccountState.SignedIn
+        assertEquals("auto", restored.connection!!.group)
+        assertEquals("auto", restored.selectedGroup)
+        assertEquals("auto", store.stored!!.selectedGroup)
+        assertEquals("sk-existing", link.apiKey)
+        assertTrue(server.seen("POST", "/api/app/token/ensure").isEmpty())
+    }
+
+    @Test
     fun successfulEmptyGroupRefreshRemovesOldGroupsAndPreservesTheSelectedModelConnection() = runBlocking {
         controller.start().join()
         controller.signIn("maple", "secret")

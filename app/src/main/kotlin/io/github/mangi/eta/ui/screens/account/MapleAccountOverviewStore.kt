@@ -11,6 +11,7 @@ import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleCheckInStatus
 import io.github.mangi.eta.data.account.MapleHumanVerificationTokens
 import io.github.mangi.eta.data.account.MapleResult
+import io.github.mangi.eta.ui.state.MapleBalanceRecovery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -190,6 +191,7 @@ internal class MapleAccountOverviewStore(
                         redeemedQuota = result.value
                         onRedeemed()
                         emit(MapleFeedback.Confirm)
+                        MapleBalanceRecovery.onBalanceAdded()
                     }
                     is MapleResult.Failure -> {
                         redeemError = result.message

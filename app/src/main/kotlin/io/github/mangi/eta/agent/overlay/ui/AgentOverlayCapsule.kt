@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,6 +19,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -62,6 +65,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -70,9 +75,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import kotlinx.coroutines.coroutineScope
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -115,6 +126,11 @@ internal fun AgentOverlayCapsule(
     onReturnToApp: () -> Unit = {},
     onDrag: (Float, Float) -> Unit = { _, _ -> },
     onDragEnd: () -> Unit = {},
+    /** 收成小球：胶囊朝应用图标收拢并淡出，结束后回调 [onDissolved]，宿主再移除窗口。 */
+    dissolving: Boolean = false,
+    onDissolved: () -> Unit = {},
+    /** 从小球展开时传入：胶囊从应用图标处放大出现；为 null 时照常从顶部滑入。 */
+    enterOrigin: TransformOrigin? = null,
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -181,16 +197,61 @@ internal fun AgentOverlayCapsule(
         label = "capsule_corner",
     )
 
+    // 收拢的支点是收起态里应用图标的中心；按实际测得的胶囊区域换算成比例。
+    val density = LocalDensity.current
+    var hostSize by remember { mutableStateOf(IntSize.Zero) }
+    val iconOrigin = remember(hostSize, virtualDisplay.active, density) {
+        if (hostSize.width <= 0 || hostSize.height <= 0) {
+            enterOrigin ?: TransformOrigin.Center
+        } else {
+            with(density) {
+                val center = capsuleIconCenter(hostSize.width.toDp(), virtualDisplay.active)
+                TransformOrigin(
+                    (center.x.toPx() / hostSize.width).coerceIn(0f, 1f),
+                    (center.y.toPx() / hostSize.height).coerceIn(0f, 1f),
+                )
+            }
+        }
+    }
+    val dissolveScale = remember { Animatable(1f) }
+    val dissolveAlpha = remember { Animatable(1f) }
+    val currentOnDissolved by rememberUpdatedState(onDissolved)
+    LaunchedEffect(dissolving) {
+        if (!dissolving) return@LaunchedEffect
+        coroutineScope {
+            launch { dissolveScale.animateTo(CAPSULE_DISSOLVE_SCALE, MapleMotion.spatial()) }
+            launch { dissolveAlpha.animateTo(0f, MapleMotion.exit()) }
+        }
+        currentOnDissolved()
+    }
+    val haptics = rememberMapleHaptics()
+
     AnimatedVisibility(
         visible = visible && !virtualDisplay.materializingToMain,
-        enter = slideInVertically(tween(durationMillis = 260, easing = SmoothOutEasing)) { -it } +
-            fadeIn(tween(180)),
+        enter = if (enterOrigin != null) {
+            scaleIn(MapleMotion.spatial(), initialScale = CAPSULE_DISSOLVE_SCALE, transformOrigin = enterOrigin) +
+                fadeIn(MapleMotion.standard())
+        } else {
+            slideInVertically(tween(durationMillis = 260, easing = SmoothOutEasing)) { -it } +
+                fadeIn(tween(180))
+        },
         exit = slideOutVertically(tween(durationMillis = 200, easing = FastOutSlowInEasing)) { -it } +
             fadeOut(tween(140)),
     ) {
         val capsuleShape = RoundedCornerShape(targetCapsuleCorner)
         val capsuleBg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f)
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { hostSize = it }
+                .graphicsLayer {
+                    scaleX = dissolveScale.value
+                    scaleY = dissolveScale.value
+                    alpha = dissolveAlpha.value
+                    transformOrigin = iconOrigin
+                },
+            contentAlignment = Alignment.TopCenter,
+        ) {
             Column(
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -237,12 +298,15 @@ internal fun AgentOverlayCapsule(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (phone != null) {
-                        // 点左端的应用图标收成小球。
+                        // 点左端的应用图标收成小球：胶囊收进图标，小球从原地弹到近侧屏幕边。
                         Box(
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = onCollapseToBall,
+                                onClick = {
+                                    haptics.click()
+                                    onCollapseToBall()
+                                },
                             ),
                         ) {
                             PhoneAppIcon(icon = phone.icon, phase = state.phase, accent = accent)
@@ -538,5 +602,28 @@ private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick
 }
 
 private val CapsuleCorner = 22.dp
+
+/** 胶囊外框与第一行的内边距、图标尺寸；[capsuleIconCenter] 按它们算图标位置，改布局时同步。 */
+private val CapsuleOuterHorizontal = 12.dp
+private val CapsuleOuterVertical = 6.dp
+private val CapsuleRowStart = 13.dp
+private val CapsuleRowTop = 9.5.dp
+private val CapsuleIconSize = 26.dp
+
+/** 收成小球时胶囊缩到的比例（从小球展开时也从这个比例放大）。 */
+private const val CAPSULE_DISSOLVE_SCALE = 0.3f
+
+/**
+ * 收起态胶囊里应用图标中心相对胶囊窗口左上角的位置。胶囊在窗口里水平居中，
+ * 收成小球、从小球展开的动画都以这里为起止点。
+ */
+internal fun capsuleIconCenter(windowWidth: Dp, virtualDisplayActive: Boolean): DpOffset {
+    val capsuleWidth = if (virtualDisplayActive) MicroLensCapsuleWidth else DefaultCapsuleWidth
+    val capsuleLeft = (windowWidth - capsuleWidth - CapsuleOuterHorizontal * 2) / 2 + CapsuleOuterHorizontal
+    return DpOffset(
+        x = capsuleLeft + CapsuleRowStart + CapsuleIconSize / 2,
+        y = CapsuleOuterVertical + CapsuleRowTop + CapsuleIconSize / 2,
+    )
+}
 private val StageOuterCorner = 28.dp
 private val SmoothOutEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)

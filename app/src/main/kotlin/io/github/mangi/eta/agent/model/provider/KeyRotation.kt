@@ -29,7 +29,11 @@ internal object KeyRotationPolicy {
         val reason = failure.message.orEmpty()
         return when (failure.code) {
             AgentModelFailure.CYBER_BLOCKED -> Decision.Stop
-            "PROVIDER_AUTH_FAILED", "HTTP_401", "HTTP_403" -> Decision.Rotate(ProviderKeyStatus.FAILING, reason)
+            "PROVIDER_AUTH_FAILED", "HTTP_401", "HTTP_403" -> Decision.Rotate(
+                // 余额或 Key 额度用完的密钥按额度用尽冷却，其他认证失败按临时失败。
+                if (failure.balanceExhausted || failure.keyQuotaExhausted) ProviderKeyStatus.EXHAUSTED else ProviderKeyStatus.FAILING,
+                reason,
+            )
             "HTTP_402" -> Decision.Rotate(ProviderKeyStatus.EXHAUSTED, reason)
             "HTTP_429" -> if (failure.retryable) {
                 Decision.Rotate(ProviderKeyStatus.FAILING, reason)

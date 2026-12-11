@@ -17,6 +17,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
@@ -43,6 +44,8 @@ import kotlin.concurrent.thread
 import android.content.Intent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import io.github.mangi.eta.agent.approval.ApprovalCenter
@@ -55,6 +58,7 @@ import io.github.mangi.eta.agent.overlay.ui.BALL_WINDOW_DP
 import io.github.mangi.eta.agent.overlay.ui.PhoneApprovalOverlay
 import io.github.mangi.eta.agent.overlay.ui.PhoneBall
 import io.github.mangi.eta.agent.overlay.ui.PhoneCapsuleInfo
+import io.github.mangi.eta.agent.overlay.ui.capsuleIconCenter
 import io.github.mangi.eta.agent.overlay.ui.overlayPhaseAccent
 import io.github.mangi.eta.agent.phone.AccessibilityAutoRestore
 import io.github.mangi.eta.agent.phone.OverlayDock
@@ -120,6 +124,15 @@ internal class AgentRuntimeOverlayHost(
     private var approvalWindowManager: WindowManager? = null
     private var ballView: ComposeView? = null
     private var ballParams: WindowManager.LayoutParams? = null
+
+    // ── 胶囊与小球互换时的过渡：旧窗口先脱离当前状态，动画结束后再移除 ──
+    /** 当前胶囊窗口的“收成小球”开关；每个胶囊窗口一份，新旧窗口互不影响。 */
+    private var capsuleDissolving: MutableState<Boolean>? = null
+    private var ballLeaving: MutableState<Boolean>? = null
+    private var dissolvingCapsuleView: View? = null
+    private var leavingBallView: View? = null
+    private var ballExitJob: Job? = null
+    private val dissolveFallback = Runnable { finishCapsuleDissolve(dissolvingCapsuleView) }
     private val approvalState = mutableStateOf(ApprovalCenter.State())
     private val phoneInfo = mutableStateOf<PhoneCapsuleInfo?>(null)
     private val phoneSettings = mutableStateOf(PhoneControlSettings())
@@ -271,8 +284,11 @@ internal class AgentRuntimeOverlayHost(
         if (!liveUpdate) addCapsuleWindow(wm)
     }
 
-    private fun addCapsuleWindow(wm: WindowManager) {
+    private fun addCapsuleWindow(wm: WindowManager, fromBall: Boolean = false) {
         // ── 状态胶囊窗口：状态栏下方居中，收起时一句状态（含微缩镜），点击展开控制与画廊视窗 ─
+        val dissolving = mutableStateOf(false)
+        val enterOrigin = if (fromBall) capsuleEnterOrigin() else null
+        var self: ComposeView? = null
         val capsule = createOverlayComposeView {
             val controlRunId = currentDisplayedRun()?.runId
             AgentOverlayCapsule(
@@ -280,7 +296,8 @@ internal class AgentRuntimeOverlayHost(
                 expanded = capsuleExpanded.value,
                 yielded = capsuleYielded.value,
                 onToggleExpanded = ::toggleCapsule,
-                onCollapsedSettled = ::onCapsuleCollapsedSettled,
+                // 正在收进小球的旧窗口不再改动当前胶囊的窗口尺寸。
+                onCollapsedSettled = { if (capsuleView === self) onCapsuleCollapsedSettled() },
                 onPause = {
                     VirtualDisplayController.setUserControlling(false)
                     onPause(controlRunId)
@@ -313,8 +330,12 @@ internal class AgentRuntimeOverlayHost(
                 onReturnToApp = ::openMapleCode,
                 onDrag = ::dragCapsule,
                 onDragEnd = ::settleCapsule,
+                dissolving = dissolving.value,
+                onDissolved = { finishCapsuleDissolve(self) },
+                enterOrigin = enterOrigin,
             )
         }
+        self = capsule
         val capsuleLp = capsuleLayoutParams()
         capsule.keepScreenOn = isKeepScreenOn()
         runCatching { wm.addView(capsule, capsuleLp) }.onFailure { throwable ->
@@ -325,6 +346,7 @@ internal class AgentRuntimeOverlayHost(
         }
         capsuleView = capsule
         capsuleParams = capsuleLp
+        capsuleDissolving = dissolving
         scheduleAutoCollapse()
     }
 
@@ -386,6 +408,7 @@ internal class AgentRuntimeOverlayHost(
 
     fun removeAmbientWindows() {
         removeBallWindow()
+        finishCapsuleDissolve(dissolvingCapsuleView)
         mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = false
         capsuleView?.keepScreenOn = false
@@ -399,6 +422,7 @@ internal class AgentRuntimeOverlayHost(
 
     fun removeAllWindows() {
         removeBallWindow()
+        finishCapsuleDissolve(dissolvingCapsuleView)
         mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = false
         capsuleView?.keepScreenOn = false
@@ -643,15 +667,25 @@ internal class AgentRuntimeOverlayHost(
         approvalWindowManager = null
     }
 
+    /**
+     * 收成小球：小球从胶囊里的应用图标处长出来，再弹到离图标近的一侧屏幕边（高度不变）；
+     * 胶囊同时朝图标收拢淡出，动画结束后移除。离图标近的一侧会记成小球的停靠侧。
+     */
     private fun collapseToBall() {
         mainHandler.removeCallbacks(autoCollapseRunnable)
         val wm = windowManager ?: return
-        if (ballView != null || capsuleView == null) return
+        val capsule = capsuleView ?: return
+        val capsuleLp = capsuleParams ?: return
+        if (ballView != null) return
         capsuleExpanded.value = false
         VirtualDisplayController.setStageExpanded(false)
-        capsuleView?.let { view -> runCatching { wm.removeView(view) } }
-        capsuleView = null
-        capsuleParams = null
+        val icon = capsuleIconOnScreen(capsuleLp)
+        val left = icon.x < screenWidthPx() / 2
+        if (left != phoneSettings.value.ballOnLeft) {
+            PhoneControlSettingsStore.update(serviceContext) { it.copy(ballOnLeft = left) }
+            phoneSettings.value = PhoneControlSettingsStore.snapshot()
+        }
+        val leaving = mutableStateOf(false)
         val ball = createOverlayComposeView {
             PhoneBall(
                 info = phoneInfo.value,
@@ -663,6 +697,7 @@ internal class AgentRuntimeOverlayHost(
                 onHoldStop = { onStop(currentDisplayedRun()?.runId) },
                 onDrag = ::dragBall,
                 onDragEnd = ::settleBall,
+                leaving = leaving.value,
             )
         }
         val size = dpToPx(BALL_WINDOW_DP)
@@ -678,20 +713,46 @@ internal class AgentRuntimeOverlayHost(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = ballDockX(size, hidden = false)
-            y = dockedY()
+            // 起点在胶囊图标上，setBallIdle 再用弹簧把它送到屏幕边。
+            x = icon.x - size / 2
+            y = (icon.y - size / 2).coerceIn(statusBarHeightPx(), (screenHeightPx() - size).coerceAtLeast(0))
             windowAnimations = 0
         }
         runCatching { wm.addView(ball, lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_ball_add_view_failed") {
                 "Agent runtime ball addView failed: type=${throwable.safeLogType()}"
             }
-            addCapsuleWindow(wm)
+            // 小球没能出现：胶囊留在原处，不收起。
             return
         }
         ballView = ball
         ballParams = lp
+        ballLeaving = leaving
+        dissolveCapsule(capsule, capsuleLp)
         setBallIdle(false)
+    }
+
+    /** 胶囊脱离当前状态、停止接收触摸，朝图标收拢；收拢结束（或兜底超时）后移除窗口。 */
+    private fun dissolveCapsule(view: ComposeView, lp: WindowManager.LayoutParams) {
+        finishCapsuleDissolve(dissolvingCapsuleView)
+        val wm = windowManager
+        capsuleView = null
+        capsuleParams = null
+        view.keepScreenOn = false
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        runCatching { wm?.updateViewLayout(view, lp) }
+        dissolvingCapsuleView = view
+        capsuleDissolving?.value = true
+        capsuleDissolving = null
+        mainHandler.removeCallbacks(dissolveFallback)
+        mainHandler.postDelayed(dissolveFallback, TRANSITION_FALLBACK_MS)
+    }
+
+    private fun finishCapsuleDissolve(view: View?) {
+        if (view == null || view !== dissolvingCapsuleView) return
+        mainHandler.removeCallbacks(dissolveFallback)
+        dissolvingCapsuleView = null
+        runCatching { windowManager?.removeView(view) }
     }
 
     private fun removeCapsuleOnly() {
@@ -701,17 +762,85 @@ internal class AgentRuntimeOverlayHost(
         capsuleParams = null
     }
 
+    /**
+     * 从小球展开：胶囊在停靠位置从应用图标处放大出现；小球同时飞向胶囊图标、收小淡出，
+     * 到位后移除。小球离开期间不接收触摸。
+     */
     private fun expandFromBall() {
         val wm = windowManager ?: return
-        removeBallWindow()
-        addCapsuleWindow(wm)
+        val ball = ballView ?: return
+        val ballLp = ballParams ?: return
+        addCapsuleWindow(wm, fromBall = true)
+        // 胶囊没能出现：小球留在原处。
+        if (capsuleView == null) return
+        mainHandler.removeCallbacks(ballIdleRunnable)
+        placementJob?.cancel()
+        ballView = null
+        ballParams = null
+        val leaving = ballLeaving
+        ballLeaving = null
+        removeLeavingBall()
+        leavingBallView = ball
+        leaving?.value = true
+        ballLp.flags = ballLp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { wm.updateViewLayout(ball, ballLp) }
+        val scope = phoneScope
+        val target = capsuleParams?.let(::capsuleIconOnScreen)
+        if (scope == null || target == null) {
+            removeLeavingBall()
+            return
+        }
+        val startX = ballLp.x
+        val startY = ballLp.y
+        val endX = target.x - ballLp.width / 2
+        val endY = target.y - ballLp.height / 2
+        ballExitJob = scope.launch {
+            try {
+                Animatable(0f).animateTo(1f, MapleMotion.spatial()) {
+                    ballLp.x = startX + ((endX - startX) * value).toInt()
+                    ballLp.y = startY + ((endY - startY) * value).toInt()
+                    runCatching { wm.updateViewLayout(ball, ballLp) }
+                }
+            } finally {
+                if (leavingBallView === ball) removeLeavingBall()
+            }
+        }
+    }
+
+    private fun removeLeavingBall() {
+        val view = leavingBallView ?: return
+        leavingBallView = null
+        ballExitJob?.cancel()
+        ballExitJob = null
+        runCatching { windowManager?.removeView(view) }
     }
 
     private fun removeBallWindow() {
         mainHandler.removeCallbacks(ballIdleRunnable)
+        removeLeavingBall()
         ballView?.let { view -> runCatching { windowManager?.removeView(view) } }
         ballView = null
         ballParams = null
+        ballLeaving = null
+    }
+
+    /** 胶囊窗口里应用图标中心的屏幕坐标（按窗口位置与胶囊布局推算，不受动画中的缩放影响）。 */
+    private fun capsuleIconOnScreen(lp: WindowManager.LayoutParams): Point {
+        val offset = capsuleIconOffsetPx(lp.width)
+        return Point(lp.x + offset.x, lp.y + offset.y)
+    }
+
+    private fun capsuleIconOffsetPx(windowWidthPx: Int): Point {
+        val density = serviceContext.resources.displayMetrics.density
+        val center = capsuleIconCenter((windowWidthPx / density).dp, virtualDisplayState.value.active)
+        return Point((center.x.value * density).toInt(), (center.y.value * density).toInt())
+    }
+
+    /** 从小球展开时胶囊放大的支点：图标在窗口里的横向比例，纵向取收起态中线。 */
+    private fun capsuleEnterOrigin(): TransformOrigin {
+        val width = dpToPx(if (virtualDisplayState.value.active) CAPSULE_STAGE_WINDOW_WIDTH_DP else CAPSULE_WINDOW_WIDTH_DP)
+            .coerceAtLeast(1)
+        return TransformOrigin((capsuleIconOffsetPx(width).x.toFloat() / width).coerceIn(0f, 1f), 0.5f)
     }
 
     private fun setBallIdle(idle: Boolean) {
@@ -985,6 +1114,8 @@ internal class AgentRuntimeOverlayHost(
         const val CAPSULE_CLEARANCE_SLOP_DP = 8
         const val FALLBACK_SCREEN_CORNER_DP = 28
         const val RETURN_DELAY_MS = 800L
+        /** 胶囊收拢动画没回调时的兜底移除时间（弹簧通常在 400ms 内停下）。 */
+        const val TRANSITION_FALLBACK_MS = 900L
     }
 }
 

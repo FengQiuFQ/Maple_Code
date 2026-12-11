@@ -29,6 +29,7 @@ import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.navigation.AppRoute
+import io.github.mangi.eta.ui.state.MapleBalanceRecovery
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Refresh
 
@@ -145,6 +146,13 @@ internal fun MapleAccountScreen(
         }
         topUpStore.reload(fromUser = false)
         showTopUp = true
+    }
+    // 从余额不足的提示进来：登录后直接拉起充值面板。
+    val topUpRequested by MapleBalanceRecovery.topUpRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(kind, topUpRequested) {
+        if (kind == MapleAccountKind.SignedIn && topUpRequested && MapleBalanceRecovery.consumeTopUpRequest()) {
+            openTopUp()
+        }
     }
 
     ScaffoldPage(

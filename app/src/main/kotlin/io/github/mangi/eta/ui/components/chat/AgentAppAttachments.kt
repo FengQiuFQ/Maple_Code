@@ -72,6 +72,8 @@ internal data class AttachedApp(
 
 /**
  * 应用附件写在请求尾部的块里，模型直接读到名称、包名与版本；界面解析回来显示成卡片。
+ * “+”菜单里选了“手机操控”时，尾部再接一段 `<phone_control>` 说明，要求本轮在手机屏幕上实际操作；
+ * 界面解析回来显示成“手机操控”标记，不显示说明原文。
  *
  * ```
  * <attached_app>
@@ -79,16 +81,32 @@ internal data class AttachedApp(
  * package: com.tencent.mm
  * version: 8.0.50 (2580)
  * </attached_app>
+ *
+ * <phone_control>
+ * ……
+ * </phone_control>
  * ```
  */
 internal object AppContextPromptCodec {
     private const val OPEN = "<attached_app>"
     private const val CLOSE = "</attached_app>"
+    private const val PHONE_OPEN = "<phone_control>"
+    private const val PHONE_CLOSE = "</phone_control>"
 
-    data class Parsed(val request: String, val apps: List<AttachedApp>)
+    /** 模型读到的手机操控说明；界面不显示这段原文。 */
+    private const val PHONE_INSTRUCTION =
+        "用户在输入栏选择了“手机操控”：这一轮请在手机屏幕上实际操作来完成任务。" +
+            "先调用 observe_screen 观察当前屏幕，再用 launch_app、tap_element、input_text、scroll 等屏幕工具逐步完成；" +
+            "屏幕工具返回未开启无障碍或手机操控已关闭时，如实告诉用户需要在哪里开启，不要改用其他方式假装完成。"
 
-    fun append(request: String, apps: List<AttachedApp>): String {
-        if (apps.isEmpty()) return request
+    data class Parsed(
+        val request: String,
+        val apps: List<AttachedApp>,
+        val phoneControl: Boolean = false,
+    )
+
+    fun append(request: String, apps: List<AttachedApp>, phoneControl: Boolean = false): String {
+        if (apps.isEmpty() && !phoneControl) return request
         return buildString {
             append(request.trimEnd())
             apps.forEach { app ->
@@ -100,14 +118,26 @@ internal object AppContextPromptCodec {
                 append(" (").append(app.versionCode).append(")\n")
                 append(CLOSE)
             }
+            if (phoneControl) {
+                if (isNotEmpty()) append("\n\n")
+                append(PHONE_OPEN).append('\n').append(PHONE_INSTRUCTION).append('\n').append(PHONE_CLOSE)
+            }
         }
     }
 
     fun parse(text: String): Parsed {
         var remaining = text
         val apps = ArrayList<AttachedApp>()
+        var phoneControl = false
         while (true) {
             val trimmed = remaining.trimEnd()
+            if (trimmed.endsWith(PHONE_CLOSE)) {
+                val phoneStart = trimmed.lastIndexOf(PHONE_OPEN)
+                if (phoneStart < 0) break
+                phoneControl = true
+                remaining = trimmed.substring(0, phoneStart).trimEnd()
+                continue
+            }
             if (!trimmed.endsWith(CLOSE)) break
             val start = trimmed.lastIndexOf(OPEN)
             if (start < 0) break
@@ -128,7 +158,7 @@ internal object AppContextPromptCodec {
             )
             remaining = trimmed.substring(0, start).trimEnd()
         }
-        return Parsed(remaining, apps.asReversed().toList())
+        return Parsed(remaining, apps.asReversed().toList(), phoneControl)
     }
 
     private fun String.oneLine(): String = replace('\n', ' ').replace('\r', ' ').trim()

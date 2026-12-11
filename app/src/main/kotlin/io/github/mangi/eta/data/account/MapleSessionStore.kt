@@ -67,11 +67,13 @@ internal data class MapleStoredSession(
         val description: String = "",
         val ratio: Double = 1.0,
         val automatic: Boolean = false,
+        val label: String = "",
+        val platform: String = "",
     ) {
-        fun toModel() = MapleAccountGroup(name, description, ratio, automatic)
+        fun toModel() = MapleAccountGroup(name, description, ratio, automatic, label, platform)
 
         companion object {
-            fun of(group: MapleAccountGroup) = StoredGroup(group.name, group.description, group.ratio, group.automatic)
+            fun of(group: MapleAccountGroup) = StoredGroup(group.name, group.description, group.ratio, group.automatic, group.label, group.platform)
         }
     }
 

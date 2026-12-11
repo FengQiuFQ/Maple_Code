@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Feedback
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
@@ -43,6 +44,8 @@ import io.github.mangi.eta.data.update.AppUpdateInstaller
 import io.github.mangi.eta.data.update.AppUpdateStage
 import io.github.mangi.eta.data.update.AppUpdateState
 import io.github.mangi.eta.data.update.AppUpdateStore
+import io.github.mangi.eta.data.update.AppUpdateSource
+import io.github.mangi.eta.ui.components.maple.T3UpdateDialog
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -62,6 +65,7 @@ import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.animateMapleProgress
 import io.github.mangi.eta.ui.components.maple.color
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.mapleDialogFadeIn
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -76,7 +80,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 关于：品牌字标、版本、检查与安装更新、重新打开新手引导、Maple_AI 官网、联系支持与开源许可。
+ * 关于：品牌字标、版本、检查与安装更新、重新打开新手引导、Maple_AI 官网、联系支持、官方 Telegram 频道、开源许可与致谢。
  *
  * 更新状态只有一份，在应用级的 [AppUpdateStore]：这里的“检查更新”一行、更新弹窗与启动时的更新弹窗看到的是同一个状态，
  * 离开本页下载也不中断。未配置更新源时“检查更新”禁用并说明原因，不发起任何请求。
@@ -94,6 +98,7 @@ internal fun AboutScreen(
     val updateState by updateStore.state.collectAsStateWithLifecycle()
     val canInstall = rememberCanRequestInstalls()
     var showUpdate by remember { mutableStateOf(false) }
+    var showTelegram by remember { mutableStateOf(false) }
 
     // 手动检查得到新版本时直接弹出更新弹窗；检查失败给拒绝触感，原因写在行下方。
     // Store 在 check() 里同步进入“检查中”，这里等它离开“检查中”再看结果。
@@ -120,6 +125,10 @@ internal fun AboutScreen(
                 show = showUpdate,
                 store = updateStore,
                 onDismiss = { showUpdate = false },
+            )
+            TelegramChannelDialog(
+                show = showTelegram,
+                onDismiss = { showTelegram = false },
             )
         },
     ) {
@@ -198,10 +207,24 @@ internal fun AboutScreen(
                 onClick = { openUrl(context, MapleBrand.SUPPORT_URL) },
             )
             MapleArrowPreference(
+                title = stringResource(R.string.maple_settings_telegram_channel),
+                summary = "@${MapleBrand.TELEGRAM_CHANNEL}",
+                icon = Icons.AutoMirrored.Rounded.Send,
+                onClick = { showTelegram = true },
+            )
+            MapleArrowPreference(
                 title = stringResource(R.string.maple_route_licenses),
                 icon = Icons.AutoMirrored.Rounded.Article,
                 onClick = { onNavigate(AppRoute.OpenSourceLicenses) },
             )
+        }
+
+        settingsGroup(
+            key = "about_acknowledgements",
+            titleRes = R.string.maple_settings_about_group_acknowledgements,
+        ) {
+            BasicComponent(title = stringResource(R.string.maple_settings_about_credit_eta))
+            BasicComponent(title = stringResource(R.string.maple_settings_about_credit_dsh_go))
         }
     }
 }
@@ -351,6 +374,11 @@ internal fun AppUpdateDialog(
     val context = LocalContext.current
     val resources = LocalResources.current
     val state by store.state.collectAsStateWithLifecycle()
+    val t3Release = state.release()?.takeIf { it.source == AppUpdateSource.T3 }
+    if (t3Release != null) {
+        T3UpdateDialog(show = show, release = t3Release, currentVersion = store.currentVersion, onPostpone = onDismiss)
+        return
+    }
     val canInstall = rememberCanRequestInstalls()
     var openError by remember { mutableStateOf<String?>(null) }
     // 关闭动画期间保留最后一个版本，文字不会在淡出时消失。
@@ -379,6 +407,9 @@ internal fun AppUpdateDialog(
     GlassDialog(
         show = visible,
         backdrop = currentGlassOverlayBackdrop(),
+        // 与 T3 更新、公告一致：居中弹出并淡入。
+        modifier = Modifier.mapleDialogFadeIn(visible),
+        largeScreen = true,
         title = stringResource(R.string.ui_update_available_title),
         summary = summary,
         onDismissRequest = onDismiss,

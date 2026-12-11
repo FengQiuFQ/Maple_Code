@@ -222,4 +222,20 @@
   <string name="maple_phone_ui_check_failed">Failed</string>
   <string name="maple_phone_ui_check_skipped">Not checked</string>
   <string name="maple_phone_ui_check_run">Run self-check</string>
+
+  <!-- 聊天输入栏“+”菜单里的手机操控 -->
+  <string name="maple_phone_mode_remove">Remove phone control</string>
+  <string name="maple_phone_mode_setup_title">Phone control needs setup</string>
+  <string name="maple_phone_mode_need_a11y">Allow Maple Code to use the accessibility service. Without it, the screen can\'t be read or operated.</string>
+  <string name="maple_phone_mode_need_switch">Phone control is turned off. Screen actions run only after it is turned on.</string>
+  <string name="maple_phone_mode_row_a11y">Accessibility service</string>
+  <string name="maple_phone_mode_row_switch">Phone control switch</string>
+  <string name="maple_phone_mode_state_on">On</string>
+  <string name="maple_phone_mode_state_off">Off</string>
+  <string name="maple_phone_mode_state_restricted">Restricted</string>
+  <string name="maple_phone_mode_a11y_action">Tap to open system accessibility settings</string>
+  <string name="maple_phone_mode_a11y_restricted_action">Tap to open app info and allow restricted settings</string>
+  <string name="maple_phone_mode_switch_action">Tap to turn on</string>
+  <string name="maple_phone_mode_confirm">Use phone control</string>
+  <string name="maple_phone_mode_open_failed">Couldn\'t open settings: %1$s</string>
 </resources>

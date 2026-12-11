@@ -488,7 +488,7 @@ internal class DetachedTaskSupervisor(
         }
         val process = runCatching {
             val builder = if (identity == "root") {
-                ProcessBuilder("su", "-c", payload)
+                ProcessBuilder(io.github.mangi.eta.agent.device.RootAccess.suBinary(), "-c", payload)
             } else {
                 ProcessBuilder("sh", "-c", payload)
             }

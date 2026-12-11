@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,6 +21,22 @@ val hasReleaseSigning = listOf(
     releaseKeyAlias,
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
+
+val t3LocalProperties = Properties().apply {
+    rootProject.file("t3.local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val t3AppKey = providers.environmentVariable("MAPLE_T3_APP_KEY").orNull
+    ?.takeIf { it.isNotBlank() }
+    ?: t3LocalProperties.getProperty("MAPLE_T3_APP_KEY", "")
+
+// 社区库（提示词库与 Skill 库）的 GitHub OAuth App Client ID，需开启 Device Flow；为空时应用内显示未配置。
+val mapleLocalProperties = Properties().apply {
+    rootProject.file("maple.local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val githubClientId = (
+    providers.environmentVariable("MAPLE_GITHUB_CLIENT_ID").orNull?.takeIf { it.isNotBlank() }
+        ?: mapleLocalProperties.getProperty("MAPLE_GITHUB_CLIENT_ID", "")
+    ).filter { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
 
 java {
     toolchain {
@@ -48,8 +66,10 @@ android {
         minSdk = 34
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        versionCode = 2026121001
-        versionName = "2.9.6"
+        versionCode = 2026121002
+        versionName = "3.0.0"
+        buildConfigField("String", "T3_APP_KEY", "\"${t3AppKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
@@ -160,7 +180,18 @@ androidComponents {
     }
 }
 
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        doFirst { require(t3AppKey.isNotBlank()) { "MAPLE_T3_APP_KEY is required for Release builds" } }
+    }
+}
+
 dependencies {
+    implementation(files(
+        "libs/Android_CN_OAID-4.2.17.aar",
+        "libs/ads-identifier-huawei-3.4.62.300.aar",
+        "libs/ads-identifier-honor-1.0.2.301.aar",
+    ))
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(libs.jsoup)
     implementation(libs.commons.compress)

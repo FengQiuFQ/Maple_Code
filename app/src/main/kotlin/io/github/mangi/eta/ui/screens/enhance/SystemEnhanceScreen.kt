@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
@@ -14,16 +15,30 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.device.RootAccessState
+import io.github.mangi.eta.agent.device.isValidSuPath
 import io.github.mangi.eta.agent.device.RootAccessStatus
 import io.github.mangi.eta.agent.root.SystemizerPhase
 import io.github.mangi.eta.agent.root.SystemizerState
@@ -32,7 +47,10 @@ import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
+import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.MapleActionRow
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleTone
@@ -51,6 +69,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassTextField
 
 @Volatile
 private var cachedVirtualDisplayEnabled: Boolean? = null
@@ -108,10 +128,24 @@ fun SystemEnhanceScreen(
         }
     }
 
+    val customSuPath by RootAccess.customSuPath.collectAsStateWithLifecycle()
+    var showSuPathDialog by remember { mutableStateOf(false) }
+
     ScaffoldPage(
         title = stringResource(R.string.capability_enhancements),
         onBack = { onAction(AgentSystemEnhanceAction.NavigateBack) },
         modifier = modifier,
+        overlay = {
+            SuPathDialog(
+                show = showSuPathDialog,
+                current = customSuPath,
+                onDismiss = { showSuPathDialog = false },
+                onSave = { path ->
+                    showSuPathDialog = false
+                    RootAccess.setCustomSuPath(context.applicationContext, path)
+                },
+            )
+        },
     ) {
         settingsGroup(
             key = "enhance_access",
@@ -143,6 +177,14 @@ fun SystemEnhanceScreen(
                         else AgentSystemEnhanceAction.RefreshRoot,
                     )
                 },
+            )
+            // 部分 Root 方案的 su 不在默认路径（或被隐藏），可以指定 su 的绝对路径；所有 Root 进程都用它启动。
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_root_su_path_title),
+                summary = customSuPath ?: stringResource(R.string.maple_root_su_path_auto),
+                icon = Icons.Rounded.Code,
+                enabled = !root.isChecking,
+                onClick = { showSuPathDialog = true },
             )
             BasicComponent(
                 title = stringResource(R.string.maple_system_root_manager),
@@ -376,4 +418,59 @@ private fun rootStatusTone(status: RootUiStatus): MapleTone = when (status) {
     RootUiStatus.PARTIAL, RootUiStatus.TIMED_OUT, RootUiStatus.NOT_GRANTED -> MapleTone.Warning
     RootUiStatus.DENIED -> MapleTone.Danger
     RootUiStatus.UNAVAILABLE -> MapleTone.Neutral
+}
+
+/** 编辑自定义 su 路径：留空恢复自动查找；保存后按显式申请重新检测 Root。 */
+@Composable
+private fun SuPathDialog(
+    show: Boolean,
+    current: String?,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit,
+) {
+    val fieldState = rememberTextFieldState()
+    LaunchedEffect(show) {
+        if (show) fieldState.setTextAndPlaceCursorAtEnd(current.orEmpty())
+    }
+    val text = fieldState.text.toString().trim()
+    val valid = text.isEmpty() || isValidSuPath(text)
+    GlassDialog(
+        show = show,
+        backdrop = currentGlassOverlayBackdrop(),
+        title = stringResource(R.string.maple_root_su_path_title),
+        summary = stringResource(R.string.maple_root_su_path_dialog_summary),
+        onDismissRequest = onDismiss,
+    ) {
+        Column {
+            GlassTextField(
+                state = fieldState,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                label = stringResource(R.string.ui_absolute_path_9ac6fc),
+                useLabelAsPlaceholder = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!valid) {
+                MapleInlineError(
+                    message = stringResource(R.string.maple_root_su_path_invalid),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (current != null) {
+                MapleActionRow(
+                    text = stringResource(R.string.maple_root_su_path_reset),
+                    icon = Icons.Rounded.Refresh,
+                    onClick = { onSave(null) },
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            DialogActions(
+                confirmText = stringResource(R.string.maple_root_su_path_save),
+                confirmEnabled = valid && text != current.orEmpty(),
+                onCancel = onDismiss,
+                onConfirm = { onSave(text.ifEmpty { null }) },
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+    }
 }

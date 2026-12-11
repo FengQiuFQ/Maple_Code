@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -43,6 +44,12 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 余额不足错误卡片上的主按钮：[mapleAi] 为 true 时是“去充值”，否则是“换用 Maple_AI”。 */
+@androidx.compose.runtime.Immutable
+internal class BalancePromptAction(val mapleAi: Boolean, val open: () -> Unit)
+
+internal val LocalBalancePromptAction = staticCompositionLocalOf<BalancePromptAction?> { null }
 
 /** 这些通知以带底色的提示框呈现，而不是混在助手正文里。 */
 internal fun SystemNoticeMessageUi.rendersAsNoticeBox(): Boolean =
@@ -90,6 +97,7 @@ private fun NoticeBoxCard(
     val tone = if (failed) MapleTone.Danger else MapleTone.Warning
     val accent = tone.color()
     val detail = message.detail?.trim().orEmpty()
+    val balanceAction = LocalBalancePromptAction.current?.takeIf { failed && message.balanceExhausted }
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var copied by remember(message.id) { mutableStateOf(false) }
@@ -164,8 +172,18 @@ private fun NoticeBoxCard(
                     text = stringResource(R.string.maple_action_retry),
                     onClick = onRetry,
                     enabled = actionsEnabled,
-                    primary = true,
+                    primary = balanceAction == null,
                 )
+                // 余额不足：主按钮换成去充值 / 换用 Maple_AI，重试退为次要。
+                if (balanceAction != null) {
+                    MapleInlineButton(
+                        text = stringResource(
+                            if (balanceAction.mapleAi) R.string.maple_balance_card_top_up else R.string.maple_balance_card_switch,
+                        ),
+                        onClick = balanceAction.open,
+                        primary = true,
+                    )
+                }
             }
         }
     }

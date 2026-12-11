@@ -19,6 +19,7 @@
     <string name="maple_account_data_error_token_unusable">Maple_AI 密钥“%1$s”（分组 %2$s）已停用或过期。请在 Maple_AI 控制台启用它，或删除后由 Maple Code 重新创建</string>
     <string name="maple_account_data_error_token_missing">Maple_AI 已创建密钥，但列表中查不到它</string>
     <string name="maple_account_data_error_key_unusable">Maple_AI 没有返回可用的密钥</string>
+    <string name="maple_account_data_error_token_group_mismatch">Maple_AI 返回的密钥未关联到所选分组</string>
     <string name="maple_account_data_error_no_models">分组 %1$s 下没有该账户可用的对话模型</string>
     <string name="maple_account_data_error_redeem_code_blank">请输入兑换码</string>
     <string name="maple_account_data_error_provider_missing">Maple_AI 模型服务商不存在</string>

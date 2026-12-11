@@ -359,7 +359,7 @@ private fun AccountStepBody(
                             R.plurals.maple_account_models_connected,
                             connection.modelCount,
                             connection.modelCount,
-                            connection.group,
+                            state.groupDisplayName(connection.group),
                         )
                         status = stringResource(R.string.maple_onboarding_status_done)
                         tone = MapleTone.Positive

@@ -4,7 +4,7 @@ import io.github.mangi.eta.data.model.ProviderSourceTypes
 
 /**
  * 登录后“想用的模型”按家族划分：Anthropic、OpenAI、国产模型与其他。
- * 分组按它实际能用的模型归入一个或多个家族；确认后优先选中所选家族里的模型。
+ * 分组优先按服务端声明的分类展示，未声明时按实际模型归类；确认后优先选中所选家族里的模型。
  */
 enum class MapleModelFamily {
     ANTHROPIC,
@@ -14,6 +14,15 @@ enum class MapleModelFamily {
     ;
 
     companion object {
+        /** 服务端分组目录的显式分类；未知值留给原有模型家族推断。 */
+        fun ofPlatform(platform: String): MapleModelFamily? = when (platform.trim().lowercase()) {
+            "anthropic" -> ANTHROPIC
+            "openai" -> OPENAI
+            "domestic", "deepseek", "zhipu", "kimi", "qwen", "minimax" -> DOMESTIC
+            "gemini", "grok", "other" -> OTHER
+            else -> null
+        }
+
         /** 按模型名认出家族；带路由前缀（如 vendor/model）的名称取最后一段。 */
         fun of(modelId: String): MapleModelFamily {
             when (MapleModelCatalog.vendorOf(modelId)) {

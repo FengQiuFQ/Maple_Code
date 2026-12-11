@@ -46,8 +46,15 @@
     <!-- 关于与更新 -->
     <string name="maple_settings_about_group_app">App</string>
     <string name="maple_settings_about_group_links">Links</string>
+    <string name="maple_settings_about_group_acknowledgements">Acknowledgements</string>
+    <string name="maple_settings_about_credit_eta">eta</string>
+    <string name="maple_settings_about_credit_dsh_go">dsh-go</string>
     <string name="maple_settings_service_website">Maple_AI website</string>
     <string name="maple_settings_contact_support">Contact support</string>
+    <string name="maple_settings_telegram_channel">Official Telegram channel</string>
+    <string name="maple_settings_telegram_title">%1$s official channel</string>
+    <string name="maple_settings_telegram_summary">Opens the channel in Telegram, or in the browser if Telegram isn\'t installed</string>
+    <string name="maple_settings_telegram_join">Join channel</string>
     <string name="maple_settings_update_source_missing">No update source configured</string>
     <string name="maple_settings_update_err_http">Update manifest request failed (HTTP %1$d)</string>
     <string name="maple_settings_update_err_invalid_json">The update manifest is not valid JSON</string>
@@ -61,4 +68,12 @@
     <string name="maple_settings_licenses_group_files">Bundled licenses and notices</string>
     <string name="maple_settings_licenses_loading">Loading license files…</string>
     <string name="maple_settings_licenses_empty">No license files bundled</string>
+
+    <!-- Root：自定义 su 路径 -->
+    <string name="maple_root_su_path_title">su path</string>
+    <string name="maple_root_su_path_auto">Automatic: look up su in system paths</string>
+    <string name="maple_root_su_path_dialog_summary">Leave empty to look up su automatically. Common locations: /system/bin/su, /debug_ramdisk/su, /data/adb/ksu/bin/su, /data/adb/ap/bin/su. Saving runs a Root check with this path.</string>
+    <string name="maple_root_su_path_invalid">Enter an absolute path starting with /, without spaces, quotes or $</string>
+    <string name="maple_root_su_path_save">Save and check</string>
+    <string name="maple_root_su_path_reset">Use automatic lookup</string>
 </resources>

@@ -74,6 +74,7 @@ import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
+import io.github.mangi.eta.ui.components.maple.color
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.model.PermissionHealthUiState
@@ -238,7 +239,8 @@ private fun PhoneControlMainPage(
                 summary = stringResource(R.string.maple_access_full_summary),
                 checked = approval.fullAccess,
                 onCheckedChange = { on -> writer.submit({ ApprovalSettingsStore.setFullAccess(context, on) }) },
-                startAction = { SettingsIcon(icon = Icons.Rounded.LockOpen) },
+                // 完全访问权限统一用红色标出，与聊天输入栏的访问权限按钮一致。
+                startAction = { SettingsIcon(icon = Icons.Rounded.LockOpen, tint = MapleTone.Danger.color()) },
             )
             val rulesApply = !approval.fullAccess
             SteppedSliderPreference(

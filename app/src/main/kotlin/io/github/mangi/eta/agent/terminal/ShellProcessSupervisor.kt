@@ -88,7 +88,7 @@ internal class ShellProcessSupervisor(
         }
         val process = runCatching {
             val builder = if (identity == "root") {
-                ProcessBuilder("su", "-c", launcher)
+                ProcessBuilder(io.github.mangi.eta.agent.device.RootAccess.suBinary(), "-c", launcher)
             } else {
                 ProcessBuilder("sh", "-c", launcher)
             }
@@ -478,7 +478,7 @@ internal class ShellProcessSupervisor(
         }
         val process = runCatching {
             val builder = if (metadata.identity == "root") {
-                ProcessBuilder("su", "-c", guardedCommand)
+                ProcessBuilder(io.github.mangi.eta.agent.device.RootAccess.suBinary(), "-c", guardedCommand)
             } else {
                 ProcessBuilder("sh", "-c", guardedCommand)
             }

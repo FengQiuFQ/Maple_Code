@@ -279,9 +279,11 @@ internal class AgentLoop(
                         ) {
                             thinkingStartedAtMs = monotonicNowMs()
                         }
+                        // 首 Token：第一段非空内容（思考、正文或工具参数）到达的时刻。只开了块、还没有内容不算；
+                        // 不分段流式返回的接口在块结束时才带回内容，以那一刻为准。
                         if (firstTokenAtMs == null &&
-                            providerEvent is ProviderEvent.BlockDelta &&
-                            providerEvent.delta.isNotEmpty()
+                            (providerEvent is ProviderEvent.BlockDelta && providerEvent.delta.isNotEmpty() ||
+                                providerEvent is ProviderEvent.BlockEnd && providerEvent.content.isNotEmpty())
                         ) {
                             firstTokenAtMs = monotonicNowMs()
                         }
@@ -363,7 +365,8 @@ internal class AgentLoop(
                 firstOutputAtMs,
                 (responseStartedAtMs ?: stepStartedAtMs).takeIf { hiddenReasoning },
             ).minOrNull()
-            val stepTtftMs = firstOutputAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
+            // 首 Token 用时只看第一段内容真正到达的时刻，思考块开了但还没有文字的等待计入首 Token。
+            val stepTtftMs = firstTokenAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
             val stepDecodeMs = decodeStartedAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
             context.observeInputTokens(roundInputTokens)
             round = completedRound.round

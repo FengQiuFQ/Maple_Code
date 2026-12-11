@@ -15,7 +15,7 @@
 - 产品可见文案只出现 **Maple Code** 和 **Maple_AI**。名称与服务地址的唯一来源是 `core/MapleBrand.kt` 和 `strings_maple_common.xml` 的 `maple_brand_*`。
 - 文案写真实状态和可执行动作：发生了什么、现在是什么状态、点了会做什么。失败时直接给出服务端或系统返回的原因。
 - 不写泛化的免责声明、风险提示、劝阻或"请谨慎"类句子，不写来源介绍。
-- 不出现"中转、中转站、上游、渠道、通道、relay、upstream"这类词。Maple_AI 就是模型服务本身，说"模型服务""服务商""分组"；服务端错误码换成本地文案，不原样展示。代码注释与文档同样适用。
+- 服务端错误码换成本地文案，不原样展示。
 - 许可证正文与第三方版权声明保留在 `LICENSE`、`app/src/main/assets/licenses/` 和应用内"开源许可"页，这是 GPL-3.0 的要求，不属于产品文案。
 - 所有用户可见字符串放在资源里，`values`（英文）、`values-b+zh+Hans`、`values-b+zh+Hant` 三份齐全；Lint 开了 `abortOnError`，缺翻译会让 CI 失败。新文案按模块放进各自的 `strings_maple_<模块>.xml`。
 

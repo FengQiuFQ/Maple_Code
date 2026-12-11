@@ -10,6 +10,7 @@ import io.github.mangi.eta.agent.goal.AgentTaskToolCatalog
 import io.github.mangi.eta.agent.goal.AgentTaskToolExecutor
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentConversationCodec
+import io.github.mangi.eta.agent.model.ConversationReferenceCodec
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -52,7 +53,9 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
+import io.github.mangi.eta.data.repository.ConversationGroupRepository
 import io.github.mangi.eta.data.repository.ConversationTaskRepository
+import io.github.mangi.eta.data.repository.ConversationReferenceRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import kotlinx.coroutines.runBlocking
@@ -185,10 +188,26 @@ internal class AgentRuntimeRunExecutor(
             }
             val memoryContext = if (memoryEnabled) {
                 runCatching {
+                    // 会话所在分组的组内记忆与全局记忆一起注入；读失败时只放弃组内部分。
+                    val memoryGroup = conversationId?.let(ConversationGroupRepository::groupOf)?.let { group ->
+                        runCatching {
+                            ConversationMemoryPins.GroupSnapshot(
+                                groupId = group.id,
+                                name = group.name,
+                                snapshot = ConversationGroupRepository.memoryStore(group.id).snapshot(),
+                            )
+                        }.getOrElse { throwable ->
+                            AndroidAgentLogger.warnThrottled("agent_group_memory_context_failed") {
+                                "Agent group memory context unavailable: type=${throwable.safeLogType()}"
+                            }
+                            null
+                        }
+                    }
                     ConversationMemoryPins.contextFor(
                         conversationId = conversationId,
                         snapshot = AgentMemoryRepository.snapshot(),
                         contextWindow = request.config.contextWindow,
+                        group = memoryGroup,
                     )
                 }.getOrElse { throwable ->
                     AndroidAgentLogger.warnThrottled("agent_memory_context_failed") {
@@ -256,6 +275,7 @@ internal class AgentRuntimeRunExecutor(
                     runBlocking { AgentMemoryRepository.isEnabled() }
                 },
                 memoryWritable = roleplayContext == null,
+                memoryGroup = { conversationId?.let(ConversationGroupRepository::groupOf) },
                 screenshotExcludedPackages = {
                     entrySurfaceGuard?.consumeScreenshotExcludedPackages().orEmpty()
                 },
@@ -318,8 +338,8 @@ internal class AgentRuntimeRunExecutor(
             // 手动压缩复用主会话工具目录以保持 Provider 前缀缓存，必须暴露与 OP_CHAT 一致的 conversation_history。
             val historyTool = if (supportsHistoryTool(request.operation)) {
                 val id = conversationId
-                if (id != null) {
-                    ConversationHistoryTool {
+                val currentHistory: () -> List<AgentModelClient.ConversationMessage> = if (id != null) {
+                    {
                         val checkpoint = runBlocking { EtaDatabase.get(appContext).conversationDao().contextCheckpoint(id) }
                         val journal = AgentConversationCodec.decodeTranscript(checkpoint?.journalJson)
                             .ifEmpty { AgentConversationCodec.decodeTranscript(checkpoint?.historyJson) }
@@ -332,8 +352,26 @@ internal class AgentRuntimeRunExecutor(
                                 .copy(messageId = "user-${request.runId}")
                         },
                     )
-                    ConversationHistoryTool { baseHistory + session.transcript }
+                    val historyLoader = { baseHistory + session.transcript }
+                    historyLoader
                 }
+                // 压缩后的模型上下文可能省略早期引用；首次跨会话读取时才从持久正文恢复引用身份。
+                val savedReferenceIds by lazy {
+                    id?.let { runBlocking { ConversationReferenceRepository.load(appContext, it) } }
+                        ?.let(ConversationReferenceCodec::userReferenceIds).orEmpty()
+                }
+                ConversationHistoryTool(
+                    referencedIds = {
+                        savedReferenceIds + ConversationReferenceCodec.ids(request.prompt) +
+                            ConversationReferenceCodec.userReferenceIds(request.history) +
+                            ConversationReferenceCodec.userReferenceIds(session.transcript) + listOfNotNull(id)
+                    },
+                    referenceLoader = { referencedId ->
+                        if (referencedId == id) currentHistory()
+                        else runBlocking { ConversationReferenceRepository.load(appContext, referencedId) }
+                    },
+                    loader = currentHistory,
+                )
             } else null
             // 任务列表与目标按会话保存，压缩运行沿用同一份工具目录以保持前缀缓存；角色会话只开放任务列表。
             val taskStore = conversationId
@@ -492,7 +530,13 @@ internal class AgentRuntimeRunExecutor(
                     if (call.name == "memory_write") {
                         runCatching { JSONObject(result.content) }.getOrNull()
                             ?.takeIf { it.optBoolean("ok") }
-                            ?.let { ConversationMemoryPins.recordOwnWrite(conversationId, it.optString("revision")) }
+                            ?.let {
+                                ConversationMemoryPins.recordOwnWrite(
+                                    conversationId,
+                                    it.optString("revision"),
+                                    groupScope = it.optString("scope") == "group",
+                                )
+                            }
                     }
                 }
             }
@@ -577,6 +621,12 @@ internal class AgentRuntimeRunExecutor(
             ConversationMemoryPins.forget(memoryConversationId)
             cancelled = runController.isCancelled || throwable is AgentRunCancelledException
             val modelFailure = throwable as? AgentModelExecutionException
+            val requestFailure = modelFailure?.cause as? AgentModelFailure
+            val errorCode = when {
+                cancelled -> null
+                requestFailure?.balanceExhausted == true -> AgentRuntimeWire.ERROR_BALANCE_EXHAUSTED
+                else -> requestFailure?.code
+            }
             val message = if (cancelled) {
                 AgentApprovalGate.stopReasonText(appContext, request.runId)
                     ?: AppStrings.get(R.string.runtime_err_stopped, "已停止")
@@ -586,7 +636,6 @@ internal class AgentRuntimeRunExecutor(
             if (cancelled) {
                 AndroidAgentLogger.info("Agent runtime stopped")
             } else {
-                val requestFailure = modelFailure?.cause as? AgentModelFailure
                 AndroidAgentLogger.error(
                     "Agent runtime failed: type=${throwable.safeLogType()}, " +
                         "model_code=${requestFailure?.code.orEmpty()}, " +
@@ -614,6 +663,7 @@ internal class AgentRuntimeRunExecutor(
                 ok = false,
                 content = "",
                 error = message,
+                errorCode = errorCode,
                 reasoningContent = modelFailure?.reasoningContent.orEmpty(),
                 transcript = modelFailure?.transcript.orEmpty(),
                 contextSnapshot = modelFailure?.contextSnapshot?.copy(operationId = request.runId) ?: session.contextSnapshot,

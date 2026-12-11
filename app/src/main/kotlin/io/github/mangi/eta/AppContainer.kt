@@ -19,6 +19,7 @@ import io.github.mangi.eta.data.repository.ScheduledTaskRepository
 import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.workspace.WorkspaceSelectionStore
 import io.github.mangi.eta.ui.app.PredictiveBackController
+import io.github.mangi.eta.ui.state.ComposerDraftStore
 import io.github.mangi.eta.ui.state.DependencyInstallStore
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -58,6 +59,8 @@ internal class AppContainer(
         val initialAppearance = applicationScope.async { appearanceSettingsRepository.settings() }
         TerminalRuntime.initialize(appContext)
         RootAccess.initialize(appContext)
+        ComposerDraftStore.init(appContext)
+        io.github.mangi.eta.data.repository.ConversationGroupRepository.init(appContext)
         WorkspaceSelectionStore.init(appContext)
         ContextExtensionsRepository.init(appContext)
 

@@ -19,11 +19,9 @@ import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SupportAgent
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -57,7 +55,6 @@ import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
 import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
-import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
@@ -69,7 +66,6 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -82,7 +78,8 @@ private val AvatarSize: Dp = MapleDimens.IconSize * 2
 private enum class ModelAccessPhase { Awaiting, Connected, Syncing, Failed, None }
 
 /**
- * 已登录：身份、余额（充值、签到、支付后的核对）、模型接入、分组、相关页面（含兑换码充值）与退出登录。
+ * 已登录：身份、余额（充值、签到、支付后的核对）、模型接入（点按切换模型与分组）、相关页面（含兑换码充值）与退出登录。
+ * 模型服务商在“设置 → 模型服务商”里，这里不再重复入口。
  * 数据全部来自账户层状态；刷新失败时旧数据留在原处，顶部给出失败原因。
  */
 @Composable
@@ -116,8 +113,7 @@ internal fun MapleAccountSignedInContent(
             )
         }
         SmallTitle(text = stringResource(R.string.maple_account_models_title))
-        ModelAccessCard(state = state, store = store, onNavigate = onNavigate)
-        GroupSection(state = state, store = store)
+        ModelAccessCard(state = state, store = store)
         SmallTitle(text = stringResource(R.string.maple_account_more_title))
         LinksCard(
             linkError = linkError,
@@ -184,7 +180,7 @@ private fun IdentityCard(state: MapleAccountState.SignedIn) {
                     text = if (user.group.isBlank()) {
                         stringResource(R.string.maple_account_identity_handle, user.username)
                     } else {
-                        stringResource(R.string.maple_account_identity_line, user.username, user.group)
+                        stringResource(R.string.maple_account_identity_line, user.username, state.groupDisplayName(user.group))
                     },
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceVariantSummary,
@@ -388,17 +384,18 @@ private fun CheckInMessages(
  * 模型接入：已接入（模型数、分组、脱敏密钥、同步时间）、接入中、失败（原因 + 重试）、未接入。
  * 账户层的 refreshing 同时代表刷新与接入，只有还没有接入结果时才把它算作“正在接入”
  * （登录后的自动接入）；用户在这里发起的同步与切换分组由 Store 自己记着。
+ * 点按“Maple_AI 模型”直接打开“选择模型与分组”面板（与登录后的选择、聊天里的切换是同一个面板），
+ * 在那里切换分组；确认后账户层按新分组重新同步模型。
  */
 @Composable
 private fun ModelAccessCard(
     state: MapleAccountState.SignedIn,
     store: MapleAccountOverviewStore,
-    onNavigate: (AppRoute) -> Unit,
 ) {
     val context = LocalContext.current
     val connection = state.connection
     val shownConnection = rememberRetained(connection)
-    val group = store.switchingGroup ?: state.selectedGroup.ifBlank { connection?.group.orEmpty() }
+    val group = state.groupDisplayName(store.switchingGroup ?: state.selectedGroup.ifBlank { connection?.group.orEmpty() })
     val syncing = store.modelsBusy ||
         (state.refreshing && connection == null && state.connectionError == null)
     val phase = when {
@@ -432,7 +429,7 @@ private fun ModelAccessCard(
             if (connection != null) R.string.maple_account_models_failed_kept else R.string.maple_account_models_failed,
         )
         ModelAccessPhase.Connected -> connection?.let {
-            pluralStringResource(R.plurals.maple_account_models_connected, it.modelCount, it.modelCount, it.group)
+            pluralStringResource(R.plurals.maple_account_models_connected, it.modelCount, it.modelCount, state.groupDisplayName(it.group))
         }.orEmpty()
         ModelAccessPhase.None -> stringResource(R.string.maple_account_models_none)
     }
@@ -443,11 +440,13 @@ private fun ModelAccessCard(
         .fillMaxWidth()
 
     SettingsGroupCard {
-        BasicComponent(
+        MapleArrowPreference(
             title = stringResource(R.string.maple_account_models_row),
             summary = summary,
-            startAction = { SettingsIcon(icon = Icons.Rounded.Hub) },
+            icon = Icons.Rounded.Hub,
+            enabled = !syncing,
             endActions = { StatusText(text = statusLabel, tone = tone) },
+            onClick = MapleModelAccessPrompt::open,
         )
         MapleExpand(visible = connection != null) {
             shownConnection?.let { current ->
@@ -477,6 +476,8 @@ private fun ModelAccessCard(
             }
         }
         MapleInlineError(message = state.connectionError)
+        // 接入失败的原因已在上一行，这里不重复同一句。
+        MapleInlineError(message = store.groupError?.takeIf { it != state.connectionError })
         MapleCrossfade(state = (phase == ModelAccessPhase.Awaiting) to resync, modifier = Modifier.fillMaxWidth()) { (awaiting, secondary) ->
             when {
                 // 还没选择模型与分组：打开选择面板，确认后才创建密钥。
@@ -501,62 +502,7 @@ private fun ModelAccessCard(
                 )
             }
         }
-        MapleArrowPreference(
-            title = stringResource(R.string.maple_account_providers),
-            summary = stringResource(R.string.maple_account_providers_summary),
-            icon = Icons.Rounded.Tune,
-            onClick = { onNavigate(AppRoute.ModelProviders) },
-        )
     }
-}
-
-/**
- * 分组：账户可用分组多于一个、且已经选过时出现。点按打开“选择模型与分组”面板，
- * 与登录后的选择是同一个面板；确认后账户层按新分组重新同步模型。
- */
-@Composable
-private fun GroupSection(
-    state: MapleAccountState.SignedIn,
-    store: MapleAccountOverviewStore,
-) {
-    MapleExpand(visible = state.groups.size > 1 && !state.awaitingChoice) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            SmallTitle(text = stringResource(R.string.maple_account_group_title))
-            SettingsGroupCard {
-                GroupRow(state = state, store = store)
-                // 接入失败的原因已在模型接入卡片里，这里不重复同一句。
-                MapleInlineError(message = store.groupError?.takeIf { it != state.connectionError })
-            }
-        }
-    }
-}
-
-@Composable
-private fun GroupRow(
-    state: MapleAccountState.SignedIn,
-    store: MapleAccountOverviewStore,
-) {
-    val selected = store.switchingGroup ?: state.selectedGroup
-    val group = state.groups.firstOrNull { it.name == selected }
-    val label = when {
-        group == null -> selected
-        group.automatic -> stringResource(R.string.maple_account_group_option_auto, group.name)
-        else -> stringResource(R.string.maple_account_group_option, group.name, formatRatio(group.ratio))
-    }
-    val switching = store.switchingGroup
-    val summary = when {
-        switching != null -> stringResource(R.string.maple_account_group_switching, switching)
-        group != null && group.description.isNotBlank() -> group.description
-        else -> stringResource(R.string.maple_account_group_summary)
-    }
-    MapleArrowPreference(
-        title = stringResource(R.string.maple_account_group_row),
-        summary = summary,
-        icon = Icons.Rounded.Layers,
-        enabled = !store.modelsBusy,
-        endActions = { StatusText(text = label) },
-        onClick = MapleModelAccessPrompt::open,
-    )
 }
 
 @Composable

@@ -314,7 +314,7 @@ internal fun MapleBuiltinProviderEntry(
                 state.refreshing && state.connectionError == null -> Triple(
                     stringResource(
                         if (connection == null) R.string.maple_account_models_connecting else R.string.maple_account_models_resyncing,
-                        state.selectedGroup,
+                        state.groupDisplayName(state.selectedGroup),
                     ),
                     stringResource(R.string.maple_account_models_state_syncing),
                     MapleTone.Accent,
@@ -329,7 +329,7 @@ internal fun MapleBuiltinProviderEntry(
                         R.plurals.maple_account_models_connected,
                         connection.modelCount,
                         connection.modelCount,
-                        connection.group,
+                        state.groupDisplayName(connection.group),
                     ),
                     stringResource(R.string.maple_account_models_state_connected),
                     MapleTone.Positive,

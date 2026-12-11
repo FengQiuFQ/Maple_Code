@@ -39,6 +39,23 @@ class KeyRotationTest {
     }
 
     @Test
+    fun quotaExhaustedKeysCoolDownAsExhausted() {
+        val keyQuota = AgentModelFailure.http(
+            403,
+            """{"error":{"message":"token quota insufficient","type":"insufficient_quota","code":"INSUFFICIENT_BALANCE"}}""",
+        )
+        assertEquals(
+            ProviderKeyStatus.EXHAUSTED,
+            (KeyRotationPolicy.classify(keyQuota) as KeyRotationPolicy.Decision.Rotate).status,
+        )
+        val accessDenied = AgentModelFailure.http(403, """{"error":{"code":"ACCESS_DENIED","type":"permission_error"}}""")
+        assertEquals(
+            ProviderKeyStatus.FAILING,
+            (KeyRotationPolicy.classify(accessDenied) as KeyRotationPolicy.Decision.Rotate).status,
+        )
+    }
+
+    @Test
     fun cyberAndUnrelatedFailuresStop() {
         assertEquals(KeyRotationPolicy.Decision.Stop, KeyRotationPolicy.classify(failure(AgentModelFailure.CYBER_BLOCKED, false)))
         assertEquals(KeyRotationPolicy.Decision.Stop, KeyRotationPolicy.classify(failure("CONTEXT_OVERFLOW", false)))

@@ -130,6 +130,7 @@ v2.<标准Base64 RSA包裹AES密钥>.<标准Base64 nonce>.<标准Base64 cipherte
 
 - 推理使用既有 Provider 链路。真实可重试的网络、HTTP 408/429/5xx 及响应流中断按运行时既有次数和等待策略处理；`Retry-After` 同时支持秒数与 HTTP 日期。
 - 余额不足、明确停用或耗尽、模型不存在、内容策略和 Cyber 拒绝分别识别，避免重复同一无效请求。
+- 原生余额标记：Claude `/v1/messages` 保留 `permission_error`，以 `error.code:"INSUFFICIENT_BALANCE"` 分类；Gemini 保留数值 `error.code:403` 与 `PERMISSION_DENIED`，读取 `error.details[]` 中 `@type:"type.googleapis.com/google.rpc.ErrorInfo"`、`reason:"INSUFFICIENT_BALANCE"`、`domain:"mapleai.dev"`。JSON 和 SSE 的错误对象字段一致，已开始的 SSE 仍为 HTTP 200。Key 预扣不足继续按 `token quota insufficient` 区分；其他权限错误、`RESOURCE_EXHAUSTED` 和服务故障按原有分类处理。服务端交付版本为 `39076eacebb9bac19787b679da7af778610a2072`。
 - 服务保留符合公开分类格式的 Cyber 代码及 Responses `incomplete_details.reason`、`stop_details.category` 分类；公开响应按实际字段判断。
 - 尚未发出响应的 HTTP 429/503 优先保留有效 `Retry-After`，否则默认 1 秒；SSE 开始后不再重写 HTTP 头。
 - 界面使用本地资源文案，不原样回显可能含请求内容的推理错误正文。
@@ -202,7 +203,7 @@ Content-Type: application/json
 {"device_id":"<稳定设备ID>","name":"Maple_Code / Pixel 9","group":"auto"}
 ```
 
-请求体最多 4096 字节；`device_id` 非空、最多 128 字节；`name` trim 后非空、最多 50 UTF-8 字节；`group` 非空、最多 64 字节且属于当前账户可选分组。成功响应字段在 `data` **平铺**：
+请求体最多 4096 字节；`device_id` 非空、最多 128 字节；`name` trim 后非空、最多 50 UTF-8 字节；`group` 为非空有效 UTF-8、最多 64 个 Unicode 字符，且属于当前账户可选分组。此中文长度规则已随 2026-12-11 生产提交 `ee1d105fa362` 上线。成功响应字段在 `data` **平铺**：
 
 ```json
 {
@@ -451,6 +452,9 @@ Content-Type: application/json
 3. **浏览器发钥验证**：3.2.1 的合同与客户端实现已完成；服务端已回传合入、部署及独立真实验证结果，应用浏览器往返仍待执行。现有设备审批仍只签发独立登录会话。
 4. **GitHub 登录**：正式 OAuth App 凭据已配置并启用，回调为 `https://mapleai.dev/oauth/github`。入口使用应用内 OAuth，沿用 `/api/oauth/state` 与原生账户请求交换授权码；回调固定为账户 HTTPS 来源、443 端口、精确路径与本轮唯一 state/code，不使用 `server_address` 扩展信任范围。网站设备登录提示 `provider=github` 仅保留在设备登录协议记录中，不作为客户端身份或审批证据。私密凭据保存在仓库外，未写入源码、文档或构建产物。
 5. **云同步配额 8 MiB（已部署）**：账户/站点总密文配额为 8 MiB，含 `key_check`；新旧账户一致返回该配额。保留已存内容，历史超额时允许删除、等量替换与减量替换，仅限制净增长。维持单条 4 MiB、响应 8 MiB、标准 Base64 与 `since` 游标合同。客户端已实施本地预算和压缩。2026-12-09 服务端 PR #67 合并并发布 `20261209T174419Z-7037e2b3edf7`，提交 `7037e2b3edf734f24b35307314197cf049bd3368`；真实会话请求 `/api/app/sync/state` 返回 `quota_bytes=8388608`，三数据库回归与迁移通过，旧数据指纹一致。此回执不代替客户端设备同步验收。
+6. **分组展示名与中文标识（2026-12-11）**：`GET /api/user/self/groups` 的对象键作为请求及密钥绑定的稳定标识，`label` 作为展示名；缺省或空白时展示对象键。客户端静默刷新成功后替换并保存新列表，失败保留旧值；改展示名不切换 Key，实际切换分组时按新标识 ensure 并验证返回密钥的 `group`。已复现合法企业分组标识为 78 UTF-8 字节，被 ensure 的旧 64 字节限制拒绝。服务端已随生产提交 `ee1d105fa362` 将其对齐为有效 UTF-8、最多 64 个 Unicode 字符，并回报真实中文分组建 Key、同设备重复复用与切组线上检查均通过；两枚测试 Key 已撤销。客户端读取新 Key 与目录失败时保留已有连接。
+
+客户端验收（2026-12-11）：已覆盖展示名解析与存储兼容、静默刷新与并发选择、实际切组替换 Key、读取失败保留连接，以及旧版本所选分组与实际连接不一致的启动恢复；账户与面板 239 项定向回归全部通过，`compileDebugKotlin`、`lintDebug` 和优化 Release 3.0.0 构建通过。正式签名与现装证书兼容包均已验签，非签名 APK 内容一致。本轮最新源码再次增量编译并确认 Release 产物一致后，已保留数据覆盖安装到 V2505A，启动成功，设备 APK SHA-256 与本地安装包一致；此处不代替账户切组的真机操作验收。服务端中文长度修复已收到生产提交 `ee1d105fa362` 的正式回执。
 
 后续新增需求追加在本节，注明触发场景、现有接口的实际缺口及期望请求/返回；分享、同步和 GitHub 更新不再列为等待后端新增接口的项目。
 

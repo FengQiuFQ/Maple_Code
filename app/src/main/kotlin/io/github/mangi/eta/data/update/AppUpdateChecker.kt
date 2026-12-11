@@ -13,13 +13,20 @@ import org.json.JSONObject
 /**
  * 发布清单里的最新版本。[version] 已去掉 v 前缀；[notes] 为空表示清单没有附更新说明。
  * [size]（字节）与 [sha256]（小写十六进制）可选；给出时下载完成后逐项校验，不一致即判定失败。
+ * [mandatory] 只来自 T3 后台的强制更新开关（远程变量 StrongUpdate）：为 true 时更新弹窗没有“下次再说”，返回键与点空白处都关不掉；
+ * GitHub 发布始终可以稍后再说。
  */
+internal enum class AppUpdateSource { GitHub, T3 }
+
 internal data class AppLatestRelease(
     val version: String,
     val url: String,
     val notes: String = "",
     val size: Long? = null,
     val sha256: String? = null,
+    val source: AppUpdateSource = AppUpdateSource.GitHub,
+    val comparisonVersion: String = version,
+    val mandatory: Boolean = false,
 )
 
 /**

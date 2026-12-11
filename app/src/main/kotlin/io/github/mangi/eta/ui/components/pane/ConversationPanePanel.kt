@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.pane
 
+import android.content.ClipData
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,7 +27,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mangi.eta.data.repository.ConversationGroup
+import io.github.mangi.eta.data.repository.ConversationGroupRepository
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.maplePressScale
+import io.github.mangi.eta.ui.screens.groups.ConversationGroupPickerSheet
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -35,12 +45,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -49,6 +67,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -61,6 +81,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import kotlinx.coroutines.launch
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import top.yukonga.miuix.kmp.basic.Card
@@ -81,10 +103,13 @@ import top.yukonga.miuix.kmp.icon.glass.BookOutline
 import top.yukonga.miuix.kmp.icon.glass.ChevronForward
 import top.yukonga.miuix.kmp.icon.glass.ClockOutline
 import top.yukonga.miuix.kmp.icon.glass.Contacts
+import top.yukonga.miuix.kmp.icon.glass.Copy
 import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.icon.glass.Download
 import top.yukonga.miuix.kmp.icon.glass.Edit
+import top.yukonga.miuix.kmp.icon.glass.FolderOutline
 import top.yukonga.miuix.kmp.icon.glass.GridView
+import top.yukonga.miuix.kmp.icon.glass.Link
 import top.yukonga.miuix.kmp.icon.glass.More
 import top.yukonga.miuix.kmp.icon.glass.Pin
 import top.yukonga.miuix.kmp.icon.glass.Processor
@@ -100,6 +125,7 @@ import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -120,6 +146,7 @@ private class ConversationRowAnchor {
 
 private enum class ConversationPaneContentType {
     Workbench,
+    GroupFilter,
     Empty,
     Section,
     Conversation,
@@ -139,6 +166,7 @@ internal fun ConversationPanePanel(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationBranch: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModelProviders: () -> Unit,
@@ -148,13 +176,31 @@ internal fun ConversationPanePanel(
     onOpenCharacters: () -> Unit,
     onOpenPermissions: () -> Unit,
     modifier: Modifier = Modifier,
+    onConversationReference: (ConversationSummaryUi) -> Unit = {},
+    onConversationDragStart: () -> Unit = {},
+    onOpenConversationGroups: () -> Unit = {},
 ) {
-    // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
+    // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤；分组筛选在此基础上再过滤。
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
-    val groups = remember(state.conversations) { state.conversations.groupForDrawer() }
+    val groupsState by ConversationGroupRepository.state.collectAsStateWithLifecycle()
+    val groupFilter = groupsState.filter
+    val visibleConversations = remember(state.conversations, groupFilter, groupsState.assignments) {
+        if (groupFilter == null) state.conversations
+        else state.conversations.filter { groupsState.assignments[it.id] == groupFilter }
+    }
+    val groups = remember(visibleConversations) { visibleConversations.groupForDrawer() }
+    // “移到分组”面板当前处理的会话。
+    var movingConversationId by remember { mutableStateOf<String?>(null) }
     val containerColor = conversationPaneContainerColor()
-    val paneBackdrop = rememberGlassBackdrop(containerColor)
+    // 侧栏根节点与列表容器各铺一层 containerColor；主题壁纸下它们半透明，取样底图也叠上这两层，
+    // 顶栏、底栏和按钮玻璃模糊出的颜色才与侧栏露出的背景一致。壁纸按侧栏展开时的位置对齐。
+    val paneVeil = remember(containerColor) { containerColor.compositeOver(containerColor) }
+    val paneBackdrop = rememberGlassBackdrop(
+        containerColor = containerColor,
+        alignToPageStart = true,
+        wallpaperVeil = paneVeil,
+    )
     // 侧栏里的玻璃与取样内容一起随侧栏移动，开合过程中不逐帧重画模糊。
     val paneGlass = rememberRigidMotionBackdrop(paneBackdrop)
     val barInsets = remember { PaneBarInsets() }
@@ -168,6 +214,43 @@ internal fun ConversationPanePanel(
         .scrollEndHaptic()
         .overScrollVertical()
     val flingBehavior = androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
+    // 顶栏、底栏没有模糊可用（关闭了渐进模糊或系统不支持）、侧栏底色又是半透明（主题壁纸）时，
+    // 列表在两条栏下方渐隐，字标、搜索框和按钮下面不透出会话标题。
+    val fadeUnderBars = containerColor.alpha < 1f &&
+        (paneBackdrop == null || !LocalAppearanceSettings.current.progressiveBlurEnabled)
+    val barFadeModifier = if (fadeUnderBars) {
+        Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val top = barInsets.top.toPx()
+                if (top > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black,
+                            startY = top * 0.6f,
+                            endY = top,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                val bottom = barInsets.bottom.toPx()
+                if (bottom > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black,
+                            1f to Color.Transparent,
+                            startY = size.height - bottom,
+                            endY = size.height - bottom * 0.4f,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            }
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
@@ -191,6 +274,7 @@ internal fun ConversationPanePanel(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(barFadeModifier)
                                 .clipToBounds()
                                 .windowInsetsPadding(
                                     WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
@@ -217,9 +301,23 @@ internal fun ConversationPanePanel(
                                 }
                             }
 
-                            if (state.conversations.isEmpty()) {
+                            if (groupsState.groups.isNotEmpty()) {
+                                item(key = "pane_group_filter", contentType = ConversationPaneContentType.GroupFilter) {
+                                    PaneGroupFilterStrip(
+                                        groups = groupsState.groups,
+                                        selectedGroupId = groupFilter,
+                                        onSelect = ConversationGroupRepository::setFilter,
+                                        onManage = onOpenConversationGroups,
+                                    )
+                                }
+                            }
+
+                            if (visibleConversations.isEmpty()) {
                                 item(key = "pane_empty_conversations", contentType = ConversationPaneContentType.Empty) {
-                                    EmptyConversations(isSearching = isSearching)
+                                    EmptyConversations(
+                                        isSearching = isSearching,
+                                        groupFiltered = groupFilter != null && state.conversations.isNotEmpty(),
+                                    )
                                 }
                             } else {
                                 groups.forEachIndexed { groupIndex, group ->
@@ -243,7 +341,12 @@ internal fun ConversationPanePanel(
                                             onTogglePin = { onConversationTogglePin(conversation) },
                                             onRename = { onConversationRename(conversation) },
                                             onExport = { onConversationExport(conversation) },
+                                            onBranch = { onConversationBranch(conversation) },
                                             onDelete = { onConversationDelete(conversation) },
+                                            onReference = { onConversationReference(conversation) },
+                                            onDragStart = onConversationDragStart,
+                                            groupName = if (groupFilter == null) groupsState.groupOf(conversation.id)?.name else null,
+                                            onMoveToGroup = { movingConversationId = conversation.id },
                                         )
                                     }
                                 }
@@ -282,6 +385,11 @@ internal fun ConversationPanePanel(
                     bottomDock.placeRelative(0, constraints.maxHeight - bottomDock.height)
                 }
             }
+
+            ConversationGroupPickerSheet(
+                conversationId = movingConversationId,
+                onDismiss = { movingConversationId = null },
+            )
 
             // 侧栏物理右侧细微收边，保证浅/深/纯黑模式下与右侧聊天舞台始终保持利落边界。
             Box(
@@ -367,6 +475,94 @@ private fun PaneWorkbenchSection(
                 )
             }
         }
+    }
+}
+
+/** 侧栏分组筛选：全部、各分组和“管理分组”，横向滑动；选中项用主色胶囊。 */
+@Composable
+private fun PaneGroupFilterStrip(
+    groups: List<ConversationGroup>,
+    selectedGroupId: String?,
+    onSelect: (String?) -> Unit,
+    onManage: () -> Unit,
+) {
+    val haptics = rememberMapleHaptics()
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = ConversationPanelMetrics.SectionTopPadding),
+        contentPadding = PaddingValues(horizontal = ConversationPanelMetrics.PaneHorizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "all") {
+            PaneGroupChip(
+                label = stringResource(R.string.maple_group_all),
+                selected = selectedGroupId == null,
+                onClick = {
+                    haptics.tick()
+                    onSelect(null)
+                },
+            )
+        }
+        items(groups, key = { it.id }) { group ->
+            PaneGroupChip(
+                label = group.name,
+                selected = selectedGroupId == group.id,
+                onClick = {
+                    haptics.tick()
+                    onSelect(group.id)
+                },
+            )
+        }
+        item(key = "manage") {
+            PaneGroupChip(
+                label = stringResource(R.string.maple_group_manage),
+                selected = false,
+                onClick = {
+                    haptics.click()
+                    onManage()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaneGroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val container by animateColorAsState(
+        targetValue = if (selected) colors.primary else conversationPaneCardColor(),
+        animationSpec = MapleMotion.fast(),
+        label = "pane_group_chip",
+    )
+    val content by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.onSurface,
+        animationSpec = MapleMotion.fast(),
+        label = "pane_group_chip_content",
+    )
+    val interactions = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .maplePressScale(interactions)
+            .squircleSurface(color = container, cornerRadius = 16.dp)
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 160.dp),
+        )
     }
 }
 
@@ -464,12 +660,20 @@ private fun ConversationHistoryRow(
     onTogglePin: () -> Unit,
     onRename: () -> Unit,
     onExport: () -> Unit,
+    onBranch: () -> Unit,
     onDelete: () -> Unit,
+    onReference: () -> Unit = {},
+    onDragStart: () -> Unit = {},
+    groupName: String? = null,
+    onMoveToGroup: () -> Unit = {},
 ) {
     var showActionMenu by remember { mutableStateOf(false) }
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
     val rowAnchor = remember { ConversationRowAnchor() }
     val hapticFeedback = LocalHapticFeedback.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberMapleHaptics()
     val moreAnchor = rememberGlassPopupAnchor()
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
@@ -492,6 +696,27 @@ private fun ConversationHistoryRow(
     } else {
         Color.Black.copy(alpha = 0.08f)
     }
+    // 长按后继续拖动：收起菜单和侧栏，把会话拖进聊天区插入引用；长按不动仍弹菜单。
+    val dragState = LocalConversationDragState.current
+    val dragItem by rememberUpdatedState(
+        ConversationDragItem(conversation.id, conversation.title.ifBlank { conversation.preview }),
+    )
+    val currentDragStart by rememberUpdatedState(onDragStart)
+    val dragModifier = if (dragState != null) {
+        Modifier.conversationDragSource(
+            coordinates = { rowAnchor.coordinates },
+            onDragStart = { position ->
+                showActionMenu = false
+                dragState.start(dragItem, position)
+                currentDragStart()
+            },
+            onDrag = dragState::move,
+            onDragEnd = { if (dragState.end()) haptics.confirm() },
+            onDragCancel = dragState::cancel,
+        )
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = Modifier
@@ -507,6 +732,7 @@ private fun ConversationHistoryRow(
                     // 普通滚动只保存坐标；只有已展开的行菜单才需要向组合发布窗口锚点。
                     if (showActionMenu && !selected) rowBounds = rowAnchor.bounds()
                 }
+                .then(dragModifier)
                 .then(rowModifier)
                 .combinedClickable(
                     onClick = onClick,
@@ -548,6 +774,16 @@ private fun ConversationHistoryRow(
                 )
                 // 标题与角色名相同（如尚未发起首轮对话的角色会话）时不再重复第二行。
                 conversation.characterName?.takeIf { it != title }?.let { name ->
+                    Text(
+                        text = name,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                        color = summaryColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                groupName?.let { name ->
                     Text(
                         text = name,
                         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
@@ -641,6 +877,10 @@ private fun ConversationHistoryRow(
         )
         val renameText = stringResource(R.string.action_rename)
         val exportText = stringResource(R.string.action_export)
+        val copyIdText = stringResource(R.string.maple_chat_copy_conversation_id)
+        val branchText = stringResource(R.string.maple_chat_branch_conversation)
+        val referenceText = stringResource(R.string.maple_conv_insert_reference)
+        val moveToGroupText = stringResource(R.string.maple_group_move)
         val deleteText = stringResource(R.string.action_delete)
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
         val menuContent: @Composable ColumnScope.() -> Unit = {
@@ -666,6 +906,44 @@ private fun ConversationHistoryRow(
                 onClick = {
                     showActionMenu = false
                     onExport()
+                },
+            )
+            GlassPopupItem(
+                text = copyIdText,
+                icon = MiuixIcons.Glass.Copy,
+                onClick = {
+                    showActionMenu = false
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copyIdText, conversation.id)))
+                        haptics.confirm()
+                    }
+                },
+            )
+            GlassPopupItem(
+                text = moveToGroupText,
+                icon = MiuixIcons.Glass.FolderOutline,
+                onClick = {
+                    showActionMenu = false
+                    onMoveToGroup()
+                },
+            )
+            if (dragState != null) {
+                GlassPopupItem(
+                    text = referenceText,
+                    icon = MiuixIcons.Glass.Link,
+                    onClick = {
+                        showActionMenu = false
+                        onReference()
+                    },
+                )
+            }
+            GlassPopupItem(
+                text = branchText,
+                icon = io.github.mangi.eta.ui.components.chat.ChatActionIcons.Branch,
+                enabled = !conversation.isActiveRun,
+                onClick = {
+                    showActionMenu = false
+                    onBranch()
                 },
             )
             HorizontalDivider(
@@ -716,7 +994,7 @@ private fun ConversationHistoryRow(
 }
 
 @Composable
-private fun EmptyConversations(isSearching: Boolean) {
+private fun EmptyConversations(isSearching: Boolean, groupFiltered: Boolean = false) {
     val primaryTextColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val badgeBg = conversationPaneCardColor()
 
@@ -745,14 +1023,18 @@ private fun EmptyConversations(isSearching: Boolean) {
         Spacer(Modifier.height(12.dp))
         Text(
             text = stringResource(
-                if (isSearching) R.string.conversation_no_results else R.string.conversation_empty,
+                when {
+                    isSearching -> R.string.conversation_no_results
+                    groupFiltered -> R.string.maple_group_filter_empty
+                    else -> R.string.conversation_empty
+                },
             ),
             color = primaryTextColor,
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
         )
-        if (!isSearching) {
+        if (!isSearching && !groupFiltered) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.conversation_empty_hint),

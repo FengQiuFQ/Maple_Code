@@ -23,6 +23,13 @@ internal object AndroidThemeMedia : ThemeMediaProbe {
         }
     }.getOrDefault(false)
 
+    override fun isDecodableAudio(file: File): Boolean = runCatching {
+        MediaMetadataRetriever().use { retriever ->
+            retriever.setDataSource(file.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+        }
+    }.getOrDefault(false)
+
     override fun extractVideoFrame(video: File, target: File): Boolean = runCatching {
         MediaMetadataRetriever().use { retriever ->
             retriever.setDataSource(video.absolutePath)

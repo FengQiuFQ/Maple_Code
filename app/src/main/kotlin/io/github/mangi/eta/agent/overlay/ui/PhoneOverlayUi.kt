@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -74,6 +75,7 @@ import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
 import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -426,6 +428,7 @@ private fun Modifier.holdToStop(
 /**
  * 小球：应用图标与状态点；闲置时按设定的不透明度变淡，贴边时滑出去半个（由窗口位置决定）。
  * 点按回到胶囊，按住 1 秒停止，拖动移动、松手贴边。
+ * 出现时从胶囊图标的大小放大淡入；[leaving] 为 true 时收小淡出（窗口同时移向胶囊图标）。
  */
 @Composable
 internal fun PhoneBall(
@@ -438,18 +441,36 @@ internal fun PhoneBall(
     onHoldStop: () -> Unit,
     onDrag: (Float, Float) -> Unit,
     onDragEnd: () -> Unit,
+    leaving: Boolean = false,
 ) {
     val haptics = rememberMapleHaptics()
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val alpha by animateFloatAsState(if (idle) idleOpacity else 1f, MapleMotion.standard(), label = "ball_alpha")
+    val presenceScale = remember { Animatable(BALL_PRESENCE_SCALE) }
+    val presenceAlpha = remember { Animatable(0f) }
+    LaunchedEffect(leaving) {
+        coroutineScope {
+            launch { presenceScale.animateTo(if (leaving) BALL_PRESENCE_SCALE else 1f, MapleMotion.spatial()) }
+            launch {
+                presenceAlpha.animateTo(
+                    if (leaving) 0f else 1f,
+                    if (leaving) MapleMotion.exit<Float>() else MapleMotion.standard<Float>(),
+                )
+            }
+        }
+    }
     val danger = MiuixTheme.colorScheme.error
     val label = stringResource(R.string.maple_phone_overlay_ball)
     Box(
         modifier = Modifier
             .padding(10.dp)
             .size(BallSize)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer {
+                this.alpha = alpha * presenceAlpha.value
+                scaleX = presenceScale.value
+                scaleY = presenceScale.value
+            }
             .semantics { contentDescription = label }
             .shadow(8.dp, CircleShape, ambientColor = accent, spotColor = accent)
             .clip(CircleShape)
@@ -493,6 +514,9 @@ internal fun PhoneBall(
 }
 
 internal val BallSize = 48.dp
+
+/** 小球出现前与离开后的缩放：约等于胶囊里应用图标相对小球的大小，衔接时尺寸不跳。 */
+private const val BALL_PRESENCE_SCALE = 0.55f
 internal const val BALL_WINDOW_DP = 68
 private val OverlayCorner = 24.dp
 private const val HOLD_MS = 1_000L

@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+env:
+  MAPLE_T3_APP_KEY: ${{ secrets.MAPLE_T3_APP_KEY }}
+  MAPLE_GITHUB_CLIENT_ID: ${{ vars.MAPLE_GITHUB_CLIENT_ID }}
+
 concurrency:
   group: android-build-${{ github.ref }}
   cancel-in-progress: true

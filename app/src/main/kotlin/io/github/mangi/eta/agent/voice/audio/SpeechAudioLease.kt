@@ -13,6 +13,9 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import java.io.Closeable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** 只协调本进程的录音和播放；所有入口共用一个租约，资源仍由入口生命周期持有。 */
 /**
@@ -72,5 +75,16 @@ internal class SpeechAudioLease(
         if (current === this) current = null
     }
 
-    private companion object { var current: SpeechAudioLease? = null }
+    internal companion object {
+        private val activeState = MutableStateFlow(false)
+
+        /** 本进程正在录音或朗读；主题背景音乐据此暂停，录音不会录进音乐，朗读也不被抢焦点。 */
+        val active: StateFlow<Boolean> = activeState.asStateFlow()
+
+        private var current: SpeechAudioLease? = null
+            set(value) {
+                field = value
+                activeState.value = value != null
+            }
+    }
 }

@@ -222,4 +222,20 @@
   <string name="maple_phone_ui_check_failed">失敗</string>
   <string name="maple_phone_ui_check_skipped">未檢查</string>
   <string name="maple_phone_ui_check_run">開始自我檢查</string>
+
+  <!-- 聊天输入栏“+”菜单里的手机操控 -->
+  <string name="maple_phone_mode_remove">移除手機操控</string>
+  <string name="maple_phone_mode_setup_title">手機操控還需要準備</string>
+  <string name="maple_phone_mode_need_a11y">需要允許 Maple Code 使用無障礙服務，否則無法讀取和操控螢幕。</string>
+  <string name="maple_phone_mode_need_switch">手機操控開關已關閉，開啟後螢幕操作才會執行。</string>
+  <string name="maple_phone_mode_row_a11y">無障礙服務</string>
+  <string name="maple_phone_mode_row_switch">手機操控開關</string>
+  <string name="maple_phone_mode_state_on">已開啟</string>
+  <string name="maple_phone_mode_state_off">未開啟</string>
+  <string name="maple_phone_mode_state_restricted">受限設定</string>
+  <string name="maple_phone_mode_a11y_action">點按前往系統無障礙設定</string>
+  <string name="maple_phone_mode_a11y_restricted_action">點按前往應用程式資訊，允許受限設定</string>
+  <string name="maple_phone_mode_switch_action">點按開啟</string>
+  <string name="maple_phone_mode_confirm">選用手機操控</string>
+  <string name="maple_phone_mode_open_failed">無法開啟設定：%1$s</string>
 </resources>

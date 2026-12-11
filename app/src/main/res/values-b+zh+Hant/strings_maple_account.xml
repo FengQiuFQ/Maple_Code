@@ -76,13 +76,9 @@
     <string name="maple_account_models_synced_at">上次同步</string>
     <string name="maple_account_models_sync">重新同步</string>
     <string name="maple_account_models_connect">接入模型</string>
-    <string name="maple_account_providers">模型服務商</string>
-    <string name="maple_account_providers_summary">查看 Maple_AI 服務商及其模型</string>
 
     <!-- 已登录：分组 -->
     <string name="maple_account_group_title">分組</string>
-    <string name="maple_account_group_row">分組</string>
-    <string name="maple_account_group_summary">可用模型與價格隨所選分組變化</string>
     <string name="maple_account_group_option">%1$s · ×%2$s</string>
     <string name="maple_account_group_option_auto">%1$s · 自動</string>
     <string name="maple_account_group_switching">正在切換到 %1$s 並同步模型</string>

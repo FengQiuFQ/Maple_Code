@@ -5,6 +5,7 @@ import io.github.mangi.eta.data.model.ProviderSourceTypes
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +15,29 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class MapleAccountWireTest {
+    @Test
+    fun groupDisplayRenameSurvivesStorageWithoutChangingTheRoutingName() {
+        val route = "codex - 企业级高稳专线 - 满智商  - 90+缓（禁止破甲，蒸馏）"
+        val label = "Codex - 企业级高稳专线 - 满智商  - 92+缓（禁止破甲，蒸馏）"
+        val group = MapleAccountWire.groups(
+            element("""{"$route":{"label":"$label","ratio":0.32}}"""),
+        ).single()
+        val stored = MapleStoredSession.StoredGroup.of(group)
+        val snapshot = Json.encodeToJsonElement(MapleStoredSession.StoredGroup.serializer(), stored).jsonObject
+
+        assertEquals(route, group.name)
+        assertEquals(JsonPrimitive(label), snapshot["label"])
+        assertEquals(stored, Json.decodeFromJsonElement(MapleStoredSession.StoredGroup.serializer(), snapshot))
+    }
+
+    @Test
+    fun missingOrBlankGroupLabelsAndOldSavedGroupsUseTheirRoutingNames() {
+        val groups = MapleAccountWire.groups(element("""{"default":{"ratio":1},"vip":{"label":"  ","ratio":2}}"""))
+        assertEquals(listOf("default", "vip"), groups.map { it.displayName })
+        val old = Json.decodeFromString(MapleStoredSession.StoredGroup.serializer(), """{"name":"default"}""")
+        assertEquals("default", old.toModel().displayName)
+    }
+
     @Test
     fun statusReadsLiveServiceConfiguration() {
         val status = MapleAccountWire.status(obj(MapleAccountServerFixture.STATUS))

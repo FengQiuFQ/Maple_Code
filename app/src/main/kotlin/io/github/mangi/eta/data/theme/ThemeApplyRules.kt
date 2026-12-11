@@ -48,7 +48,14 @@ internal data class ActiveThemeRecord(
     val parts: Set<ThemePart> = emptySet(),
     val adjustments: ThemeAdjustments = ThemeAdjustments(),
     val snapshot: ThemeColorSnapshot? = null,
-)
+    /** 记录格式；缺省 0 是支持背景音乐之前写下的记录。 */
+    val schema: Int = 0,
+) {
+    companion object {
+        /** 1：背景音乐成为可应用的部分。 */
+        const val SCHEMA = 1
+    }
+}
 
 internal object ThemeApplyRules {
     /**
@@ -99,5 +106,6 @@ internal object ThemeApplyRules {
         surfaceOpacity = adjustments.surfaceOpacity?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
         dim = adjustments.dim?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f),
         blurDp = adjustments.blurDp?.takeIf { it.isFinite() }?.coerceIn(0f, 40f),
+        musicVolume = adjustments.musicVolume?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
     )
 }

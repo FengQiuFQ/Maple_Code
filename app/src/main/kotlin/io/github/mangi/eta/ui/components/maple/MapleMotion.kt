@@ -7,6 +7,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -25,8 +26,10 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -203,6 +206,23 @@ fun <T> MapleCrossfade(
     ) { target ->
         content(target)
     }
+}
+
+/**
+ * 居中通知弹窗（公告、更新、频道）的淡入：每次弹出时面板从透明按 [MapleMotion.emphasized] 的缓出淡入，
+ * 节奏与 Maple 检测的弹窗一致；MIUIX 自带的缩放入场与退场不受影响（收起时保持不透明，交给 MIUIX 淡出）。
+ * 作为 GlassDialog 的 modifier 传入。
+ */
+@Composable
+fun Modifier.mapleDialogFadeIn(show: Boolean): Modifier {
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(show) {
+        if (show) {
+            alpha.snapTo(0f)
+            alpha.animateTo(1f, MapleMotion.emphasized())
+        }
+    }
+    return graphicsLayer { this.alpha = alpha.value }
 }
 
 /** 进度值的平滑过渡：弹簧会保留速度，真实进度连续跳变时条形匀顺前进而不是一段段重启。 */

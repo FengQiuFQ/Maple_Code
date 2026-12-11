@@ -146,8 +146,15 @@ internal class MapleAccountController(
             session = stored
             sessionCookieEpoch = api.cookieJar.epoch
             beginSession(stored.userId)
-            publish(stored, refreshing = true, refreshError = null, connectionError = null)
-            stored
+            // 旧版本切组失败可能只保存了新选择，恢复时以实际接入的密钥分组为准。
+            val connectedGroup = stored.connection?.group
+            val resumed = if (!stored.awaitingChoice && !connectedGroup.isNullOrBlank() && stored.selectedGroup != connectedGroup) {
+                commit(stored.copy(selectedGroup = connectedGroup))
+            } else {
+                stored
+            }
+            publish(resumed, refreshing = true, refreshError = null, connectionError = null)
+            resumed
         } ?: return@launch
         // 离线时保留本机快照并给出刷新失败的原因；会话失效时续期，续期失败退回未登录并保留模型服务商。
         val refreshed = refresh()
@@ -361,8 +368,7 @@ internal class MapleAccountController(
             }
             clearInferenceVerificationLocked()
             preferredFamily = null
-            commit(current.copy(selectedGroup = name, awaitingChoice = false))
-            connectLocked()
+            connectLocked(current.copy(selectedGroup = name, awaitingChoice = false))
         }
 
     /**
@@ -378,8 +384,7 @@ internal class MapleAccountController(
             }
             clearInferenceVerificationLocked()
             preferredFamily = family
-            commit(current.copy(selectedGroup = name, awaitingChoice = false))
-            connectLocked()
+            connectLocked(current.copy(selectedGroup = name, awaitingChoice = false))
         }
 
     /** 某个分组可用的模型 ID：只读，不创建密钥，供选择模型与分组时归类。 */
@@ -630,9 +635,9 @@ internal class MapleAccountController(
         return result
     }
 
-    private suspend fun connectLocked(): MapleResult<MapleModelConnection> {
-        val current = session ?: return notSignedInFailure()
-        publish(current, refreshing = true)
+    private suspend fun connectLocked(current: MapleStoredSession? = session): MapleResult<MapleModelConnection> {
+        current ?: return notSignedInFailure()
+        publish(session ?: return notSignedInFailure(), refreshing = true)
         val result = attempt("model connection") { connect(current) }
         val latest = session
         if (latest != null) {
@@ -640,14 +645,23 @@ internal class MapleAccountController(
                 is MapleResult.Success -> publish(
                     commit(
                         latest.copy(
-                            selectedGroup = latest.selectedGroup.ifBlank { result.value.group },
+                            selectedGroup = result.value.group,
+                            awaitingChoice = current.awaitingChoice,
                             connection = MapleStoredSession.StoredConnection.of(result.value),
                         ),
                     ),
                     refreshing = false,
                     connectionError = null,
                 )
-                is MapleResult.Failure -> publish(latest, refreshing = false, connectionError = if (pendingTokenVerification == null) result.message else null)
+                is MapleResult.Failure -> {
+                    // 需要验证时保存这次选择供 proof 完成后继续；其他失败保留原连接与分组。
+                    val retained = if (pendingTokenVerification != null) {
+                        commit(latest.copy(selectedGroup = current.selectedGroup, awaitingChoice = current.awaitingChoice))
+                    } else {
+                        latest
+                    }
+                    publish(retained, refreshing = false, connectionError = if (pendingTokenVerification == null) result.message else null)
+                }
             }
         }
         return result
@@ -679,14 +693,19 @@ internal class MapleAccountController(
             step = step.copy(key = key)
             connectProgress = step
         }
+        if (step.token?.group != group) {
+            connectProgress = null
+            throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.tokenGroupMismatch())
+        }
         val key = requireNotNull(step.key)
-        val written = step.written ?: providerStep { provider.writeKey(key) }
-        step = step.copy(written = written)
-        connectProgress = step
         val models = MapleModelCatalog.prepare(catalogFor(group))
         if (models.isEmpty()) {
             throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.noModels(group))
         }
+        // 新分组的密钥与目录都取到后再替换，读取失败时继续使用原来的模型连接。
+        val written = step.written ?: providerStep { provider.writeKey(key) }
+        step = step.copy(written = written)
+        connectProgress = step
         val count = providerStep { provider.applyModels(written, models) }
         // 用户刚挑了模型家族时，优先选中这个家族里的模型；没有这个家族的模型时按原规则处理。
         val family = preferredFamily

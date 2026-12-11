@@ -82,6 +82,8 @@ internal class AgentLocalTools(
         runBlocking { AgentMemoryRepository.isEnabled() }
     },
     private val memoryWritable: Boolean = true,
+    /** 当前会话所在的分组；memory_get/memory_write 的 scope=group 读写它的组内记忆。 */
+    private val memoryGroup: () -> io.github.mangi.eta.data.repository.ConversationGroup? = { null },
     private val screenshotExcludedPackages: () -> Set<String> = { emptySet() },
     private val screenObservationProvider: (
         (AgentScreenObservationContract.Options) -> RootShellDeviceController.Observation
@@ -428,14 +430,48 @@ internal class AgentLocalTools(
         )
     }
 
-    private fun memoryGet(args: JSONObject): String = try {
-        val result = AgentMemoryRepository.read(
-            query = args.optString("query").takeIf(String::isNotBlank),
-            startLine = args.optInt("start_line", 1),
-            maxChars = args.optInt("max_chars", 12_000),
+    /** scope=group 时返回当前分组的组内记忆存储；不在分组中时返回错误结果。 */
+    private sealed interface MemoryTarget {
+        data object Global : MemoryTarget
+        data class Group(
+            val group: io.github.mangi.eta.data.repository.ConversationGroup,
+            val store: io.github.mangi.eta.data.repository.AgentMemoryStore,
+        ) : MemoryTarget
+        data class Unavailable(val error: String) : MemoryTarget
+    }
+
+    private fun memoryTarget(args: JSONObject): MemoryTarget = when (args.optString("scope").ifBlank { "global" }) {
+        "global" -> MemoryTarget.Global
+        "group" -> memoryGroup()?.let { group ->
+            MemoryTarget.Group(group, io.github.mangi.eta.data.repository.ConversationGroupRepository.memoryStore(group.id))
+        } ?: MemoryTarget.Unavailable(
+            errorResult("MEMORY_GROUP_UNAVAILABLE", "当前对话不在任何分组中，组内记忆只对分组内的对话可用"),
         )
+        else -> MemoryTarget.Unavailable(errorResult("MEMORY_SCOPE_INVALID", "scope 只能是 global 或 group"))
+    }
+
+    private fun JSONObject.putMemoryScope(target: MemoryTarget): JSONObject = when (target) {
+        is MemoryTarget.Group -> put("scope", "group").put("group", target.group.name)
+        else -> put("scope", "global")
+    }
+
+    private fun memoryGet(args: JSONObject): String {
+        val target = memoryTarget(args)
+        if (target is MemoryTarget.Unavailable) return target.error
+        return memoryGet(args, target)
+    }
+
+    private fun memoryGet(args: JSONObject, target: MemoryTarget): String = try {
+        val query = args.optString("query").takeIf(String::isNotBlank)
+        val startLine = args.optInt("start_line", 1)
+        val maxChars = args.optInt("max_chars", 12_000)
+        val result = when (target) {
+            is MemoryTarget.Group -> target.store.read(query, startLine, maxChars)
+            else -> AgentMemoryRepository.read(query = query, startLine = startLine, maxChars = maxChars)
+        }
         JSONObject()
             .put("ok", true)
+            .putMemoryScope(target)
             .put("revision", result.snapshot.revision)
             .put("bytes", result.snapshot.byteSize)
             .put("line_count", result.snapshot.lineCount)
@@ -449,7 +485,13 @@ internal class AgentLocalTools(
         errorResult(failure.code, failure.message ?: "记忆读取失败")
     }
 
-    private fun memoryWrite(args: JSONObject): String = try {
+    private fun memoryWrite(args: JSONObject): String {
+        val target = memoryTarget(args)
+        if (target is MemoryTarget.Unavailable) return target.error
+        return memoryWrite(args, target)
+    }
+
+    private fun memoryWrite(args: JSONObject, target: MemoryTarget): String = try {
         val revision = args.getString("revision")
         val mutation = when (args.getString("mode")) {
             "replace_range" -> AgentMemoryMutation.ReplaceRange(
@@ -465,9 +507,14 @@ internal class AgentLocalTools(
             "clear" -> AgentMemoryMutation.Clear(revision)
             else -> error("不支持的记忆写入模式")
         }
-        when (val result = AgentMemoryRepository.mutate(mutation)) {
+        val outcome = when (target) {
+            is MemoryTarget.Group -> target.store.mutate(mutation)
+            else -> AgentMemoryRepository.mutate(mutation)
+        }
+        when (val result = outcome) {
             is AgentMemoryWriteResult.Success -> JSONObject()
                 .put("ok", true)
+                .putMemoryScope(target)
                 .put("revision", result.snapshot.revision)
                 .put("bytes", result.snapshot.byteSize)
                 .put("line_count", result.snapshot.lineCount)
@@ -475,7 +522,8 @@ internal class AgentLocalTools(
             is AgentMemoryWriteResult.Conflict -> JSONObject()
                 .put("ok", false)
                 .put("code", "MEMORY_CONFLICT")
-                .put("message", "记忆已发生变化，请先调用 memory_get 获取最新内容")
+                .putMemoryScope(target)
+                .put("message", "记忆已发生变化，请先调用 memory_get（同一 scope）获取最新内容")
                 .put("revision", result.snapshot.revision)
                 .put("bytes", result.snapshot.byteSize)
                 .put("line_count", result.snapshot.lineCount)

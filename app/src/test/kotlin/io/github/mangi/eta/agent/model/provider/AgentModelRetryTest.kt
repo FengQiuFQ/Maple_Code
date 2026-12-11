@@ -23,6 +23,85 @@ import javax.net.ssl.SSLHandshakeException
 
 class AgentModelRetryTest {
     @Test
+    fun mapleBalanceAndKeyQuotaFailuresAreToldApart() {
+        fun maple(message: String) =
+            """{"error":{"message":"$message","type":"insufficient_quota","param":null,"code":"INSUFFICIENT_BALANCE"}}"""
+        // 账户余额不足（含余额低于本次请求所需）：提示充值；服务端原文不进入文案。
+        AgentModelFailure.http(403, maple("用户额度不足, 剩余额度: 0.01")).let {
+            assertTrue(it.balanceExhausted)
+            assertFalse(it.keyQuotaExhausted)
+            assertFalse(it.retryable)
+            assertEquals("HTTP_403", it.code)
+            assertFalse(it.message.orEmpty().contains("剩余额度"))
+            assertFalse(it.message.orEmpty().contains("INSUFFICIENT"))
+        }
+        assertTrue(AgentModelFailure.http(403, maple("Insufficient balance")).balanceExhausted)
+        // API Key 预扣额度不足：同一个错误码，按说明文字区分，不提示充值。
+        AgentModelFailure.http(403, maple("token quota insufficient")).let {
+            assertFalse(it.balanceExhausted)
+            assertTrue(it.keyQuotaExhausted)
+            assertFalse(it.retryable)
+        }
+        assertTrue(AgentModelFailure.http(403, maple("subscription token quota insufficient")).keyQuotaExhausted)
+        // API Key 已耗尽、在鉴权阶段被拦下。
+        AgentModelFailure.http(
+            401,
+            """{"error":{"message":"invalid token","type":"authentication_error","code":"insufficient_quota"}}""",
+        ).let {
+            assertFalse(it.balanceExhausted)
+            assertTrue(it.keyQuotaExhausted)
+            assertEquals("HTTP_401", it.code)
+        }
+    }
+
+    @Test
+    fun compatibleQuotaCodesAndStreamErrorsAreClassified() {
+        assertTrue(AgentModelFailure.http(403, """{"error":{"code":"insufficient_user_quota"}}""").balanceExhausted)
+        assertTrue(AgentModelFailure.http(403, """{"error":{"code":"pre_consume_token_quota_failed"}}""").keyQuotaExhausted)
+        assertTrue(AgentModelFailure.http(429, """{"error":{"code":"insufficient_quota","type":"insufficient_quota"}}""").balanceExhausted)
+        assertTrue(AgentModelFailure.http(402, "").balanceExhausted)
+        // Chat Completions 流：错误在 error 对象里，HTTP 仍是 200。
+        assertTrue(
+            AgentModelFailure.stream(
+                JSONObject("""{"message":"Insufficient balance","type":"insufficient_quota","code":"INSUFFICIENT_BALANCE"}"""),
+                "sse",
+            ).balanceExhausted,
+        )
+        // Responses 流：error 事件的 code 在顶层。
+        assertTrue(
+            AgentModelFailure.stream(
+                JSONObject("""{"type":"error","code":"INSUFFICIENT_BALANCE","message":"Insufficient balance","param":null}"""),
+                "sse",
+            ).balanceExhausted,
+        )
+        assertTrue(
+            AgentModelFailure.stream(
+                JSONObject("""{"type":"error","code":"INSUFFICIENT_BALANCE","message":"token quota insufficient","param":null}"""),
+                "sse",
+            ).keyQuotaExhausted,
+        )
+    }
+
+    @Test
+    fun otherDenialsAndLimitsAreNotTreatedAsBalance() {
+        val notQuota = listOf(
+            AgentModelFailure.http(401, ""),
+            AgentModelFailure.http(429, ""),
+            AgentModelFailure.http(403, """{"error":{"message":"Access denied","type":"permission_error","code":"ACCESS_DENIED"}}"""),
+            // Claude 原生协议只有 permission_error，没有可区分的错误码。
+            AgentModelFailure.http(403, """{"type":"error","error":{"type":"permission_error","message":"Insufficient balance"}}"""),
+            AgentModelFailure.http(429, """{"error":{"code":429,"message":"Quota exceeded for metric","status":"RESOURCE_EXHAUSTED"}}"""),
+            AgentModelFailure.http(429, """{"error":{"code":"usage_limit_reached"}}"""),
+            AgentModelFailure.http(500, """{"error":{"code":"do_request_failed"}}"""),
+            AgentModelFailure.stream(JSONObject("""{"type":"permission_error","message":"Insufficient balance"}"""), "sse"),
+        )
+        for (failure in notQuota) {
+            assertFalse(failure.balanceExhausted)
+            assertFalse(failure.keyQuotaExhausted)
+        }
+    }
+
+    @Test
     fun retriesAreBoundedAndBackoffIsPerModelRound() {
         val delays = mutableListOf<Long>()
         val retry = AgentModelRetry { _, delay -> delays += delay }
@@ -135,7 +214,8 @@ class AgentModelRetryTest {
         service(403, "insufficient_user_quota").let {
             assertEquals("HTTP_403", it.code)
             assertFalse(it.retryable)
-            assertTrue(it.message.orEmpty().contains("额度或计费受限"))
+            assertTrue(it.balanceExhausted)
+            assertTrue(it.message.orEmpty().contains("余额不足"))
         }
         service(400, "sensitive_words_detected").let {
             assertEquals("MODEL_REQUEST_REJECTED", it.code)

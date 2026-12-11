@@ -22,7 +22,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.AbsoluteAlignment
@@ -31,7 +33,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -82,6 +87,7 @@ fun ConversationSidePaneScaffold(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationBranch: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModelProviders: () -> Unit,
@@ -93,6 +99,7 @@ fun ConversationSidePaneScaffold(
     modifier: Modifier = Modifier,
     activeModelLabel: String? = null,
     hasPermissionAttention: Boolean = false,
+    onOpenConversationGroups: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     // 直接观察当前场景生命周期状态本身，需在进入 CREATED/STOPPED 时仍能收到变更，故不使用 collectAsStateWithLifecycle。
@@ -102,8 +109,19 @@ fun ConversationSidePaneScaffold(
     val fallbackTopLayer = if (existingTopLayer == null) remember { TopLayerState() } else null
     val activeTopLayer = existingTopLayer ?: fallbackTopLayer!!
 
-    CompositionLocalProvider(LocalTopLayer provides activeTopLayer) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    // 侧栏会话拖进聊天区插入引用：状态在这里持有，侧栏行写入，输入框读取插入请求。
+    val dragState = remember { ConversationDragState() }
+    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    CompositionLocalProvider(
+        LocalTopLayer provides activeTopLayer,
+        LocalConversationDragState provides dragState,
+    ) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { overlayOrigin = it.positionInWindow() },
+    ) {
         val density = LocalDensity.current
         val paneWidth = minOf(maxWidth * ConversationPaneMetrics.PaneWidthFraction, ConversationPaneMetrics.PaneMaxWidth)
         val paneWidthPx = with(density) { paneWidth.toPx() }
@@ -143,6 +161,11 @@ fun ConversationSidePaneScaffold(
                 val offset = paneDragState.offset
                 !offset.isNaN() && offset > 0.5f
             }
+        }
+        // 聊天页是否被侧栏占用：只在侧栏打开或正朝打开方向运动时拦截点按与焦点。收起动画一开始
+        // （目标已是 Closed）聊天页就恢复可点，不必等回弹落定才能点开输入框。
+        val chatBlocked by remember(paneDragState) {
+            derivedStateOf { isRevealed && paneDragState.targetValue == ConversationPaneAnchor.Open }
         }
         // 侧栏按延迟读取的方式拿到展开状态：开合起点不重组整个侧栏，只有用到它的底栏重组。
         val isRevealedProvider = remember(paneDragState) { { isRevealed } }
@@ -250,6 +273,7 @@ fun ConversationSidePaneScaffold(
                             onConversationTogglePin = onConversationTogglePin,
                             onConversationRename = onConversationRename,
                             onConversationExport = onConversationExport,
+                            onConversationBranch = onConversationBranch,
                             onConversationDelete = onConversationDelete,
                             onOpenSettings = onOpenSettings,
                             onOpenModelProviders = onOpenModelProviders,
@@ -258,19 +282,26 @@ fun ConversationSidePaneScaffold(
                             onOpenScheduledTasks = onOpenScheduledTasks,
                             onOpenCharacters = onOpenCharacters,
                             onOpenPermissions = onOpenPermissions,
+                            onConversationReference = { conversation ->
+                                closePane()
+                                dragState.insert(conversation.id)
+                            },
+                            onConversationDragStart = closePane,
+                            onOpenConversationGroups = onOpenConversationGroups,
                         )
                     }
                     Box(
                         modifier = Modifier.fillMaxSize()
-                            .background(MiuixTheme.colorScheme.background),
+                            .background(MiuixTheme.colorScheme.background)
+                            .onGloballyPositioned { dragState.targetBounds = it.windowBoundsOrZero() },
                     ) {
                         Box(
                             modifier = Modifier
                                 .focusProperties {
-                                    onEnter = { if (isRevealed) cancelFocusChange() }
+                                    onEnter = { if (chatBlocked) cancelFocusChange() }
                                 }
                                 .focusGroup()
-                                .then(if (isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
+                                .then(if (chatBlocked) Modifier.clearAndSetSemantics {} else Modifier),
                         ) {
                             CompositionLocalProvider(LocalMapleBannerActive provides chatBannerActive) {
                                 content()
@@ -285,7 +316,7 @@ fun ConversationSidePaneScaffold(
                                 }
                                 .background(Color.Black.copy(alpha = ConversationPaneMetrics.ChatScrimAlpha)),
                         )
-                        if (isRevealed) {
+                        if (chatBlocked) {
                             Box(
                                 modifier = Modifier.fillMaxSize().clickable(
                                     interactionSource = null,
@@ -313,6 +344,7 @@ fun ConversationSidePaneScaffold(
                 }
             }
         }
+        ConversationDragOverlay(state = dragState, origin = { overlayOrigin })
         if (fallbackTopLayer != null) {
             TopLayerHost(fallbackTopLayer)
         }

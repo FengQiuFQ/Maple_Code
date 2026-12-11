@@ -45,8 +45,15 @@
     <!-- 关于与更新 -->
     <string name="maple_settings_about_group_app">应用</string>
     <string name="maple_settings_about_group_links">链接</string>
+    <string name="maple_settings_about_group_acknowledgements">致谢</string>
+    <string name="maple_settings_about_credit_eta">eta</string>
+    <string name="maple_settings_about_credit_dsh_go">dsh-go</string>
     <string name="maple_settings_service_website">Maple_AI 官网</string>
     <string name="maple_settings_contact_support">联系支持</string>
+    <string name="maple_settings_telegram_channel">官方 Telegram 频道</string>
+    <string name="maple_settings_telegram_title">%1$s 官方频道</string>
+    <string name="maple_settings_telegram_summary">在 Telegram 中打开频道；未安装 Telegram 时用浏览器打开</string>
+    <string name="maple_settings_telegram_join">加入频道</string>
     <string name="maple_settings_update_source_missing">未配置更新源</string>
     <string name="maple_settings_update_err_http">更新清单请求失败（HTTP %1$d）</string>
     <string name="maple_settings_update_err_invalid_json">更新清单不是有效的 JSON</string>
@@ -60,4 +67,12 @@
     <string name="maple_settings_licenses_group_files">随附的许可证与声明</string>
     <string name="maple_settings_licenses_loading">正在读取许可证文件…</string>
     <string name="maple_settings_licenses_empty">未打包许可证文件</string>
+
+    <!-- Root：自定义 su 路径 -->
+    <string name="maple_root_su_path_title">su 路径</string>
+    <string name="maple_root_su_path_auto">自动：在系统路径中查找 su</string>
+    <string name="maple_root_su_path_dialog_summary">留空则自动查找 su。常见位置：/system/bin/su、/debug_ramdisk/su、/data/adb/ksu/bin/su、/data/adb/ap/bin/su。保存后会用这个路径重新检测 Root。</string>
+    <string name="maple_root_su_path_invalid">请填写以 / 开头的绝对路径，不含空格、引号和 $</string>
+    <string name="maple_root_su_path_save">保存并检测</string>
+    <string name="maple_root_su_path_reset">恢复自动查找</string>
 </resources>

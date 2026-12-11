@@ -16,6 +16,16 @@ class AppContextPromptCodecTest {
     }
 
     @Test
+    fun phoneControlBlockRoundTripsAfterApps() {
+        val text = AppContextPromptCodec.append("Open settings", listOf(wechat), phoneControl = true)
+        val parsed = AppContextPromptCodec.parse(text)
+        assertEquals("Open settings", parsed.request)
+        assertEquals(listOf(wechat), parsed.apps)
+        assertEquals(true, parsed.phoneControl)
+        assertEquals(false, AppContextPromptCodec.parse(AppContextPromptCodec.append("Open settings", listOf(wechat))).phoneControl)
+    }
+
+    @Test
     fun appsOnlyAndPlainTextAreHandled() {
         val parsed = AppContextPromptCodec.parse(AppContextPromptCodec.append("", listOf(wechat)))
         assertEquals("", parsed.request)

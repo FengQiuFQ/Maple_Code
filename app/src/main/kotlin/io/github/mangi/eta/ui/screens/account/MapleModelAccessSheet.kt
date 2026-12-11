@@ -79,7 +79,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -109,13 +108,17 @@ internal object MapleModelAccessPrompt {
     }
 }
 
-/** 一个分组按实际可用模型归入的家族与各家族的模型数。 */
+/** 保留实际模型计数，展示时优先使用分组目录声明的分类。 */
 @Immutable
 internal data class MapleGroupOffer(
     val group: MapleAccountGroup,
     val familyCounts: Map<MapleModelFamily, Int>,
 ) {
-    fun count(family: MapleModelFamily): Int = familyCounts[family] ?: 0
+    fun count(family: MapleModelFamily): Int {
+        val platformFamily = MapleModelFamily.ofPlatform(group.platform)
+        return if (platformFamily == null) familyCounts[family] ?: 0
+        else if (platformFamily == family) familyCounts.values.sum() else 0
+    }
 }
 
 internal sealed interface MapleGroupOffersLoad {
@@ -129,7 +132,10 @@ internal sealed interface MapleGroupOffersLoad {
  * 刚登录时什么都不预选；之后再打开时按当前分组回填，方便只换其中一项。
  */
 @Stable
-internal class MapleModelAccessStore(private val scope: CoroutineScope) {
+internal class MapleModelAccessStore(
+    private val scope: CoroutineScope,
+    private val readModels: suspend (String) -> MapleResult<List<String>> = MapleAccountRepository::groupModels,
+) {
     var load by mutableStateOf<MapleGroupOffersLoad>(MapleGroupOffersLoad.Loading)
         private set
     var family by mutableStateOf<MapleModelFamily?>(null)
@@ -149,49 +155,104 @@ internal class MapleModelAccessStore(private val scope: CoroutineScope) {
     private var loadedGroups: List<MapleAccountGroup>? = null
     private var preselectGroup: String? = null
     private var loadJob: Job? = null
+    private var selectionRevision = 0L
 
     private val offers: List<MapleGroupOffer>
         get() = (load as? MapleGroupOffersLoad.Ready)?.offers.orEmpty()
 
     fun prepare(state: MapleAccountState.SignedIn) {
+        val retry = error != null || load is MapleGroupOffersLoad.Failed
         error = null
+        selectionRevision++
         preselectGroup = state.selectedGroup.takeUnless { state.awaitingChoice || it.isBlank() }
-        val groups = state.groups.ifEmpty {
-            // 登录时分组没读到：至少给出账户自身分组，让用户仍能完成接入。
-            listOfNotNull(state.selectedGroup.takeIf { it.isNotBlank() }?.let { MapleAccountGroup(it, "", 1.0) })
-        }
-        if (groups != loadedGroups || load is MapleGroupOffersLoad.Failed) {
-            loadedGroups = groups
-            reload(groups)
+        if (state.groups != loadedGroups || retry) {
+            reload(state.groups, restoreSelection = true)
         } else {
             applyPreselection()
         }
     }
 
-    fun retry() {
-        loadedGroups?.let(::reload)
+    /** 云端刷新只替换列表数据，保留用户正在点选的模型家族与分组。 */
+    fun updateGroups(groups: List<MapleAccountGroup>) {
+        if (groups == loadedGroups) return
+        if (groups.map { it.name } == loadedGroups?.map { it.name }) {
+            loadedGroups = groups
+            val ready = load as? MapleGroupOffersLoad.Ready
+            if (ready != null) {
+                val updated = groups.associateBy { it.name }
+                load = MapleGroupOffersLoad.Ready(ready.offers.map { it.copy(group = updated.getValue(it.group.name)) })
+                reconcileSelection()
+            }
+        } else {
+            reload(groups)
+        }
     }
 
-    private fun reload(groups: List<MapleAccountGroup>) {
+    fun retry() {
+        loadedGroups?.let { reload(it, restoreSelection = family == null) }
+    }
+
+    private fun reload(groups: List<MapleAccountGroup>, restoreSelection: Boolean = false) {
         loadJob?.cancel()
-        load = MapleGroupOffersLoad.Loading
+        loadedGroups = groups
+        val cached = offers.associateBy { it.group.name }
+        val wasReady = load is MapleGroupOffersLoad.Ready
+        val revision = selectionRevision
+        error = null
+        // 同一标识的名称、简介和倍率立即替换；已有内容不会为了后台读取退回加载页。
+        load = if (wasReady) {
+            MapleGroupOffersLoad.Ready(groups.mapNotNull { cached[it.name]?.copy(group = it) })
+        } else {
+            MapleGroupOffersLoad.Loading
+        }
+        if (wasReady && restoreSelection) applyPreselection()
+        reconcileSelection()
         loadJob = scope.launch {
             val results = coroutineScope {
-                groups.map { group -> async(Dispatchers.IO) { group to MapleAccountRepository.groupModels(group.name) } }.awaitAll()
-            }
-            val prepared = withContext(Dispatchers.Default) {
-                val loaded = mutableListOf<MapleGroupOffer>()
-                for ((group, result) in results) {
-                    when (result) {
-                        is MapleResult.Success -> loaded += MapleGroupOffer(group, MapleModelFamily.countsOf(result.value))
-                        is MapleResult.Failure -> return@withContext MapleGroupOffersLoad.Failed(result.message)
+                groups.map { group ->
+                    async(Dispatchers.IO) {
+                        cached[group.name]?.copy(group = group)?.let { return@async it to null }
+                        when (val result = readModels(group.name)) {
+                            is MapleResult.Success -> MapleGroupOffer(group, MapleModelFamily.countsOf(result.value)) to null
+                            is MapleResult.Failure -> null to result.message
+                        }
                     }
-                }
-                MapleGroupOffersLoad.Ready(loaded)
+                }.awaitAll()
             }
-            load = prepared
-            if (prepared is MapleGroupOffersLoad.Ready) applyPreselection()
+            val metadata = loadedGroups.orEmpty().associateBy { it.name }
+            val failed = results.firstNotNullOfOrNull { it.second }
+            val prepared = if (failed != null) {
+                MapleGroupOffersLoad.Failed(failed)
+            } else {
+                MapleGroupOffersLoad.Ready(results.mapNotNull { it.first }.map { offer ->
+                    offer.copy(group = metadata.getValue(offer.group.name))
+                })
+            }
+            if (prepared is MapleGroupOffersLoad.Failed && wasReady) {
+                error = prepared.message
+            } else {
+                load = prepared
+                if (prepared is MapleGroupOffersLoad.Ready) {
+                    if (restoreSelection && selectionRevision == revision) applyPreselection()
+                    reconcileSelection()
+                }
+            }
         }
+    }
+
+    private fun reconcileSelection() {
+        var chosen = family ?: return
+        if (group != null && groupsFor(chosen).none { it.group.name == group }) {
+            val selected = offers.firstOrNull { !it.group.automatic && it.group.name == group }
+            val platformFamily = selected?.let { MapleModelFamily.ofPlatform(it.group.platform) }
+            if (selected != null && platformFamily != null && selected.count(platformFamily) > 0) {
+                chosen = platformFamily
+                family = platformFamily
+            } else {
+                group = null
+            }
+        }
+        if (smartRouting && autoOfferFor(chosen) == null) smartRouting = false
     }
 
     private fun applyPreselection() {
@@ -205,7 +266,8 @@ internal class MapleModelAccessStore(private val scope: CoroutineScope) {
         }
         smartRouting = offer.group.automatic
         group = current.takeUnless { offer.group.automatic }
-        family = offer.familyCounts.maxByOrNull { it.value }?.key
+        family = MapleModelFamily.ofPlatform(offer.group.platform)?.takeIf { offer.count(it) > 0 }
+            ?: offer.familyCounts.maxByOrNull { it.value }?.key
     }
 
     fun groupsFor(family: MapleModelFamily): List<MapleGroupOffer> =
@@ -218,6 +280,7 @@ internal class MapleModelAccessStore(private val scope: CoroutineScope) {
         groupsFor(family).size + if (autoOfferFor(family) != null) 1 else 0
 
     fun selectFamily(target: MapleModelFamily) {
+        selectionRevision++
         family = target
         error = null
         if (group != null && groupsFor(target).none { it.group.name == group }) group = null
@@ -225,11 +288,13 @@ internal class MapleModelAccessStore(private val scope: CoroutineScope) {
     }
 
     fun selectGroup(name: String) {
+        selectionRevision++
         group = name
         error = null
     }
 
     fun changeSmartRouting(enabled: Boolean) {
+        selectionRevision++
         smartRouting = enabled
         error = null
     }
@@ -295,7 +360,13 @@ internal fun MapleModelAccessHost(accountPageVisible: Boolean) {
     }
     LaunchedEffect(visible, signedIn?.user?.id) {
         val current = MapleAccountRepository.state.value as? MapleAccountState.SignedIn
-        if (visible && current != null) store.prepare(current)
+        if (visible && current != null) {
+            store.prepare(current)
+            MapleAccountRepository.refreshGroups()
+        }
+    }
+    LaunchedEffect(visible, signedIn?.groups) {
+        if (visible && signedIn != null) store.updateGroups(signedIn.groups)
     }
     LaunchedEffect(signedIn?.inferenceVerification == null) {
         if (signedIn?.inferenceVerification == null) store.awaitingVerification = false
@@ -598,7 +669,7 @@ private fun GroupChoices(store: MapleModelAccessStore) {
                         groups.forEach { offer ->
                             val count = offer.count(shownFamily)
                             BasicComponent(
-                                title = offer.group.name,
+                                title = offer.group.displayName,
                                 summary = listOfNotNull(
                                     offer.group.description.takeIf { it.isNotBlank() },
                                     pluralStringResource(R.plurals.maple_model_access_group_models, count, count),

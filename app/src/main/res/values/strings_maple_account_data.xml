@@ -20,6 +20,7 @@
     <string name="maple_account_data_error_token_unusable">The Maple_AI key “%1$s” in group %2$s is disabled or expired. Enable it in the Maple_AI console, or delete it so Maple Code creates a new one.</string>
     <string name="maple_account_data_error_token_missing">Maple_AI created the key but did not list it</string>
     <string name="maple_account_data_error_key_unusable">Maple_AI did not return a usable key</string>
+    <string name="maple_account_data_error_token_group_mismatch">The key returned by Maple_AI is not bound to the selected group</string>
     <string name="maple_account_data_error_no_models">Group %1$s has no chat models available to this account</string>
     <string name="maple_account_data_error_redeem_code_blank">Enter a redemption code</string>
     <string name="maple_account_data_error_provider_missing">The Maple_AI model provider is missing</string>

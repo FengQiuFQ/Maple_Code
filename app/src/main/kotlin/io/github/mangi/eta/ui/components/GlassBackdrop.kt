@@ -40,17 +40,24 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 页面级玻璃取样层。当前页面画着主题壁纸时（[LocalThemePageWallpaper]），取样底图换成与页面对齐的壁纸
  * 加遮罩，顶栏等玻璃模糊的是真实壁纸；否则垫一块 [containerColor]。根场景不在任何页面里，仍是纯色。
+ *
+ * [alignToPageStart]：取样层所在的容器会横向滑动，静止展开时左缘贴着页面左缘（会话侧栏）。壁纸横向按这个
+ * 静止位置对齐，与取样层在什么时候重录无关；否则收起或滑动途中录下的取样会把壁纸错开一段，玻璃里只剩底色。
+ * [wallpaperVeil]：容器自己铺在壁纸上的半透明底色，一并垫进取样底图，玻璃模糊出的颜色与旁边露出的背景一致。
  */
 @Composable
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
+    alignToPageStart: Boolean = false,
+    wallpaperVeil: Color = Color.Transparent,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
     val pageWallpaper = LocalThemePageWallpaper.current
     val self = remember { arrayOfNulls<LayerBackdrop>(1) }
     val backdrop = rememberLayerBackdrop {
         if (pageWallpaper != null) {
-            pageWallpaper.drawBackdropBase(this, self[0]?.backdropCoordinates)
+            pageWallpaper.drawBackdropBase(this, self[0]?.backdropCoordinates, alignToPageStart)
+            if (wallpaperVeil.alpha > 0f) drawRect(wallpaperVeil)
         } else {
             drawRect(containerColor)
         }

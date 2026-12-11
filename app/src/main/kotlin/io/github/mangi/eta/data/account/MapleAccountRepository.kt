@@ -3,6 +3,9 @@ package io.github.mangi.eta.data.account
 import android.content.Context
 import android.os.Build
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.share.MapleAppApi
 import io.github.mangi.eta.data.share.MapleAppTransport
 import java.util.UUID
@@ -200,6 +203,28 @@ object MapleAccountRepository {
     /** 用量与账务记录，[page] 从 1 开始。 */
     suspend fun usageLogs(page: Int, pageSize: Int = 20): MapleResult<MapleUsagePage> =
         controller?.usageLogs(page, pageSize) ?: notInitialized()
+
+    /**
+     * 换用 Maple_AI：推理接入还不可用（没有密钥或没有启用的模型）时先同步一次，
+     * 再按默认规则挑出应选中的 Maple_AI 模型，返回它在模型表里的 id。
+     * 还没选择模型与分组、或同步失败时返回同步给出的原因。
+     */
+    suspend fun mapleModelForSwitch(): MapleResult<String> {
+        if (usableMapleModelId() == null) {
+            val synced = syncModelConnection()
+            if (synced is MapleResult.Failure) return synced
+        }
+        val modelId = usableMapleModelId()
+            ?: return MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.providerMissing())
+        return MapleResult.Success(modelId)
+    }
+
+    private suspend fun usableMapleModelId(): String? {
+        val provider = ProviderRepository.providerById(MapleBrand.PROVIDER_ID) ?: return null
+        if (!provider.isEnabled) return null
+        if (provider.authMode == ProviderAuthModes.API_KEY && provider.apiKey.isBlank()) return null
+        return MapleModelCatalog.pickDefault(provider.models)?.id
+    }
 
     /**
      * 退出登录并清除本机会话。[removeProvider] 为 true 时同时清除自动接入写入的密钥与模型

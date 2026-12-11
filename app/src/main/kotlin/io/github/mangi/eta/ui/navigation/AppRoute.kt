@@ -30,6 +30,10 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object Skills : AppRoute
 
+    /** Skill 库：浏览安装、投稿与审核，从 Skills 页进入。 */
+    @Serializable
+    data object SkillLibrary : AppRoute
+
     @Serializable
     data object ScheduledTasks : AppRoute
 
@@ -75,6 +79,10 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object Settings : AppRoute
 
+    /** 设置分类页：设置主页按类别收起的一组设置项。 */
+    @Serializable
+    data class SettingsCategoryPage(val category: SettingsCategory) : AppRoute
+
     @Serializable
     data object AppearanceSettings : AppRoute
 
@@ -99,6 +107,18 @@ sealed interface AppRoute : NavKey {
 
     @Serializable
     data object Memory : AppRoute
+
+    /** 对话分组：新建分组，进入各分组的组内记忆。 */
+    @Serializable
+    data object ConversationGroups : AppRoute
+
+    /** 某个分组的组内记忆，与全局记忆同一套编辑界面，顶部是分组的重命名与删除。 */
+    @Serializable
+    data class ConversationGroupMemory(val groupId: String) : AppRoute
+
+    /** 提示词：全局系统提示词、提示词库、我的提示词与投稿。 */
+    @Serializable
+    data object Prompts : AppRoute
 
     @Serializable
     data object LinuxEnvironment : AppRoute
@@ -223,3 +243,7 @@ sealed interface AppRoute : NavKey {
 
 @Serializable
 enum class NewProviderType { OpenAiCompatible, Anthropic, Gemini }
+
+/** 设置主页的分类入口；每类在分类页里再按小组排列，原有设置项都还在。 */
+@Serializable
+enum class SettingsCategory { Conversation, Roleplay, Extensions, Tools, PhoneSystem, Data }

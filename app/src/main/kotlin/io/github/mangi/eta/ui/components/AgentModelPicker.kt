@@ -905,7 +905,7 @@ internal fun MapleGroupSwitcher(
         val current = retained ?: return@MapleExpand
         val selected = pending ?: current.selectedGroup
         val status = when {
-            pending != null -> stringResource(R.string.maple_account_group_switching, pending.orEmpty()) to MapleTone.Accent
+            pending != null -> stringResource(R.string.maple_account_group_switching, current.groupDisplayName(pending.orEmpty())) to MapleTone.Accent
             failure != null -> failure.orEmpty() to MapleTone.Danger
             current.connectionError != null -> current.connectionError.orEmpty() to MapleTone.Danger
             else -> null
@@ -928,9 +928,9 @@ internal fun MapleGroupSwitcher(
                 current.groups.forEach { group ->
                     ChoiceChip(
                         text = if (group.automatic) {
-                            stringResource(R.string.maple_account_group_option_auto, group.name)
+                            stringResource(R.string.maple_account_group_option_auto, group.displayName)
                         } else {
-                            stringResource(R.string.maple_account_group_option, group.name, formatRatio(group.ratio))
+                            stringResource(R.string.maple_account_group_option, group.displayName, formatRatio(group.ratio))
                         },
                         selected = group.name == selected,
                         enabled = pending == null,

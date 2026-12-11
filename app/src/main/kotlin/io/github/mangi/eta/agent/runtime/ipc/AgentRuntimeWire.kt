@@ -167,6 +167,10 @@ internal object AgentRuntimeWire {
     private const val KEY_CONTENT = "content"
     private const val KEY_REASONING_CONTENT = "reasoning_content"
     private const val KEY_ERROR = "error"
+    private const val KEY_ERROR_CODE = "error_code"
+
+    /** 运行失败于模型服务的余额、密钥额度或计费限制。 */
+    const val ERROR_BALANCE_EXHAUSTED = "BALANCE_EXHAUSTED"
     private const val KEY_RESULT = "result"
     private const val KEY_TRANSCRIPT_JSON = "transcript_json"
     private const val KEY_HANDOFF = "handoff"
@@ -269,6 +273,8 @@ internal object AgentRuntimeWire {
         val ok: Boolean,
         val content: String,
         val error: String? = null,
+        /** 失败类别；余额或额度用尽时为 [ERROR_BALANCE_EXHAUSTED]，其余为模型失败码或空。 */
+        val errorCode: String? = null,
         val reasoningContent: String = "",
         val transcript: List<AgentModelClient.ConversationMessage> = emptyList(),
         val contextSnapshot: AgentContextSnapshot? = null,
@@ -610,6 +616,7 @@ internal object AgentRuntimeWire {
             ),
         )
         putString(KEY_ERROR, error?.boundedText(MAX_DRAIN_CONTENT_CHARS))
+        errorCode?.let { putString(KEY_ERROR_CODE, it) }
         putString(
             KEY_TRANSCRIPT_JSON,
             if (compactForDrain) {
@@ -630,6 +637,7 @@ internal object AgentRuntimeWire {
             ok = bundle.getBoolean(KEY_OK),
             content = bundle.getString(KEY_CONTENT).orEmpty(),
             error = bundle.getString(KEY_ERROR),
+            errorCode = bundle.getString(KEY_ERROR_CODE),
             reasoningContent = bundle.getString(KEY_REASONING_CONTENT).orEmpty(),
             transcript = AgentConversationCodec.decodeTranscript(bundle.getString(KEY_TRANSCRIPT_JSON)),
         )

@@ -19,7 +19,7 @@ internal class BoundedRootCommandExecutor(
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
     private val maxTimeoutMillis: Long = MAX_TIMEOUT_MS,
     private val startProcess: (String) -> Process = { script ->
-        ProcessBuilder("su", "-c", script).redirectErrorStream(false).start()
+        ProcessBuilder(RootAccess.suBinary(), "-c", script).redirectErrorStream(false).start()
     },
 ) : AutoCloseable {
     private val activeProcesses = ConcurrentHashMap.newKeySet<Process>()

@@ -223,5 +223,14 @@ internal object EtaBackupValidation {
                 ),
             )
         }
+        // 组内记忆与全局记忆同样受 1 MiB 上限约束。
+        if (document.conversationGroups?.memories?.values.orEmpty().any { it.toByteArray(Charsets.UTF_8).size > 1024 * 1024 }) {
+            throw EtaBackupException(
+                AppStrings.get(
+                    R.string.backup_err_memory_too_large,
+                    "MEMORY.md 超过 1 MiB 限制",
+                ),
+            )
+        }
     }
 }

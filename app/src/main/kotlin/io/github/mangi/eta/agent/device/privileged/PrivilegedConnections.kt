@@ -3,9 +3,16 @@ package io.github.mangi.eta.agent.device.privileged
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.mangi.eta.agent.device.RootAccess
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * 提权连接的统一入口：Root 与 Shizuku/Sui（Shizuku 可以由“无线调试”启动，无需 Root）。
@@ -48,6 +55,10 @@ internal object PrivilegedConnections {
             mutableState.value = mutableState.value.copy(
                 selected = PrivilegedKind.fromWire(stored.getString("selected", null)),
             )
+            // Root 授权在别处（系统增强页、check_root、自动复检）变化时同步连接状态，连接页不显示过期结果。
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                RootAccess.state.map { it.isGranted }.distinctUntilChanged().drop(1).collect { refresh() }
+            }
         }
         refresh()
     }

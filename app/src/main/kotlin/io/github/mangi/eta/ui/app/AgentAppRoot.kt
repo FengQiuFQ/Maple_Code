@@ -54,6 +54,7 @@ import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.screens.settings.theme.ThemeStoreScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
+import io.github.mangi.eta.ui.screens.settings.SettingsCategoryScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountOAuthScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountOrdersScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountPaymentScreen
@@ -63,6 +64,9 @@ import io.github.mangi.eta.ui.screens.onboarding.MapleOnboarding
 import io.github.mangi.eta.ui.screens.onboarding.OnboardingScreen
 import io.github.mangi.eta.ui.screens.settings.AppUpdateDialog
 import io.github.mangi.eta.data.update.AppUpdateStore
+import io.github.mangi.eta.data.t3.T3Repository
+import io.github.mangi.eta.ui.components.maple.T3StartupDialogs
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.ui.screens.settings.AboutScreen
 import io.github.mangi.eta.ui.screens.settings.BackgroundRunSettingsScreen
@@ -109,8 +113,10 @@ import io.github.mangi.eta.ui.screens.enhance.SystemEnhanceScreen
 import io.github.mangi.eta.ui.screens.home.AgentHomeScreen
 import io.github.mangi.eta.ui.screens.mcp.McpServerDetailScreen
 import io.github.mangi.eta.ui.screens.mcp.McpServersScreen
+import io.github.mangi.eta.ui.screens.library.SkillLibraryScreen
 import io.github.mangi.eta.ui.screens.memory.AgentMemoryScreen
 import io.github.mangi.eta.ui.screens.permissions.BackgroundRunAccess
+import io.github.mangi.eta.ui.screens.prompts.PromptsScreen
 import io.github.mangi.eta.ui.screens.permissions.attentionCountOrNull
 import io.github.mangi.eta.ui.screens.permissions.PermissionHealthScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
@@ -150,6 +156,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.ui.state.AgentAppState
 import io.github.mangi.eta.ui.state.ArchivedConversationRequest
+import io.github.mangi.eta.ui.state.BalancePromptUi
 import io.github.mangi.eta.ui.state.CharacterLibraryViewModel
 import io.github.mangi.eta.ui.state.CommunityCatalogViewModel
 import io.github.mangi.eta.ui.state.ConversationMarkdownExporter
@@ -283,9 +290,14 @@ fun AgentAppRoot(
         }
     }
 
-    // 启动时检查更新：未配置更新源时什么都不做；发现新版本时同一天最多弹一次。
+    // 前台恢复时静默刷新；T3 账户和心跳由应用级仓库维持。
     val updateStore = remember(context) { AppUpdateStore.get(context) }
-    LaunchedEffect(updateStore) { updateStore.checkAtLaunch() }
+    val t3Repository = remember(context) { T3Repository.get(context) }
+    LifecycleStartEffect(updateStore, t3Repository) {
+        updateStore.checkAtLaunch()
+        onStopOrDispose {}
+    }
+    val t3Access by t3Repository.access.collectAsStateWithLifecycle()
     val launchUpdate by updateStore.launchPrompt.collectAsStateWithLifecycle()
 
     LaunchedEffect(requestedConversationId) {
@@ -503,6 +515,10 @@ fun AgentAppRoot(
             onConversationRename = { conversation ->
                 conversationRenameTarget = conversation
             },
+            onConversationBranch = { conversation ->
+                agentState.branchConversation(conversation.id)
+                conversationPaneOpen = false
+            },
             onConversationExport = { conversation ->
                 conversationExportTarget = conversation
                 conversationExportLauncher.launch(
@@ -522,6 +538,7 @@ fun AgentAppRoot(
             onOpenPermissions = { pushRoute(AppRoute.Permissions) },
             onOpenSettings = { pushRoute(AppRoute.Settings) },
             onOpenModelProviders = { pushRoute(AppRoute.ModelProviders) },
+            onOpenConversationGroups = { pushRoute(AppRoute.ConversationGroups) },
             homeTitle = home?.title,
             homeCharacter = home?.chat?.roleplayChatUi(),
             homeModelPickerState = home?.picker,
@@ -570,15 +587,31 @@ fun AgentAppRoot(
                 }
             }
         }
+        // 输入框和气泡里的会话链接：点开后在这里弹出轻量预览，可直接打开该对话。
+        var referencePreviewId by remember { mutableStateOf<String?>(null) }
+        val referenceHaptics = io.github.mangi.eta.ui.components.maple.rememberMapleHaptics()
+        val openReferencePreview = remember(referenceHaptics) {
+            { conversationId: String ->
+                referenceHaptics.click()
+                focusManager.clearFocus()
+                referencePreviewId = conversationId
+            }
+        }
         key(navigationResetKey) {
             val activeSwipeDismiss = LocalAppearanceSettings.current.swipeDismissEnabled
                 .let { enabled -> swipeBackDirection.takeIf { enabled } }
-            CompositionLocalProvider(LocalNavAccessibleRoute provides backStack.lastOrNull()) {
+            CompositionLocalProvider(
+                LocalNavAccessibleRoute provides backStack.lastOrNull(),
+                io.github.mangi.eta.ui.components.chat.LocalConversationReferenceTitles provides agentState.conversationReferenceTitles,
+                io.github.mangi.eta.ui.components.chat.LocalConversationReferenceOpener provides openReferencePreview,
+            ) {
                 NavDisplay(
                     backStack = backStack,
                     onBack = { popRoute() },
                     effects = NavDisplayEffects(
                         cornerClipRadius = rememberNavSystemCornerRadius(),
+                        // 转场没播完也允许操作新页面；退出中的页面由 glassEntry 的输入遮挡单独拦住。
+                        blockInputDuringTransition = false,
                     ),
                 ) {
                     glassEntry<AppRoute.Home>(swipeDismiss = activeSwipeDismiss) {
@@ -615,6 +648,7 @@ fun AgentAppRoot(
                                             agentState.updateDraftGoalMaxContinuations(action.limit)
                                         is AgentHomeAction.MoveSubagentToBackground ->
                                             agentState.moveSubagentToBackground(action.messageId)
+                                        AgentHomeAction.OpenBalancePrompt -> agentState.reopenBalancePrompt(null)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()
                                         is AgentHomeAction.HistoryViewportChanged -> agentState.updateHistoryViewport(action.atLatest)
@@ -738,6 +772,7 @@ fun AgentAppRoot(
                                 when (action) {
                                     AgentSkillsAction.NavigateBack -> popRoute()
                                     is AgentSkillsAction.ImportZip -> skills.importSkillZip(action.uri)
+                                    AgentSkillsAction.OpenLibrary -> pushRoute(AppRoute.SkillLibrary)
                                     AgentSkillsAction.ConfirmZipReplacement -> skills.confirmSkillZipReplacement()
                                     AgentSkillsAction.CancelZipReplacement -> skills.cancelSkillZipReplacement()
                                     AgentSkillsAction.DismissNotice -> skills.dismissSkillNotice()
@@ -751,6 +786,25 @@ fun AgentAppRoot(
                                     is AgentSkillsAction.ToggleGroup -> skills.toggleGroup(action.groupId, action.enabled)
                                 }
                             },
+                        )
+                    }
+                    glassEntry<AppRoute.SkillLibrary>(swipeDismiss = activeSwipeDismiss) {
+                        LaunchedEffect(Unit) {
+                            skills.refreshSkills()
+                        }
+                        // 安装走 Skills 页同一个 Store：同名替换确认、结果通知与安装分组都一致。
+                        SkillLibraryScreen(
+                            skillsState = skills.skillsState,
+                            onInstallArchive = skills::installSkillArchive,
+                            onSkillsAction = { action ->
+                                when (action) {
+                                    AgentSkillsAction.ConfirmZipReplacement -> skills.confirmSkillZipReplacement()
+                                    AgentSkillsAction.CancelZipReplacement -> skills.cancelSkillZipReplacement()
+                                    AgentSkillsAction.DismissNotice -> skills.dismissSkillNotice()
+                                    else -> Unit
+                                }
+                            },
+                            onBack = ::popRoute,
                         )
                     }
                     glassEntry<AppRoute.Characters>(swipeDismiss = activeSwipeDismiss) {
@@ -832,6 +886,14 @@ fun AgentAppRoot(
                             context = context,
                             onNavigate = { route -> pushRoute(route) },
                             onBack = ::popRoute
+                        )
+                    }
+                    glassEntry<AppRoute.SettingsCategoryPage>(swipeDismiss = activeSwipeDismiss) { route ->
+                        SettingsCategoryScreen(
+                            category = route.category,
+                            context = context,
+                            onNavigate = { target -> pushRoute(target) },
+                            onBack = ::popRoute,
                         )
                     }
                     glassEntry<AppRoute.MapleAccount>(swipeDismiss = activeSwipeDismiss) {
@@ -966,6 +1028,21 @@ fun AgentAppRoot(
                                 }
                             },
                         )
+                    }
+                    glassEntry<AppRoute.ConversationGroups>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.groups.ConversationGroupsScreen(
+                            onBack = ::popRoute,
+                            onOpenGroup = { groupId -> pushRoute(AppRoute.ConversationGroupMemory(groupId)) },
+                        )
+                    }
+                    glassEntry<AppRoute.ConversationGroupMemory>(swipeDismiss = activeSwipeDismiss) { route ->
+                        io.github.mangi.eta.ui.screens.groups.ConversationGroupMemoryScreen(
+                            groupId = route.groupId,
+                            onBack = ::popRoute,
+                        )
+                    }
+                    glassEntry<AppRoute.Prompts>(swipeDismiss = activeSwipeDismiss) {
+                        PromptsScreen(onBack = ::popRoute)
                     }
                     glassEntry<AppRoute.LinuxEnvironment>(swipeDismiss = activeSwipeDismiss) {
                         LinuxEnvironmentScreen(
@@ -1136,6 +1213,14 @@ fun AgentAppRoot(
                         )
                     }
                 }
+                io.github.mangi.eta.ui.components.chat.ConversationReferencePreviewSheet(
+                    conversationId = referencePreviewId,
+                    onDismiss = { referencePreviewId = null },
+                    onOpen = { conversationId ->
+                        referencePreviewId = null
+                        selectConversation(conversationId)
+                    },
+                )
             }
         }
     }
@@ -1146,6 +1231,7 @@ fun AgentAppRoot(
     GlassDialog(
         show = characterStore.notice != null,
         backdrop = sceneBackdrop,
+        largeScreen = true,
         title = stringResource(R.string.conversation_dock_characters),
         summary = retainedNotice,
         onDismissRequest = characterStore::dismissNotice,
@@ -1165,12 +1251,48 @@ fun AgentAppRoot(
         }
     }
 
+    // 余额不足：用的就是 Maple_AI 时不再确认，直接打开账户页的充值面板；
+    // 其他服务商弹窗建议换用 Maple_AI。到账后自动把失败的会话换到 Maple_AI。
+    val balancePrompt = agentState.balancePrompt
+    LaunchedEffect(balancePrompt) {
+        if (balancePrompt?.mapleAi == true) {
+            agentState.acceptBalancePrompt()
+            if (backStack.lastOrNull() != AppRoute.MapleAccount) pushRoute(AppRoute.MapleAccount)
+        }
+    }
+    val switchPrompt = balancePrompt?.takeUnless { it.mapleAi }
+    var retainedSwitchPrompt by remember { mutableStateOf<BalancePromptUi?>(null) }
+    switchPrompt?.let { retainedSwitchPrompt = it }
+    GlassDialog(
+        show = switchPrompt != null,
+        backdrop = sceneBackdrop,
+        largeScreen = true,
+        title = stringResource(R.string.maple_balance_dialog_title_other),
+        summary = stringResource(R.string.maple_balance_dialog_summary_other),
+        onDismissRequest = agentState::dismissBalancePrompt,
+        onDismissFinished = { if (agentState.balancePrompt == null) retainedSwitchPrompt = null },
+    ) {
+        DialogActions(
+            confirmText = stringResource(R.string.maple_balance_dialog_switch),
+            cancelText = stringResource(R.string.maple_balance_dialog_later),
+            onCancel = agentState::dismissBalancePrompt,
+            onConfirm = {
+                agentState.acceptBalancePrompt()
+                if (backStack.lastOrNull() != AppRoute.MapleAccount) pushRoute(AppRoute.MapleAccount)
+            },
+        )
+    }
+
     // 启动时发现的新版本：与关于页同一个更新状态与弹窗。
     AppUpdateDialog(
-        show = launchUpdate != null,
+        show = launchUpdate != null && t3Access.blockedMessage == null,
         store = updateStore,
         onDismiss = updateStore::dismissLaunchPrompt,
     )
+    T3StartupDialogs(repository = t3Repository, suppressNotice = launchUpdate != null)
+
+    // 主题背景音乐：只在主界面播放，界面重建时不中断。
+    io.github.mangi.eta.ui.theme.ThemeMusicHost(io.github.mangi.eta.ui.theme.LocalThemeRuntime.current)
 
     // Maple_AI 选择模型与分组：刚登录时自动打开，其他页面通过 MapleModelAccessPrompt 打开同一个面板。
     io.github.mangi.eta.ui.screens.account.MapleModelAccessHost(

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_t3_http_error">驗證服務請求失敗（HTTP %1$d）</string>
+    <string name="maple_t3_invalid_response">驗證服務返回的資料格式錯誤</string>
+    <string name="maple_t3_connection_error">驗證服務連線失敗</string>
+    <string name="maple_t3_configuration_missing">驗證服務尚未設定</string>
+    <string name="maple_t3_invalid_session">驗證服務沒有返回有效登入狀態</string>
+    <string name="maple_t3_identity_error">裝置標識讀取失敗</string>
+    <string name="maple_t3_account_disabled">帳號已停用</string>
+    <string name="maple_t3_exit">退出應用程式</string>
+    <string name="maple_t3_notice_title">%1$s 公告</string>
+    <string name="maple_t3_update_title">%1$s 更新內容</string>
+    <string name="maple_t3_current_label">目前版本</string>
+    <string name="maple_t3_latest_label">新版本</string>
+    <string name="maple_t3_update_now">立即更新</string>
+    <string name="maple_t3_update_later">下次再說</string>
+</resources>

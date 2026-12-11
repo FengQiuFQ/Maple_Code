@@ -13,6 +13,8 @@ sealed interface AgentHomeAction {
     data class DraftGoalMaxContinuationsChanged(val limit: Int) : AgentHomeAction
     /** 把子代理工具行 [messageId] 对应的前台子代理转到后台。 */
     data class MoveSubagentToBackground(val messageId: String) : AgentHomeAction
+    /** 余额不足错误卡片上的按钮：重新打开去充值 / 换用 Maple_AI 的提示。 */
+    data object OpenBalancePrompt : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
     data class SubmitMessage(val text: String) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String) : AgentHomeAction
@@ -64,6 +66,7 @@ sealed interface AgentToolsAction {
 sealed interface AgentSkillsAction {
     data object NavigateBack : AgentSkillsAction
     data class ImportZip(val uri: String) : AgentSkillsAction
+    data object OpenLibrary : AgentSkillsAction
     data object ConfirmZipReplacement : AgentSkillsAction
     data object CancelZipReplacement : AgentSkillsAction
     data object DismissNotice : AgentSkillsAction

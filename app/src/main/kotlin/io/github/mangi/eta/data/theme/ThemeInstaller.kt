@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.theme
 
 import java.io.File
 import java.util.UUID
+import kotlinx.serialization.json.JsonObject
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -34,6 +35,11 @@ internal object ThemeManifestFinisher {
             file.isFile && runCatching { probe.isDecodableVideo(file) }.getOrDefault(false)
         }.toSet()
         val font = draft.font?.takeIf { File(assets, it).let { file -> file.isFile && file.length() > 0 } }
+        // 背景音乐能解出音轨才保留；解不开的仍列在“未应用的内容”里。
+        val music = draft.music?.takeIf { spec ->
+            val file = File(assets, spec.file)
+            file.isFile && file.length() > 0 && runCatching { probe.isDecodableAudio(file) }.getOrDefault(false)
+        }
 
         // 2. 无扩展名的资源（SukiSU 包）按内容补扩展名。
         val renames = linkedMapOf<String, String>()
@@ -74,6 +80,8 @@ internal object ThemeManifestFinisher {
             light = clean(draft.light),
             dark = clean(draft.dark),
             font = font,
+            music = music,
+            extras = if (draft.music != null && music == null) draft.extras + ThemeExtra.MUSIC else draft.extras,
         )
 
         // 4. 主色：主页图 → 主壁纸 → 视频首帧。
@@ -111,8 +119,36 @@ internal object ThemeManifestFinisher {
         if (variants.any { it.pages.isNotEmpty() }) parts += ThemePart.PAGE_WALLPAPERS
         if (variants.any { it.video != null }) parts += ThemePart.VIDEO
         if (manifest.font != null) parts += ThemePart.FONT
+        if (manifest.music != null) parts += ThemePart.MUSIC
         return parts
     }
+}
+
+/** 读取已安装清单时补上新版本才认识的内容；不重写清单文件。 */
+internal object ThemeManifestUpgrade {
+    /**
+     * 早期版本安装的 FinaSU 主题只把背景音乐记成“未应用的内容”：从安装时保留的 theme.json 补出音乐。
+     * 文件不在或解析失败时原样返回。
+     */
+    fun upgrade(manifest: ThemeManifest, directory: File): ThemeManifest {
+        if (manifest.music != null || manifest.format != ThemePackageFormat.FINASU || ThemeExtra.MUSIC !in manifest.extras) {
+            return manifest
+        }
+        val config = ThemeFiles.readTextOrNull(File(directory, ThemeInstaller.ORIGINAL_CONFIG), MAX_CONFIG_BYTES)
+            ?: return manifest
+        val json = runCatching { ThemeJson.parseToJsonElement(config) as? JsonObject }.getOrNull() ?: return manifest
+        val assets = File(directory, ThemeInstaller.ASSETS)
+        val music = FinasuThemeNormalizer.music(json, assets.list()?.toSet().orEmpty())
+            ?.takeIf { File(assets, it.file).let { file -> file.isFile && file.length() > 0 } }
+            ?: return manifest
+        return manifest.copy(
+            music = music,
+            extras = manifest.extras - ThemeExtra.MUSIC,
+            parts = manifest.parts + ThemePart.MUSIC,
+        )
+    }
+
+    private const val MAX_CONFIG_BYTES = 1024L * 1024
 }
 
 /** 安装请求：商店主题带来源与元数据，本地导入只有内容摘要与文件名。 */
@@ -191,9 +227,10 @@ internal class ThemeInstaller(
 
     fun load(directory: File): InstalledTheme? {
         val text = ThemeFiles.readTextOrNull(File(directory, MANIFEST), 4L * 1024 * 1024) ?: return null
-        val manifest = runCatching { ThemeJson.decodeFromString(ThemeManifest.serializer(), text) }.getOrNull()
+        val decoded = runCatching { ThemeJson.decodeFromString(ThemeManifest.serializer(), text) }.getOrNull()
             ?: return null
-        if (manifest.id != directory.name) return null
+        if (decoded.id != directory.name) return null
+        val manifest = ThemeManifestUpgrade.upgrade(decoded, directory)
         return InstalledTheme(
             manifest = manifest,
             directory = directory,

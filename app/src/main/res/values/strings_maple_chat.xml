@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+    <string name="maple_chat_copy_conversation_id">Copy conversation ID</string>
+    <string name="maple_chat_reference_not_mentioned">This conversation has not been referenced in a user message.</string>
+    <string name="maple_chat_reference_missing">The referenced conversation no longer exists.</string>
+    <string name="maple_chat_branch_conversation">Branch conversation</string>
     <!-- 思考强度拉条 -->
     <string name="maple_chat_effort_sheet_title">Reasoning effort</string>
     <string name="maple_chat_effort_name_off">Off</string>

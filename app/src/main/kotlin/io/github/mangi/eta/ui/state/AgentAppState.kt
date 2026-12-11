@@ -17,6 +17,7 @@ import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.ConversationTitleGenerator
+import io.github.mangi.eta.agent.model.ConversationReferenceCodec
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
 import io.github.mangi.eta.agent.roleplay.CharacterMacros
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
@@ -24,6 +25,8 @@ import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.data.repository.ConversationBranchUnavailable
+import io.github.mangi.eta.data.repository.ConversationBranchBoundary
+import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.repository.CharacterRepository
 import io.github.mangi.eta.data.repository.ConversationTaskRepository
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
@@ -41,6 +44,7 @@ import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.data.model.ScheduledTaskSessionMode
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -158,7 +162,8 @@ internal class AgentAppState(
 
     private var selectedConversationId: String? = initialConversations.selectedConversationId
     private var conversationsById: Map<String, AgentChatHomeUiState> = initialConversations.conversationsById
-    private var conversationTitles: Map<String, String> = initialConversations.titles
+    private var conversationTitles by mutableStateOf(initialConversations.titles)
+    val conversationReferenceTitles: Map<String, String> get() = conversationTitles
     private var conversationUpdatedAt: Map<String, Long> = initialConversations.updatedAt
     private var conversationPinnedIds: Set<String> = initialConversations.pinnedIds
 
@@ -168,6 +173,10 @@ internal class AgentAppState(
         private set
 
     var modelPickerState by mutableStateOf(AgentModelPickerUiState())
+        private set
+
+    /** 模型服务余额或额度用尽时的提示；null 表示不显示。 */
+    var balancePrompt by mutableStateOf<BalancePromptUi?>(null)
         private set
 
     var conversationPaneState by mutableStateOf(
@@ -192,6 +201,7 @@ internal class AgentAppState(
         observeRuntimeSelection()
         observeDefaultReasoningPreferences()
         observeCharacterUpdates()
+        observeBalanceRecovery()
         runtimeRecoveryInProgress.set(true)
         scope.launch(Dispatchers.IO) {
             try {
@@ -230,6 +240,72 @@ internal class AgentAppState(
                     }
                 }
         }
+    }
+
+    /** 充值到账后的换用结果：把 Maple_AI 模型绑定到当初失败的会话。 */
+    private fun observeBalanceRecovery() {
+        scope.launch {
+            MapleBalanceRecovery.outcome.collect { outcome ->
+                when (outcome) {
+                    is MapleBalanceRecovery.Outcome.Switch -> {
+                        bindConversationModel(outcome.conversationId, outcome.modelId)
+                        Toast.makeText(appContext, appContext.getString(R.string.maple_balance_switched), Toast.LENGTH_SHORT).show()
+                    }
+                    MapleBalanceRecovery.Outcome.Recharged ->
+                        Toast.makeText(appContext, appContext.getString(R.string.maple_balance_recharged), Toast.LENGTH_SHORT).show()
+                    is MapleBalanceRecovery.Outcome.Failed ->
+                        Toast.makeText(
+                            appContext,
+                            appContext.getString(R.string.maple_balance_switch_failed, outcome.message),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                }
+            }
+        }
+    }
+
+    /**
+     * 把 [modelId] 绑定到会话：当前会话走聊天内切换（同时改默认模型）；
+     * 其他会话直接改它的绑定，默认模型一并更新，新会话也用 Maple_AI。
+     */
+    private fun bindConversationModel(conversationId: String?, modelId: String) {
+        if (conversationId == null || conversationId == selectedConversationId) {
+            selectModel(modelId)
+            return
+        }
+        conversationsById[conversationId]?.let { conversation ->
+            updateConversation(conversationId, conversation.copy(modelId = modelId), updateTimestamp = false)
+            persistConversations()
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                RuntimeConfigRepository.setSelectedModelId(modelId)
+                RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+            }
+        }
+    }
+
+    /** 失败运行所在会话用的是不是 Maple_AI：会话没有单独绑定模型时按默认模型算。 */
+    private fun showBalancePrompt(conversationId: String?) {
+        val modelId = conversationId?.let { conversationsById[it]?.modelId }?.takeIf(String::isNotBlank) ?: defaultModelId
+        val providerId = providers.enabledModel(modelId)?.provider?.id
+        balancePrompt = BalancePromptUi(conversationId, mapleAi = providerId == MapleBrand.PROVIDER_ID)
+    }
+
+    /** 错误卡片上的“去充值 / 换用 Maple_AI”：重新打开同一个提示。 */
+    fun reopenBalancePrompt(conversationId: String?) {
+        showBalancePrompt(conversationId ?: selectedConversationId)
+    }
+
+    fun dismissBalancePrompt() {
+        balancePrompt = null
+    }
+
+    /** 确认提示：记下会话并请求打开充值面板；不是 Maple_AI 时到账后换用 Maple_AI。界面随后打开账户页。 */
+    fun acceptBalancePrompt() {
+        val prompt = balancePrompt ?: return
+        balancePrompt = null
+        MapleBalanceRecovery.requestTopUp(prompt.conversationId, switchModel = !prompt.mapleAi)
     }
 
     private fun observeCharacterUpdates() {
@@ -1379,12 +1455,14 @@ internal class AgentAppState(
         persistConversations()
     }
 
-    fun branchConversation(conversationId: String, messageId: String, draftText: String = homeState.input) {
-        if (selectedConversationId != conversationId || branchingConversationId != null || persistencePaused ||
-            !homeState.isConversationLoaded || homeState.isStreaming || homeState.isCompacting ||
-            homeState.messageEdit != null || homeState.roleplayMessages.pendingRewrites.isNotEmpty() ||
+    fun branchConversation(conversationId: String, messageId: String? = null, draftText: String = homeState.input) {
+        val source = conversationsById[conversationId] ?: return
+        if (branchingConversationId != null || persistencePaused || source.isStreaming || source.isCompacting ||
+            source.messageEdit != null || source.roleplayMessages.pendingRewrites.isNotEmpty() ||
+            (messageId != null && (selectedConversationId != conversationId || !source.isConversationLoaded)) ||
             runStore.activeRunId(conversationId) != null || conversationId in pendingConversationDeletes) return
         val selectionVersion = conversationSelectionVersion
+        val sourceSelectionId = selectedConversationId
         val branchId = newConversationId()
         val baseTitle = appContext.getString(R.string.conversation_branch_title,
             conversationTitles[conversationId].orEmpty().ifBlank { appContext.getString(R.string.conversation_unnamed) })
@@ -1393,7 +1471,9 @@ internal class AgentAppState(
         var number = 2
         while (title in taken) title = "$baseTitle ${number++}"
         branchingConversationId = conversationId
-        updateCurrentConversation(homeState.copy(input = draftText), updateTimestamp = false)
+        if (selectedConversationId == conversationId) {
+            updateCurrentConversation(homeState.copy(input = draftText), updateTimestamp = false)
+        }
         val sourceSaved = persistConversations()
         scope.launch {
             try {
@@ -1407,15 +1487,22 @@ internal class AgentAppState(
                         val persistence = conversationPersistence
                         async(Dispatchers.IO) {
                             previous?.join()
-                            persistence.branch(appContext, conversationId, messageId, branchId, title, now)
+                            val targetId = messageId ?: run {
+                                val outline = EtaDatabase.get(appContext).conversationDao().branchMessages(conversationId)
+                                ConversationBranchBoundary.eligibleMessageIds(outline).lastOrNull()
+                                    ?: throw ConversationBranchUnavailable()
+                            }
+                            persistence.branch(appContext, conversationId, targetId, branchId, title, now)
                         }.also { persistenceJob = it }
                     }.await()
                     withContext(Dispatchers.Main.immediate) {
+                        // 分支沿用源对话的分组，共享同一份组内记忆。
+                        io.github.mangi.eta.data.repository.ConversationGroupRepository.copyAssignment(conversationId, branchId)
                         conversationTitles = conversationTitles + (branchId to title)
                         conversationUpdatedAt = conversationUpdatedAt + (branchId to now)
                         updateConversation(branchId, created, updateTimestamp = false)
                         refreshConversationSummaries()
-                        if (selectedConversationId == conversationId && conversationSelectionVersion == selectionVersion && !homeState.isStreaming) {
+                        if (selectedConversationId == sourceSelectionId && conversationSelectionVersion == selectionVersion) {
                             selectConversation(branchId)
                         }
                         persistConversations()
@@ -1530,6 +1617,7 @@ internal class AgentAppState(
         manuallyRenamedConversationIds.remove(conversationId)
         BrowserSessionRegistry.requestRemove(conversationId)
         io.github.mangi.eta.agent.subagent.SubagentSessionStore.clearConversation(conversationId)
+        io.github.mangi.eta.data.repository.ConversationGroupRepository.forgetConversation(conversationId)
         scope.launch(Dispatchers.IO) { ConversationTaskRepository.delete(appContext, conversationId) }
         val wasSelected = selectedConversationId == conversationId
         conversationsById = conversationsById - conversationId
@@ -1711,7 +1799,10 @@ internal class AgentAppState(
     ) {
         if (!homeState.isConversationLoaded || homeState.isCompacting ||
             selectedConversationId in pendingConversationDeletes) return
-        val prompt = (submittedText ?: homeState.input).trim()
+        val prompt = ConversationReferenceCodec.format(
+            (submittedText ?: homeState.input).trim(), conversationTitles,
+            appContext.getString(R.string.conversation_unnamed),
+        )
         val pendingImages = homeState.pendingImages
         val pendingFileReferences = homeState.pendingFileReferences
         if (prompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
@@ -1792,6 +1883,8 @@ internal class AgentAppState(
 
         val conversationId = selectedConversationId ?: newConversationId().also {
             selectedConversationId = it
+            // 侧栏正在看某个分组时新建的对话，归入该分组。
+            io.github.mangi.eta.data.repository.ConversationGroupRepository.assignNewConversation(it)
         }
         dispatchMessageToConversation(
             conversationId = conversationId,
@@ -2412,7 +2505,9 @@ internal class AgentAppState(
         request: String,
         references: List<AgentFileReference>,
     ): String = AgentFileReferencePolicy
-        .titleSource(request, references)
+        .titleSource(ConversationReferenceCodec.display(
+            request, conversationTitles, appContext.getString(R.string.conversation_unnamed),
+        ), references)
         .defaultConversationTitle()
 
     private fun String.defaultConversationTitleFromMessage(): String {
@@ -2596,12 +2691,16 @@ internal class AgentAppState(
                         SystemNoticeCode.Stopped
                     else -> SystemNoticeCode.RuntimeFailed
                 }
+                val balanceExhausted = notice == SystemNoticeCode.RuntimeFailed &&
+                    result.errorCode == AgentRuntimeWire.ERROR_BALANCE_EXHAUSTED
                 updateMessages(runId) { messages ->
                     AgentRunMessageProjector.applyResult(
                         runId, messages, result.content, notice,
                         detail = result.error.takeIf { notice == SystemNoticeCode.RuntimeFailed },
+                        balanceExhausted = balanceExhausted,
                     )
                 }
+                if (balanceExhausted) showBalancePrompt(completedConversationId)
             }
         }
         conversationIdForRun(runId)?.let { id -> conversationsById[id]?.let {

@@ -26,7 +26,25 @@
 
     <!-- 设置主页分组 -->
     <string name="maple_settings_group_account_models">Account &amp; models</string>
-    <string name="maple_settings_group_context_extensions">Context &amp; extensions</string>
+    <string name="maple_settings_group_agent">Agent capabilities</string>
+    <string name="maple_settings_cat_conversation">Conversation &amp; context</string>
+    <string name="maple_settings_cat_conversation_summary">Prompt, memory, conversation groups, auto compaction, titles, quick messages</string>
+    <string name="maple_settings_cat_roleplay_summary">Characters, world books, regex rules</string>
+    <string name="maple_settings_cat_extensions">Extensions &amp; automation</string>
+    <string name="maple_settings_cat_extensions_summary">Skills, MCP servers, subagents, scheduled tasks</string>
+    <string name="maple_settings_cat_tools_summary">Tool list, web, image generation, speech, terminal, Linux environment</string>
+    <string name="maple_settings_cat_phone_system">Phone &amp; system</string>
+    <string name="maple_settings_cat_phone_system_summary">Phone control, system entry points, permissions, background running</string>
+    <string name="maple_settings_cat_data">Data &amp; sync</string>
+    <string name="maple_settings_cat_data_summary">Backup, cloud sync, conversation sharing</string>
+    <string name="maple_settings_sub_context">Context</string>
+    <string name="maple_settings_sub_roleplay">Roleplay</string>
+    <string name="maple_settings_sub_extensions">Extensions</string>
+    <string name="maple_settings_sub_automation">Automation</string>
+    <string name="maple_settings_sub_tools">Tools</string>
+    <string name="maple_settings_sub_runtime">Runtime environment</string>
+    <string name="maple_settings_sub_phone">Phone control</string>
+    <string name="maple_settings_sub_system">System</string>
     <string name="maple_settings_group_tools_runtime">Tools &amp; runtime</string>
     <string name="maple_settings_group_app">App settings</string>
 

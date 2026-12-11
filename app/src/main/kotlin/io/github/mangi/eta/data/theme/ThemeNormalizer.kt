@@ -60,6 +60,7 @@ internal object FinasuThemeNormalizer {
     private val imageExtensions = listOf("jpg", "png", "gif", "webp", "jpeg")
     private val videoExtensions = listOf("mp4", "webm", "mkv")
     private val fontExtensions = listOf("ttf", "otf")
+    private const val MUSIC_PREFIX = "background_music"
 
     private val pageEntries = linkedMapOf(
         "background_home" to ThemePageSlot.HOME,
@@ -152,10 +153,6 @@ internal object FinasuThemeNormalizer {
         if (files.any { it.startsWith("nav_icon_") } || (json.child("navIcons")?.isNotEmpty() == true)) {
             extras += ThemeExtra.NAV_ICONS
         }
-        val musicName = json.string("musicFilename")
-        if ((musicName != null && musicName in files) || files.any { it.startsWith("background_music") }) {
-            extras += ThemeExtra.MUSIC
-        }
         val soundName = json.string("soundEffectFilename")
         if ((soundName != null && soundName in files) || files.any { it.startsWith("sound_effect") }) {
             extras += ThemeExtra.SOUND_EFFECTS
@@ -182,8 +179,26 @@ internal object FinasuThemeNormalizer {
             light = light,
             dark = dark,
             font = font,
+            music = music(json, files),
             wallpaperSeed = json.bool("wallpaper_use_color") == true,
             extras = extras,
+        )
+    }
+
+    /**
+     * 主题自带的背景音乐：优先 musicFilename 指向的文件，否则取 background_music 开头的文件。
+     * 主题关掉音乐（isMusicEnabled = false）或关掉自动播放时，音乐仍可用，只是默认不播放；
+     * 没写循环时按背景音乐循环播放。
+     */
+    fun music(json: JsonObject, files: Set<String>): ThemeMusicSpec? {
+        val named = json.string("musicFilename")?.trim()?.takeIf { it in files }
+        val file = named ?: files.filter { it.startsWith(MUSIC_PREFIX) }.minOrNull() ?: return null
+        val enabled = json.bool("isMusicEnabled") ?: true
+        return ThemeMusicSpec(
+            file = file,
+            volume = (json.number("musicVolume") ?: ThemeMusicSpec.DEFAULT_VOLUME.toDouble()).coerceIn(0.0, 1.0).toFloat(),
+            loop = json.bool("isLoopingEnabled") ?: true,
+            autoplay = enabled && (json.bool("isAutoPlayEnabled") ?: true),
         )
     }
 }

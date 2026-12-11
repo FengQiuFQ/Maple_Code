@@ -57,9 +57,33 @@ class ThemeNormalizerTest {
         assertEquals(0.5681179f, manifest.dark?.dim!!, 1e-6f)
         assertEquals("font.ttf", manifest.font)
         assertEquals(
-            setOf(ThemeExtra.NAV_ICONS, ThemeExtra.MUSIC, ThemeExtra.CARD_ARTWORK, ThemeExtra.TITLE_IMAGE, ThemeExtra.LANGUAGE),
+            setOf(ThemeExtra.NAV_ICONS, ThemeExtra.CARD_ARTWORK, ThemeExtra.TITLE_IMAGE, ThemeExtra.LANGUAGE),
             manifest.extras,
         )
+        // 背景音乐成为可应用的部分：没写自动播放、循环与音量时按默认值。
+        assertEquals(
+            ThemeMusicSpec(file = "background_music_1785478744748.mp3", volume = ThemeMusicSpec.DEFAULT_VOLUME, loop = true, autoplay = true),
+            manifest.music,
+        )
+    }
+
+    @Test
+    fun finasuMusicFlagsVolumeAndFallbackFile() {
+        val files = setOf("background_music_2.mp3", "background_music_1.mp3")
+        val flagged = ThemeNormalizer.normalize(
+            ThemePackageFormat.FINASU,
+            """{"isMusicEnabled":true,"isAutoPlayEnabled":false,"isLoopingEnabled":false,"musicVolume":1.7,"musicFilename":"missing.mp3"}""",
+            files,
+        ).music!!
+        // musicFilename 不在包里时取 background_music 开头的第一个文件。
+        assertEquals("background_music_1.mp3", flagged.file)
+        assertFalse(flagged.autoplay)
+        assertFalse(flagged.loop)
+        assertEquals(1f, flagged.volume)
+
+        val disabled = ThemeNormalizer.normalize(ThemePackageFormat.FINASU, """{"isMusicEnabled":false}""", files).music!!
+        assertFalse(disabled.autoplay)
+        assertNull(ThemeNormalizer.normalize(ThemePackageFormat.FINASU, """{"isMusicEnabled":true}""", emptySet()).music)
     }
 
     @Test

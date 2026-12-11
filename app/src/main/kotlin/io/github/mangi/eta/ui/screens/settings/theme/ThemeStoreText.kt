@@ -53,6 +53,7 @@ internal fun ThemePart.titleRes(): Int = when (this) {
     ThemePart.PAGE_WALLPAPERS -> R.string.theme_part_page_wallpapers
     ThemePart.VIDEO -> R.string.theme_part_video
     ThemePart.FONT -> R.string.theme_part_font
+    ThemePart.MUSIC -> R.string.theme_part_music
 }
 
 @StringRes
@@ -63,6 +64,7 @@ internal fun ThemePart.summaryRes(): Int = when (this) {
     ThemePart.PAGE_WALLPAPERS -> R.string.theme_part_page_wallpapers_summary
     ThemePart.VIDEO -> R.string.theme_part_video_summary
     ThemePart.FONT -> R.string.theme_part_font_summary
+    ThemePart.MUSIC -> R.string.theme_part_music_summary
 }
 
 @StringRes

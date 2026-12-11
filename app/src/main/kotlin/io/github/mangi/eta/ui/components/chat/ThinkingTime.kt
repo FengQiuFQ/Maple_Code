@@ -12,6 +12,16 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import kotlinx.coroutines.delay
 
+/** 没有传回思考文字时，从这一秒起才在“正在思考”后面显示秒数；之前多半还在排队与预填充。 */
+internal const val HIDDEN_REASONING_SECONDS_FROM = 5
+
+/** 思考进行中是否显示秒数：有思考文字时从第 1 秒起显示，没有时从第 [HIDDEN_REASONING_SECONDS_FROM] 秒起显示。 */
+internal fun thinkingSecondsVisible(message: ThinkingMessageUi, seconds: Int): Boolean =
+    thinkingSecondsVisible(reasoningShown = message.content.isNotEmpty(), seconds = seconds)
+
+internal fun thinkingSecondsVisible(reasoningShown: Boolean, seconds: Int): Boolean =
+    if (reasoningShown) seconds > 0 else seconds >= HIDDEN_REASONING_SECONDS_FROM
+
 /** 隐藏页面不走表；恢复时按真实经过时间补齐，首段思考内容到达仍重新计时。 */
 @Composable
 internal fun rememberThinkingSeconds(message: ThinkingMessageUi): State<Int> {

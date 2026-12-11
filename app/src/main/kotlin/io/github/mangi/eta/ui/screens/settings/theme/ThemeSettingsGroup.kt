@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -27,7 +31,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.theme.ThemeAdjustments
 import io.github.mangi.eta.data.theme.ThemePart
+import io.github.mangi.eta.data.theme.ThemeRuntime
 import io.github.mangi.eta.data.theme.ThemeStoreService
+import io.github.mangi.eta.ui.theme.ThemeMusicController
+import io.github.mangi.eta.ui.theme.ThemeMusicFailure
+import io.github.mangi.eta.ui.theme.ThemeMusicPlayback
+import io.github.mangi.eta.ui.theme.ThemeMusicState
+import io.github.mangi.eta.ui.theme.musicPlayback
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.LocalMapleDarkTheme
 import io.github.mangi.eta.ui.components.maple.MapleActionRow
@@ -57,7 +67,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 外观设置“主题”分组的内容：主题商店入口；正在使用主题时显示它，并只为它实际应用的部分
- * 给出调整项（不透明度、遮罩、模糊、动态壁纸），以及调整应用的部分、停用。
+ * 给出调整项（不透明度、遮罩、模糊、动态壁纸、背景音乐），以及调整应用的部分、停用。
  * 拉条拖动中只改本地值，松手时写入一次。
  */
 @Composable
@@ -150,6 +160,9 @@ internal fun ThemeSettingsGroupContent(
                     startAction = { SettingsIcon(Icons.Rounded.VideoLibrary) },
                 )
             }
+            MapleExpand(visible = ThemePart.MUSIC in active.parts) {
+                ThemeMusicSettings(active = active, onAdjust = ::adjust)
+            }
             MapleInlineError(
                 message = adjustError?.let { stringResource(R.string.theme_adjust_failed, themeFailureText(it)) },
             )
@@ -170,7 +183,76 @@ internal fun ThemeSettingsGroupContent(
 }
 
 /**
- * 整数刻度的调整拉条。拖动中只改本地值；松手时若与已保存的值不同，回调一次 [onCommit]。
+ * 背景音乐：开关的说明写当前真实状态（正在播放、被打断、其他应用在放音乐……），
+ * 打开后给出音量（拖动时实时试听）；停在可继续的状态时给出“继续播放”，播放失败给出原因与重试。
+ */
+@Composable
+private fun ThemeMusicSettings(
+    active: ThemeRuntime,
+    onAdjust: ((ThemeAdjustments) -> ThemeAdjustments) -> Unit,
+) {
+    val playback = active.musicPlayback() ?: return
+    val state by ThemeMusicController.state.collectAsStateWithLifecycle()
+    val failure = (state as? ThemeMusicState.Failed)?.failure
+    Column {
+        // MIUIX Switch 自带触感，这里不再额外触发。
+        SwitchPreference(
+            title = stringResource(R.string.theme_adjust_music),
+            summary = musicStateText(playback, state),
+            checked = playback.enabled,
+            onCheckedChange = { on -> onAdjust { it.copy(musicEnabled = on) } },
+            startAction = { SettingsIcon(Icons.Rounded.MusicNote) },
+        )
+        MapleExpand(visible = playback.enabled) {
+            Column {
+                AdjustmentSlider(
+                    title = stringResource(R.string.theme_adjust_music_volume),
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    stored = (playback.volume * 100).roundToInt(),
+                    range = 0..100,
+                    valueText = { stringResource(R.string.theme_adjust_percent, it) },
+                    onCommit = { percent -> onAdjust { it.copy(musicVolume = percent / 100f) } },
+                    onPreview = { percent -> ThemeMusicController.previewVolume(percent / 100f) },
+                )
+                MapleInlineError(message = failure?.let { stringResource(R.string.theme_music_failed, musicFailureText(it)) })
+                MapleExpand(visible = state.resumable) {
+                    MapleActionRow(
+                        text = stringResource(if (failure != null) R.string.maple_action_retry else R.string.theme_music_resume),
+                        icon = if (failure != null) Icons.Rounded.Refresh else Icons.Rounded.PlayArrow,
+                        onClick = ThemeMusicController::resume,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun musicStateText(playback: ThemeMusicPlayback, state: ThemeMusicState): String = stringResource(
+    when (state) {
+        ThemeMusicState.Playing -> if (playback.loop) R.string.theme_music_state_playing_loop else R.string.theme_music_state_playing
+        ThemeMusicState.Loading -> R.string.theme_music_state_loading
+        ThemeMusicState.Paused -> R.string.theme_music_state_paused
+        ThemeMusicState.OtherAudio -> R.string.theme_music_state_other_audio
+        ThemeMusicState.Interrupted -> R.string.theme_music_state_interrupted
+        ThemeMusicState.Speech -> R.string.theme_music_state_speech
+        ThemeMusicState.Unplugged -> R.string.theme_music_state_unplugged
+        ThemeMusicState.Finished -> R.string.theme_music_state_finished
+        is ThemeMusicState.Failed -> R.string.theme_music_state_failed
+        ThemeMusicState.Off -> R.string.theme_music_state_off
+    },
+)
+
+@Composable
+private fun musicFailureText(failure: ThemeMusicFailure): String = when (failure) {
+    ThemeMusicFailure.Missing -> stringResource(R.string.theme_music_failure_missing)
+    ThemeMusicFailure.Io -> stringResource(R.string.theme_music_failure_io)
+    ThemeMusicFailure.Unsupported -> stringResource(R.string.theme_music_failure_unsupported)
+    is ThemeMusicFailure.Player -> stringResource(R.string.theme_music_failure_player, failure.what, failure.extra)
+}
+
+/**
+ * 整数刻度的调整拉条。拖动中只改本地值（[onPreview] 可实时试听）；松手时若与已保存的值不同，回调一次 [onCommit]。
  * 已保存的值变化（写入完成或别处修改）时本地值跟随。
  */
 @Composable
@@ -182,12 +264,16 @@ private fun AdjustmentSlider(
     valueText: @Composable (Int) -> String,
     onCommit: (Int) -> Unit,
     summary: String? = null,
+    onPreview: ((Int) -> Unit)? = null,
 ) {
     var local by remember(stored) { mutableFloatStateOf(stored.toFloat()) }
     val shown = local.roundToInt().coerceIn(range.first, range.last)
     SliderPreference(
         value = local,
-        onValueChange = { local = it },
+        onValueChange = {
+            local = it
+            onPreview?.invoke(it.roundToInt().coerceIn(range.first, range.last))
+        },
         onValueChangeFinished = {
             val committed = local.roundToInt().coerceIn(range.first, range.last)
             if (committed != stored) onCommit(committed)

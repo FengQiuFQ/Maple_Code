@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -186,6 +188,13 @@ internal fun rememberInputBarPopupLayout(
     }
 }
 
+/** “+”菜单里的一项。 */
+private class AttachmentPickerOption(
+    val label: String,
+    val icon: ImageVector,
+    val onSelect: () -> Unit,
+)
+
 @Composable
 internal fun AgentAttachmentPickerButton(
     glassBackdrop: Backdrop?,
@@ -196,6 +205,7 @@ internal fun AgentAttachmentPickerButton(
     onAttachFilePath: (String) -> Unit,
     modifier: Modifier = Modifier,
     onAttachApp: ((AttachedApp) -> Unit)? = null,
+    onPhoneControl: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var showPopup by remember { mutableStateOf(false) }
@@ -230,26 +240,30 @@ internal fun AgentAttachmentPickerButton(
         if (uri != null) onAttachFolder(uri.toString())
     }
 
-    val options = listOf(
-        stringResource(R.string.attachment_image),
-        stringResource(R.string.attachment_file),
-        stringResource(R.string.attachment_folder),
-        stringResource(R.string.attachment_enter_path),
-    ) + listOfNotNull(stringResource(R.string.data_app_attach).takeIf { onAttachApp != null })
-    val onSelectOption: (Int) -> Unit = { index ->
-        when (index) {
-            0 -> photoPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
-            1 -> filePicker.launch(arrayOf("*/*"))
-            2 -> folderPicker.launch(null)
-            3 -> {
-                pathInputState.clearText()
-                showPathDialog = true
+    // 可选项（附加应用、手机操控）按需出现；每项自带图标与动作，不依赖固定下标。
+    val options = listOfNotNull(
+        AttachmentPickerOption(stringResource(R.string.attachment_image), MiuixIcons.Glass.ImageOutline) {
+            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        AttachmentPickerOption(stringResource(R.string.attachment_file), MiuixIcons.Glass.File) {
+            filePicker.launch(arrayOf("*/*"))
+        },
+        AttachmentPickerOption(stringResource(R.string.attachment_folder), MiuixIcons.Glass.FolderOutline) {
+            folderPicker.launch(null)
+        },
+        AttachmentPickerOption(stringResource(R.string.attachment_enter_path), MiuixIcons.Glass.Edit) {
+            pathInputState.clearText()
+            showPathDialog = true
+        },
+        onAttachApp?.let {
+            AttachmentPickerOption(stringResource(R.string.data_app_attach), MiuixIcons.Glass.GridView) {
+                showAppPicker = true
             }
-            4 -> showAppPicker = true
-        }
-    }
+        },
+        onPhoneControl?.let { action ->
+            AttachmentPickerOption(stringResource(R.string.maple_phone_ui_title), Icons.Rounded.TouchApp, action)
+        },
+    )
 
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
@@ -294,15 +308,6 @@ internal fun AgentAttachmentPickerButton(
             }
         }
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-        val optionIcons = remember {
-            listOf(
-                MiuixIcons.Glass.ImageOutline,
-                MiuixIcons.Glass.File,
-                MiuixIcons.Glass.FolderOutline,
-                MiuixIcons.Glass.Edit,
-                MiuixIcons.Glass.GridView,
-            )
-        }
         TopLayer {
             GlassTransformPopup(
                 show = showPopup,
@@ -321,13 +326,13 @@ internal fun AgentAttachmentPickerButton(
                     )
                 },
             ) {
-                options.forEachIndexed { index, option ->
+                options.forEach { option ->
                     GlassPopupItem(
-                        text = option,
-                        icon = optionIcons[index],
+                        text = option.label,
+                        icon = option.icon,
                         onClick = {
                             showPopup = false
-                            onSelectOption(index)
+                            option.onSelect()
                         },
                     )
                 }

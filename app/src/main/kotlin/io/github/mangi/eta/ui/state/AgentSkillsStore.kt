@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
 import java.util.concurrent.atomic.AtomicLong
 
 /** Skills 管理页状态：列表、开关、删除与本地 ZIP 安装的二次确认流程。 */
@@ -34,7 +36,8 @@ internal class AgentSkillsStore(
     private val appContext = context.applicationContext
     private val skillZipImportGateway = skillZipImportGateway ?: CoreSkillZipImportGateway(appContext)
     private var skillNoticeSequence = 0L
-    private var pendingSkillZipUri: Uri? = null
+    /** 待安装 ZIP 的读取方式：系统文件选择器的 content URI，或 Skill 库下载到缓存的归档；替换确认时重新读取。 */
+    private var pendingSkillZipSource: (() -> InputStream)? = null
     private var pendingSkillZipSha256: String? = null
     private var pendingImportGroupId: String? = null
     private val toggleMutex = Mutex()
@@ -295,11 +298,25 @@ internal class AgentSkillsStore(
             )
             return
         }
-        pendingSkillZipUri = uri
+        val source: () -> InputStream = {
+            appContext.contentResolver.openInputStream(uri)
+                ?: error(appContext.getString(R.string.state_ui_unable_to_open_selection_9f0004))
+        }
+        startSkillZipInstall(source)
+    }
+
+    /** 安装 Skill 库下载并打包好的归档；同名用户 Skill 走与本地 ZIP 相同的替换确认。 */
+    fun installSkillArchive(archive: File) {
+        if (mutationPending) return
+        startSkillZipInstall { archive.inputStream() }
+    }
+
+    private fun startSkillZipInstall(source: () -> InputStream) {
+        pendingSkillZipSource = source
         pendingSkillZipSha256 = null
         pendingImportGroupId = skillsState.importGroupId
         launchSkillZipImport(
-            uri = uri,
+            openStream = source,
             replaceUserSkill = false,
             expectedReplacementId = null,
             expectedArchiveSha256 = null,
@@ -308,8 +325,8 @@ internal class AgentSkillsStore(
 
     fun confirmSkillZipReplacement() {
         if (mutationPending) return
-        val uri = pendingSkillZipUri
-        if (uri == null) {
+        val source = pendingSkillZipSource
+        if (source == null) {
             pendingSkillZipSha256 = null
             skillsState = skillsState.copy(
                 replacement = null,
@@ -324,7 +341,7 @@ internal class AgentSkillsStore(
         val replacementId = skillsState.replacement?.id
         val archiveSha256 = pendingSkillZipSha256
         if (replacementId == null || archiveSha256 == null) {
-            pendingSkillZipUri = null
+            pendingSkillZipSource = null
             pendingSkillZipSha256 = null
             skillsState = skillsState.copy(
                 replacement = null,
@@ -337,7 +354,7 @@ internal class AgentSkillsStore(
             return
         }
         launchSkillZipImport(
-            uri = uri,
+            openStream = source,
             replaceUserSkill = true,
             expectedReplacementId = replacementId,
             expectedArchiveSha256 = archiveSha256,
@@ -346,14 +363,14 @@ internal class AgentSkillsStore(
 
     fun cancelSkillZipReplacement() {
         if (skillsState.isImporting) return
-        pendingSkillZipUri = null
+        pendingSkillZipSource = null
         pendingSkillZipSha256 = null
         pendingImportGroupId = null
         skillsState = skillsState.copy(replacement = null)
     }
 
     private fun launchSkillZipImport(
-        uri: Uri,
+        openStream: () -> InputStream,
         replaceUserSkill: Boolean,
         expectedReplacementId: String?,
         expectedArchiveSha256: String?,
@@ -366,10 +383,7 @@ internal class AgentSkillsStore(
         scope.launch(Dispatchers.IO) {
             val outcome = runCatching {
                 skillZipImportGateway.installLocalZip(
-                    openStream = {
-                        appContext.contentResolver.openInputStream(uri)
-                            ?: error(appContext.getString(R.string.state_ui_unable_to_open_selection_9f0004))
-                    },
+                    openStream = openStream,
                     replaceUserSkill = replaceUserSkill,
                     expectedReplacementId = expectedReplacementId,
                     expectedArchiveSha256 = expectedArchiveSha256,
@@ -397,7 +411,7 @@ internal class AgentSkillsStore(
         when (outcome) {
             is SkillZipImportOutcome.Success -> {
                 val installed = outcome.skills.singleOrNull()
-                pendingSkillZipUri = null
+                pendingSkillZipSource = null
                 pendingSkillZipSha256 = null
                 pendingImportGroupId = null
                 skillsState = skillsState.copy(
@@ -452,7 +466,7 @@ internal class AgentSkillsStore(
                         notice = null,
                     )
                 } else {
-                    pendingSkillZipUri = null
+                    pendingSkillZipSource = null
                     pendingSkillZipSha256 = null
                     skillsState = skillsState.copy(
                         isImporting = false,
@@ -473,7 +487,7 @@ internal class AgentSkillsStore(
             }
 
             is SkillZipImportOutcome.Failure -> {
-                pendingSkillZipUri = null
+                pendingSkillZipSource = null
                 pendingSkillZipSha256 = null
                 skillsState = skillsState.copy(
                     isImporting = false,

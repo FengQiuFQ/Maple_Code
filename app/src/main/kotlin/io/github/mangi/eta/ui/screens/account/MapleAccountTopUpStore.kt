@@ -18,6 +18,7 @@ import io.github.mangi.eta.data.account.MapleTopUpProduct
 import io.github.mangi.eta.data.account.MapleTopUpStatus
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.ui.state.MapleBalanceRecovery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -301,7 +302,11 @@ internal class MapleAccountTopUpStore(
                             pendingOrderId = null
                             payError = null
                         }
-                        if (latest?.status == MapleTopUpStatus.Success) emit(MapleFeedback.Confirm)
+                        if (latest != null && latest.status == MapleTopUpStatus.Success) {
+                            emit(MapleFeedback.Confirm)
+                            // 余额不足时确认过充值：到账后换用 Maple_AI。
+                            MapleBalanceRecovery.onTopUpSucceeded(latest.createdAtSeconds)
+                        }
                         MapleTopUpCheck.Latest(latest)
                     }
                 }

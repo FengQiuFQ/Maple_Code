@@ -89,6 +89,12 @@ private enum class MemoryViewMode { Preview, Edit }
 internal fun AgentMemoryScreen(
     state: AgentMemoryUiState,
     onAction: (AgentMemoryAction) -> Unit,
+    /** 组内记忆页复用本页时传入分组名作标题。 */
+    title: String? = null,
+    /** 替换顶部的记忆开关分组（组内记忆页放分组信息与操作）；为 null 时显示全局记忆的设置。 */
+    header: (@Composable () -> Unit)? = null,
+    /** 额外的弹窗（组内记忆页的重命名、删除确认），放在页面浮层里。 */
+    extraOverlay: @Composable () -> Unit = {},
 ) {
     var showClearDialog by remember { mutableStateOf(false) }
     var retainedNotice by remember { mutableStateOf(state.notice) }
@@ -111,8 +117,9 @@ internal fun AgentMemoryScreen(
     val savedContent = state.savedContent
     val haptics = rememberMapleHaptics()
 
+    val pageTitle = title ?: stringResource(R.string.ui_memory_b55ff5)
     PageScaffold(
-        title = stringResource(R.string.ui_memory_b55ff5),
+        title = pageTitle,
         onBack = { onAction(AgentMemoryAction.NavigateBack) },
         actions = {
             TopBarActionButton(
@@ -143,11 +150,13 @@ internal fun AgentMemoryScreen(
                 )
             }
 
+            extraOverlay()
+
             val activeNotice = state.notice ?: retainedNotice
             GlassDialog(
                 show = state.notice != null,
                 backdrop = overlayBackdrop,
-                title = stringResource(R.string.ui_memory_b55ff5),
+                title = pageTitle,
                 summary = activeNotice,
                 onDismissRequest = { onAction(AgentMemoryAction.DismissNotice) },
                 onDismissFinished = { if (state.notice == null) retainedNotice = null },
@@ -179,12 +188,16 @@ internal fun AgentMemoryScreen(
                 .navigationBarsPadding(),
         ) {
             MapleExpand(visible = !imeVisible) {
-                MemorySettingsGroup(
-                    enabled = state.enabled,
-                    isLoading = state.isLoading,
-                    coreBudgetChars = state.coreBudgetChars,
-                    onAction = onAction,
-                )
+                if (header != null) {
+                    header()
+                } else {
+                    MemorySettingsGroup(
+                        enabled = state.enabled,
+                        isLoading = state.isLoading,
+                        coreBudgetChars = state.coreBudgetChars,
+                        onAction = onAction,
+                    )
+                }
             }
             MemoryDocumentCard(
                 state = state,

@@ -1,15 +1,19 @@
 package io.github.mangi.eta.agent.tool.chat
 
+import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** loader 由 Runtime 绑定当前会话；分页与检索只限制返回内容，不修改持久历史。 */
+/** 当前会话和用户引用的会话共用检索与分页，分页快照按身份隔离。 */
 internal class ConversationHistoryTool(
+    private val referencedIds: () -> Set<String> = { emptySet() },
+    private val referenceLoader: (String) -> List<AgentModelClient.ConversationMessage>? = { null },
     private val loader: () -> List<AgentModelClient.ConversationMessage>,
 ) : AgentModelClient.ToolExecutor {
-    private var readSnapshot: List<AgentModelClient.ConversationMessage>? = null
+    private val readSnapshots = mutableMapOf<String, List<AgentModelClient.ConversationMessage>>()
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         val args = JSONObject(toolCall.argumentsJson)
@@ -19,9 +23,24 @@ internal class ConversationHistoryTool(
         var offset = args.optInt("offset", 0)
         var remaining = args.optInt("max_chars", MAX_PAGE_CHARS)
         require(index >= 0 && offset >= 0 && remaining in MIN_PAGE_CHARS..MAX_PAGE_CHARS)
+        val id = args.optString("conversation_id").trim()
+        if (id.isNotEmpty() && id !in referencedIds()) {
+            return error("CONVERSATION_NOT_REFERENCED", AppStrings.get(
+                R.string.maple_chat_reference_not_mentioned, "This conversation has not been referenced in a user message.",
+            ))
+        }
         // 续读固定同一份历史，不能追着本工具新产生的日志无限读取；从零开始可刷新以包含最新轮次。
-        if (readSnapshot == null || (index == 0 && offset == 0)) readSnapshot = loader()
-        val history = checkNotNull(readSnapshot)
+        if (id !in readSnapshots || (index == 0 && offset == 0)) {
+            val loaded = if (id.isEmpty()) loader() else referenceLoader(id)
+            if (loaded == null) {
+                readSnapshots.remove(id)
+                return error("CONVERSATION_NOT_FOUND", AppStrings.get(
+                    R.string.maple_chat_reference_missing, "The referenced conversation no longer exists.",
+                ))
+            }
+            readSnapshots[id] = loaded
+        }
+        val history = checkNotNull(readSnapshots[id])
         require(index <= history.size)
         val entries = JSONArray()
         while (index < history.size && remaining > 0 && entries.length() < MAX_ENTRIES_PER_PAGE) {
@@ -119,6 +138,7 @@ internal class ConversationHistoryTool(
         return AgentModelClient.ToolResult(
             JSONObject()
                 .put("ok", true)
+                .apply { if (id.isNotEmpty()) put("conversation_id", id) }
                 .put("total_messages", history.size)
                 .put("entries", entries)
                 .put("has_more", index < history.size)
@@ -127,6 +147,10 @@ internal class ConversationHistoryTool(
                 .toString(),
         )
     }
+
+    private fun error(code: String, message: String) = AgentModelClient.ToolResult(
+        JSONObject().put("ok", false).put("code", code).put("message", message).toString(),
+    )
 
     private fun buildEntry(
         index: Int,

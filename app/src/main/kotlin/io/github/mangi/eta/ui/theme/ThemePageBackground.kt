@@ -18,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -65,6 +66,12 @@ internal class ThemePageWallpaper(initialScrim: Float) {
     internal var colorFilter: ColorFilter? by mutableStateOf(null)
     internal var baseColor: Color by mutableStateOf(Color.Unspecified)
 
+    /** 这一页在图片之上播放着主页视频：视频画不进取样底图，只取壁纸的玻璃此时不可用。 */
+    internal var liveVideo: Boolean by mutableStateOf(false)
+
+    /** 页面上显示的壁纸模糊半径（dp）；取样底图是未模糊的原图，玻璃的模糊不应比周围更清楚。 */
+    internal var blurDp: Float by mutableFloatStateOf(0f)
+
     /** 带符号遮罩（守卫后的值，带过渡）。 */
     internal val scrim = Animatable(initialScrim)
 
@@ -74,18 +81,25 @@ internal class ThemePageWallpaper(initialScrim: Float) {
     /**
      * 作为玻璃取样层的底图：纯色底 → 壁纸（含颜色效果）→ 遮罩。模糊不在这里做，玻璃自己会模糊。
      * [layerCoordinates] 为取样层自身坐标，可用时壁纸与页面上显示的位置对齐。
+     * [alignToPageStart] 为 true 时横向不取录制那一刻的位置，按“左缘贴页面左缘”对齐：取样层在会横向滑动的
+     * 容器里（会话侧栏），滑动不触发重录，录制时的位置可能是收起或半开，不能拿来对齐静止时看到的壁纸。
      */
-    fun drawBackdropBase(scope: DrawScope, layerCoordinates: LayoutCoordinates?) = with(scope) {
+    fun drawBackdropBase(
+        scope: DrawScope,
+        layerCoordinates: LayoutCoordinates?,
+        alignToPageStart: Boolean = false,
+    ) = with(scope) {
         if (baseColor.isSpecified) drawRect(baseColor)
         image?.let { current ->
             val page = pageCoordinates?.takeIf { it.isAttached }
             val layer = layerCoordinates?.takeIf { it.isAttached }
             if (page != null && layer != null) {
                 val origin = page.localPositionOf(layer, Offset.Zero)
+                val originX = if (alignToPageStart) 0f else origin.x
                 val pageSize = page.size
                 drawWallpaperCrop(
                     image = current,
-                    dstOffset = Offset(-origin.x, -origin.y),
+                    dstOffset = Offset(-originX, -origin.y),
                     dstSize = Size(pageSize.width.toFloat(), pageSize.height.toFloat()),
                     colorFilter = colorFilter,
                 )
@@ -95,6 +109,20 @@ internal class ThemePageWallpaper(initialScrim: Float) {
         }
         val scrimColor = scrimColor(scrim.value)
         if (scrimColor.alpha > 0f) drawRect(scrimColor)
+    }
+
+    /**
+     * 按页面坐标画一整页底图：纯色底 → 壁纸（含颜色效果）→ 遮罩。调用方先把画布平移到页面原点；
+     * 只取壁纸的玻璃（聊天气泡）用它，不必依赖任何录制层。纯色底与遮罩向页面四周各多铺一页，
+     * 贴边的玻璃采样到页面外的边距、或侧栏开合时气泡移到页面外，取到的也是与页面一致的底色而不是透明。
+     */
+    fun drawPage(scope: DrawScope, pageSize: Size) = with(scope) {
+        val bleedOrigin = Offset(-pageSize.width, -pageSize.height)
+        val bleedSize = pageSize * 3f
+        if (baseColor.isSpecified) drawRect(baseColor, topLeft = bleedOrigin, size = bleedSize)
+        image?.let { current -> drawWallpaperCrop(current, Offset.Zero, pageSize, colorFilter) }
+        val scrimColor = scrimColor(scrim.value)
+        if (scrimColor.alpha > 0f) drawRect(scrimColor, topLeft = bleedOrigin, size = bleedSize)
     }
 }
 
@@ -202,10 +230,13 @@ internal fun ThemePageBackground(
     }
     // 图片解码前与图片四周的底色：当前配色的背景色，恢复为不透明。
     val baseColor = MiuixTheme.colorScheme.background.copy(alpha = 1f)
+    val liveVideo = slot == ThemePageSlot.HOME && spec.sources.homeVideo != null
     SideEffect {
         holder.image = image
         holder.colorFilter = colorFilter
         holder.baseColor = baseColor
+        holder.liveVideo = liveVideo
+        holder.blurDp = spec.blurDp
     }
     val blurModifier = if (spec.blurDp > 0f) {
         Modifier.blur(spec.blurDp.dp, BlurredEdgeTreatment.Rectangle)

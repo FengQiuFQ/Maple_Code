@@ -986,6 +986,7 @@ internal class AgentRunMessageProjector(
             content: String,
             notice: SystemNoticeCode?,
             detail: String? = null,
+            balanceExhausted: Boolean = false,
         ): List<AgentChatMessageUi> {
             val targetIndex = resultTargetIndex(runId, messages)
             if (targetIndex < 0) {
@@ -993,11 +994,13 @@ internal class AgentRunMessageProjector(
                 return messages + if (notice == null) {
                     AgentMessageUi(id = id, content = content, isStreaming = false, renderMarkdown = true)
                 } else {
-                    SystemNoticeMessageUi(id, notice, detail)
+                    SystemNoticeMessageUi(id, notice, detail, balanceExhausted = balanceExhausted)
                 }
             }
             val target = messages[targetIndex] as AgentMessageUi
-            val replacement = if (notice != null) SystemNoticeMessageUi(target.id, notice, detail) else {
+            val replacement = if (notice != null) {
+                SystemNoticeMessageUi(target.id, notice, detail, balanceExhausted = balanceExhausted)
+            } else {
                 val round = target.id.assistantRound(runId)
                 val sameRoundBlocks = round?.let {
                     messages.count { message -> message is AgentMessageUi && message.id.assistantRound(runId) == it }

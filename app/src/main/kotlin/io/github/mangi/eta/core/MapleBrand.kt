@@ -24,6 +24,13 @@ object MapleBrand {
     const val WALLET_URL = "$ACCOUNT_BASE_URL/wallet"
     const val SUPPORT_URL = "$ACCOUNT_BASE_URL/about"
 
+    /** 官方 Telegram 频道的用户名：关于页的频道入口；T3 宣布了新版本但没给出可用下载地址时也打开这里。 */
+    const val TELEGRAM_CHANNEL = "MapleAutumn"
+    const val TELEGRAM_CHANNEL_URL = "https://t.me/$TELEGRAM_CHANNEL"
+
+    /** 已安装 Telegram 时直接在客户端里打开频道。 */
+    const val TELEGRAM_CHANNEL_APP_URI = "tg://resolve?domain=$TELEGRAM_CHANNEL"
+
     /** 账户接口与推理请求共用的客户端标识。 */
     const val USER_AGENT = "Maple_Code"
 

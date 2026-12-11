@@ -159,4 +159,26 @@
     <string name="theme_failure_not_found">這個主題已不存在</string>
     <string name="theme_failure_unknown">未知錯誤</string>
     <string name="theme_failure_with_detail">%1$s（%2$s）</string>
+    <!-- 背景音樂 -->
+    <string name="theme_part_music">背景音樂</string>
+    <string name="theme_part_music_summary">主題自帶的音樂，應用程式在前景時播放</string>
+    <string name="theme_adjust_music">背景音樂</string>
+    <string name="theme_adjust_music_volume">音樂音量</string>
+    <string name="theme_music_state_off">應用程式在前景時播放主題自帶的音樂</string>
+    <string name="theme_music_state_loading">正在開啟音樂檔案</string>
+    <string name="theme_music_state_playing">正在播放</string>
+    <string name="theme_music_state_playing_loop">正在循環播放</string>
+    <string name="theme_music_state_paused">應用程式在背景，已暫停</string>
+    <string name="theme_music_state_other_audio">其他應用程式正在播放音樂，它停下後自動開始</string>
+    <string name="theme_music_state_interrupted">被通話或其他音訊打斷，已暫停</string>
+    <string name="theme_music_state_speech">語音輸入和朗讀期間暫停</string>
+    <string name="theme_music_state_unplugged">耳機已中斷連線，已暫停</string>
+    <string name="theme_music_state_finished">已播完</string>
+    <string name="theme_music_state_failed">無法播放</string>
+    <string name="theme_music_resume">繼續播放</string>
+    <string name="theme_music_failed">無法播放背景音樂：%1$s</string>
+    <string name="theme_music_failure_missing">音樂檔案不在了，重新安裝主題後再試</string>
+    <string name="theme_music_failure_io">讀取音樂檔案失敗</string>
+    <string name="theme_music_failure_unsupported">這部裝置不支援這個音訊格式</string>
+    <string name="theme_music_failure_player">播放器錯誤（%1$d, %2$d）</string>
 </resources>

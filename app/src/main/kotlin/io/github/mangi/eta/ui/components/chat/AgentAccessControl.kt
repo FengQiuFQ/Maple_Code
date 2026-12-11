@@ -49,6 +49,7 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
@@ -57,6 +58,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 聊天输入栏的访问权限：线性图标按钮，点开面板在“默认权限”与“完全访问权限”之间切换。
+ * 完全访问权限在按钮与面板里都用红色（[MapleTone.Danger]）标出。
  * 写入的是手机操控页“确认规则”里的同一个设置（[ApprovalSettingsStore.setFullAccess]），
  * 运行中的任务在下一次需要确认时就按新设置判断。
  */
@@ -74,15 +76,15 @@ internal fun AgentAccessControl(modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
     val ink = colors.onSurface.copy(alpha = 1f)
-    val warning = MapleTone.Warning.color()
+    val danger = MapleTone.Danger.color()
     val contentColor by animateColorAsState(
-        targetValue = if (fullAccess) warning else ink.copy(alpha = if (isDark) 0.58f else 0.54f),
+        targetValue = if (fullAccess) danger else ink.copy(alpha = if (isDark) 0.58f else 0.54f),
         animationSpec = MapleMotion.fast(),
         label = "access_content",
     )
     val bgColor by animateColorAsState(
         targetValue = if (fullAccess) {
-            warning.copy(alpha = if (isDark) 0.18f else 0.10f)
+            danger.copy(alpha = if (isDark) 0.18f else 0.10f)
         } else {
             ink.copy(alpha = if (isDark) 0.06f else 0.038f)
         },
@@ -91,7 +93,7 @@ internal fun AgentAccessControl(modifier: Modifier = Modifier) {
     )
     val borderColor by animateColorAsState(
         targetValue = if (fullAccess) {
-            warning.copy(alpha = if (isDark) 0.30f else 0.22f)
+            danger.copy(alpha = if (isDark) 0.30f else 0.22f)
         } else {
             ink.copy(alpha = if (isDark) 0.10f else 0.065f)
         },
@@ -166,6 +168,7 @@ internal fun AgentAccessControl(modifier: Modifier = Modifier) {
                     summary = stringResource(R.string.maple_access_full_summary),
                     icon = Icons.Outlined.LockOpen,
                     selected = fullAccess,
+                    accent = danger,
                     onClick = {
                         if (!fullAccess) {
                             haptics.toggle(true)
@@ -192,18 +195,20 @@ private fun AccessOption(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
+    accent: androidx.compose.ui.graphics.Color? = null,
 ) {
     BasicComponent(
         title = title,
+        titleColor = if (accent != null) BasicComponentDefaults.titleColor(color = accent) else BasicComponentDefaults.titleColor(),
         summary = summary,
-        startAction = { SettingsIcon(icon = icon) },
+        startAction = { SettingsIcon(icon = icon, tint = accent ?: androidx.compose.ui.graphics.Color.Unspecified) },
         endActions = {
             MapleCrossfade(state = selected) { checked ->
                 if (checked) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = MiuixTheme.colorScheme.primary,
+                        tint = accent ?: MiuixTheme.colorScheme.primary,
                         modifier = Modifier
                             .padding(start = MapleDimens.IconEndPadding)
                             .size(MapleDimens.IconSize),

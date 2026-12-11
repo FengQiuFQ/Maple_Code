@@ -2,12 +2,9 @@ package io.github.mangi.eta.ui.screens.settings
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.CloudSync
@@ -27,6 +24,7 @@ import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
@@ -47,6 +45,7 @@ import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WebAsset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,7 +53,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
@@ -72,7 +70,6 @@ import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.app.AgentAppViewModel
-import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.MapleGroupSwitcher
 import io.github.mangi.eta.ui.components.ModelPickerSheetContent
@@ -80,82 +77,91 @@ import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
-import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
-import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
+import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroupItems
 import io.github.mangi.eta.ui.navigation.AppRoute
+import io.github.mangi.eta.ui.navigation.SettingsCategory
 import io.github.mangi.eta.ui.screens.account.mapleAccountSummary
 import io.github.mangi.eta.ui.screens.permissions.attentionCountOrNull
 import io.github.mangi.eta.ui.screens.terminal.linuxEnvironmentSummary
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/** 设置主页“启用网页浏览工具”对应工具列表里的浏览器工具，两处读写同一份禁用集合。 */
+/** 设置里的“启用网页浏览工具”对应工具列表里的浏览器工具，两处读写同一份禁用集合。 */
 private const val BROWSER_TOOL_ID = "browser_use"
 
-private val AccountModelRows = listOf(
-    "account",
-    "providers",
-    "default_model",
-    "thinking",
-)
-
-private val ContextExtensionRows = listOf(
-    "system_prompt",
-    "memory",
-    "auto_compaction",
-    "conversation_title",
-    "skills",
-    "mcp",
-    "characters",
-    "lore_books",
-    "regex_rules",
-    "quick_messages",
-    "subagents",
-    "scheduled_tasks",
-)
-
-private val ToolRuntimeRows = listOf(
-    "tools",
-    "phone",
-    "browser_tools",
-    "web_tools",
-    "image_generation",
-    "local_server",
-    "virtual_display",
-    "terminal",
-    "linux_environment",
-    "blocked_paths",
-)
-
-private val ApplicationRows = listOf(
-    "appearance",
-    "language",
-    "speech",
-    "system_entry",
-    "permissions",
-    "background_run",
-    "data_backup",
-    "cloud_sync",
-    "conversation_share",
-    "about",
-)
+private val AgentCategoryRowKeys = SettingsAgentCategories.map { it.name }
+private val AppCategoryRowKeys = SettingsAppRows + SettingsAppCategories.map { it.name } + SETTINGS_ABOUT_ROW
 
 /**
- * 设置主页：账户与模型、上下文与扩展、工具与运行环境、应用设置四组。
+ * 设置页共用的本地配置读写。设置主页与每个分类页各持一份：页面级写入作用域与锁保证行移出视口时
+ * 已发起的保存仍按顺序完成；显示值经 [SettingsPreferenceState] 监听配置变化，各页之间自动对齐。
+ */
+@Stable
+private class SettingsPageHost(
+    val context: Context,
+    val scope: CoroutineScope,
+    val writes: Mutex,
+    val history: EnhancementSettingsHistory,
+    val agentPrefs: SharedPreferences?,
+    val preferences: SettingsPreferenceState,
+) {
+    val snapshot: SettingsPreferenceSnapshot get() = preferences.snapshot
+
+    /** 本地配置已读到且可写入时，依赖它的行才可操作。 */
+    val editable: Boolean get() = agentPrefs != null && preferences.snapshot.isLoaded
+
+    /** 网页浏览工具：与工具列表的浏览器工具同一条写入路径（禁用集合 + 回写框架）。 */
+    fun setBrowserToolEnabled(enabled: Boolean) {
+        scope.launch {
+            writes.withLock {
+                val refreshed = withContext(Dispatchers.IO) {
+                    if (Prefs.setToolEnabled(BROWSER_TOOL_ID, enabled, EtaApp.serviceInstance)) {
+                        readSettingsPreferenceSnapshot(agentPrefs, history)
+                    } else {
+                        null
+                    }
+                }
+                if (refreshed != null) {
+                    preferences.update(refreshed)
+                } else {
+                    showSettingsWriteFailed(context)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberSettingsPageHost(context: Context): SettingsPageHost {
+    val scope = rememberCoroutineScope()
+    val writes = remember { Mutex() }
+    val history = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
+    // 设置页不展示框架开关，但仍保持绑定：框架在设置页打开期间连上时，顺带对齐本地 Agent 配置与运行时配置。
+    rememberFrameworkPreferences(history)
+    val agentPrefs = remember { Prefs.localAgentPreferences() }
+    val preferences = rememberSettingsPreferences(agentPrefs, history, writes)
+    return remember(context, scope, writes, history, agentPrefs, preferences) {
+        SettingsPageHost(context, scope, writes, history, agentPrefs, preferences)
+    }
+}
+
+/**
+ * 设置主页：账户与模型留在主页直接操作；其余设置按“Agent 能力”“应用设置”两组收成分类入口，
+ * 每个分类进入 [SettingsCategoryScreen] 后再按小组展开，原有设置项都在分类页里。
  *
  * 开关默认值由 [Prefs.Keys.BOOLEAN_DEFAULTS] 统一定义。Runtime 自己消费的开关写入 App 本地配置；
  * 仅 Hook 消费的开关在“系统入口”“权限”页通过 RemotePreferences 提交到框架。
@@ -166,21 +172,9 @@ internal fun SettingsScreen(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
 ) {
-    SettingsPageContent(context = context, onNavigate = onNavigate, onBack = onBack)
-}
-
-@Composable
-private fun SettingsPageContent(
-    context: Context,
-    onNavigate: (AppRoute) -> Unit,
-    onBack: () -> Unit,
-) {
-    val coroutineScope = rememberCoroutineScope()
-    val preferenceWrites = remember { Mutex() }
+    val host = rememberSettingsPageHost(context)
+    val coroutineScope = host.scope
     val haptics = rememberMapleHaptics()
-    val enhancementHistory = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
-    // 本页不展示框架开关，但仍保持绑定：框架在设置页打开期间连上时，顺带对齐本地 Agent 配置与运行时配置。
-    rememberFrameworkPreferences(enhancementHistory)
 
     // Provider / Model 选中状态展示
     val initialProviders = remember { ProviderRepository.cachedProviders() }
@@ -205,12 +199,11 @@ private fun SettingsPageContent(
         "$providerDisplayName / ${selectedModel?.displayName ?: stringResource(R.string.settings_model_not_selected)}"
     } ?: stringResource(R.string.settings_not_configured)
 
-    val agentPrefs = remember { Prefs.localAgentPreferences() }
-    val preferenceState = rememberSettingsPreferences(agentPrefs, enhancementHistory, preferenceWrites)
-    val preferenceSnapshot = preferenceState.snapshot
+    val agentPrefs = host.agentPrefs
+    val preferenceState = host.preferences
+    val preferenceSnapshot = host.snapshot
     val defaultThinkingEnabled = preferenceSnapshot.defaultThinkingEnabled
     val savedDefaultEffort = preferenceSnapshot.defaultEffort
-    val savedSystemPrompt = preferenceSnapshot.systemPrompt
     val modelProjection by rememberSettingsModelProjection(providers, selectedProviderId, selectedModelId)
     val pickerState = modelProjection.picker
     val effectiveCapabilities = modelProjection.pickerCapabilities
@@ -233,7 +226,7 @@ private fun SettingsPageContent(
         val targetPrefs = agentPrefs
         if (targetPrefs != null) {
             coroutineScope.launch {
-                preferenceWrites.withLock {
+                host.writes.withLock {
                     val committed = withContext(Dispatchers.IO) { putBooleanSync(targetPrefs, defaultThinkingKey, enabled) }
                     if (committed) {
                         preferenceState.update(preferenceState.snapshot.copy(defaultThinkingEnabled = enabled))
@@ -256,7 +249,7 @@ private fun SettingsPageContent(
         val targetPrefs = agentPrefs
         if (chosen != null && targetPrefs != null) {
             coroutineScope.launch {
-                preferenceWrites.withLock {
+                host.writes.withLock {
                     val committed = withContext(Dispatchers.IO) {
                         putStringSync(targetPrefs, Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT, chosen.wireValue)
                     }
@@ -310,76 +303,9 @@ private fun SettingsPageContent(
         }
     }
 
-    // 系统提示词：全局提示词与服务商提示词在运行时配置里合并，这里只负责读写本地配置。
-    var showPromptDialog by remember { mutableStateOf(false) }
-    var promptDialogSession by remember { mutableIntStateOf(0) }
-    var promptError by remember { mutableStateOf<String?>(null) }
-    val promptSummary = if (!preferenceSnapshot.isLoaded) {
-        stringResource(R.string.maple_state_loading)
-    } else {
-        preferenceSnapshot.systemPromptSummary.takeIf { it.isNotBlank() }
-            ?: stringResource(R.string.maple_settings_system_prompt_unset)
-    }
-    val onSavePrompt: (String) -> Unit = { prompt ->
-        coroutineScope.launch {
-            val committed = preferenceWrites.withLock {
-                val refreshed = withContext(Dispatchers.IO) {
-                    if (Prefs.setGlobalSystemPrompt(prompt)) readSettingsPreferenceSnapshot(agentPrefs, enhancementHistory) else null
-                }
-                if (refreshed != null) {
-                    preferenceState.update(refreshed)
-                    promptError = null
-                    showPromptDialog = false
-                } else {
-                    promptError = context.getString(R.string.settings_write_failed)
-                }
-                refreshed != null
-            }
-            if (committed) {
-                // 框架侧读取的运行时配置里带着合并后的提示词，保存后重新下发一次。
-                withContext(Dispatchers.IO) {
-                    runCatching { RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance) }
-                }
-            }
-        }
-    }
+    // 权限有待处理项时，“手机与系统”入口行尾直接给出待处理数，提醒不会被收进分类页。
+    val permissionAttention = permissionAttentionCount(context)
 
-    // 网页浏览工具：与工具列表的浏览器工具同一条写入路径（禁用集合 + 回写框架）。
-    val browserToolEnabled = preferenceSnapshot.browserGroupEnabled &&
-        Prefs.isToolEnabledInSet(BROWSER_TOOL_ID, preferenceSnapshot.disabledTools)
-    val onBrowserToolToggle: (Boolean) -> Unit = { enabled ->
-        coroutineScope.launch {
-            preferenceWrites.withLock {
-                val refreshed = withContext(Dispatchers.IO) {
-                    if (Prefs.setToolEnabled(BROWSER_TOOL_ID, enabled, EtaApp.serviceInstance)) {
-                        readSettingsPreferenceSnapshot(agentPrefs, enhancementHistory)
-                    } else {
-                        null
-                    }
-                }
-                if (refreshed != null) {
-                    preferenceState.update(refreshed)
-                } else {
-                    showSettingsWriteFailed(context)
-                }
-            }
-        }
-    }
-
-    // 权限待处理数取自应用级权限检查 Store（与主界面提醒点同一份结果）；结果未返回时不显示摘要。
-    val permissionAttention = context.findViewModelStoreOwner()?.let { owner ->
-        viewModel<AgentAppViewModel>(viewModelStoreOwner = owner)
-            .permissionHealth
-            .permissionHealthState
-            .attentionCountOrNull()
-    }
-    val permissionSummary = permissionAttention?.let { count ->
-        if (count > 0) {
-            pluralStringResource(R.plurals.maple_settings_permissions_attention, count, count)
-        } else {
-            stringResource(R.string.status_ready)
-        }
-    }
     ScaffoldPage(
         title = stringResource(R.string.maple_settings_title),
         onBack = onBack,
@@ -407,39 +333,12 @@ private fun SettingsPageContent(
                     )
                 }
             }
-            GlassDialog(
-                show = showPromptDialog,
-                backdrop = currentGlassOverlayBackdrop(),
-                title = stringResource(R.string.maple_settings_system_prompt),
-                onDismissRequest = { showPromptDialog = false },
-            ) {
-                val promptInput = remember(promptDialogSession) { TextFieldState(savedSystemPrompt) }
-                Column {
-                    GlassTextField(
-                        state = promptInput,
-                        label = stringResource(R.string.maple_settings_system_prompt_hint),
-                        useLabelAsPlaceholder = true,
-                        lineLimits = TextFieldLineLimits.MultiLine(
-                            minHeightInLines = 6,
-                            maxHeightInLines = 12,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    MapleInlineError(message = promptError)
-                    DialogActions(
-                        confirmText = stringResource(R.string.action_save),
-                        onCancel = { showPromptDialog = false },
-                        onConfirm = { onSavePrompt(promptInput.text.toString()) },
-                        modifier = Modifier.padding(top = MapleDimens.CardContentPadding),
-                    )
-                }
-            }
         },
     ) {
         settingsGroupItems(
             key = "group_account_models",
             titleRes = R.string.maple_settings_group_account_models,
-            rowKeys = AccountModelRows,
+            rowKeys = SettingsHomeRows,
         ) { rowKey ->
             when (rowKey) {
                 "account" -> {
@@ -477,9 +376,9 @@ private fun SettingsPageContent(
                             checked = defaultThinkingEnabled,
                             onCheckedChange = onDefaultThinkingToggle,
                             startAction = {
-                                SettingsIcon(Icons.Rounded.Psychology, enabled = agentPrefs != null && preferenceSnapshot.isLoaded)
+                                SettingsIcon(Icons.Rounded.Psychology, enabled = host.editable)
                             },
-                            enabled = agentPrefs != null && preferenceSnapshot.isLoaded,
+                            enabled = host.editable,
                         )
                         MapleExpand(visible = showEffortSlider) {
                             SteppedSliderPreference(
@@ -497,279 +396,401 @@ private fun SettingsPageContent(
         }
 
         settingsGroupItems(
-            key = "group_context_extensions",
-            titleRes = R.string.maple_settings_group_context_extensions,
-            rowKeys = ContextExtensionRows,
+            key = "group_agent",
+            titleRes = R.string.maple_settings_group_agent,
+            rowKeys = AgentCategoryRowKeys,
         ) { rowKey ->
-            when (rowKey) {
-                "system_prompt" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_settings_system_prompt),
-                        summary = promptSummary,
-                        icon = Icons.Rounded.Description,
-                        enabled = agentPrefs != null && preferenceSnapshot.isLoaded,
-                        onClick = {
-                            promptError = null
-                            promptDialogSession += 1
-                            showPromptDialog = true
-                        },
-                    )
-                }
-                "memory" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.ui_memory_b55ff5),
-                        icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        onClick = { onNavigate(AppRoute.Memory) },
-                    )
-                }
-                "auto_compaction" -> {
-                    SwitchPref(
-                        context = context,
-                        prefs = agentPrefs,
-                        title = stringResource(R.string.settings_auto_compaction),
-                        key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
-                        icon = Icons.Rounded.Compress,
-                        history = enhancementHistory,
-                        writeScope = coroutineScope,
-                        writeMutex = preferenceWrites,
-                    )
-                }
-                "conversation_title" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.conversation_title_settings_title),
-                        icon = Icons.Rounded.AutoAwesome,
-                        onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
-                    )
-                }
-                "skills" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.route_skills),
-                        icon = Icons.Rounded.Extension,
-                        onClick = { onNavigate(AppRoute.Skills) },
-                    )
-                }
-                "mcp" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.route_mcp_servers),
-                        icon = Icons.Rounded.AccountTree,
-                        onClick = { onNavigate(AppRoute.McpServers) },
-                    )
-                }
-                "characters" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.conversation_dock_characters),
-                        icon = Icons.Rounded.SportsBar,
-                        onClick = { onNavigate(AppRoute.Characters) },
-                    )
-                }
-                "lore_books" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_lore_title),
-                        icon = Icons.Rounded.AutoStories,
-                        onClick = { onNavigate(AppRoute.LoreBooks) },
-                    )
-                }
-                "regex_rules" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_regex_title),
-                        icon = Icons.Rounded.FindReplace,
-                        onClick = { onNavigate(AppRoute.RegexRules) },
-                    )
-                }
-                "quick_messages" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_quick_title),
-                        icon = Icons.Rounded.Quickreply,
-                        onClick = { onNavigate(AppRoute.QuickMessages) },
-                    )
-                }
-                "subagents" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.ui_misc_route_subagents),
-                        icon = Icons.Rounded.JoinLeft,
-                        onClick = { onNavigate(AppRoute.Subagents) },
-                    )
-                }
-                "scheduled_tasks" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.route_scheduled_tasks),
-                        icon = Icons.Rounded.Schedule,
-                        onClick = { onNavigate(AppRoute.ScheduledTasks) },
-                    )
-                }
-            }
-        }
-
-        settingsGroupItems(
-            key = "group_tools_runtime",
-            titleRes = R.string.maple_settings_group_tools_runtime,
-            rowKeys = ToolRuntimeRows,
-        ) { rowKey ->
-            when (rowKey) {
-                "tools" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.settings_tools_list),
-                        icon = Icons.Rounded.Dashboard,
-                        onClick = { onNavigate(AppRoute.Tools) },
-                    )
-                }
-                "phone" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_phone_ui_title),
-                        summary = stringResource(R.string.maple_phone_ui_settings_summary),
-                        icon = Icons.Rounded.PhoneAndroid,
-                        onClick = { onNavigate(AppRoute.PhoneControl()) },
-                    )
-                    // MIUIX Switch 自带切换触感，这里不再额外触发。
-                }
-                "browser_tools" -> {
-                    SwitchPreference(
-                        title = stringResource(R.string.maple_settings_browser_tools),
-                        checked = browserToolEnabled,
-                        onCheckedChange = onBrowserToolToggle,
-                        startAction = {
-                            SettingsIcon(icon = Icons.Rounded.WebAsset, enabled = agentPrefs != null && preferenceSnapshot.isLoaded)
-                        },
-                        enabled = agentPrefs != null && preferenceSnapshot.isLoaded,
-                    )
-                }
-                "web_tools" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.web_tools_settings_title),
-                        icon = Icons.Rounded.TravelExplore,
-                        onClick = { onNavigate(AppRoute.WebToolsSettings) },
-                    )
-                }
-                "image_generation" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.image_gen_settings_title),
-                        icon = Icons.Rounded.Image,
-                        onClick = { onNavigate(AppRoute.ImageGenSettings) },
-                    )
-                }
-                "local_server" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.data_local_server_title),
-                        summary = stringResource(R.string.data_local_server_summary),
-                        icon = Icons.Rounded.Dns,
-                        onClick = { onNavigate(AppRoute.LocalChatServer) },
-                    )
-                }
-                "virtual_display" -> {
-                    SwitchPref(
-                        context = context,
-                        prefs = agentPrefs,
-                        title = stringResource(R.string.settings_virtual_display_title),
-                        key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
-                        icon = Icons.Rounded.PictureInPictureAlt,
-                        history = enhancementHistory,
-                        writeScope = coroutineScope,
-                        writeMutex = preferenceWrites,
-                    )
-                }
-                "terminal" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.route_terminal),
-                        icon = Icons.Rounded.Terminal,
-                        onClick = { onNavigate(AppRoute.Terminal) },
-                    )
-                }
-                "linux_environment" -> {
-                    LinuxEnvironmentSettingsPreference(onNavigate = onNavigate)
-                }
-                "blocked_paths" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_system_blocked_title),
-                        summary = stringResource(R.string.maple_system_blocked_entry_summary),
-                        icon = Icons.Rounded.Block,
-                        onClick = { onNavigate(AppRoute.BlockedPaths) },
-                    )
-                }
-            }
+            SettingsCategoryEntry(
+                category = SettingsCategory.valueOf(rowKey),
+                permissionAttention = permissionAttention,
+                onNavigate = onNavigate,
+            )
         }
 
         settingsGroupItems(
             key = "group_app",
             titleRes = R.string.maple_settings_group_app,
-            rowKeys = ApplicationRows,
+            rowKeys = AppCategoryRowKeys,
         ) { rowKey ->
-            when (rowKey) {
-                "appearance" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.appearance_title),
-                        icon = Icons.Rounded.Palette,
-                        onClick = { onNavigate(AppRoute.AppearanceSettings) },
-                    )
-                }
-                "language" -> {
-                    LanguagePreference(
-                        startAction = { SettingsIcon(Icons.Rounded.Language) },
-                    )
-                }
-                "speech" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.speech_settings_title),
-                        icon = Icons.Rounded.Mic,
-                        onClick = { onNavigate(AppRoute.SpeechSettings) },
-                    )
-                }
-                "system_entry" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_route_system_entry),
-                        icon = Icons.Rounded.SupportAgent,
-                        onClick = { onNavigate(AppRoute.SystemEntrySettings) },
-                    )
-                }
-                "permissions" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.ui_permission_health_3048bb),
-                        summary = permissionSummary,
-                        icon = Icons.Rounded.Security,
-                        onClick = { onNavigate(AppRoute.Permissions) },
-                    )
-                }
-                "background_run" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_route_background_run),
-                        icon = Icons.Rounded.Bolt,
-                        onClick = { onNavigate(AppRoute.BackgroundRunSettings) },
-                    )
-                }
-                "data_backup" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_settings_data_management),
-                        icon = Icons.Rounded.FolderZip,
-                        onClick = { onNavigate(AppRoute.DataBackup) },
-                    )
-                }
-                "cloud_sync" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.data_sync_title),
-                        summary = stringResource(R.string.data_sync_summary),
-                        icon = Icons.Rounded.CloudSync,
-                        onClick = { onNavigate(AppRoute.CloudSync) },
-                    )
-                }
-                "conversation_share" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.data_share_route_title),
-                        summary = stringResource(R.string.data_share_route_summary),
-                        icon = Icons.Rounded.Share,
-                        onClick = { onNavigate(AppRoute.ConversationShare) },
-                    )
-                }
-                "about" -> {
-                    MapleArrowPreference(
-                        title = stringResource(R.string.maple_route_about),
-                        summary = BuildConfig.VERSION_NAME,
-                        icon = Icons.Rounded.Info,
-                        onClick = { onNavigate(AppRoute.About) },
-                    )
-                }
+            if (rowKey == SETTINGS_ABOUT_ROW) {
+                MapleArrowPreference(
+                    title = stringResource(R.string.maple_route_about),
+                    summary = BuildConfig.VERSION_NAME,
+                    icon = Icons.Rounded.Info,
+                    onClick = { onNavigate(AppRoute.About) },
+                )
+            } else if (rowKey in SettingsAppRows) {
+                // 外观与语言直接放在主页，行的写入与跳转与分类页里的同一行一致。
+                SettingsCategoryRow(
+                    rowKey = rowKey,
+                    host = host,
+                    permissionSummary = null,
+                    onNavigate = onNavigate,
+                )
+            } else {
+                SettingsCategoryEntry(
+                    category = SettingsCategory.valueOf(rowKey),
+                    permissionAttention = permissionAttention,
+                    onNavigate = onNavigate,
+                )
             }
         }
     }
 }
+
+/** 设置主页上的一个分类入口：标题、所含内容摘要，点进分类页。 */
+@Composable
+private fun SettingsCategoryEntry(
+    category: SettingsCategory,
+    permissionAttention: Int?,
+    onNavigate: (AppRoute) -> Unit,
+) {
+    val attention = permissionAttention?.takeIf { category == SettingsCategory.PhoneSystem && it > 0 }
+    MapleArrowPreference(
+        title = stringResource(category.titleRes),
+        summary = stringResource(category.summaryRes),
+        icon = category.icon,
+        onClick = { onNavigate(AppRoute.SettingsCategoryPage(category)) },
+        endActions = {
+            if (attention != null) {
+                StatusText(
+                    text = pluralStringResource(R.plurals.maple_settings_permissions_attention, attention, attention),
+                    tone = MapleTone.Warning,
+                )
+            }
+        },
+    )
+}
+
+/**
+ * 设置分类页：一个分类下的全部设置项按小组排列。各行的写入路径、跳转目标与原设置主页完全一致，
+ * 只是从主页挪到了这里。
+ */
+@Composable
+internal fun SettingsCategoryScreen(
+    category: SettingsCategory,
+    context: Context,
+    onNavigate: (AppRoute) -> Unit,
+    onBack: () -> Unit,
+) {
+    val host = rememberSettingsPageHost(context)
+    // 权限待处理数只有“手机与系统”分类用得到。
+    val permissionSummary = if (category == SettingsCategory.PhoneSystem) {
+        permissionAttentionCount(context)?.let { count ->
+            if (count > 0) {
+                pluralStringResource(R.plurals.maple_settings_permissions_attention, count, count)
+            } else {
+                stringResource(R.string.status_ready)
+            }
+        }
+    } else {
+        null
+    }
+    ScaffoldPage(
+        title = stringResource(category.titleRes),
+        onBack = onBack,
+    ) {
+        category.groups.forEach { group ->
+            settingsGroupItems(
+                key = "group_${group.key}",
+                titleRes = group.titleRes,
+                rowKeys = group.rows,
+            ) { rowKey ->
+                SettingsCategoryRow(
+                    rowKey = rowKey,
+                    host = host,
+                    permissionSummary = permissionSummary,
+                    onNavigate = onNavigate,
+                )
+            }
+        }
+    }
+}
+
+/** 分类页里的一行；行键见 [SettingsCategory.groups]。 */
+@Composable
+private fun SettingsCategoryRow(
+    rowKey: String,
+    host: SettingsPageHost,
+    permissionSummary: String?,
+    onNavigate: (AppRoute) -> Unit,
+) {
+    val snapshot = host.snapshot
+    when (rowKey) {
+        // 对话与上下文
+        "system_prompt" -> {
+            // 系统提示词的编辑、提示词库与投稿都在提示词页；这里显示当前的系统提示词。
+            val promptSummary = if (!snapshot.isLoaded) {
+                stringResource(R.string.maple_state_loading)
+            } else {
+                snapshot.systemPromptSummary.takeIf { it.isNotBlank() }
+                    ?.let { stringResource(R.string.maple_prompts_row_summary_set, it) }
+                    ?: stringResource(R.string.maple_prompts_row_summary_unset)
+            }
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_prompts_title),
+                summary = promptSummary,
+                icon = Icons.Rounded.Description,
+                onClick = { onNavigate(AppRoute.Prompts) },
+            )
+        }
+        "memory" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.ui_memory_b55ff5),
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                onClick = { onNavigate(AppRoute.Memory) },
+            )
+        }
+        "conversation_groups" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_group_title),
+                summary = stringResource(R.string.maple_group_settings_summary),
+                icon = Icons.Rounded.Folder,
+                onClick = { onNavigate(AppRoute.ConversationGroups) },
+            )
+        }
+        "auto_compaction" -> {
+            SwitchPref(
+                context = host.context,
+                prefs = host.agentPrefs,
+                title = stringResource(R.string.settings_auto_compaction),
+                key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
+                icon = Icons.Rounded.Compress,
+                history = host.history,
+                writeScope = host.scope,
+                writeMutex = host.writes,
+            )
+        }
+        "conversation_title" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.conversation_title_settings_title),
+                icon = Icons.Rounded.AutoAwesome,
+                onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
+            )
+        }
+        "quick_messages" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_quick_title),
+                icon = Icons.Rounded.Quickreply,
+                onClick = { onNavigate(AppRoute.QuickMessages) },
+            )
+        }
+        "characters" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.conversation_dock_characters),
+                icon = Icons.Rounded.SportsBar,
+                onClick = { onNavigate(AppRoute.Characters) },
+            )
+        }
+        "lore_books" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_lore_title),
+                icon = Icons.Rounded.AutoStories,
+                onClick = { onNavigate(AppRoute.LoreBooks) },
+            )
+        }
+        "regex_rules" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_regex_title),
+                icon = Icons.Rounded.FindReplace,
+                onClick = { onNavigate(AppRoute.RegexRules) },
+            )
+        }
+
+        // 扩展与自动化
+        "skills" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.route_skills),
+                icon = Icons.Rounded.Extension,
+                onClick = { onNavigate(AppRoute.Skills) },
+            )
+        }
+        "mcp" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.route_mcp_servers),
+                icon = Icons.Rounded.AccountTree,
+                onClick = { onNavigate(AppRoute.McpServers) },
+            )
+        }
+        "subagents" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.ui_misc_route_subagents),
+                icon = Icons.Rounded.JoinLeft,
+                onClick = { onNavigate(AppRoute.Subagents) },
+            )
+        }
+        "scheduled_tasks" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.route_scheduled_tasks),
+                icon = Icons.Rounded.Schedule,
+                onClick = { onNavigate(AppRoute.ScheduledTasks) },
+            )
+        }
+
+        // 工具与运行环境
+        "tools" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.settings_tools_list),
+                icon = Icons.Rounded.Dashboard,
+                onClick = { onNavigate(AppRoute.Tools) },
+            )
+        }
+        "browser_tools" -> {
+            // MIUIX Switch 自带切换触感，这里不再额外触发。
+            SwitchPreference(
+                title = stringResource(R.string.maple_settings_browser_tools),
+                checked = snapshot.browserGroupEnabled &&
+                    Prefs.isToolEnabledInSet(BROWSER_TOOL_ID, snapshot.disabledTools),
+                onCheckedChange = host::setBrowserToolEnabled,
+                startAction = {
+                    SettingsIcon(icon = Icons.Rounded.WebAsset, enabled = host.editable)
+                },
+                enabled = host.editable,
+            )
+        }
+        "web_tools" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.web_tools_settings_title),
+                icon = Icons.Rounded.TravelExplore,
+                onClick = { onNavigate(AppRoute.WebToolsSettings) },
+            )
+        }
+        "image_generation" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.image_gen_settings_title),
+                icon = Icons.Rounded.Image,
+                onClick = { onNavigate(AppRoute.ImageGenSettings) },
+            )
+        }
+        "blocked_paths" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_system_blocked_title),
+                summary = stringResource(R.string.maple_system_blocked_entry_summary),
+                icon = Icons.Rounded.Block,
+                onClick = { onNavigate(AppRoute.BlockedPaths) },
+            )
+        }
+        "terminal" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.route_terminal),
+                icon = Icons.Rounded.Terminal,
+                onClick = { onNavigate(AppRoute.Terminal) },
+            )
+        }
+        "linux_environment" -> {
+            LinuxEnvironmentSettingsPreference(onNavigate = onNavigate)
+        }
+        "local_server" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.data_local_server_title),
+                summary = stringResource(R.string.data_local_server_summary),
+                icon = Icons.Rounded.Dns,
+                onClick = { onNavigate(AppRoute.LocalChatServer) },
+            )
+        }
+
+        // 手机与系统
+        "phone" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_phone_ui_title),
+                summary = stringResource(R.string.maple_phone_ui_settings_summary),
+                icon = Icons.Rounded.PhoneAndroid,
+                onClick = { onNavigate(AppRoute.PhoneControl()) },
+            )
+        }
+        "virtual_display" -> {
+            SwitchPref(
+                context = host.context,
+                prefs = host.agentPrefs,
+                title = stringResource(R.string.settings_virtual_display_title),
+                key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
+                icon = Icons.Rounded.PictureInPictureAlt,
+                history = host.history,
+                writeScope = host.scope,
+                writeMutex = host.writes,
+            )
+        }
+        "system_entry" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_route_system_entry),
+                icon = Icons.Rounded.SupportAgent,
+                onClick = { onNavigate(AppRoute.SystemEntrySettings) },
+            )
+        }
+        "permissions" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.ui_permission_health_3048bb),
+                summary = permissionSummary,
+                icon = Icons.Rounded.Security,
+                onClick = { onNavigate(AppRoute.Permissions) },
+            )
+        }
+        "background_run" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_route_background_run),
+                icon = Icons.Rounded.Bolt,
+                onClick = { onNavigate(AppRoute.BackgroundRunSettings) },
+            )
+        }
+
+        // 外观与语言（设置主页直接展示）
+        "appearance" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.appearance_title),
+                icon = Icons.Rounded.Palette,
+                onClick = { onNavigate(AppRoute.AppearanceSettings) },
+            )
+        }
+        "language" -> {
+            LanguagePreference(
+                startAction = { SettingsIcon(Icons.Rounded.Language) },
+            )
+        }
+        // 语音（工具与运行环境）
+        "speech" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.speech_settings_title),
+                icon = Icons.Rounded.Mic,
+                onClick = { onNavigate(AppRoute.SpeechSettings) },
+            )
+        }
+
+        // 数据与同步
+        "data_backup" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_settings_data_management),
+                icon = Icons.Rounded.FolderZip,
+                onClick = { onNavigate(AppRoute.DataBackup) },
+            )
+        }
+        "cloud_sync" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.data_sync_title),
+                summary = stringResource(R.string.data_sync_summary),
+                icon = Icons.Rounded.CloudSync,
+                onClick = { onNavigate(AppRoute.CloudSync) },
+            )
+        }
+        "conversation_share" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.data_share_route_title),
+                summary = stringResource(R.string.data_share_route_summary),
+                icon = Icons.Rounded.Share,
+                onClick = { onNavigate(AppRoute.ConversationShare) },
+            )
+        }
+    }
+}
+
+/** 权限待处理数取自应用级权限检查 Store（与主界面提醒点同一份结果）；结果未返回时为 null。 */
+@Composable
+private fun permissionAttentionCount(context: Context): Int? =
+    context.findViewModelStoreOwner()?.let { owner ->
+        viewModel<AgentAppViewModel>(viewModelStoreOwner = owner)
+            .permissionHealth
+            .permissionHealthState
+            .attentionCountOrNull()
+    }
 
 @Composable
 private fun AccountSettingsPreference(onNavigate: (AppRoute) -> Unit) {

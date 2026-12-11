@@ -1,6 +1,9 @@
 package io.github.mangi.eta.ui.screens.home
 
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.ui.components.chat.BalancePromptAction
+import io.github.mangi.eta.ui.components.chat.LocalBalancePromptAction
 import io.github.mangi.eta.ui.components.chat.LocalSubagentBackgroundAction
 import io.github.mangi.eta.ui.components.chat.LocalSubagentShelfItems
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
@@ -82,12 +85,18 @@ internal fun AgentHomeScreen(
             val moveSubagentToBackground = remember {
                 { messageId: String -> currentOnAction(AgentHomeAction.MoveSubagentToBackground(messageId)) }
             }
+            // 余额不足卡片的按钮：当前模型就是 Maple_AI 时去充值，否则换用 Maple_AI。
+            val balanceMapleAi = modelPickerState.selectedModel?.providerId == MapleBrand.PROVIDER_ID
+            val balancePromptAction = remember(balanceMapleAi) {
+                BalancePromptAction(mapleAi = balanceMapleAi) { currentOnAction(AgentHomeAction.OpenBalancePrompt) }
+            }
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
                 LocalHomeStartContext provides homeStart,
                 LocalSubagentShelfItems provides subagentItems,
                 LocalSubagentBackgroundAction provides moveSubagentToBackground,
+                LocalBalancePromptAction provides balancePromptAction,
             ) {
                 AgentChatBody(
                     messages = state.messages,

@@ -88,6 +88,8 @@ class ThemeApplyRulesTest {
         assertEquals(1f, sanitized.surfaceOpacity)
         assertEquals(-1f, sanitized.dim)
         assertEquals(null, sanitized.blurDp)
+        assertEquals(1f, ThemeApplyRules.sanitize(ThemeAdjustments(musicVolume = 3f)).musicVolume)
+        assertEquals(null, ThemeApplyRules.sanitize(ThemeAdjustments(musicVolume = Float.NaN)).musicVolume)
     }
 
     @Test

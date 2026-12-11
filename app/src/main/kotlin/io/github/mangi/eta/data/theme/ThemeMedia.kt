@@ -17,6 +17,9 @@ internal interface ThemeMediaProbe {
     /** 能被系统解码器打开、带视频轨的文件。 */
     fun isDecodableVideo(file: File): Boolean
 
+    /** 能被系统解码器打开、带音轨的文件；默认不检查，交给播放时的错误处理。 */
+    fun isDecodableAudio(file: File): Boolean = true
+
     /** 取视频首帧写成 JPEG；失败返回 false。 */
     fun extractVideoFrame(video: File, target: File): Boolean
 
