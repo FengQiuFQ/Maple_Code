@@ -564,16 +564,19 @@ private fun LinuxStepBody(
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsGroupCard {
             val configuration = linux.distribution?.let { distribution -> linux.backend?.let { distribution to it } }
-            MapleCrossfade(state = configuration) { configured ->
+            MapleCrossfade(state = configuration, modifier = Modifier.fillMaxWidth()) { configured ->
                 if (configured != null) {
-                    LinuxEnvironmentConfigurationRows(
-                        distribution = configured.first,
-                        backend = configured.second,
-                        rootGranted = linux.rootGranted,
-                        enabled = !linux.anyPending,
-                        onDistributionSelected = linux.selectDistribution,
-                        onBackendSelected = linux.selectBackend,
-                    )
+                    // 交叉淡入的内容放在 Box 里：发行版与执行方式两行必须自己包一层 Column，否则会叠在同一位置。
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LinuxEnvironmentConfigurationRows(
+                            distribution = configured.first,
+                            backend = configured.second,
+                            rootGranted = linux.rootGranted,
+                            enabled = !linux.anyPending,
+                            onDistributionSelected = linux.selectDistribution,
+                            onBackendSelected = linux.selectBackend,
+                        )
+                    }
                 } else {
                     MapleLoadingState(text = stringResource(R.string.maple_state_loading))
                 }
