@@ -27,6 +27,7 @@ import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.StatusText
@@ -227,9 +228,35 @@ internal fun DependencyInstallRow(
                             .padding(top = MapleDimens.IconEndPadding),
                     )
                 }
-                MapleExpand(visible = primaryAction != null || hasLog || showExtra) {
-                    // 操作靠右、与右上角的状态对齐；日志在左、安装 / 重试固定在最右。主操作不在时它的位置
-                    // 收为零宽，不在“日志”旁边留下一段空白。
+                // 安装 / 重试：与账户页、完成页一样的整行主按钮；同时有日志时“查看日志”在左、主按钮在右，各占一半。
+                // 收起动画期间保留上一刻的动作文字。
+                val shownAction = rememberLatestNonNull(primaryAction)
+                MapleExpand(visible = primaryAction != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = MapleDimens.GroupSpacing),
+                        horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (hasLog) {
+                            MapleSecondaryButton(
+                                text = stringResource(R.string.maple_action_view_log),
+                                onClick = onOpenLog,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        val retry = shownAction == RowAction.RETRY
+                        MaplePrimaryButton(
+                            text = stringResource(if (retry) R.string.maple_action_retry else R.string.maple_action_install),
+                            onClick = if (retry) onRetry else onInstall,
+                            enabled = enabled && primaryAction != null,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                // 已安装或安装中：日志与附加动作仍是靠右的小按钮，长列表里不占整行。
+                MapleExpand(visible = primaryAction == null && (hasLog || showExtra)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -237,7 +264,6 @@ internal fun DependencyInstallRow(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val gap = MapleDimens.IconEndPadding
                         if (hasLog) {
                             MapleInlineButton(
                                 text = stringResource(R.string.maple_action_view_log),
@@ -249,28 +275,8 @@ internal fun DependencyInstallRow(
                                 text = extraActionText.orEmpty(),
                                 onClick = onExtraAction,
                                 primary = true,
-                                modifier = if (hasLog) Modifier.padding(start = gap) else Modifier,
+                                modifier = if (hasLog) Modifier.padding(start = MapleDimens.IconEndPadding) else Modifier,
                             )
-                        }
-                        val primaryModifier = if (hasLog || showExtra) Modifier.padding(start = gap) else Modifier
-                        MapleCrossfade(state = primaryAction, contentAlignment = Alignment.CenterEnd) { action ->
-                            when (action) {
-                                RowAction.INSTALL -> MapleInlineButton(
-                                    text = stringResource(R.string.maple_action_install),
-                                    onClick = onInstall,
-                                    enabled = enabled,
-                                    primary = true,
-                                    modifier = primaryModifier,
-                                )
-                                RowAction.RETRY -> MapleInlineButton(
-                                    text = stringResource(R.string.maple_action_retry),
-                                    onClick = onRetry,
-                                    enabled = enabled,
-                                    primary = true,
-                                    modifier = primaryModifier,
-                                )
-                                null -> Unit
-                            }
                         }
                     }
                 }
