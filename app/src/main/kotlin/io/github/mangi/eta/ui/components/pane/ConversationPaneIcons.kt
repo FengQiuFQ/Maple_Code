@@ -3,9 +3,8 @@ package io.github.mangi.eta.ui.components.pane
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
@@ -13,31 +12,34 @@ import androidx.compose.ui.unit.dp
  */
 internal object ConversationPaneIcons {
     /**
-     * Eta（η）专属品牌几何标识：左上起笔带轻盈弧挑，拱肩顺滑延展为修长右笔。
-     * 配合实色圆形印章作为反白核心图形，避免与通用星芒图标撞脸。
+     * Maple_Code 枫叶标识，与启动图标、通知图标是同一片叶子（同一倾角与叶柄），
+     * 几何取自 `tools/render_app_icons.py` 生成的 `ic_notification.xml`。
+     * 用矢量而非资源引用，是为了在非 Composable 上下文里也能直接拿到并按主题着色。
      */
-    val BrandEta: ImageVector by lazy {
+    val BrandMark: ImageVector by lazy {
         ImageVector.Builder(
-            name = "PaneBrandEta",
+            name = "PaneBrandMapleLeaf",
             defaultWidth = 24.dp,
             defaultHeight = 24.dp,
             viewportWidth = 24f,
             viewportHeight = 24f,
         ).apply {
-            path(
+            addPath(
+                pathData = addPathNodes(LEAF_PATH),
+                fill = SolidColor(Color.Black),
+            )
+            addPath(
+                pathData = addPathNodes(STEM_PATH),
                 stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2.3f,
+                strokeLineWidth = 0.62f,
                 strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(6.1f, 7.6f)
-                quadTo(7.4f, 5.8f, 8.0f, 7.4f)
-                lineTo(8.0f, 15.6f)
-                moveTo(8.0f, 10.4f)
-                curveTo(8.4f, 6.7f, 11.3f, 5.6f, 13.8f, 6.4f)
-                curveTo(15.7f, 7.0f, 16.4f, 8.6f, 16.4f, 11.2f)
-                lineTo(16.4f, 18.5f)
-            }
+            )
         }.build()
     }
+
+    private const val LEAF_PATH =
+        "M15.28,2.74 L15.63,8.20 L17.69,7.41 L15.56,11.99 L20.36,10.64 L19.18,13.27 L22.03,14.54 " +
+            "L17.14,16.87 L17.79,18.62 L12.05,17.61 L10.50,19.10 L9.37,18.70 L8.89,16.49 L3.56,13.59 " +
+            "L5.17,12.63 L2.83,7.74 L6.08,8.63 L6.58,5.76 L9.46,9.83 L10.69,4.93 L11.79,6.84 Z"
+    private const val STEM_PATH = "M10.24,16.97 L8.71,22.02"
 }

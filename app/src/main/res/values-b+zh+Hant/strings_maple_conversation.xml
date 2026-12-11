@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_conv_preview_loading">正在讀取最近的訊息…</string>
+    <string name="maple_conv_preview_failed">讀取失敗</string>
+    <string name="maple_conv_preview_missing">這個對話已不存在</string>
+    <string name="maple_conv_preview_empty">還沒有文字訊息</string>
+    <string name="maple_conv_preview_recent">最近 %1$d 則訊息</string>
+    <string name="maple_conv_preview_open">開啟對話</string>
+    <string name="maple_conv_preview_you">你</string>
+    <string name="maple_conv_preview_reply">回答</string>
+    <string name="maple_conv_drag_hint">拖到聊天區插入引用</string>
+    <string name="maple_conv_drag_release">鬆手插入引用</string>
+    <string name="maple_conv_insert_reference">插入引用</string>
+    <string name="maple_group_title">對話分組</string>
+    <string name="maple_group_all">全部</string>
+    <string name="maple_group_manage">管理分組</string>
+    <string name="maple_group_new">新增分組</string>
+    <string name="maple_group_name_hint">分組名稱</string>
+    <string name="maple_group_name_blank">名稱不能為空</string>
+    <string name="maple_group_name_too_long">名稱最多 %1$d 個字</string>
+    <string name="maple_group_name_duplicate">已有同名分組</string>
+    <string name="maple_group_create">建立</string>
+    <string name="maple_group_rename">重新命名分組</string>
+    <string name="maple_group_save">儲存</string>
+    <string name="maple_group_delete">刪除分組</string>
+    <string name="maple_group_delete_summary">「%1$s」裡的對話會移到「不分組」，組內記憶一併刪除；對話本身保留。</string>
+    <string name="maple_group_memory">組內記憶</string>
+    <string name="maple_group_memory_summary">分組內所有對話共享，執行時與全域記憶一起寫入系統提示</string>
+    <string name="maple_group_memory_off">記憶已在設定中關閉，組內記憶目前不會寫入對話</string>
+    <string name="maple_group_move">移到分組</string>
+    <string name="maple_group_ungrouped">不分組</string>
+    <string name="maple_group_empty">還沒有分組</string>
+    <string name="maple_group_empty_summary">新增分組後，在側欄長按對話即可移入；同組對話共享組內記憶。</string>
+    <string name="maple_group_filter_empty">這個分組裡還沒有對話</string>
+    <string name="maple_group_settings_summary">新增分組、編輯組內記憶</string>
+    <string name="maple_group_missing">這個分組已被刪除</string>
+    <string name="maple_group_current">目前</string>
+    <plurals name="maple_group_conversation_count">
+        <item quantity="other">%1$d 個對話</item>
+    </plurals>
+</resources>

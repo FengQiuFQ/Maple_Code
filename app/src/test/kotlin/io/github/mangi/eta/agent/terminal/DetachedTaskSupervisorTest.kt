@@ -180,7 +180,7 @@ class DetachedTaskSupervisorTest {
 
     @Test
     fun stopWithMismatchedTokenDoesNotSignalProcess() {
-        // PID 复用防护依赖 /proc/<pid>/environ 的 token 校验，无 /proc 的宿主上没有可校验通道。
+        // PID 复用防护依赖 /proc/<pid>/environ 的 token 校验，无 /proc 的宿主上没有可校验的途径。
         assumeTrue("/proc is required for token verification", File("/proc").isDirectory)
         val supervisor = newSupervisor()
         val self = ProcessHandle.current()

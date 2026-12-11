@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.scheduled
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,7 +62,6 @@ import io.github.mangi.eta.data.model.ScheduledTaskQuietHours
 import io.github.mangi.eta.data.model.ScheduledTaskSchedule
 import io.github.mangi.eta.data.model.ScheduledTaskSessionMode
 import io.github.mangi.eta.data.model.ScheduledTaskTriggerKind
-import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
@@ -70,11 +70,18 @@ import io.github.mangi.eta.ui.components.OptionalModelPickerContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
+import io.github.mangi.eta.ui.screens.settings.rememberSettingsModelProjection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -89,6 +96,8 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.UUID
 
+private data class SchedulePreview(val error: String?, val nextRunAt: Long?)
+
 @Composable
 internal fun ScheduledTaskEditorScreen(
     taskId: String? = null,
@@ -99,6 +108,7 @@ internal fun ScheduledTaskEditorScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberMapleHaptics()
     val isEditing = !taskId.isNullOrBlank()
     val preset = remember(presetId) { ScheduledTaskPresets.find(presetId) }
 
@@ -185,30 +195,32 @@ internal fun ScheduledTaskEditorScreen(
 
     val previewNowMs = remember(currentSchedule, quietHoursEnabled) { System.currentTimeMillis() }
     val previewQuietHours = remember(quietHoursEnabled) { ScheduledTaskQuietHours(enabled = quietHoursEnabled) }
-    val scheduleError = ScheduledTaskScheduleCalculator.validateSchedule(currentSchedule, previewNowMs)
-    val nextRunTimestamp = remember(currentSchedule, previewNowMs, previewQuietHours, scheduleError) {
-        if (scheduleError != null) {
-            null
-        } else {
-            ScheduledTaskScheduleCalculator.computeNextRunAt(
-                schedule = currentSchedule,
-                afterMs = previewNowMs,
-                quietHours = previewQuietHours,
+    var schedulePreview by remember(currentSchedule, previewNowMs, previewQuietHours) {
+        mutableStateOf<SchedulePreview?>(null)
+    }
+    LaunchedEffect(currentSchedule, previewNowMs, previewQuietHours) {
+        schedulePreview = withContext(Dispatchers.Default) {
+            val error = ScheduledTaskScheduleCalculator.validateSchedule(currentSchedule, previewNowMs)
+            SchedulePreview(
+                error = error,
+                nextRunAt = if (error != null) null else ScheduledTaskScheduleCalculator.computeNextRunAt(
+                    schedule = currentSchedule,
+                    afterMs = previewNowMs,
+                    quietHours = previewQuietHours,
+                ),
             )
         }
     }
-    val nextRunPreview = scheduleError
+    val scheduleError = schedulePreview?.error
+    val nextRunPreview = if (schedulePreview == null) stringResource(R.string.maple_state_loading) else scheduleError
         ?: stringResource(
             R.string.scheduled_next_run_prefix,
-            ScheduledTaskScheduleCalculator.formatNextRunLabel(nextRunTimestamp, previewNowMs),
+            ScheduledTaskScheduleCalculator.formatNextRunLabel(schedulePreview?.nextRunAt, previewNowMs),
         )
 
-    val pickerState = remember(providers, primaryProviderId, primaryModelId) {
-        AgentModelPickerProjector.project(providers, primaryProviderId, primaryModelId)
-    }
-    val resolvedCustom = remember(providers, selectedModelId) {
-        selectedModelId?.takeIf { it.isNotBlank() }?.let { providers.enabledModel(it) }
-    }
+    val modelProjection by rememberSettingsModelProjection(providers, primaryProviderId, primaryModelId, selectedModelId)
+    val pickerState = modelProjection.picker
+    val resolvedCustom = modelProjection.customModel
     val primaryModelName = pickerState.selectedModel?.displayName
     val followTitle = stringResource(R.string.scheduled_model_follow_default)
     val followSubtitle = if (primaryModelName != null) {
@@ -222,10 +234,7 @@ internal fun ScheduledTaskEditorScreen(
             stringResource(R.string.scheduled_model_follow_default_named, primaryModelName)
         else -> followTitle
     }
-    val effectiveCapabilities = remember(providers, resolvedCustom, primaryModelId) {
-        val target = resolvedCustom ?: providers.enabledModel(primaryModelId)
-        target?.let { (provider, model) -> RuntimeConfigRepository.reasoningCapabilities(provider, model) }
-    }
+    val effectiveCapabilities = modelProjection.capabilities
     val effortOptions = remember(effectiveCapabilities) {
         listOf<ReasoningEffort?>(null) + effectiveCapabilities?.selectableEfforts.orEmpty()
     }
@@ -241,7 +250,7 @@ internal fun ScheduledTaskEditorScreen(
         effortOptions.indexOf(current).takeIf { it >= 0 } ?: 0
     }
 
-    val canSave = initialized && !saving && nameState.text.isNotBlank() && promptState.text.isNotBlank() && scheduleError == null
+    val canSave = initialized && schedulePreview != null && !saving && nameState.text.isNotBlank() && promptState.text.isNotBlank() && scheduleError == null
     val onSaveClick: () -> Unit = {
         if (canSave) {
             saving = true
@@ -284,8 +293,12 @@ internal fun ScheduledTaskEditorScreen(
                 }
                 saving = false
                 result.fold(
-                    onSuccess = { saved -> onSaved(saved.id) },
+                    onSuccess = { saved ->
+                        haptics.confirm()
+                        onSaved(saved.id)
+                    },
                     onFailure = { failure ->
+                        haptics.reject()
                         Toast.makeText(
                             context,
                             failure.message ?: resources.getString(R.string.scheduled_toast_save_failed),
@@ -439,33 +452,25 @@ internal fun ScheduledTaskEditorScreen(
             }
         },
     ) {
-        item(key = "basic_content") {
-            SmallTitle(text = stringResource(R.string.scheduled_editor_section_content))
-            Card(
+        settingsGroup(key = "basic_content", titleRes = R.string.scheduled_editor_section_content) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(horizontal = MapleDimens.CardContentPadding, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TextField(
-                        state = nameState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        inputTransformation = InputTransformation.maxLengthTrim(80),
-                        label = stringResource(R.string.scheduled_editor_name_label_with_example),
-                    )
-                    TextField(
-                        state = promptState,
-                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 10),
-                        inputTransformation = InputTransformation.maxLengthTrim(8000),
-                        label = stringResource(R.string.scheduled_editor_prompt_label),
-                    )
-                }
+                TextField(
+                    state = nameState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    inputTransformation = InputTransformation.maxLengthTrim(80),
+                    label = stringResource(R.string.scheduled_editor_name_label_with_example),
+                )
+                TextField(
+                    state = promptState,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 10),
+                    inputTransformation = InputTransformation.maxLengthTrim(8000),
+                    label = stringResource(R.string.scheduled_editor_prompt_label),
+                )
             }
         }
 
@@ -480,21 +485,27 @@ internal fun ScheduledTaskEditorScreen(
                     text = stringResource(R.string.scheduled_editor_section_schedule),
                     insideMargin = PaddingValues(start = 28.dp, top = 6.dp, end = 8.dp, bottom = 0.dp),
                 )
-                Text(
-                    text = nextRunPreview,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = if (scheduleError != null) {
-                        MiuixTheme.colorScheme.error
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
+                // 下次运行时间随每次调整变化，淡入淡出而不是硬切。
+                MapleCrossfade(
+                    state = nextRunPreview to (scheduleError != null),
+                    contentAlignment = Alignment.CenterEnd,
                     modifier = Modifier
                         .weight(1f)
                         .padding(top = 6.dp),
-                )
+                ) { (previewText, isError) ->
+                    Text(
+                        text = previewText,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = if (isError) {
+                            MiuixTheme.colorScheme.error
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
             QuickOptionPillsRow(
                 title = "",
@@ -507,12 +518,7 @@ internal fun ScheduledTaskEditorScreen(
                     }
                 },
             )
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
+            SettingsGroupCard(modifier = Modifier.fillMaxWidth().mapleAnimateContentSize()) {
                 when (triggerKind) {
                     ScheduledTaskTriggerKind.DAILY,
                     ScheduledTaskTriggerKind.WEEKDAYS -> {
@@ -520,6 +526,7 @@ internal fun ScheduledTaskEditorScreen(
                             title = stringResource(R.string.scheduled_editor_trigger_time),
                             summary = ScheduledTaskScheduleCalculator.formatHourMinute(hour, minute),
                             onClick = {
+                                haptics.click()
                                 pickerHour = hour
                                 pickerMinute = minute
                                 showTimePicker = true
@@ -532,6 +539,7 @@ internal fun ScheduledTaskEditorScreen(
                             title = stringResource(R.string.scheduled_editor_trigger_time),
                             summary = weekdaySummary,
                             onClick = {
+                                haptics.click()
                                 pickerHour = hour
                                 pickerMinute = minute
                                 pickerDaysOfWeek = daysOfWeek
@@ -572,162 +580,131 @@ internal fun ScheduledTaskEditorScreen(
             }
         }
 
-        item(key = "delivery_section") {
-            SmallTitle(text = stringResource(R.string.scheduled_editor_section_delivery))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
+        settingsGroup(key = "delivery_section", titleRes = R.string.scheduled_editor_section_delivery) {
+            GlassDropdownPreference(
+                title = stringResource(R.string.scheduled_editor_result_notification),
+                items = deliveryOptions.map { it.second },
+                selectedIndex = deliveryOptions.indexOfFirst { it.first == deliveryMode }.coerceAtLeast(0),
+                onSelectedIndexChange = { idx -> deliveryMode = deliveryOptions[idx].first },
+                backdrop = currentGlassOverlayBackdrop(),
+            )
+            SwitchPreference(
+                title = stringResource(R.string.scheduled_editor_show_progress_title),
+                summary = stringResource(R.string.scheduled_editor_show_progress_summary),
+                checked = showRunningNotification,
+                onCheckedChange = { showRunningNotification = it },
+            )
+        }
+
+        settingsGroup(key = "advanced_toggle") {
+            ArrowPreference(
+                title = stringResource(
+                    if (showAdvanced) {
+                        R.string.scheduled_editor_advanced_collapse
+                    } else {
+                        R.string.scheduled_editor_advanced_expand
+                    },
+                ),
+                summary = if (showAdvanced) null else stringResource(R.string.scheduled_editor_advanced_summary),
+                onClick = {
+                    haptics.click()
+                    showAdvanced = !showAdvanced
+                },
+            )
+        }
+
+        // 高级分组随展开状态增删，settingsGroup 自带的条目动画负责淡入与下方位移。
+        if (showAdvanced) {
+            settingsGroup(key = "advanced_model", titleRes = R.string.scheduled_editor_section_model) {
+                ArrowPreference(
+                    title = stringResource(R.string.scheduled_field_model),
+                    summary = modelSummary,
+                    onClick = {
+                        haptics.click()
+                        showModelSheet = true
+                    },
+                )
+                if (effortOptions.size > 1) {
+                    // 思考强度是有序的少量档位，用拉条逐档选择；跨档触感由 MIUIX Slider 给出。
+                    SteppedSliderPreference(
+                        title = stringResource(R.string.scheduled_editor_reasoning_effort),
+                        labels = effortLabels,
+                        selectedIndex = selectedEffortIndex,
+                        onSelectedIndexChange = { idx ->
+                            selectedReasoningEffort = effortOptions[idx]?.wireValue
+                        },
+                    )
+                }
+            }
+
+            settingsGroup(key = "advanced_caps", titleRes = R.string.scheduled_editor_section_capabilities) {
+                SwitchPreference(
+                    title = stringResource(R.string.scheduled_cap_browser_title),
+                    summary = stringResource(R.string.scheduled_cap_browser_summary),
+                    checked = capabilities.browserTools,
+                    onCheckedChange = { capabilities = capabilities.copy(browserTools = it) },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.scheduled_cap_device_read_title),
+                    summary = stringResource(R.string.scheduled_cap_device_read_summary),
+                    checked = capabilities.deviceReadTools,
+                    onCheckedChange = { capabilities = capabilities.copy(deviceReadTools = it) },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.scheduled_cap_device_action_title),
+                    summary = stringResource(R.string.scheduled_cap_device_action_summary),
+                    checked = capabilities.deviceActionTools,
+                    onCheckedChange = { capabilities = capabilities.copy(deviceActionTools = it) },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.scheduled_cap_terminal_title),
+                    summary = stringResource(R.string.scheduled_cap_terminal_summary),
+                    checked = capabilities.terminalTools,
+                    onCheckedChange = { capabilities = capabilities.copy(terminalTools = it) },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.scheduled_cap_mcp_title),
+                    summary = stringResource(R.string.scheduled_cap_mcp_summary),
+                    checked = capabilities.mcpTools,
+                    onCheckedChange = { capabilities = capabilities.copy(mcpTools = it) },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.scheduled_cap_gui_title),
+                    summary = stringResource(R.string.scheduled_cap_gui_summary),
+                    checked = capabilities.guiTools,
+                    onCheckedChange = { capabilities = capabilities.copy(guiTools = it) },
+                )
+            }
+
+            settingsGroup(key = "advanced_session", titleRes = R.string.scheduled_editor_section_session_policy) {
                 GlassDropdownPreference(
-                    title = stringResource(R.string.scheduled_editor_result_notification),
-                    items = deliveryOptions.map { it.second },
-                    selectedIndex = deliveryOptions.indexOfFirst { it.first == deliveryMode }.coerceAtLeast(0),
-                    onSelectedIndexChange = { idx -> deliveryMode = deliveryOptions[idx].first },
+                    title = stringResource(R.string.scheduled_editor_session_mode),
+                    items = sessionOptions.map { it.second },
+                    selectedIndex = sessionOptions.indexOfFirst { it.first == sessionMode }.coerceAtLeast(0),
+                    onSelectedIndexChange = { idx -> sessionMode = sessionOptions[idx].first },
+                    backdrop = currentGlassOverlayBackdrop(),
+                )
+                GlassDropdownPreference(
+                    title = stringResource(R.string.scheduled_editor_misfire_policy),
+                    items = misfireOptions.map { it.second },
+                    selectedIndex = misfireOptions.indexOfFirst { it.first == misfirePolicy }.coerceAtLeast(0),
+                    onSelectedIndexChange = { idx -> misfirePolicy = misfireOptions[idx].first },
                     backdrop = currentGlassOverlayBackdrop(),
                 )
                 SwitchPreference(
-                    title = stringResource(R.string.scheduled_editor_show_progress_title),
-                    summary = stringResource(R.string.scheduled_editor_show_progress_summary),
-                    checked = showRunningNotification,
-                    onCheckedChange = { showRunningNotification = it },
+                    title = stringResource(R.string.scheduled_editor_quiet_hours_title),
+                    summary = stringResource(R.string.scheduled_editor_quiet_hours_summary),
+                    checked = quietHoursEnabled,
+                    onCheckedChange = { quietHoursEnabled = it },
                 )
-            }
-        }
-
-        item(key = "advanced_toggle") {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = stringResource(
-                        if (showAdvanced) {
-                            R.string.scheduled_editor_advanced_collapse
-                        } else {
-                            R.string.scheduled_editor_advanced_expand
-                        },
-                    ),
-                    summary = if (showAdvanced) null else stringResource(R.string.scheduled_editor_advanced_summary),
-                    onClick = { showAdvanced = !showAdvanced },
+                // 超时是有序的少量档位，按约定用拉条而不是下拉。
+                SteppedSliderPreference(
+                    title = stringResource(R.string.scheduled_editor_timeout),
+                    labels = timeoutLabels,
+                    // 不在档位里的旧值才回落到推荐档（5 分钟）；选中 2 分钟时必须显示 2 分钟。
+                    selectedIndex = timeoutChoices.indexOf(timeoutSeconds).takeIf { it >= 0 } ?: 1,
+                    onSelectedIndexChange = { idx -> timeoutSeconds = timeoutChoices[idx] },
                 )
-            }
-        }
-
-        if (showAdvanced) {
-            item(key = "advanced_model") {
-                SmallTitle(text = stringResource(R.string.scheduled_editor_section_model))
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    ArrowPreference(
-                        title = stringResource(R.string.scheduled_field_model),
-                        summary = modelSummary,
-                        onClick = { showModelSheet = true },
-                    )
-                    if (effortOptions.size > 1) {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.scheduled_editor_reasoning_effort),
-                            items = effortLabels,
-                            selectedIndex = selectedEffortIndex,
-                            onSelectedIndexChange = { idx ->
-                                selectedReasoningEffort = effortOptions[idx]?.wireValue
-                            },
-                            backdrop = currentGlassOverlayBackdrop(),
-                        )
-                    }
-                }
-            }
-
-            item(key = "advanced_caps") {
-                SmallTitle(text = stringResource(R.string.scheduled_editor_section_capabilities))
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    SwitchPreference(
-                        title = stringResource(R.string.scheduled_cap_browser_title),
-                        summary = stringResource(R.string.scheduled_cap_browser_summary),
-                        checked = capabilities.browserTools,
-                        onCheckedChange = { capabilities = capabilities.copy(browserTools = it) },
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.scheduled_cap_device_read_title),
-                        summary = stringResource(R.string.scheduled_cap_device_read_summary),
-                        checked = capabilities.deviceReadTools,
-                        onCheckedChange = { capabilities = capabilities.copy(deviceReadTools = it) },
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.scheduled_cap_device_action_title),
-                        summary = stringResource(R.string.scheduled_cap_device_action_summary),
-                        checked = capabilities.deviceActionTools,
-                        onCheckedChange = { capabilities = capabilities.copy(deviceActionTools = it) },
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.scheduled_cap_terminal_title),
-                        summary = stringResource(R.string.scheduled_cap_terminal_summary),
-                        checked = capabilities.terminalTools,
-                        onCheckedChange = { capabilities = capabilities.copy(terminalTools = it) },
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.scheduled_cap_mcp_title),
-                        summary = stringResource(R.string.scheduled_cap_mcp_summary),
-                        checked = capabilities.mcpTools,
-                        onCheckedChange = { capabilities = capabilities.copy(mcpTools = it) },
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.scheduled_cap_gui_title),
-                        summary = stringResource(R.string.scheduled_cap_gui_summary),
-                        checked = capabilities.guiTools,
-                        onCheckedChange = { capabilities = capabilities.copy(guiTools = it) },
-                    )
-                }
-            }
-
-            item(key = "advanced_session") {
-                SmallTitle(text = stringResource(R.string.scheduled_editor_section_session_policy))
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.scheduled_editor_session_mode),
-                        items = sessionOptions.map { it.second },
-                        selectedIndex = sessionOptions.indexOfFirst { it.first == sessionMode }.coerceAtLeast(0),
-                        onSelectedIndexChange = { idx -> sessionMode = sessionOptions[idx].first },
-                        backdrop = currentGlassOverlayBackdrop(),
-                    )
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.scheduled_editor_misfire_policy),
-                        items = misfireOptions.map { it.second },
-                        selectedIndex = misfireOptions.indexOfFirst { it.first == misfirePolicy }.coerceAtLeast(0),
-                        onSelectedIndexChange = { idx -> misfirePolicy = misfireOptions[idx].first },
-                        backdrop = currentGlassOverlayBackdrop(),
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.scheduled_editor_quiet_hours_title),
-                        summary = stringResource(R.string.scheduled_editor_quiet_hours_summary),
-                        checked = quietHoursEnabled,
-                        onCheckedChange = { quietHoursEnabled = it },
-                    )
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.scheduled_editor_timeout),
-                        items = timeoutLabels,
-                        selectedIndex = timeoutChoices.indexOf(timeoutSeconds).coerceAtLeast(1),
-                        onSelectedIndexChange = { idx -> timeoutSeconds = timeoutChoices[idx] },
-                        backdrop = currentGlassOverlayBackdrop(),
-                    )
-                }
             }
         }
     }
@@ -751,6 +728,7 @@ private fun WeekdaySelectorRow(
     val accent = MiuixTheme.colorScheme.primary
     val inactiveBg = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val inactiveFg = MiuixTheme.colorScheme.onSurface
+    val haptics = rememberMapleHaptics()
 
     Row(
         modifier = Modifier
@@ -760,19 +738,33 @@ private fun WeekdaySelectorRow(
     ) {
         labels.forEach { (day, label) ->
             val selected = day in selectedDays
+            // 选中态颜色过渡而不是硬切，与胶囊选项的节奏一致。
+            val background by animateColorAsState(
+                targetValue = if (selected) accent else inactiveBg,
+                animationSpec = MapleMotion.fast(),
+                label = "weekday_background",
+            )
+            val foreground by animateColorAsState(
+                targetValue = if (selected) androidx.compose.ui.graphics.Color.White else inactiveFg,
+                animationSpec = MapleMotion.fast(),
+                label = "weekday_foreground",
+            )
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(if (selected) accent else inactiveBg)
-                    .clickable(role = Role.Checkbox) { onToggleDay(day) },
+                    .background(background)
+                    .clickable(role = Role.Checkbox) {
+                        haptics.step()
+                        onToggleDay(day)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
                     fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) androidx.compose.ui.graphics.Color.White else inactiveFg,
+                    color = foreground,
                 )
             }
         }
@@ -789,6 +781,7 @@ private fun <T> QuickOptionPillsRow(
     val accent = MiuixTheme.colorScheme.primary
     val inactiveBg = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val inactiveFg = MiuixTheme.colorScheme.onSurface
+    val haptics = rememberMapleHaptics()
 
     Column(
         modifier = Modifier
@@ -811,18 +804,32 @@ private fun <T> QuickOptionPillsRow(
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
+                val background by animateColorAsState(
+                    targetValue = if (isSelected) accent else inactiveBg,
+                    animationSpec = MapleMotion.fast(),
+                    label = "quick_option_background",
+                )
+                val foreground by animateColorAsState(
+                    targetValue = if (isSelected) androidx.compose.ui.graphics.Color.White else inactiveFg,
+                    animationSpec = MapleMotion.fast(),
+                    label = "quick_option_foreground",
+                )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (isSelected) accent else inactiveBg)
-                        .clickable(role = Role.RadioButton) { onSelect(value) }
+                        .background(background)
+                        .clickable(role = Role.RadioButton) {
+                            // 同组互斥选项切换用步进触感；点已选中项不重复震动。
+                            if (!isSelected) haptics.step()
+                            onSelect(value)
+                        }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Text(
                         text = label,
                         fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                        color = if (isSelected) androidx.compose.ui.graphics.Color.White else inactiveFg,
+                        color = foreground,
                     )
                 }
             }

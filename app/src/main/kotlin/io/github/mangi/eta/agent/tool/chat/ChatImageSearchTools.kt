@@ -6,7 +6,7 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 读取聊天应用的图片缓存；系统个人数据由原生 Provider 通道负责。 */
+/** 读取聊天应用的图片缓存；系统个人数据由原生 Provider 接口负责。 */
 internal class ChatImageSearchTools(private val root: BoundedRootCommandExecutor) {
     fun execute(name: String, args: JSONObject): AgentModelClient.ToolResult? =
         when (name) {

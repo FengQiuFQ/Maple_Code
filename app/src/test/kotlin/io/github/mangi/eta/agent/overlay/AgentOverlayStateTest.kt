@@ -6,6 +6,26 @@ import org.junit.Test
 
 class AgentOverlayStateTest {
     @Test
+    fun continuingGoalClearsThePreviousPreviewAndRetry() {
+        val previous = AgentOverlayState(
+            round = 2,
+            status = AgentOverlayStatus.GeneratingAnswer,
+            detailText = "previous answer",
+            thought = "previous thought",
+            retryPending = true,
+        )
+        val continued = previous.applyEvent(AgentEvent.GoalContinued(round = 3, turn = 1))
+        assertEquals(3, continued.round)
+        assertEquals(AgentOverlayPhase.RUNNING, continued.phase)
+        assertEquals(AgentOverlayStatus.Continuing, continued.status)
+        assertEquals("", continued.detailText)
+        assertEquals("", continued.thought)
+        assertEquals(false, continued.retryPending)
+        val paused = previous.copy(phase = AgentOverlayPhase.PAUSED, status = AgentOverlayStatus.Paused)
+        assertEquals(paused, paused.applyEvent(AgentEvent.GoalContinued(round = 3, turn = 1)))
+    }
+
+    @Test
     fun internalStepsCollapseIntoThinkingAndDoNotFlickerDuringTools() {
         var state = AgentOverlayState.Initial.applyEvent(AgentEvent.RunStarted(0, 0, 10, false))
         val internalSteps = listOf(

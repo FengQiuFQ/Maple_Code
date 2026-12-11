@@ -19,29 +19,40 @@ internal enum class ManagedLinuxTool {
 internal class PinnedLinuxToolInstaller(
     private val context: Context,
 ) {
-    private val downloader = VerifiedArtifactDownloader()
+    private val downloader = VerifiedArtifactDownloader(VerifiedArtifactDownloader.defaultHttpClient(context))
 
+    private companion object {
+        const val ACTIVATE_TIMEOUT_SECONDS = 180L
+    }
+
+    /** 成功返回 null；失败返回真实原因（下载源的 HTTP 状态或网络错误、解包退出码与输出尾部）。 */
     suspend fun install(
         tool: ManagedLinuxTool,
         distribution: LinuxDistribution,
         rootfs: File,
+        log: InstallLogSink = InstallLogSink.None,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
-    ): Boolean {
+    ): InstallFailure? {
         val artifact = PinnedLinuxToolArtifacts.artifactFor(
             tool = tool,
             distribution = distribution,
             abis = Build.SUPPORTED_ABIS.toList(),
-        ) ?: return false
+        ) ?: return InstallFailure.Error(
+            "no ${tool.name.lowercase()} build for ${distribution.wireName} on ${Build.SUPPORTED_ABIS.joinToString()}",
+        )
         val archive = File(context.cacheDir, "linux-installer/profiles/${artifact.fileName}.download")
         return try {
             onProgress(0, artifact.sizeBytes)
-            if (!downloader.download(artifact, archive, onProgress)) return false
+            val downloaded = downloader.fetch(artifact, archive, log, onProgress)
+            if (downloaded is ArtifactDownloadResult.Failed) return downloaded.failure
             coroutineContext.ensureActive()
-            activate(tool, artifact, archive, rootfs)
-        } catch (_: java.io.IOException) {
-            false
-        } catch (_: IllegalArgumentException) {
-            false
+            activate(tool, artifact, archive, rootfs, log)
+        } catch (failure: RootlessInstallFailure) {
+            (failure.failure ?: failure.asInstallFailure()).also { log.line(it.logText()) }
+        } catch (failure: java.io.IOException) {
+            failure.asInstallFailure().also { log.line(it.message) }
+        } catch (failure: IllegalArgumentException) {
+            failure.asInstallFailure().also { log.line(it.message) }
         } finally {
             archive.delete()
         }
@@ -52,9 +63,15 @@ internal class PinnedLinuxToolInstaller(
         artifact: VerifiedArtifact,
         archive: File,
         rootfs: File,
-    ): Boolean {
+        log: InstallLogSink,
+    ): InstallFailure? {
         if (LinuxEnvironmentPaths.backendOf(rootfs.absolutePath) == LinuxExecutionBackend.PROOT) {
-            return activateRootless(tool, artifact, archive, rootfs)
+            log.line("activate ${tool.name.lowercase()} ${artifact.version} into /opt/eta/${tool.name.lowercase()} (proot)")
+            return if (activateRootless(tool, artifact, archive, rootfs)) {
+                null
+            } else {
+                InstallFailure.Error("cannot activate /opt/eta/${tool.name.lowercase()}/${artifact.version}")
+            }
         }
         val command = when (tool) {
             ManagedLinuxTool.UV -> uvActivationCommand(artifact, archive, rootfs)
@@ -62,15 +79,17 @@ internal class PinnedLinuxToolInstaller(
         }
         val result = InstallerShellRunner.run(
             command = command,
-            timeoutSeconds = 180,
+            timeoutSeconds = ACTIVATE_TIMEOUT_SECONDS,
             environment = TerminalEnvironment.ANDROID,
+            log = log,
+            logLabel = "activate ${tool.name.lowercase()} ${artifact.version} into /opt/eta/${tool.name.lowercase()} (root)",
         )
         AndroidAgentLogger.info(
             "Managed Linux tool action=activate tool=${tool.name.lowercase()} version=${artifact.version} " +
                 "outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
                 "exitCode=${result.exitCode} outputChars=${result.output.length}",
         )
-        return result.exitCode == 0
+        return if (result.exitCode == 0) null else result.failure(ACTIVATE_TIMEOUT_SECONDS)
     }
 
     private suspend fun activateRootless(tool: ManagedLinuxTool, artifact: VerifiedArtifact, archive: File, rootfs: File): Boolean {
@@ -174,8 +193,7 @@ internal class PinnedLinuxToolInstaller(
 
 internal object PinnedLinuxToolArtifacts {
     private const val UV_VERSION = "0.12.7"
-    private const val NODE_VERSION = "26.8.1"
-    private const val GITHUB_PROXY_PREFIX = "https://gh-proxy.com/"
+    private const val NODE_VERSION = "26.15.0"
 
     fun artifactFor(
         tool: ManagedLinuxTool,
@@ -233,7 +251,7 @@ internal object PinnedLinuxToolArtifacts {
             url = officialUrl,
             sha256 = sha256,
             sizeBytes = sizeBytes,
-            preferredUrls = listOf(GITHUB_PROXY_PREFIX + officialUrl),
+            preferredUrls = GithubReleaseMirrors.candidates(officialUrl),
         )
     }
 
@@ -246,13 +264,13 @@ internal object PinnedLinuxToolArtifacts {
             when (abi) {
                 "arm64-v8a" -> nodeArtifact(
                     architecture = "arm64",
-                    sha256 = "23c1b4d19e2f12a7d06fe8aa3d6e0e4923cf77a47e13c5ccdf32fadaa33960f2",
-                    sizeBytes = 32_709_132L,
+                    sha256 = "9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af",
+                    sizeBytes = 33_372_680L,
                 )
                 "x86_64" -> nodeArtifact(
                     architecture = "x64",
-                    sha256 = "3e301118d7df53d563b7e96c1617545f26e2f76f9724be668d6cab65c15dda5d",
-                    sizeBytes = 33_703_524L,
+                    sha256 = "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6",
+                    sizeBytes = 34_798_980L,
                 )
                 else -> null
             }

@@ -430,7 +430,8 @@ internal fun ContextUsageStatsPopoverPopup(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 anchorContent = anchorContent,
-                content = body,
+                // 弹窗只按前 8 个直接子项估算可视高度；整块包成一项，末尾的“压缩上下文”按钮不会被截掉。
+                content = { Column(modifier = Modifier.fillMaxWidth()) { body() } },
             )
         }
     } else if (show) {

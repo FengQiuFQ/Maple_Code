@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.terminal
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,15 +18,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.TerminalEnvironment
 import io.github.mangi.eta.ui.state.displayName
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
@@ -53,6 +56,7 @@ internal fun SessionListDialog(
     onClose: (String) -> Unit,
     onNew: () -> Unit,
 ) {
+    val haptics = rememberMapleHaptics()
     GlassDialog(
         show = show,
         backdrop = currentGlassOverlayBackdrop(),
@@ -60,29 +64,31 @@ internal fun SessionListDialog(
         onDismissRequest = onDismiss,
     ) {
         if (rows.isEmpty()) {
-            Text(
-                text = stringResource(R.string.terminal_session_empty),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp),
-            )
+            ListEmptyState(title = stringResource(R.string.terminal_session_empty))
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                 items(items = rows, key = { it.id }) { row ->
-                    SessionRow(
-                        row = row,
-                        onSelect = { onSelect(row.id); onDismiss() },
-                        onRestart = { onRestart(row.id) },
-                        onClose = { onClose(row.id) },
-                    )
+                    Box(modifier = mapleAnimateItem()) {
+                        SessionRow(
+                            row = row,
+                            onSelect = {
+                                haptics.click()
+                                onSelect(row.id)
+                                onDismiss()
+                            },
+                            onRestart = { onRestart(row.id) },
+                            onClose = { onClose(row.id) },
+                        )
+                    }
                 }
             }
         }
         GlassDialogButton(
-            onClick = { onNew(); onDismiss() },
+            onClick = {
+                haptics.click()
+                onNew()
+                onDismiss()
+            },
             role = GlassDialogButtonRole.Primary,
             modifier = Modifier
                 .fillMaxWidth()

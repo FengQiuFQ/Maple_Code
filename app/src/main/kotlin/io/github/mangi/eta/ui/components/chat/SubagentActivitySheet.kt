@@ -23,8 +23,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +47,10 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentStepSnapshot
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import kotlinx.coroutines.delay
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import top.yukonga.miuix.kmp.basic.Icon
@@ -59,6 +67,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 /**
+ * 聊天页提供的“转到后台”动作，参数是子代理所在工具行的消息 id。为 null 时（浮层、回看等）不显示该动作。
+ */
+internal val LocalSubagentBackgroundAction = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** 发出“转到后台”后等待快照确认的最长时间；超过仍在前台即提示未转成。 */
+private const val BACKGROUND_REQUEST_TIMEOUT_MS = 6_000L
+
+/**
  * 聊天时间线中的 Subagent 节点行：保持内联极简与留白，点击呼出实时检视面板。
  */
 @Composable
@@ -69,7 +85,9 @@ internal fun SubagentActivityRow(
     modifier: Modifier = Modifier,
 ) {
     var showInspector by rememberSaveable(message.id) { mutableStateOf(false) }
-    val running = message.status == ToolActivityStatusUi.Running
+    // 转到后台后父级调用已经返回（工具行不再是运行中），子代理是否还在跑以快照为准。
+    val backgroundRunning = snapshot.background && snapshot.status == SubagentActivitySnapshot.STATUS_RUNNING
+    val running = message.status == ToolActivityStatusUi.Running || backgroundRunning
     val cancelled = !running && (
         snapshot.status == SubagentActivitySnapshot.STATUS_CANCELLED ||
             (
@@ -85,6 +103,8 @@ internal fun SubagentActivityRow(
     val typeLabel = snapshot.subagentType.ifBlank { "subagent" }
     val taskTitle = snapshot.description.ifBlank { message.argumentsSummary.ifBlank { "Subagent" } }
     val subtitle = when {
+        backgroundRunning -> snapshot.currentAction.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.subagent_status_background)
         running -> snapshot.currentAction.takeIf { it.isNotBlank() }
             ?: if (snapshot.toolStepCount > 0) {
                 stringResource(R.string.subagent_steps_executed, snapshot.toolStepCount)
@@ -118,6 +138,9 @@ internal fun SubagentActivityRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SubagentTypeBadge(type = typeLabel, active = running)
+                    MapleExpand(visible = snapshot.background) {
+                        SubagentBackgroundBadge(modifier = Modifier.padding(start = 4.dp))
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
                     ShimmerText(
                         text = taskTitle,
@@ -176,6 +199,7 @@ internal fun SubagentActivityRow(
             messageId = message.id,
             snapshot = snapshot,
             running = running,
+            foregroundRunning = message.status == ToolActivityStatusUi.Running && !snapshot.background,
             cancelled = cancelled,
             failed = failed,
             contentPadding = innerPadding,
@@ -183,8 +207,106 @@ internal fun SubagentActivityRow(
     }
 }
 
+/** 后台运行标记：与类型徽章同一尺寸，用主色描出“后台”。 */
 @Composable
-private fun SubagentTypeBadge(
+internal fun SubagentBackgroundBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .squircleSurface(color = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f), cornerRadius = 6.dp)
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Inventory2,
+            contentDescription = null,
+            modifier = Modifier.size(10.dp),
+            tint = MiuixTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.width(3.dp))
+        Text(
+            text = stringResource(R.string.subagent_badge_background),
+            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+            color = MiuixTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 详情面板里的后台控制：前台运行中提供“转到后台”；请求发出后以快照为准，转入后台或子代理结束都会收起按钮，
+ * 超时仍在前台时如实提示。已在后台时显示一行说明。
+ */
+@Composable
+private fun SubagentBackgroundControl(
+    messageId: String,
+    foregroundRunning: Boolean,
+    backgroundRunning: Boolean,
+) {
+    val moveToBackground = LocalSubagentBackgroundAction.current
+    var requested by remember(messageId) { mutableStateOf(false) }
+    var failed by remember(messageId) { mutableStateOf(false) }
+    LaunchedEffect(requested, foregroundRunning) {
+        if (!requested) return@LaunchedEffect
+        if (!foregroundRunning) {
+            requested = false
+            return@LaunchedEffect
+        }
+        delay(BACKGROUND_REQUEST_TIMEOUT_MS)
+        requested = false
+        failed = true
+    }
+    MapleExpand(visible = backgroundRunning) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Inventory2,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MiuixTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.subagent_background_running_hint),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+    MapleExpand(visible = foregroundRunning && moveToBackground != null) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp)
+                .squircleSurface(color = MiuixTheme.colorScheme.surfaceContainer, cornerRadius = 12.dp),
+        ) {
+            MapleActionRow(
+                text = stringResource(
+                    if (requested) R.string.subagent_action_moving_background else R.string.subagent_action_move_background,
+                ),
+                summary = stringResource(R.string.subagent_background_hint),
+                icon = Icons.Rounded.Inventory2,
+                primary = true,
+                loading = requested,
+                onClick = {
+                    failed = false
+                    requested = true
+                    moveToBackground?.invoke(messageId)
+                },
+            )
+            MapleInlineError(
+                message = if (failed) stringResource(R.string.subagent_action_move_background_failed) else null,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SubagentTypeBadge(
     type: String,
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -218,10 +340,11 @@ private fun SubagentTypeBadge(
 }
 
 @Composable
-private fun SubagentInspectorContent(
+internal fun SubagentInspectorContent(
     messageId: String,
     snapshot: SubagentActivitySnapshot,
     running: Boolean,
+    foregroundRunning: Boolean,
     cancelled: Boolean,
     failed: Boolean,
     contentPadding: PaddingValues,
@@ -242,44 +365,51 @@ private fun SubagentInspectorContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 顶部状态与元信息横条：留白克制，只展示关键身份与实时状态
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .graphicsLayer { alpha = pulse?.value ?: 1f }
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            running -> MiuixTheme.colorScheme.primary
-                            failed -> StatusError
-                            cancelled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)
-                            else -> StatusSuccess
-                        },
-                    ),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 顶部状态与元信息横条：留白克制，只展示关键身份与实时状态
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .graphicsLayer { alpha = pulse?.value ?: 1f }
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                running -> MiuixTheme.colorScheme.primary
+                                failed -> StatusError
+                                cancelled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)
+                                else -> StatusSuccess
+                            },
+                        ),
+                )
+                SubagentTypeBadge(type = snapshot.subagentType.ifBlank { "subagent" }, active = running)
+                if (snapshot.subagentId.isNotBlank()) {
+                    Text(
+                        text = snapshot.subagentId,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
+                    )
+                }
+                if (snapshot.model.isNotBlank()) {
+                    Text(
+                        text = "· ${snapshot.model}",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
+            SubagentBackgroundControl(
+                messageId = messageId,
+                foregroundRunning = foregroundRunning,
+                backgroundRunning = running && snapshot.background,
             )
-            SubagentTypeBadge(type = snapshot.subagentType.ifBlank { "subagent" }, active = running)
-            if (snapshot.subagentId.isNotBlank()) {
-                Text(
-                    text = snapshot.subagentId,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
-                )
-            }
-            if (snapshot.model.isNotBlank()) {
-                Text(
-                    text = "· ${snapshot.model}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
         }
 
         // 任务指令（Prompt）：浅色容器，长文本默认收起，点按展开

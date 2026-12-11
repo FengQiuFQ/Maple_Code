@@ -1,7 +1,9 @@
 package io.github.mangi.eta.agent.model.provider
 
+import io.github.mangi.eta.data.account.MapleModelCatalog
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import kotlin.math.max
 import org.json.JSONObject
@@ -21,8 +23,12 @@ internal object ProviderReasoning {
         ) {
             return
         }
-        if (effort == ReasoningEffort.DEFAULT) {
+        if (effort == ReasoningEffort.DEFAULT && !NativeUltraEffort.active(config)) {
             applyProviderDefault(request, config, sourceType)
+            return
+        }
+        if (config.providerId == BuiltinProviders.MAPLE_AI_ID) {
+            applyMapleAi(request, config, effort)
             return
         }
         when (sourceType) {
@@ -32,11 +38,11 @@ internal object ProviderReasoning {
             ProviderSourceTypes.MOONSHOT -> applyMoonshot(request, config, effort)
             ProviderSourceTypes.MIMO -> applyToggleOnlyProvider(request, "MiMo", effort)
             ProviderSourceTypes.MINIMAX -> unsupportedEffort("MiniMax", effort)
-            ProviderSourceTypes.OPENROUTER -> applyOpenRouter(request, effort)
+            ProviderSourceTypes.OPENROUTER -> applyOpenRouter(request, effort, config)
             ProviderSourceTypes.STEPFUN -> applyStepFun(request, config, effort)
-            ProviderSourceTypes.OPENAI -> applyNamedReasoningEffort(request, effort)
+            ProviderSourceTypes.OPENAI -> applyNamedReasoningEffort(request, effort, config)
             ProviderSourceTypes.XAI -> applyNamedReasoningEffort(request, effort)
-            ProviderSourceTypes.CUSTOM -> applyNamedReasoningEffort(request, effort)
+            ProviderSourceTypes.CUSTOM -> applyNamedReasoningEffort(request, effort, config)
         }
     }
 
@@ -53,7 +59,10 @@ internal object ProviderReasoning {
                     put("effort", "none")
                 } else {
                     put("summary", "auto")
-                    if (effort != ReasoningEffort.DEFAULT) put("effort", effort.wireValue)
+                    when {
+                        NativeUltraEffort.active(config) -> put("effort", NativeUltraEffort.WIRE_VALUE)
+                        effort != ReasoningEffort.DEFAULT -> put("effort", effort.wireValue)
+                    }
                 }
             },
         )
@@ -239,6 +248,32 @@ internal object ProviderReasoning {
         }
     }
 
+    /**
+     * Maple_AI 的 OpenAI 兼容接口按模型所属厂商的写法发送思考参数：档位来自同一套按模型名的解析
+     * （[io.github.mangi.eta.data.provider.ReasoningCapabilityResolver.resolveByModelName]），这里只负责写法。
+     */
+    private fun applyMapleAi(
+        request: JSONObject,
+        config: AgentModelClient.ModelConfig,
+        effort: ReasoningEffort,
+    ) {
+        val model = config.model.trim().lowercase().substringAfterLast('/')
+        when (MapleModelCatalog.vendorOf(model)) {
+            ProviderSourceTypes.DEEPSEEK -> applyDeepSeek(request, effort)
+            ProviderSourceTypes.MOONSHOT -> applyMoonshot(request, config.copy(model = model), effort)
+            ProviderSourceTypes.BAILIAN ->
+                if (model.startsWith("qwen3.7-") || model.startsWith("qwen3.8-") || model.startsWith("kimi-") || "deepseek" in model) {
+                    applyBailian(request, config.copy(model = model), effort)
+                } else {
+                    // 只能开关的 Qwen：关闭写 enable_thinking=false，其余档位由模型默认。
+                    request.put("enable_thinking", effort != ReasoningEffort.OFF)
+                }
+            ProviderSourceTypes.MIMO -> applyToggleOnlyProvider(request, "MiMo", effort)
+            ProviderSourceTypes.STEPFUN -> applyStepFun(request, config.copy(model = model), effort)
+            else -> applyNamedReasoningEffort(request, effort, config)
+        }
+    }
+
     private fun applyToggleOnlyProvider(
         request: JSONObject,
         providerName: String,
@@ -277,14 +312,32 @@ internal object ProviderReasoning {
         request.put("thinking", thinking)
     }
 
-    private fun applyOpenRouter(request: JSONObject, effort: ReasoningEffort) {
+    private fun applyOpenRouter(
+        request: JSONObject,
+        effort: ReasoningEffort,
+        config: AgentModelClient.ModelConfig,
+    ) {
         val reasoning = request.optJSONObject("reasoning") ?: JSONObject()
-        reasoning.put("effort", if (effort == ReasoningEffort.OFF) "none" else effort.wireValue)
+        reasoning.put("effort", namedEffortWire(effort, config))
         request.put("reasoning", reasoning)
     }
 
-    private fun applyNamedReasoningEffort(request: JSONObject, effort: ReasoningEffort) {
-        request.put("reasoning_effort", if (effort == ReasoningEffort.OFF) "none" else effort.wireValue)
+    private fun applyNamedReasoningEffort(
+        request: JSONObject,
+        effort: ReasoningEffort,
+        config: AgentModelClient.ModelConfig? = null,
+    ) {
+        request.put("reasoning_effort", namedEffortWire(effort, config))
+    }
+
+    /**
+     * OpenAI 写法的强度字符串。Ultra 模式下带原生 `ultra` 档的模型写 `ultra`（服务端不接受时
+     * [NativeUltraFallbackClient] 降到最高档重发），其余按档位原样写出。
+     */
+    private fun namedEffortWire(effort: ReasoningEffort, config: AgentModelClient.ModelConfig?): String = when {
+        effort == ReasoningEffort.OFF -> "none"
+        config != null && NativeUltraEffort.active(config) -> NativeUltraEffort.WIRE_VALUE
+        else -> effort.wireValue
     }
 
     private fun unsupportedEffort(providerName: String, effort: ReasoningEffort): Nothing =

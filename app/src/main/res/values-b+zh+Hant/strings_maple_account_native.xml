@@ -1,0 +1,14 @@
+<resources>
+    <string name="maple_account_native_check_required">請完成驗證後重試本次操作。</string>
+    <string name="maple_account_native_check_unavailable">驗證服務暫未回應，請稍後重試。</string>
+    <string name="maple_account_native_oauth_cancelled">登入已取消，點選重試重新登入。</string>
+    <string name="maple_account_native_check_title">完成驗證</string>
+    <string name="maple_account_native_check_summary">在此完成驗證後，繼續提交本次操作。</string>
+    <string name="maple_account_native_check_loading">正在載入驗證</string>
+    <string name="maple_account_native_check_expired">驗證已過期，點選重試開始新的驗證。</string>
+    <string name="maple_account_native_check_failed">驗證未完成，點選重試重新驗證。</string>
+    <string name="maple_account_native_check_unsupported">更新 Android System WebView 後即可在此完成驗證。</string>
+    <string name="maple_account_native_check_load_failed">驗證頁面載入失敗：%1$s</string>
+    <string name="maple_account_native_check_http_failed">驗證頁面回傳 HTTP %1$d。</string>
+    <string name="maple_account_native_check_ssl_failed">驗證頁面憑證校驗失敗。</string>
+</resources>

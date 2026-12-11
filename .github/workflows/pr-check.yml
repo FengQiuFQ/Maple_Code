@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  MAPLE_T3_APP_KEY: ${{ secrets.MAPLE_T3_APP_KEY }}
+  MAPLE_GITHUB_CLIENT_ID: ${{ vars.MAPLE_GITHUB_CLIENT_ID }}
+
 concurrency:
   group: pr-check-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -29,18 +33,22 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
+      - name: APK 分析脚本与 Skill 检查
+        run: python3 -m unittest discover -s tools/tests -p 'test_apk_tools.py'
+
       # PR 来自 fork 时拿不到 Secrets，这里只做无需签名的检查
       # 提交号取 PR 头部提交，而非 GitHub 生成的临时合并提交
       - name: Lint、单元测试与 Debug 构建
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: >-
-          ./gradlew --no-daemon --no-configuration-cache --continue
+          ./gradlew --no-daemon --no-configuration-cache --max-workers=2 --continue
+          "-Pkotlin.compiler.execution.strategy=in-process"
           "-Peta.buildMetadata=${HEAD_SHA::7}"
           :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
 
       - name: 上传检查报告
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: pr-check-reports

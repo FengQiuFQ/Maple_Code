@@ -126,6 +126,8 @@ class ConversationPanePanelTest {
         var skillsClicks = 0
         var permissionsClicks = 0
         var settingsClicks = 0
+        var toggledConversation: String? = null
+        var renamedConversation: String? = null
 
         try {
             mountWithDeterministicRecomposer(activity, recomposeScope, recomposer) {
@@ -143,8 +145,8 @@ class ConversationPanePanelTest {
                         },
                         onNewConversation = { newChatCount++ },
                         onConversationSelected = { selectedConversation = it },
-                        onConversationTogglePin = {},
-                        onConversationRename = {},
+                        onConversationTogglePin = { toggledConversation = it.id },
+                        onConversationRename = { renamedConversation = it.id },
                         onConversationExport = {},
                         onConversationDelete = {},
                         onOpenSettings = { settingsClicks++ },
@@ -179,6 +181,23 @@ class ConversationPanePanelTest {
             // 切回浅色验证工作台、底栏与新建按钮交互
             appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT)
             pumpFrames(activity, frameClock)
+
+            // 普通行长按使用当次布局坐标；选中行仍沿用更多按钮的变形菜单。
+            val pinnedRow = collectSemanticsNodes(activity.window.decorView).first { node ->
+                node.config.contains(SemanticsActions.OnLongClick) &&
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "置顶系统调试" }
+            }
+            assertEquals(true, pinnedRow.config[SemanticsActions.OnLongClick].action?.invoke())
+            repeat(8) { pumpFrames(activity, frameClock) }
+            clickByLabel(activity, activity.getString(R.string.action_unpin_conversation))
+            assertEquals("conv-pinned", toggledConversation)
+            repeat(8) { pumpFrames(activity, frameClock) }
+
+            clickByLabel(activity, activity.getString(R.string.action_more))
+            repeat(8) { pumpFrames(activity, frameClock) }
+            clickByLabel(activity, activity.getString(R.string.action_rename))
+            assertEquals("conv-today", renamedConversation)
+            repeat(8) { pumpFrames(activity, frameClock) }
 
             clickByLabel(activity, activity.getString(R.string.action_new_conversation))
             clickByLabel(activity, activity.getString(R.string.conversation_dock_models))

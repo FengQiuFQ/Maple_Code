@@ -127,7 +127,10 @@ internal fun LazyMarkdownContent(
                 val markerWidth = listMarkerWidth(block)
                 block.items.forEachIndexed { itemIndex, listItem ->
                     val prevItem = block.items.getOrNull(itemIndex - 1)
-                    item(key = (block.offset.toLong() shl 32) or (listItem.offset.toLong() and 0xFFFFFFFFL)) {
+                    item(
+                        key = (block.offset.toLong() shl 32) or (listItem.offset.toLong() and 0xFFFFFFFFL),
+                        contentType = MarkdownListItem::class,
+                    ) {
                         if (itemIndex == 0) {
                             if (blockGapSp.value > 0f) {
                                 Spacer(Modifier.height(with(density) { blockGapSp.toDp() }))
@@ -146,7 +149,7 @@ internal fun LazyMarkdownContent(
                     }
                 }
             } else {
-                item(key = block.offset) {
+                item(key = block.offset, contentType = block::class) {
                     if (blockGapSp.value > 0f) {
                         Spacer(Modifier.height(with(density) { blockGapSp.toDp() }))
                     }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_account_proof_start">Verify in browser</string>
+    <string name="maple_account_proof_starting">Preparing browser verification</string>
+    <string name="maple_account_proof_waiting">Waiting for account verification in your browser</string>
+    <string name="maple_account_proof_reopen">Open browser again</string>
+    <string name="maple_account_proof_summary">Verify your account in the browser to connect models on this device.</string>
+    <string name="maple_account_proof_denied">Browser verification was declined. Start verification again to retry.</string>
+    <string name="maple_account_proof_expired">This verification expired. Start a new browser verification.</string>
+    <string name="maple_account_proof_cancelled">Browser verification was cancelled. Start verification again to retry.</string>
+    <string name="maple_account_proof_invalid">%1$s returned incomplete browser verification details</string>
+</resources>

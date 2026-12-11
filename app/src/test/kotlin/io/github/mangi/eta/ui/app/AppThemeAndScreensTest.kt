@@ -182,6 +182,7 @@ class AppThemeAndScreensTest {
     fun primaryAndSecondaryScreensComposeAndInteract() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         val activity = controller.get()
+        val runtimeService = RuntimeServiceTestHost(activity.application)
         val looper = shadowOf(Looper.getMainLooper())
         val appInfo = activity.application.applicationInfo
         val previousLocaleConfig = ReflectionHelpers.getField<Int>(appInfo, "localeConfigRes")
@@ -326,6 +327,7 @@ class AppThemeAndScreensTest {
             assertEquals(1, backPressedCount)
         } finally {
             controller.pause().stop().destroy()
+            runtimeService.close()
             ReflectionHelpers.setField(appInfo, "localeConfigRes", previousLocaleConfig)
         }
     }

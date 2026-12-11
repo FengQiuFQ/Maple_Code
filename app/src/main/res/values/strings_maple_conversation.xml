@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_conv_preview_loading">Loading recent messages…</string>
+    <string name="maple_conv_preview_failed">Couldn\'t load messages</string>
+    <string name="maple_conv_preview_missing">This conversation no longer exists</string>
+    <string name="maple_conv_preview_empty">No text messages yet</string>
+    <string name="maple_conv_preview_recent">Last %1$d messages</string>
+    <string name="maple_conv_preview_open">Open conversation</string>
+    <string name="maple_conv_preview_you">You</string>
+    <string name="maple_conv_preview_reply">Reply</string>
+    <string name="maple_conv_drag_hint">Drag into the chat to insert a reference</string>
+    <string name="maple_conv_drag_release">Release to insert a reference</string>
+    <string name="maple_conv_insert_reference">Insert reference</string>
+    <string name="maple_group_title">Conversation groups</string>
+    <string name="maple_group_all">All</string>
+    <string name="maple_group_manage">Manage groups</string>
+    <string name="maple_group_new">New group</string>
+    <string name="maple_group_name_hint">Group name</string>
+    <string name="maple_group_name_blank">Name can\'t be empty</string>
+    <string name="maple_group_name_too_long">Use at most %1$d characters</string>
+    <string name="maple_group_name_duplicate">A group with this name already exists</string>
+    <string name="maple_group_create">Create</string>
+    <string name="maple_group_rename">Rename group</string>
+    <string name="maple_group_save">Save</string>
+    <string name="maple_group_delete">Delete group</string>
+    <string name="maple_group_delete_summary">Conversations in “%1$s” move to No group and its group memory is deleted. The conversations themselves are kept.</string>
+    <string name="maple_group_memory">Group memory</string>
+    <string name="maple_group_memory_summary">Shared by every conversation in this group and added to the system prompt together with global memory</string>
+    <string name="maple_group_memory_off">Memory is off in Settings, so group memory isn\'t added to conversations right now</string>
+    <string name="maple_group_move">Move to group</string>
+    <string name="maple_group_ungrouped">No group</string>
+    <string name="maple_group_empty">No groups yet</string>
+    <string name="maple_group_empty_summary">Create a group, then long-press a conversation in the side pane to move it in. Conversations in a group share its memory.</string>
+    <string name="maple_group_filter_empty">No conversations in this group yet</string>
+    <string name="maple_group_settings_summary">Create groups and edit group memory</string>
+    <string name="maple_group_missing">This group has been deleted</string>
+    <string name="maple_group_current">Current</string>
+    <plurals name="maple_group_conversation_count">
+        <item quantity="one">%1$d conversation</item>
+        <item quantity="other">%1$d conversations</item>
+    </plurals>
+</resources>

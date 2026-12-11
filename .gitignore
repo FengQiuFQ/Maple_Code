@@ -29,8 +29,16 @@ google-services.json
 
 # 本地配置和临时分析产物
 /local.properties
+/t3.local.properties
+/maple.local.properties
+/Cankao/T3SDK_CPP.zip
 /.analysis/
 /.tmp/
 
 # 外部源码参考，仅供阅读，不参与当前仓库版本管理
 /reference/
+
+# Maple_Code 本地分析产物与参考素材，不入库
+/work/
+/Pictures/
+__pycache__/

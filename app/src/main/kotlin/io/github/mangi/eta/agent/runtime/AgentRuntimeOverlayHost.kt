@@ -17,6 +17,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
@@ -40,6 +41,45 @@ import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import kotlin.concurrent.thread
+import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.AndroidUiDispatcher
+import io.github.mangi.eta.agent.approval.ApprovalCenter
+import io.github.mangi.eta.agent.approval.ApprovalSettingsStore
+import io.github.mangi.eta.agent.approval.LiftableRestriction
+import io.github.mangi.eta.agent.approval.PhoneTexts
+import io.github.mangi.eta.agent.overlay.localizedText
+import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
+import io.github.mangi.eta.agent.overlay.ui.BALL_WINDOW_DP
+import io.github.mangi.eta.agent.overlay.ui.PhoneApprovalOverlay
+import io.github.mangi.eta.agent.overlay.ui.PhoneBall
+import io.github.mangi.eta.agent.overlay.ui.PhoneCapsuleInfo
+import io.github.mangi.eta.agent.overlay.ui.capsuleIconCenter
+import io.github.mangi.eta.agent.overlay.ui.overlayPhaseAccent
+import io.github.mangi.eta.agent.phone.AccessibilityAutoRestore
+import io.github.mangi.eta.agent.phone.OverlayDock
+import io.github.mangi.eta.agent.phone.PhoneApps
+import io.github.mangi.eta.agent.phone.PhoneControlSettings
+import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.phone.PhoneTaskEnd
+import io.github.mangi.eta.agent.phone.PhoneTaskHost
+import io.github.mangi.eta.agent.phone.PhoneTaskMonitor
+import io.github.mangi.eta.agent.phone.PhoneTaskNotifier
+import io.github.mangi.eta.agent.phone.PhoneTaskState
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
+import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
+import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /**
@@ -79,6 +119,41 @@ internal class AgentRuntimeOverlayHost(
     private val capsuleYielded = mutableStateOf(false)
     private val restoreCapsule = Runnable { setCapsuleYielded(false) }
 
+    // ── 手机操控：确认卡窗口、小球窗口、胶囊拖动与停靠 ──
+    private var approvalView: ComposeView? = null
+    private var approvalWindowManager: WindowManager? = null
+    private var ballView: ComposeView? = null
+    private var ballParams: WindowManager.LayoutParams? = null
+
+    // ── 胶囊与小球互换时的过渡：旧窗口先脱离当前状态，动画结束后再移除 ──
+    /** 当前胶囊窗口的“收成小球”开关；每个胶囊窗口一份，新旧窗口互不影响。 */
+    private var capsuleDissolving: MutableState<Boolean>? = null
+    private var ballLeaving: MutableState<Boolean>? = null
+    private var dissolvingCapsuleView: View? = null
+    private var leavingBallView: View? = null
+    private var ballExitJob: Job? = null
+    private val dissolveFallback = Runnable { finishCapsuleDissolve(dissolvingCapsuleView) }
+    private val approvalState = mutableStateOf(ApprovalCenter.State())
+    private val phoneInfo = mutableStateOf<PhoneCapsuleInfo?>(null)
+    private val phoneSettings = mutableStateOf(PhoneControlSettings())
+    private val ballIdle = mutableStateOf(false)
+    private var phoneScope: CoroutineScope? = null
+    private var placementJob: Job? = null
+    private var iconPackage: String? = null
+    private var iconBitmap: ImageBitmap? = null
+    private var lastEndedRunId: String? = null
+    private val approvalListener: (ApprovalCenter.State) -> Unit = { next -> mainHandler.post { syncApprovalWindow(next) } }
+    private val ballIdleRunnable = Runnable { setBallIdle(true) }
+    private val autoCollapseRunnable = Runnable {
+        if (phoneSettings.value.autoCollapse && !capsuleExpanded.value && phoneInfo.value != null) collapseToBall()
+    }
+    private val taskHost = object : PhoneTaskHost {
+        override fun pause(runId: String) { mainHandler.post { onPause(runId) } }
+        override fun resume() { mainHandler.post { onResume() } }
+        override fun stop(runId: String) { onStop(runId) }
+        override fun openApp(runId: String) { mainHandler.post { openMapleCode() } }
+    }
+
     private val clearanceHost = object : AgentOverlayClearance.Host {
         override fun capsuleTouchBounds(): Rect? {
             val view = capsuleView?.takeIf { it.isAttachedToWindow } ?: return null
@@ -105,7 +180,12 @@ internal class AgentRuntimeOverlayHost(
     var overlayState: AgentOverlayState
         get() = state.value
         set(value) {
+            val wasPaused = state.value.phase == AgentOverlayPhase.PAUSED
             state.value = value
+            // 暂停与继续本身没有手机操作记录，也要立即同步操控页与系统通知。
+            if (wasPaused != (value.phase == AgentOverlayPhase.PAUSED)) {
+                onPhoneTask(PhoneTaskMonitor.active.value, ApprovalSettingsStore.settings.value.lifted)
+            }
         }
 
     val virtualDisplayActive: Boolean
@@ -119,10 +199,37 @@ internal class AgentRuntimeOverlayHost(
 
     fun attach() {
         AgentOverlayClearance.attach(clearanceHost)
+        ApprovalSettingsStore.init(serviceContext)
+        PhoneControlSettingsStore.init(serviceContext)
+        ApprovalCenter.overlayRenderer = ::canDrawOverlay
+        ApprovalCenter.addListener(approvalListener)
+        PhoneTaskMonitor.host = taskHost
+        runCatching { AccessibilityAutoRestore.sync(serviceContext) }
+        val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main)
+        phoneScope = scope
+        scope.launch {
+            combine(PhoneTaskMonitor.active, ApprovalSettingsStore.settings) { task, approval -> task to approval.lifted }
+                .collect { (task, lifted) -> onPhoneTask(task, lifted) }
+        }
+        scope.launch {
+            PhoneControlSettingsStore.settings.collect { next ->
+                val presentationChanged = phoneSettings.value.useLiveUpdate != next.useLiveUpdate
+                phoneSettings.value = next
+                if (presentationChanged) {
+                    onPhoneTask(PhoneTaskMonitor.active.value, ApprovalSettingsStore.settings.value.lifted)
+                }
+            }
+        }
     }
 
     fun detachAndDestroy() {
         AgentOverlayClearance.detach(clearanceHost)
+        ApprovalCenter.removeListener(approvalListener)
+        if (ApprovalCenter.overlayRenderer != null) ApprovalCenter.overlayRenderer = null
+        if (PhoneTaskMonitor.host === taskHost) PhoneTaskMonitor.host = null
+        phoneScope?.cancel()
+        phoneScope = null
+        removeApprovalWindow()
         removeAllWindows()
     }
 
@@ -146,7 +253,12 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun showAmbient() {
-        if (capsuleView != null) return
+        if (capsuleView != null || ballView != null) return
+        val liveUpdate = phoneInfo.value?.ended == false && PhoneTaskNotifier.liveUpdateAvailable(serviceContext)
+        if (glowView != null) {
+            if (!liveUpdate) windowManager?.let(::addCapsuleWindow)
+            return
+        }
         // TYPE_ACCESSIBILITY_OVERLAY 免 SYSTEM_ALERT_WINDOW 权限；仅回退态（无障碍未启用）才需检查
         if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) return
         val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
@@ -158,6 +270,7 @@ internal class AgentRuntimeOverlayHost(
                 state = state.value,
                 corners = screenCornerRadii(),
                 virtualDisplay = virtualDisplayState.value,
+                edgeBeam = phoneSettings.value.edgeGlow,
             )
         }
         val glowLp = glowLayoutParams()
@@ -168,8 +281,14 @@ internal class AgentRuntimeOverlayHost(
         }
         glowView = glow
         glowParams = glowLp
+        if (!liveUpdate) addCapsuleWindow(wm)
+    }
 
+    private fun addCapsuleWindow(wm: WindowManager, fromBall: Boolean = false) {
         // ── 状态胶囊窗口：状态栏下方居中，收起时一句状态（含微缩镜），点击展开控制与画廊视窗 ─
+        val dissolving = mutableStateOf(false)
+        val enterOrigin = if (fromBall) capsuleEnterOrigin() else null
+        var self: ComposeView? = null
         val capsule = createOverlayComposeView {
             val controlRunId = currentDisplayedRun()?.runId
             AgentOverlayCapsule(
@@ -177,7 +296,8 @@ internal class AgentRuntimeOverlayHost(
                 expanded = capsuleExpanded.value,
                 yielded = capsuleYielded.value,
                 onToggleExpanded = ::toggleCapsule,
-                onCollapsedSettled = ::onCapsuleCollapsedSettled,
+                // 正在收进小球的旧窗口不再改动当前胶囊的窗口尺寸。
+                onCollapsedSettled = { if (capsuleView === self) onCapsuleCollapsedSettled() },
                 onPause = {
                     VirtualDisplayController.setUserControlling(false)
                     onPause(controlRunId)
@@ -205,8 +325,17 @@ internal class AgentRuntimeOverlayHost(
                 onSwipeVirtualCanvas = { sx, sy, ex, ey, durationMs ->
                     VirtualDisplayController.dispatchUserSwipeOnCanvas(sx, sy, ex, ey, durationMs)
                 },
+                phone = phoneInfo.value,
+                onCollapseToBall = ::collapseToBall,
+                onReturnToApp = ::openMapleCode,
+                onDrag = ::dragCapsule,
+                onDragEnd = ::settleCapsule,
+                dissolving = dissolving.value,
+                onDissolved = { finishCapsuleDissolve(self) },
+                enterOrigin = enterOrigin,
             )
         }
+        self = capsule
         val capsuleLp = capsuleLayoutParams()
         capsule.keepScreenOn = isKeepScreenOn()
         runCatching { wm.addView(capsule, capsuleLp) }.onFailure { throwable ->
@@ -217,6 +346,8 @@ internal class AgentRuntimeOverlayHost(
         }
         capsuleView = capsule
         capsuleParams = capsuleLp
+        capsuleDissolving = dissolving
+        scheduleAutoCollapse()
     }
 
     fun showResultCard(): Boolean {
@@ -276,6 +407,8 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun removeAmbientWindows() {
+        removeBallWindow()
+        finishCapsuleDissolve(dissolvingCapsuleView)
         mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = false
         capsuleView?.keepScreenOn = false
@@ -288,6 +421,8 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun removeAllWindows() {
+        removeBallWindow()
+        finishCapsuleDissolve(dissolvingCapsuleView)
         mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = false
         capsuleView?.keepScreenOn = false
@@ -329,7 +464,9 @@ internal class AgentRuntimeOverlayHost(
     }
 
     private fun toggleCapsule() {
+        mainHandler.removeCallbacks(autoCollapseRunnable)
         val expand = !capsuleExpanded.value
+        if (!expand) scheduleAutoCollapse()
         VirtualDisplayController.setStageExpanded(expand && virtualDisplayState.value.active)
         // 先把窗口扩到展开档再开始动画；收起由胶囊在动画结束后回调 onCollapsedSettled 缩窗。
         if (expand) updateCapsuleWindowBounds(expanding = true)
@@ -355,6 +492,7 @@ internal class AgentRuntimeOverlayHost(
         val heightDp = when {
             focusable && expanding -> CAPSULE_SUPPLEMENT_HEIGHT_DP
             expanding && vdActive -> CAPSULE_STAGE_HEIGHT_DP
+            expanding && phoneInfo.value != null -> CAPSULE_PHONE_HEIGHT_DP
             expanding -> CAPSULE_CONTROLS_HEIGHT_DP
             else -> CAPSULE_COLLAPSED_HEIGHT_DP
         }
@@ -370,6 +508,7 @@ internal class AgentRuntimeOverlayHost(
         if (lp.width == width && lp.height == height) return
         lp.width = width
         lp.height = height
+        lp.x = dockedCapsuleX(width)
         runCatching { wm.updateViewLayout(capsule, lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_capsule_resize_failed") {
                 "Agent runtime capsule resize failed: type=${throwable.safeLogType()}"
@@ -405,6 +544,419 @@ internal class AgentRuntimeOverlayHost(
         val (dispatcher, callback) = resultCardBack ?: return
         resultCardBack = null
         runCatching { dispatcher.unregisterOnBackInvokedCallback(callback) }
+    }
+
+    // ───────────────────────── 手机操控 ─────────────────────────
+
+    private fun canDrawOverlay(): Boolean =
+        AgentAccessibilityService.current() != null || Settings.canDrawOverlays(serviceContext)
+
+    private fun onPhoneTask(task: PhoneTaskState?, lifted: Set<LiftableRestriction>) {
+        if (task == null) {
+            PhoneTaskMonitor.setPaused(false)
+            PhoneTaskNotifier.cancelLive(serviceContext)
+            phoneInfo.value = null
+            removeBallWindow()
+            return
+        }
+        if (task.packageName != iconPackage) {
+            iconPackage = task.packageName
+            iconBitmap = task.packageName?.let { pkg ->
+                PhoneApps.iconBitmap(serviceContext, pkg, OVERLAY_ICON_PX)?.asImageBitmap()
+            }
+        }
+        phoneInfo.value = PhoneCapsuleInfo(
+            icon = iconBitmap,
+            appLabel = task.appLabel,
+            steps = task.stepCount,
+            startedAtElapsedMs = task.startedAtElapsedMs,
+            ended = task.ended != null,
+            recent = task.recent,
+            lifted = lifted,
+        )
+        val paused = task.ended == null && state.value.phase == AgentOverlayPhase.PAUSED
+        PhoneTaskMonitor.setPaused(paused)
+        if (task.ended == null && PhoneTaskNotifier.liveUpdateAvailable(serviceContext)) {
+            // 进度在系统的实时活动里：不再显示悬浮胶囊或小球，只留边缘光。
+            val action = task.recent.lastOrNull()?.let { serviceContext.getString(PhoneTexts.kindLabel(it.kind)) }
+                ?: state.value.status.localizedText(serviceContext.resources)
+            PhoneTaskNotifier.updateLive(serviceContext, task, action, paused)
+            removeCapsuleOnly()
+            removeBallWindow()
+        } else {
+            PhoneTaskNotifier.cancelLive(serviceContext)
+            // 只在当前已显示氛围光时恢复胶囊；前台隐藏的浮窗不由模式切换重新创建。
+            if (task.ended == null && glowView != null) showAmbient()
+        }
+        val end = task.ended ?: return
+        if (lastEndedRunId == task.runId) return
+        lastEndedRunId = task.runId
+        removeBallWindow()
+        PhoneTaskNotifier.postFinished(serviceContext, conversationIdOf(currentDisplayedRun()), end)
+        if (phoneSettings.value.returnWhenDone && (end == PhoneTaskEnd.FINISHED || end == PhoneTaskEnd.FAILED)) {
+            // 先让结果卡出现，再回到 Maple_Code 的对话。
+            mainHandler.postDelayed({ onOpenEtaFromResult(currentDisplayedRun()) }, RETURN_DELAY_MS)
+        }
+    }
+
+    private fun conversationIdOf(run: RuntimeRunRegistry.Run?): String = run?.request?.handoff
+        ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
+        ?.let { AgentUiHandoffPayload.from(it.payload).conversationId }
+        .orEmpty()
+
+    /** 回到 Maple_Code：打开正在运行的这段对话；任务继续在后台进行。 */
+    private fun openMapleCode() {
+        val conversationId = conversationIdOf(currentDisplayedRun())
+        val intent = Intent(serviceContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .apply {
+                if (conversationId.isNotBlank()) {
+                    action = MainActivity.ACTION_OPEN_CONVERSATION_ID
+                    putExtra(MainActivity.EXTRA_CONVERSATION_ID, conversationId)
+                }
+            }
+        runCatching { serviceContext.startActivity(intent) }.onFailure { throwable ->
+            AndroidAgentLogger.warn("Phone overlay open app failed: type=${throwable.safeLogType()}")
+        }
+    }
+
+    private fun syncApprovalWindow(next: ApprovalCenter.State) {
+        approvalState.value = next
+        if (next.isEmpty) {
+            removeApprovalWindow()
+            return
+        }
+        if (approvalView != null || !canDrawOverlay()) return
+        val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        // 有确认或交还时卡片优先：展开的胶囊先收回，避免遮挡。
+        if (capsuleExpanded.value) toggleCapsule()
+        val view = createOverlayComposeView {
+            PhoneApprovalOverlay(
+                state = approvalState.value,
+                onChoice = { id, choice -> ApprovalCenter.resolve(id, choice) },
+                onContinue = { id -> ApprovalCenter.continueHandoff(id) },
+                onStop = { id -> ApprovalCenter.stopHandoff(id) },
+            )
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = navigationBarHeightPx()
+        }
+        runCatching { wm.addView(view, lp) }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled("runtime_approval_add_view_failed") {
+                "Agent runtime approval addView failed: type=${throwable.safeLogType()}"
+            }
+            return
+        }
+        approvalView = view
+        approvalWindowManager = wm
+    }
+
+    private fun removeApprovalWindow() {
+        approvalView?.let { view -> runCatching { approvalWindowManager?.removeView(view) } }
+        approvalView = null
+        approvalWindowManager = null
+    }
+
+    /**
+     * 收成小球：小球从胶囊里的应用图标处长出来，再弹到离图标近的一侧屏幕边（高度不变）；
+     * 胶囊同时朝图标收拢淡出，动画结束后移除。离图标近的一侧会记成小球的停靠侧。
+     */
+    private fun collapseToBall() {
+        mainHandler.removeCallbacks(autoCollapseRunnable)
+        val wm = windowManager ?: return
+        val capsule = capsuleView ?: return
+        val capsuleLp = capsuleParams ?: return
+        if (ballView != null) return
+        capsuleExpanded.value = false
+        VirtualDisplayController.setStageExpanded(false)
+        val icon = capsuleIconOnScreen(capsuleLp)
+        val left = icon.x < screenWidthPx() / 2
+        if (left != phoneSettings.value.ballOnLeft) {
+            PhoneControlSettingsStore.update(serviceContext) { it.copy(ballOnLeft = left) }
+            phoneSettings.value = PhoneControlSettingsStore.snapshot()
+        }
+        val leaving = mutableStateOf(false)
+        val ball = createOverlayComposeView {
+            PhoneBall(
+                info = phoneInfo.value,
+                phase = state.value.phase,
+                accent = overlayPhaseAccent(state.value.phase),
+                idleOpacity = phoneSettings.value.idleOpacity,
+                idle = ballIdle.value,
+                onTap = ::expandFromBall,
+                onHoldStop = { onStop(currentDisplayedRun()?.runId) },
+                onDrag = ::dragBall,
+                onDragEnd = ::settleBall,
+                leaving = leaving.value,
+            )
+        }
+        val size = dpToPx(BALL_WINDOW_DP)
+        val lp = WindowManager.LayoutParams(
+            size,
+            size,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            // 起点在胶囊图标上，setBallIdle 再用弹簧把它送到屏幕边。
+            x = icon.x - size / 2
+            y = (icon.y - size / 2).coerceIn(statusBarHeightPx(), (screenHeightPx() - size).coerceAtLeast(0))
+            windowAnimations = 0
+        }
+        runCatching { wm.addView(ball, lp) }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled("runtime_ball_add_view_failed") {
+                "Agent runtime ball addView failed: type=${throwable.safeLogType()}"
+            }
+            // 小球没能出现：胶囊留在原处，不收起。
+            return
+        }
+        ballView = ball
+        ballParams = lp
+        ballLeaving = leaving
+        dissolveCapsule(capsule, capsuleLp)
+        setBallIdle(false)
+    }
+
+    /** 胶囊脱离当前状态、停止接收触摸，朝图标收拢；收拢结束（或兜底超时）后移除窗口。 */
+    private fun dissolveCapsule(view: ComposeView, lp: WindowManager.LayoutParams) {
+        finishCapsuleDissolve(dissolvingCapsuleView)
+        val wm = windowManager
+        capsuleView = null
+        capsuleParams = null
+        view.keepScreenOn = false
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        runCatching { wm?.updateViewLayout(view, lp) }
+        dissolvingCapsuleView = view
+        capsuleDissolving?.value = true
+        capsuleDissolving = null
+        mainHandler.removeCallbacks(dissolveFallback)
+        mainHandler.postDelayed(dissolveFallback, TRANSITION_FALLBACK_MS)
+    }
+
+    private fun finishCapsuleDissolve(view: View?) {
+        if (view == null || view !== dissolvingCapsuleView) return
+        mainHandler.removeCallbacks(dissolveFallback)
+        dissolvingCapsuleView = null
+        runCatching { windowManager?.removeView(view) }
+    }
+
+    private fun removeCapsuleOnly() {
+        val view = capsuleView ?: return
+        runCatching { windowManager?.removeView(view) }
+        capsuleView = null
+        capsuleParams = null
+    }
+
+    /**
+     * 从小球展开：胶囊在停靠位置从应用图标处放大出现；小球同时飞向胶囊图标、收小淡出，
+     * 到位后移除。小球离开期间不接收触摸。
+     */
+    private fun expandFromBall() {
+        val wm = windowManager ?: return
+        val ball = ballView ?: return
+        val ballLp = ballParams ?: return
+        addCapsuleWindow(wm, fromBall = true)
+        // 胶囊没能出现：小球留在原处。
+        if (capsuleView == null) return
+        mainHandler.removeCallbacks(ballIdleRunnable)
+        placementJob?.cancel()
+        ballView = null
+        ballParams = null
+        val leaving = ballLeaving
+        ballLeaving = null
+        removeLeavingBall()
+        leavingBallView = ball
+        leaving?.value = true
+        ballLp.flags = ballLp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { wm.updateViewLayout(ball, ballLp) }
+        val scope = phoneScope
+        val target = capsuleParams?.let(::capsuleIconOnScreen)
+        if (scope == null || target == null) {
+            removeLeavingBall()
+            return
+        }
+        val startX = ballLp.x
+        val startY = ballLp.y
+        val endX = target.x - ballLp.width / 2
+        val endY = target.y - ballLp.height / 2
+        ballExitJob = scope.launch {
+            try {
+                Animatable(0f).animateTo(1f, MapleMotion.spatial()) {
+                    ballLp.x = startX + ((endX - startX) * value).toInt()
+                    ballLp.y = startY + ((endY - startY) * value).toInt()
+                    runCatching { wm.updateViewLayout(ball, ballLp) }
+                }
+            } finally {
+                if (leavingBallView === ball) removeLeavingBall()
+            }
+        }
+    }
+
+    private fun removeLeavingBall() {
+        val view = leavingBallView ?: return
+        leavingBallView = null
+        ballExitJob?.cancel()
+        ballExitJob = null
+        runCatching { windowManager?.removeView(view) }
+    }
+
+    private fun removeBallWindow() {
+        mainHandler.removeCallbacks(ballIdleRunnable)
+        removeLeavingBall()
+        ballView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        ballView = null
+        ballParams = null
+        ballLeaving = null
+    }
+
+    /** 胶囊窗口里应用图标中心的屏幕坐标（按窗口位置与胶囊布局推算，不受动画中的缩放影响）。 */
+    private fun capsuleIconOnScreen(lp: WindowManager.LayoutParams): Point {
+        val offset = capsuleIconOffsetPx(lp.width)
+        return Point(lp.x + offset.x, lp.y + offset.y)
+    }
+
+    private fun capsuleIconOffsetPx(windowWidthPx: Int): Point {
+        val density = serviceContext.resources.displayMetrics.density
+        val center = capsuleIconCenter((windowWidthPx / density).dp, virtualDisplayState.value.active)
+        return Point((center.x.value * density).toInt(), (center.y.value * density).toInt())
+    }
+
+    /** 从小球展开时胶囊放大的支点：图标在窗口里的横向比例，纵向取收起态中线。 */
+    private fun capsuleEnterOrigin(): TransformOrigin {
+        val width = dpToPx(if (virtualDisplayState.value.active) CAPSULE_STAGE_WINDOW_WIDTH_DP else CAPSULE_WINDOW_WIDTH_DP)
+            .coerceAtLeast(1)
+        return TransformOrigin((capsuleIconOffsetPx(width).x.toFloat() / width).coerceIn(0f, 1f), 0.5f)
+    }
+
+    private fun setBallIdle(idle: Boolean) {
+        mainHandler.removeCallbacks(ballIdleRunnable)
+        ballIdle.value = idle
+        val lp = ballParams ?: return
+        animateWindowX(ballView, lp, ballDockX(lp.width, hidden = idle))
+        if (!idle) mainHandler.postDelayed(ballIdleRunnable, BALL_IDLE_MS)
+    }
+
+    private fun dragBall(dx: Float, dy: Float) {
+        placementJob?.cancel()
+        mainHandler.removeCallbacks(ballIdleRunnable)
+        ballIdle.value = false
+        val lp = ballParams ?: return
+        val view = ballView ?: return
+        lp.x += dx.toInt()
+        lp.y = (lp.y + dy.toInt()).coerceIn(statusBarHeightPx(), screenHeightPx() - lp.height)
+        runCatching { windowManager?.updateViewLayout(view, lp) }
+    }
+
+    private fun settleBall() {
+        val lp = ballParams ?: return
+        val left = lp.x + lp.width / 2 < screenWidthPx() / 2
+        PhoneControlSettingsStore.update(serviceContext) { it.copy(ballOnLeft = left, dockY = dockFraction(lp.y)) }
+        phoneSettings.value = PhoneControlSettingsStore.snapshot()
+        animateWindowX(ballView, lp, ballDockX(lp.width, hidden = false))
+        mainHandler.postDelayed(ballIdleRunnable, BALL_IDLE_MS)
+    }
+
+    private fun dragCapsule(dx: Float, dy: Float) {
+        placementJob?.cancel()
+        mainHandler.removeCallbacks(autoCollapseRunnable)
+        val lp = capsuleParams ?: return
+        val view = capsuleView ?: return
+        lp.x += dx.toInt()
+        lp.y = (lp.y + dy.toInt()).coerceIn(statusBarHeightPx(), screenHeightPx() - lp.height)
+        runCatching { windowManager?.updateViewLayout(view, lp) }
+    }
+
+    /** 胶囊松手：拖出屏幕边就收成小球，否则吸附到左、中、右三档之一并记住。 */
+    private fun settleCapsule() {
+        val lp = capsuleParams ?: return
+        val width = screenWidthPx()
+        val outside = dpToPx(EDGE_MARGIN_DP * 2)
+        if (lp.x + lp.width < outside || lp.x > width - outside) {
+            val left = lp.x + lp.width / 2 < width / 2
+            PhoneControlSettingsStore.update(serviceContext) { it.copy(ballOnLeft = left, dockY = dockFraction(lp.y)) }
+            phoneSettings.value = PhoneControlSettingsStore.snapshot()
+            collapseToBall()
+            return
+        }
+        val center = lp.x + lp.width / 2
+        val dock = when {
+            center < width / 3 -> OverlayDock.LEFT
+            center > width * 2 / 3 -> OverlayDock.RIGHT
+            else -> OverlayDock.CENTER
+        }
+        PhoneControlSettingsStore.update(serviceContext) { it.copy(dock = dock, dockY = dockFraction(lp.y)) }
+        phoneSettings.value = PhoneControlSettingsStore.snapshot()
+        animateWindowX(capsuleView, lp, dockedCapsuleX(lp.width))
+        scheduleAutoCollapse()
+    }
+
+    private fun scheduleAutoCollapse() {
+        mainHandler.removeCallbacks(autoCollapseRunnable)
+        if (phoneSettings.value.autoCollapse) mainHandler.postDelayed(autoCollapseRunnable, AUTO_COLLAPSE_MS)
+    }
+
+    /** 窗口横向位置用阻尼弹簧移动，可被下一次拖动打断。 */
+    private fun animateWindowX(view: View?, lp: WindowManager.LayoutParams, target: Int) {
+        val target0 = view ?: return
+        placementJob?.cancel()
+        val scope = phoneScope ?: run {
+            lp.x = target
+            runCatching { windowManager?.updateViewLayout(target0, lp) }
+            return
+        }
+        placementJob = scope.launch {
+            Animatable(lp.x.toFloat()).animateTo(target.toFloat(), MapleMotion.spatial()) {
+                lp.x = value.toInt()
+                runCatching { windowManager?.updateViewLayout(target0, lp) }
+            }
+        }
+    }
+
+    private fun dockedCapsuleX(windowWidth: Int): Int {
+        val margin = dpToPx(EDGE_MARGIN_DP)
+        return when (phoneSettings.value.dock) {
+            OverlayDock.LEFT -> margin
+            OverlayDock.CENTER -> (screenWidthPx() - windowWidth) / 2
+            OverlayDock.RIGHT -> screenWidthPx() - windowWidth - margin
+        }
+    }
+
+    /** 小球贴边；闲置时滑出去半个球。 */
+    private fun ballDockX(windowWidth: Int, hidden: Boolean): Int {
+        val inset = dpToPx(10)
+        val shift = if (hidden) (windowWidth - inset * 2) / 2 + inset else 0
+        return if (phoneSettings.value.ballOnLeft) -shift else screenWidthPx() - windowWidth + shift
+    }
+
+    private fun dockedY(): Int =
+        statusBarHeightPx() + (phoneSettings.value.dockY * screenHeightPx()).toInt()
+
+    private fun dockFraction(y: Int): Float =
+        ((y - statusBarHeightPx()).toFloat() / screenHeightPx().coerceAtLeast(1)).coerceIn(0f, 0.9f)
+
+    private fun screenWidthPx(): Int = serviceContext.resources.displayMetrics.widthPixels
+
+    private fun screenHeightPx(): Int = serviceContext.resources.displayMetrics.heightPixels
+
+    private fun navigationBarHeightPx(): Int {
+        val metrics = (overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?.currentWindowMetrics ?: return 0
+        return metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
     }
 
     private fun createOverlayComposeView(content: @Composable () -> Unit): ComposeView =
@@ -444,9 +996,10 @@ internal class AgentRuntimeOverlayHost(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            // 贴在状态栏下方居中：远离多数应用的主要点击区，也和系统胶囊、流体云的位置习惯一致。
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = statusBarHeightPx()
+            // 默认贴在状态栏下方居中；用户拖过之后按记住的左、中、右与高度放置。
+            gravity = Gravity.TOP or Gravity.START
+            x = dockedCapsuleX(width)
+            y = dockedY()
             windowAnimations = 0
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         }
@@ -553,8 +1106,18 @@ internal class AgentRuntimeOverlayHost(
         const val CAPSULE_CONTROLS_HEIGHT_DP = 124
         const val CAPSULE_STAGE_HEIGHT_DP = 524
         const val CAPSULE_SUPPLEMENT_HEIGHT_DP = 260
+        const val CAPSULE_PHONE_HEIGHT_DP = 300
+        const val EDGE_MARGIN_DP = 12
+        const val BALL_IDLE_MS = 3_000L
+        const val AUTO_COLLAPSE_MS = 3_500L
         /** 注入点击只是一个点，目标控件常贴着胶囊边缘，判定范围向外多留一点。 */
         const val CAPSULE_CLEARANCE_SLOP_DP = 8
         const val FALLBACK_SCREEN_CORNER_DP = 28
+        const val RETURN_DELAY_MS = 800L
+        /** 胶囊收拢动画没回调时的兜底移除时间（弹簧通常在 400ms 内停下）。 */
+        const val TRANSITION_FALLBACK_MS = 900L
     }
 }
+
+/** 浮窗应用图标的位图边长（显示 26–30dp，按高密度屏留足像素）。 */
+private const val OVERLAY_ICON_PX = 96

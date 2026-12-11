@@ -27,7 +27,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +73,8 @@ import io.github.mangi.eta.ui.components.StatusRunning
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -138,6 +143,7 @@ internal fun ToolActivityRow(
     }
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
     val onExpandItem = LocalOnChatItemExpand.current
+    val haptics = rememberMapleHaptics()
     // 只有「当前浏览器」条目订阅实时会话快照，避免每个工具行都跟随快照重组。
     val browser = LocalAgentBrowserSession.current
     val browserSnapshot = if (showBrowserShortcut && browser != null) {
@@ -172,6 +178,7 @@ internal fun ToolActivityRow(
                 .then(
                     if (hasDetail) {
                         Modifier.clickable {
+                            haptics.click()
                             val nextExpanded = !expanded
                             if (nextExpanded) onExpandItem()
                             expanded = nextExpanded
@@ -261,6 +268,7 @@ internal fun ToolGroupRow(
 ) {
     var expanded by rememberSaveable(group.key) { mutableStateOf(false) }
     val onExpandItem = LocalOnChatItemExpand.current
+    val haptics = rememberMapleHaptics()
     val running = group.running
     val latest = group.calls.last()
     val title = toolDisplayName(group.toolName) + " · " +
@@ -282,6 +290,7 @@ internal fun ToolGroupRow(
                 .heightIn(min = WorkRowHeight)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable {
+                    haptics.click()
                     val nextExpanded = !expanded
                     if (nextExpanded) onExpandItem()
                     expanded = nextExpanded
@@ -365,31 +374,22 @@ private fun ToolActivityDetail(
             .padding(top = 2.dp, bottom = 8.dp, end = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!message.command.isNullOrBlank()) {
+        val fileReference = remember(message.command) {
+            io.github.mangi.eta.agent.model.format.AgentFileReference.decode(message.command)
+        }
+        if (fileReference != null) {
+            // 写文件工具：展开后直接给出文件与打开入口，不把内部记录当命令显示。
+            AgentFileOpenRow(file = fileReference)
+        } else if (!message.command.isNullOrBlank()) {
             ToolCommandBlock(command = message.command, context = message.argumentsSummary)
         }
         val result = message.resultSummary?.takeIf(String::isNotBlank)
         if (result != null) {
-            SelectionContainer {
-                Text(
-                    text = result,
-                    style = if (message.isTerminalTool()) {
-                        MiuixTheme.textStyles.footnote2.copy(fontFamily = EtaMonospace)
-                    } else {
-                        MiuixTheme.textStyles.footnote2
-                    },
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = MAX_RESULT_LINES,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .squircleSurface(
-                            color = MiuixTheme.colorScheme.surfaceContainer,
-                            cornerRadius = 10.dp,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
+            ToolResultText(
+                id = message.id,
+                result = result,
+                monospace = message.isTerminalTool(),
+            )
         }
         if (showBrowserShortcut) {
             browserSnapshot?.takeIf { it.available }?.let { snapshot ->
@@ -402,6 +402,72 @@ private fun ToolActivityDetail(
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     minHeight = 36.dp,
                     textStyle = MiuixTheme.textStyles.body2,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 工具输出默认只露出前 [MAX_RESULT_LINES] 行；超出时给出“展开全部 / 收起”。
+ * 展开状态按条目身份保存，滚出视口或重建后保持；展开前先解除跟底，列表不会被拽走。
+ */
+@Composable
+private fun ToolResultText(
+    id: String,
+    result: String,
+    monospace: Boolean,
+) {
+    var showAll by rememberSaveable(id) { mutableStateOf(false) }
+    var overflowing by remember(id, result) { mutableStateOf(false) }
+    val onExpandItem = LocalOnChatItemExpand.current
+    val haptics = rememberMapleHaptics()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleSurface(
+                color = MiuixTheme.colorScheme.surfaceContainer,
+                cornerRadius = 10.dp,
+            )
+            .mapleAnimateContentSize(),
+    ) {
+        SelectionContainer {
+            Text(
+                text = result,
+                style = if (monospace) {
+                    MiuixTheme.textStyles.footnote2.copy(fontFamily = EtaMonospace)
+                } else {
+                    MiuixTheme.textStyles.footnote2
+                },
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = if (showAll) Int.MAX_VALUE else MAX_RESULT_LINES,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layout ->
+                    if (!showAll) overflowing = layout.hasVisualOverflow
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+        if (overflowing || showAll) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp)
+                    .clickable {
+                        haptics.click()
+                        if (!showAll) onExpandItem()
+                        showAll = !showAll
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (showAll) R.string.maple_chat_output_show_less else R.string.maple_chat_output_show_all,
+                    ),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
                 )
             }
         }
@@ -443,8 +509,8 @@ private const val MAX_RESULT_LINES = 12
 /**
  * 浏览器工具的实时页面预览：迷你地址条 + 当前视口截图。
  *
- * 截图只在页面加载中或内容稳定后的低频节拍刷新；组合销毁即停止，
- * 不做后台轮询。截图不可用时退化为图标占位。
+ * 截图只在页面恢复到前台时按加载中/已稳定的原有节拍刷新；离开前台或销毁组合即停止。
+ * 截图不可用时退化为图标占位。
  */
 @Composable
 private fun BrowserPagePreview(
@@ -452,14 +518,17 @@ private fun BrowserPagePreview(
     modifier: Modifier = Modifier,
 ) {
     val browser = LocalAgentBrowserSession.current ?: return
+    val lifecycleOwner = LocalLifecycleOwner.current
     var preview by remember(snapshot.url) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(browser, snapshot.url, snapshot.isLoading) {
-        while (true) {
-            val image = withContext(Dispatchers.IO) {
-                browser.capturePreview()?.let { decodeDataUrlBitmap(it.dataUrl) }
+    LaunchedEffect(browser, snapshot.url, snapshot.isLoading, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val image = withContext(Dispatchers.IO) {
+                    browser.capturePreview()?.let { decodeDataUrlBitmap(it.dataUrl) }
+                }
+                if (image != null) preview = image
+                delay(if (snapshot.isLoading) 1_200L else 4_000L)
             }
-            if (image != null) preview = image
-            delay(if (snapshot.isLoading) 1_200L else 4_000L)
         }
     }
 
@@ -544,6 +613,7 @@ private fun ToolCommandBlock(
 ) {
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
+    val haptics = rememberMapleHaptics()
     var copied by remember(command) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -583,6 +653,7 @@ private fun ToolCommandBlock(
                 onClick = {
                     @Suppress("DEPRECATION")
                     clipboardManager.setText(AnnotatedString(command))
+                    haptics.confirm()
                     copied = true
                 },
                 minWidth = 32.dp,

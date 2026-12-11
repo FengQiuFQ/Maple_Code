@@ -5,7 +5,9 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import io.github.mangi.eta.data.model.McpDiscoveryTruncation
 import io.github.mangi.eta.data.model.McpServerSetting
+import io.github.mangi.eta.data.model.McpStdioConfig
 import io.github.mangi.eta.data.model.McpToolDefinition
+import io.github.mangi.eta.data.model.McpTransport
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
@@ -27,6 +29,8 @@ internal data class McpServerEntity(
     @ColumnInfo(name = "last_protocol_version") val lastProtocolVersion: String?,
     @ColumnInfo(name = "tools_expire_at") val toolsExpireAt: Long?,
     @ColumnInfo(name = "tools_truncation_reason") val toolsTruncationReason: String? = null,
+    @ColumnInfo(name = "transport", defaultValue = "'http'") val transport: String = McpTransport.HTTP,
+    @ColumnInfo(name = "stdio_config_json") val stdioConfigJson: String? = null,
 )
 
 private val mcpJson = Json {
@@ -49,6 +53,8 @@ internal fun McpServerSetting.toEntity(): McpServerEntity = McpServerEntity(
     lastProtocolVersion = lastProtocolVersion,
     toolsExpireAt = toolsExpireAt,
     toolsTruncationReason = toolsTruncationReason?.wireValue,
+    transport = transport,
+    stdioConfigJson = stdio?.let { mcpJson.encodeToString(McpStdioConfig.serializer(), it) },
 )
 
 internal fun McpServerEntity.toDomain(): McpServerSetting = McpServerSetting(
@@ -70,4 +76,8 @@ internal fun McpServerEntity.toDomain(): McpServerSetting = McpServerSetting(
     lastProtocolVersion = lastProtocolVersion,
     toolsExpireAt = toolsExpireAt,
     toolsTruncationReason = McpDiscoveryTruncation.fromWireValue(toolsTruncationReason),
+    transport = if (transport == McpTransport.STDIO) McpTransport.STDIO else McpTransport.HTTP,
+    stdio = stdioConfigJson?.let { json ->
+        runCatching { mcpJson.decodeFromString(McpStdioConfig.serializer(), json) }.getOrNull()
+    },
 )

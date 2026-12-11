@@ -23,6 +23,8 @@ internal data class AgentOverlayState(
     val thought: String = "",
     /** 当前在途的工具调用，保证多 Subagent 并发时不会因首个完成而提前切回思考态。 */
     val activeTools: List<ActiveTool> = emptyList(),
+    /** [detailText] 是“稍后重试”的说明：重试后的请求一拿到正常响应或开始输出就撤下。 */
+    val retryPending: Boolean = false,
 ) {
     @Immutable
     data class ActiveTool(
@@ -50,7 +52,25 @@ internal fun AgentOverlayState.applyEvent(event: AgentEvent): AgentOverlayState 
         event !is AgentEvent.RunFailed && event !is AgentEvent.GuiControlChanged) {
         return this
     }
-    return projectEvent(event)
+    return clearingResolvedRetry(event).projectEvent(event)
+}
+
+/**
+ * 重试后的请求已经拿到正常响应或开始产出：撤下“稍后重试”的说明。
+ * 不撤的话它会一直留在胶囊里，回答开始流式输出时还会拼在回答预览前面。
+ */
+private fun AgentOverlayState.clearingResolvedRetry(event: AgentEvent): AgentOverlayState {
+    if (!retryPending) return this
+    val resolved = when (event) {
+        is AgentEvent.ProviderResponseStarted -> event.httpCode in 200..299
+        is AgentEvent.AssistantBlockDelta,
+        is AgentEvent.ToolStarted,
+        is AgentEvent.HostedToolStarted,
+        is AgentEvent.RunFinished,
+        -> true
+        else -> false
+    }
+    return if (resolved) copy(detailText = "", retryPending = false) else this
 }
 
 private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState = when (event) {
@@ -64,11 +84,29 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         status = AgentOverlayStatus.Reasoning,
         detailText = "",
         activeTools = emptyList(),
+        retryPending = false,
     )
     is AgentEvent.RoundStarted -> copy(round = event.round).thinkingUnlessWorking()
     is AgentEvent.ProviderRequestStarted -> copy(round = event.round).thinkingUnlessWorking()
-    is AgentEvent.ModelRetryScheduled -> copy(round = event.round, detailText = event.displayMessage).thinkingUnlessWorking()
-    is AgentEvent.ContextCompaction -> copy(detailText = event.displayMessage).thinkingUnlessWorking()
+    is AgentEvent.ModelRetryScheduled ->
+        copy(round = event.round, detailText = event.displayMessage, retryPending = true).thinkingUnlessWorking()
+    is AgentEvent.ContextCompaction -> copy(detailText = event.displayMessage, retryPending = false).thinkingUnlessWorking()
+    is AgentEvent.BackgroundSubagentsReturned -> copy(
+        phase = AgentOverlayPhase.RUNNING,
+        round = event.round,
+        status = AgentOverlayStatus.Continuing,
+        detailText = "",
+        thought = "",
+        retryPending = false,
+    )
+    is AgentEvent.GoalContinued -> copy(
+        phase = AgentOverlayPhase.RUNNING,
+        round = event.round,
+        status = AgentOverlayStatus.Continuing,
+        detailText = "",
+        thought = "",
+        retryPending = false,
+    )
 
     is AgentEvent.AssistantBlockDelta -> when (event.kind) {
         AgentEvent.AssistantBlockKind.TEXT -> appendStreamingText(event)
@@ -114,6 +152,7 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         phase = AgentOverlayPhase.RUNNING,
         status = AgentOverlayStatus.SupplementReceived,
         detailText = "",
+        retryPending = false,
     )
 
     is AgentEvent.RunFinished -> copy(
@@ -128,6 +167,7 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         status = AgentOverlayStatus.RunFailed,
         detailText = event.reason,
         activeTools = emptyList(),
+        retryPending = false,
     )
 
     is AgentEvent.AssistantBlockEnd,

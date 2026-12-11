@@ -36,6 +36,7 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,6 +61,7 @@ internal fun AgentBrowserScreen(
     var addressFocused by remember(session) { mutableStateOf(false) }
     var actionPending by remember(session) { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    val haptics = rememberMapleHaptics()
 
     // 编辑期间不覆盖用户输入；非编辑态仅显示域名，进入编辑时还原完整地址。
     LaunchedEffect(address, addressFocused) {
@@ -71,7 +73,10 @@ internal fun AgentBrowserScreen(
         if (!addressFocused) address.setTextAndPlaceCursorAtEnd(snapshot.host.ifBlank { snapshot.displayUrl })
     }
     LaunchedEffect(snapshot.error) {
-        snapshot.error?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        snapshot.error?.let {
+            haptics.reject()
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun launchBrowserAction(action: () -> Unit) {
@@ -84,6 +89,7 @@ internal fun AgentBrowserScreen(
                 throw cancelled
             } catch (failure: Exception) {
                 AndroidAgentLogger.warn("Browser user action failed: type=${failure.safeLogType()}")
+                haptics.reject()
                 Toast.makeText(context, R.string.browser_user_action_failed, Toast.LENGTH_SHORT).show()
             } finally {
                 actionPending = false

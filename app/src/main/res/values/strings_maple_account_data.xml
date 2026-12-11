@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- Maple_AI 账户数据层的失败原因；服务端给出原文时优先展示原文，这里只覆盖客户端自己判断的情况。 -->
+    <string name="maple_account_data_error_network">Cannot reach Maple_AI: %1$s</string>
+    <string name="maple_account_data_error_http">Maple_AI returned HTTP %1$d</string>
+    <string name="maple_account_data_error_invalid_response">Maple_AI returned a response Maple Code cannot read (HTTP %1$d)</string>
+    <string name="maple_account_data_error_response_too_large">Maple_AI returned more data than Maple Code accepts</string>
+    <string name="maple_account_data_error_request_failed">Maple_AI did not complete the request</string>
+    <string name="maple_account_data_error_rate_limited">Maple_AI is limiting requests from this device. Retry in a moment.</string>
+    <string name="maple_account_data_error_not_initialized">The Maple_AI account service has not started yet</string>
+    <string name="maple_account_data_error_not_signed_in">Not signed in to Maple_AI</string>
+    <string name="maple_account_data_error_session_expired">Maple_AI sign-in has expired. Sign in again.</string>
+    <string name="maple_account_data_error_no_session">Maple_AI accepted the sign-in but issued no session</string>
+    <string name="maple_account_data_error_invalid_account">Maple_AI returned an account without an ID</string>
+    <string name="maple_account_data_error_verification_unsupported">This account requires a sign-in verification that Maple Code cannot complete. Sign in on the Maple_AI website.</string>
+    <string name="maple_account_data_error_two_factor_expired">The verification step has ended. Sign in again.</string>
+    <string name="maple_account_data_error_login_encryption">Maple Code could not encrypt the password with the key Maple_AI provided</string>
+    <string name="maple_account_data_error_group_unknown">Group %1$s is not available to this account</string>
+    <string name="maple_account_data_error_choice_required">Choose the models and group you want first, then create the API key</string>
+    <string name="maple_account_data_error_token_unusable">The Maple_AI key “%1$s” in group %2$s is disabled or expired. Enable it in the Maple_AI console, or delete it so Maple Code creates a new one.</string>
+    <string name="maple_account_data_error_token_missing">Maple_AI created the key but did not list it</string>
+    <string name="maple_account_data_error_key_unusable">Maple_AI did not return a usable key</string>
+    <string name="maple_account_data_error_token_group_mismatch">The key returned by Maple_AI is not bound to the selected group</string>
+    <string name="maple_account_data_error_no_models">Group %1$s has no chat models available to this account</string>
+    <string name="maple_account_data_error_redeem_code_blank">Enter a redemption code</string>
+    <string name="maple_account_data_error_provider_missing">The Maple_AI model provider is missing</string>
+    <string name="maple_account_data_error_provider_write">Could not update the Maple_AI model provider: %1$s</string>
+    <string name="maple_account_data_error_model_catalog">Could not load the Maple_AI model list: %1$s</string>
+    <string name="maple_account_data_error_payment_unavailable">Maple_AI did not return a payment page</string>
+    <string name="maple_account_data_error_payment_request_failed">The payment request failed</string>
+    <string name="maple_account_data_error_payment_creation_unresolved">The order was created and its payment status is pending. Check this order.</string>
+    <string name="maple_account_data_error_payment_view_unavailable">The order was created but its payment page was not generated. Check this order.</string>
+    <string name="maple_account_data_error_payment_order_missing">The order record has not been returned yet. Check again.</string>
+    <string name="maple_account_data_error_quote_unavailable">Maple_AI did not return the amount to pay</string>
+    <string name="maple_account_data_error_amount_below_minimum">The top-up amount must be at least %1$d</string>
+    <string name="maple_account_data_error_oauth_unavailable">Maple_AI has not enabled sign-in with %1$s</string>
+    <string name="maple_account_data_error_oauth_state_mismatch">The authorization callback does not match this sign-in request. Sign in again.</string>
+    <string name="maple_account_data_error_oauth_expired">This authorization is more than 10 minutes old. Sign in again.</string>
+    <string name="maple_account_data_error_oauth_no_code">The authorization page did not return an authorization code</string>
+</resources>

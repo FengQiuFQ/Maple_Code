@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.screens.voice
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -20,6 +19,9 @@ import io.github.mangi.eta.data.model.SpeechRegion
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -88,6 +90,7 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
         else -> error("Not a provider credential")
     }
     var advanced by rememberSaveable(keyField) { mutableStateOf(false) }
+    val haptics = rememberMapleHaptics()
 
     Column {
         SpeechGroupCard(title = stringResource(R.string.speech_group_connection)) {
@@ -141,7 +144,11 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
                 }
             }
 
-            val chevronRotation by animateFloatAsState(if (advanced) 180f else 0f)
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (advanced) 180f else 0f,
+                animationSpec = MapleMotion.standard(),
+                label = "speech_advanced_chevron",
+            )
             BasicComponent(
                 title = stringResource(R.string.speech_advanced),
                 endActions = {
@@ -154,9 +161,12 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
                         modifier = Modifier.rotate(chevronRotation),
                     )
                 },
-                onClick = { advanced = !advanced },
+                onClick = {
+                    haptics.click()
+                    advanced = !advanced
+                },
             )
-            AnimatedVisibility(visible = advanced) {
+            MapleExpand(visible = advanced) {
                 Column {
                     if (qwen) {
                         val config = if (synthesis) settings.qwenTts else settings.qwenAsr
@@ -211,7 +221,7 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
                 }
             }
         }
-        if (advanced) {
+        MapleExpand(visible = advanced) {
             SpeechNote(
                 stringResource(
                     when {

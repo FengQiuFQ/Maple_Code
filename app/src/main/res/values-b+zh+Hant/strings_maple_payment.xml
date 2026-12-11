@@ -1,0 +1,18 @@
+<resources>
+    <string name="maple_account_topup_amount_not_supported">請選擇雲端提供的金額，或輸入允許範圍內的自訂金額。</string>
+    <string name="maple_account_topup_custom_range">支援雲端預設金額，自訂金額不超過 %1$s。</string>
+    <string name="maple_account_payment_amount">%1$s %2$s</string>
+    <string name="maple_account_payment_order_id">訂單號：%1$s</string>
+    <string name="maple_account_payment_transfer_amount">%1$s USDT · %2$s</string>
+    <string name="maple_account_payment_copy_address">複製收款地址</string>
+    <string name="maple_account_payment_open_cashier">開啟付款頁面</string>
+    <string name="maple_account_payment_new">繼續儲值</string>
+    <string name="maple_account_payment_qr_loading">正在產生付款 QR 碼</string>
+    <string name="maple_account_payment_qr_failed">付款 QR 碼產生失敗，請重新開啟本筆訂單重試。</string>
+    <string name="maple_account_payment_qr">付款 QR 碼</string>
+    <string name="maple_account_payment_scan">請使用對應的付款應用程式掃碼。</string>
+    <string name="maple_account_payment_abandon">放棄訂單</string>
+    <string name="maple_account_payment_abandon_title">放棄這筆訂單</string>
+    <string name="maple_account_payment_abandon_summary">訂單 %1$s 在 Maple_AI 仍為待付款，Maple Code 不再等待它的結果，回到金額與方式選擇。已經付出的款項照常入帳，可在訂單紀錄裡查看。</string>
+    <string name="maple_account_payment_abandon_keep">繼續付款</string>
+</resources>

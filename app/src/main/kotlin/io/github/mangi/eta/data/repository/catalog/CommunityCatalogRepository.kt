@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
@@ -23,6 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
@@ -31,6 +34,21 @@ internal object CommunityCatalogRepository {
     private const val SNAPSHOT_ASSET = "catalog/models-dev-api.json.gzip"
     private const val CACHE_FILE = "catalog/models-dev-api.json"
     private const val MAX_JSON_BYTES = 8 * 1024 * 1024
+
+    private data class CacheVersion(
+        val path: String,
+        val exists: Boolean,
+        val modified: Long,
+        val length: Long,
+        val backupExists: Boolean,
+        val backupModified: Long,
+        val backupLength: Long,
+    )
+
+    private data class LocalCatalog(val version: CacheVersion, val value: CommunityCatalog)
+
+    private val catalogMutex = Mutex()
+    private var localCatalog: LocalCatalog? = null
 
     private val httpClient by lazy {
         AgentHttpClient.client.newBuilder()
@@ -44,25 +62,33 @@ internal object CommunityCatalogRepository {
     }
 
     suspend fun loadLocal(context: Context): CommunityCatalog = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
-        val cache = cacheFile(appContext)
-        try {
-            return@withContext CommunityCatalogParser.parse(
-                raw = AtomicFile(cache).openRead().use { it.readUtf8Limited() },
-                source = CommunityCatalogSource.CACHE,
-                fetchedAt = cache.lastModified(),
+        catalogMutex.withLock {
+            val appContext = context.applicationContext
+            val cache = cacheFile(appContext)
+            val version = cache.version()
+            localCatalog?.takeIf { it.version == version }?.let { return@withLock it.value }
+            val cached = try {
+                CommunityCatalogParser.parse(
+                    raw = AtomicFile(cache).openRead().use { it.readUtf8Limited() },
+                    source = CommunityCatalogSource.CACHE,
+                    fetchedAt = cache.lastModified(),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 缓存缺失或损坏时仍可读取随 APK 打包的目录。
+                null
+            }
+            val catalog = cached ?: CommunityCatalogParser.parse(
+                raw = appContext.assets.open(SNAPSHOT_ASSET).use { asset ->
+                    GZIPInputStream(asset).use { it.readUtf8Limited() }
+                },
+                source = CommunityCatalogSource.SNAPSHOT,
             )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // 缓存缺失或损坏时仍可读取随 APK 打包的目录。
+            // 读取期间被其他写入替换的文件不进入内存缓存，下次重新读取。
+            localCatalog = if (cache.version() == version) LocalCatalog(version, catalog) else null
+            catalog
         }
-        CommunityCatalogParser.parse(
-            raw = appContext.assets.open(SNAPSHOT_ASSET).use { asset ->
-                GZIPInputStream(asset).use { it.readUtf8Limited() }
-            },
-            source = CommunityCatalogSource.SNAPSHOT,
-        )
     }
 
     suspend fun refresh(context: Context): Result<CommunityCatalog> = withContext(Dispatchers.IO) {
@@ -70,7 +96,7 @@ internal object CommunityCatalogRepository {
             val request = Request.Builder()
                 .url(CATALOG_URL)
                 .header("Accept", "application/json")
-                .header("User-Agent", "Eta-Model-Catalog (+https://github.com/Mangi-11/Eta)")
+                .header("User-Agent", "${MapleBrand.USER_AGENT}-Model-Catalog (+${MapleBrand.ACCOUNT_BASE_URL})")
                 .get()
                 .build()
             // 目录请求不读取也不转发任何已保存的模型服务 API Key。
@@ -117,14 +143,21 @@ internal object CommunityCatalogRepository {
                     failure,
                 )
             }
-            val file = AtomicFile(cacheFile(context.applicationContext))
-            val output = file.startWrite()
-            try {
-                output.write(raw.toByteArray(Charsets.UTF_8))
-                file.finishWrite(output)
-            } catch (failure: Exception) {
-                file.failWrite(output)
-                throw failure
+            catalogMutex.withLock {
+                val cache = cacheFile(context.applicationContext)
+                val file = AtomicFile(cache)
+                val output = file.startWrite()
+                try {
+                    output.write(raw.toByteArray(Charsets.UTF_8))
+                    file.finishWrite(output)
+                } catch (failure: Exception) {
+                    file.failWrite(output)
+                    throw failure
+                }
+                localCatalog = LocalCatalog(
+                    cache.version(),
+                    catalog.copy(source = CommunityCatalogSource.CACHE, fetchedAt = cache.lastModified()),
+                )
             }
             Result.success(catalog)
         } catch (cancelled: CancellationException) {
@@ -174,6 +207,11 @@ internal object CommunityCatalogRepository {
 
     private fun cacheFile(context: Context): File =
         File(context.filesDir, CACHE_FILE).also { it.parentFile?.mkdirs() }
+
+    private fun File.version(): CacheVersion {
+        val backup = File("$path.bak")
+        return CacheVersion(absolutePath, exists(), lastModified(), length(), backup.exists(), backup.lastModified(), backup.length())
+    }
 
     private fun InputStream.readUtf8Limited(): String {
         val output = ByteArrayOutputStream()

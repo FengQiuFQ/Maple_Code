@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.state
 
+import io.github.mangi.eta.agent.model.AgentBackgroundResults
+import io.github.mangi.eta.agent.model.AgentGoalContinuationStep
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentChatUiState
@@ -73,7 +75,12 @@ internal object AgentConversationRevisionReducer {
         turnsFromEnd: Int,
     ): PrefixSlice? {
         if (source.isEmpty()) return null
-        val userIndices = source.indices.filter { source[it].role == "user" }
+        // 目标续跑与后台子代理结果消息在界面上没有对应的用户气泡，按用户轮次对齐时跳过它们。
+        val userIndices = source.indices.filter {
+            source[it].role == "user" &&
+                !AgentGoalContinuationStep.isMessageId(source[it].messageId) &&
+                !AgentBackgroundResults.isMessageId(source[it].messageId)
+        }
         // 旧版本可能已经丢失前缀；只能对已有记录做尾部对齐，不能伪造恢复。
         val retainedUserOrdinal = userIndices.size - turnsFromEnd
         val cutIndex = userIndices.getOrNull(retainedUserOrdinal) ?: return null

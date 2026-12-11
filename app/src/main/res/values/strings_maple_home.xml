@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_home_section_try">Try these</string>
+    <string name="maple_home_section_recent">Recent conversations</string>
+    <string name="maple_home_workspace_default">App workspace</string>
+    <string name="maple_home_workspace_label">Workspace · %1$s</string>
+    <string name="maple_chat_setup_missing_key">%1$s has no API key yet. Add one to use %2$s.</string>
+    <string name="maple_chat_setup_missing_key_no_model">%1$s has no API key yet. Add one to use its models.</string>
+    <string name="maple_chat_setup_fill_key">Add API key</string>
+    <string name="maple_model_key_missing_row">%1$s has no API key · Tap to add one</string>
+    <string name="maple_model_key_missing_summary">%1$s · %2$s has no API key</string>
+    <string name="maple_provider_key_missing">No API key</string>
+</resources>

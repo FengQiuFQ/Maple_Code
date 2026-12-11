@@ -1,6 +1,6 @@
 # Agent Runtime
 
-Eta 的 Agent Runtime 负责把一次用户输入组织为模型回合、工具执行和可持久化的增量 transcript。它运行在模块自身进程；Hook 进程只负责识别入口、发送请求和接收结果。
+Maple_Code 的 Agent Runtime 负责把一次用户输入组织为模型回合、工具执行和可持久化的增量 transcript。它运行在模块自身进程；Hook 进程只负责识别入口、发送请求和接收结果。
 
 ## 代码边界
 
@@ -59,7 +59,7 @@ pending steering
 
 截图图片携带可选的 `preserve_original` 标记：Runtime 接收文件描述符或内联图片后保留原始字节、编码和尺寸，不重新转为 JPEG。旧入口缺失该标记时继续使用附件兼容编码。系统仅提供 Bitmap 时，在截图采集端一次性编码为原尺寸 PNG；后续只进行传输所需的 Base64 封装，不解码重绘、缩放或铺底。容量超限时返回错误，不通过降低截图质量绕过上限。
 
-工具接口的设计依据：OpenAI 的 [Function calling](https://developers.openai.com/api/docs/guides/function-calling) 强调清晰的参数说明、可预测的行为，以及由程序提供已经知道的信息；它推荐的 strict mode 属于模型生成侧约束。Anthropic 的 [Writing effective tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents) 强调无歧义的参数与可操作的错误反馈。这些建议不等同于取消所有输入处理；Eta 将参数解释放在实际执行边界，保留系统权限、资源预算和具体操作所需的语义检查，不维护平行的通用校验器。
+工具接口的设计依据：OpenAI 的 [Function calling](https://developers.openai.com/api/docs/guides/function-calling) 强调清晰的参数说明、可预测的行为，以及由程序提供已经知道的信息；它推荐的 strict mode 属于模型生成侧约束。Anthropic 的 [Writing effective tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents) 强调无歧义的参数与可操作的错误反馈。这些建议不等同于取消所有输入处理；Maple_Code 将参数解释放在实际执行边界，保留系统权限、资源预算和具体操作所需的语义检查，不维护平行的通用校验器。
 
 ## 多会话并行与 GUI 控制权
 
@@ -75,7 +75,7 @@ GUI 工具在执行前自动取得控制权，跨模型回合保留，覆盖观�
 
 `launch_app` 的 `ok=true` 表示启动请求已提交。工具在有界时间内查询目标显示屏的窗口，`launch_status=window_observed` 表示已观察到目标包的窗口，`unconfirmed` 表示尚未确认；`window_observation` 保留查询状态与实际窗口信息。确认不要求窗口抢占输入焦点，也不要求应用提供可操作节点。未确认时先观察画布，不立即重复启动。运行中的虚拟屏被移除或桥接进程退出后，旧观察失效，后续 GUI 工具返回 `DISPLAY_UNAVAILABLE`，不会悄悄把旧坐标转用于主屏。
 
-用于节点观察和动作前校验的无障碍查询在服务拥有的有界串行工作线程执行，窗口事件回调只更新本地版本和通知。主屏和虚拟屏均按显示屏 ID 选窗，`focus` 中的包名、窗口 ID 与节点来自同次窗口观察；`focused`、`active` 单独反映系统属性，未知时为 null，不使用最近一次启动包名充当当前窗口。`ui_tree_status` 区分 `available`、`empty`、`no_window`、`root_unavailable`、`timeout`、`busy`、`service_unavailable`、`query_failed` 和 `not_requested`。空树不等于应用不支持虚拟屏，可结合本次截图继续判断。系统 uiautomator 会抑制其他无障碍服务，因此只在没有活跃无障碍连接、已授权 Root 且目标为主屏时使用，不因活跃服务返回空树而反复启动该通道。
+用于节点观察和动作前校验的无障碍查询在服务拥有的有界串行工作线程执行，窗口事件回调只更新本地版本和通知。主屏和虚拟屏均按显示屏 ID 选窗，`focus` 中的包名、窗口 ID 与节点来自同次窗口观察；`focused`、`active` 单独反映系统属性，未知时为 null，不使用最近一次启动包名充当当前窗口。`ui_tree_status` 区分 `available`、`empty`、`no_window`、`root_unavailable`、`timeout`、`busy`、`service_unavailable`、`query_failed` 和 `not_requested`。空树不等于应用不支持虚拟屏，可结合本次截图继续判断。系统 uiautomator 会抑制其他无障碍服务，因此只在没有活跃无障碍连接、已授权 Root 且目标为主屏时使用，不因活跃服务返回空树而反复启动这种方式。
 
 浏览器按 App 会话 ID 或既有外部归档身份创建独立实例，未绑定会话的手动浏览使用独立页面。各页面的 URL、DOM、预览、取消和接管互不混用，Cookie 与站点存储继续共享。同会话连续 run 复用页面；删除、重置及低内存清理释放空闲页面，活动或挂载中的页面不回收。局部页面销毁不调用应用级缓存或 Cookie 清理；全局清理是明确的独立用户操作。页面仅保留在进程内，不自动重放导航或表单。
 
@@ -91,7 +91,7 @@ GUI 工具在执行前自动取得控制权，跨模型回合保留，覆盖观�
 
 ## Provider 协议
 
-Provider 默认基础提示词将 Eta 定义为运行在 Android 设备上的 AI 助手，可以回答问题、与用户交流，也可以通过工具了解设备情况并执行操作；回答使用用户的语言，简洁、直接、自然。默认正文以 `BuiltinProviders.DEFAULT_SYSTEM_PROMPT` 为准；新建内置 Provider 时预填该默认值；用户清空后不再补回默认提示词，已有非空配置保持原值。普通会话使用 Provider 中填写的系统提示词，底层运行规则不强制指定 Eta 身份；绑定角色卡后改用角色卡设定，交流和执行现实任务时均保持角色身份与语气。留空或使用角色卡均不影响工具权限、执行结果真实性和现实记忆边界。
+Provider 默认基础提示词将 Maple_Code 定义为运行在 Android 设备上的 AI 助手，可以回答问题、与用户交流，也可以通过工具了解设备情况并执行操作；回答使用用户的语言，简洁、直接、自然。默认正文以 `BuiltinProviders.DEFAULT_SYSTEM_PROMPT` 为准；新建内置 Provider 时预填该默认值；用户清空后不再补回默认提示词，已有非空配置保持原值。普通会话使用 Provider 中填写的系统提示词，底层运行规则不强制指定 Maple_Code 身份；绑定角色卡后改用角色卡设定，交流和执行现实任务时均保持角色身份与语气。留空或使用角色卡均不影响工具权限、执行结果真实性和现实记忆边界。
 
 Runtime 独立于人格设定提供模型信息，以“当前配置的模型”标注 `ModelConfig.model` 的实际值，随本次运行配置更新，不使用模型显示名或历史消息推断当前模型，也不据此推断部署版本、知识截止日期或能力。通用交流规则要求日常问答直接回答、仅在缺少关键参数时澄清、按用户需求调整详略，并如实交代工具操作结果；个性化分析区分事实与推测，不根据零散记录断言性格、动机或心理状态。工具、记忆与 Skills 等系统规则仍按运行时条件追加。
 
@@ -105,25 +105,25 @@ OAuth 凭据由主进程的 `ProviderCredentialRepository` 管理，以 Android 
 
 Codex 与 Grok 订阅复用 Responses 编解码，使用扁平函数工具、`store: false` 与流式响应，显式请求 `reasoning.encrypted_content`，并在同一次 run 的后续轮次回传完整输出项。Codex 请求发送至 `https://chatgpt.com/backend-api/codex/responses`，工作区 Header 与 Bearer 从同一份令牌获取；刷新后不接受工作区变化，不支持的自定义参数在请求前明确拒绝。授权说明参见 [Codex 账号认证](https://developers.openai.com/codex/auth/)与 [xAI 身份认证](https://docs.x.ai/build/enterprise)。
 
-Grok 订阅固定使用 `https://cli-chat-proxy.grok.com/v1/responses`；目录、Runtime 和设置草稿共同读取 `ProviderConnectionProfile`，已有订阅配置中保存的旧协议不改变实际路由。目录与推理请求均携带 `ProviderRequestHeaders` 管理的兼容版本，推理请求的 `x-grok-model-override` 与正文模型保持一致，客户端身份保留 `User-Agent: Eta`。xAI API Key 连接仍使用用户配置的地址和协议，不附加订阅路由头。共享工具目录与执行合同保持原样。仅 Grok 订阅在发送副本中展开根部只有 `required` 的联合分支，使其携带外层对象字段和约束，保留 `oneOf` / `anyOf`；已有完整分支或包含引用的 schema 不做推测性改写。其他 Provider 不执行该投影，工具声明与缓存前缀保持原有生成方式。参数规则参见 [xAI 函数调用](https://docs.x.ai/developers/tools/function-calling#parameter-schema)。
+Grok 订阅固定使用 `https://cli-chat-proxy.grok.com/v1/responses`；目录、Runtime 和设置草稿共同读取 `ProviderConnectionProfile`，已有订阅配置中保存的旧协议不改变实际路由。目录与推理请求均携带 `ProviderRequestHeaders` 管理的兼容版本，推理请求的 `x-grok-model-override` 与正文模型保持一致，客户端身份保留 `User-Agent: Maple_Code`。xAI API Key 连接仍使用用户配置的地址和协议，不附加订阅路由头。共享工具目录与执行合同保持原样。仅 Grok 订阅在发送副本中展开根部只有 `required` 的联合分支，使其携带外层对象字段和约束，保留 `oneOf` / `anyOf`；已有完整分支或包含引用的 schema 不做推测性改写。其他 Provider 不执行该投影，工具声明与缓存前缀保持原有生成方式。参数规则参见 [xAI 函数调用](https://docs.x.ai/developers/tools/function-calling#parameter-schema)。
 
-OpenAI 初始预设仅包含 GPT-6.1 Sol、GPT-6 Luna 和 GPT-6 Astra，用于尚未同步的连接。Codex 从 `/backend-api/codex/models` 拉取账号目录，查询参数 `client_version` 使用 Eta 的发行版本；解析远端 `slug`、`display_name`、可见性、输入模态、上下文窗口和推理档位，不用公共 API 预设补齐或筛选账号模型。Grok 从订阅代理拉取目录。登录成功后自动同步完整账号目录，模型页手动刷新使用同一路径；成功同步后以远端结果为准，失败保留已有配置。模型列表与默认选择由持久化配置驱动，登录状态不隐藏模型或切换到其他连接；未登录、凭据失效及额度不足在请求时报告。
+OpenAI 初始预设仅包含 GPT-6.1 Sol、GPT-6 Luna 和 GPT-6 Astra，用于尚未同步的连接。Codex 从 `/backend-api/codex/models` 拉取账号目录，查询参数 `client_version` 使用 Maple_Code 的发行版本；解析远端 `slug`、`display_name`、可见性、输入模态、上下文窗口和推理档位，不用公共 API 预设补齐或筛选账号模型。Grok 从订阅代理拉取目录。登录成功后自动同步完整账号目录，模型页手动刷新使用同一路径；成功同步后以远端结果为准，失败保留已有配置。模型列表与默认选择由持久化配置驱动，登录状态不隐藏模型或切换到其他连接；未登录、凭据失效及额度不足在请求时报告。
 
 目录结果携带连接配置快照和非敏感的登录代次，读取结束及同步提交前均校验，模型页离开时取消读取。同步时匹配模型保留本地 ID 和用户覆盖值，自动模型标记为远端来源，并清理远端已移除的自动模型；手动配置保留。预设更新只清理旧预设并补入尚未同步连接的新预设，不覆盖远端模型，也不在保存空连接时重新填充。Grok 目录按实际推理标识、隐藏字段与明确声明的推理档位解释，不接受其中的地址或凭据覆盖；协议筛选与订阅连接共用同一配置，接受 `apiBackend` / `api_backend` 声明的 Responses 模型，缺省或 null 沿用连接协议。全部可见模型声明其他协议时明确报错，不把协议不兼容当作空目录。
 
-提供商目录从固定的 `models.dev/api.json` 读取公开元数据，应用内另有随 APK 打包的压缩快照；在线目录通过大小限制、协议和 HTTPS 地址校验后原子缓存，读取失败时使用缓存或快照。目录只列出 Eta 可按 Chat Completions 接入且具有文本输出与工具调用能力的候选模型；读取目录不发送已保存的 API Key。用户选择模型并核对完整 Base URL 后，导入为默认停用、无 API Key 的自定义提供商；后续密钥由用户为该地址填写，已保存的模型和当前选择不随目录刷新改写。
+提供商目录从固定的 `models.dev/api.json` 读取公开元数据，应用内另有随 APK 打包的压缩快照；在线目录通过大小限制、协议和 HTTPS 地址校验后原子缓存，读取失败时使用缓存或快照。目录只列出 Maple_Code 可按 Chat Completions 接入且具有文本输出与工具调用能力的候选模型；读取目录不发送已保存的 API Key。用户选择模型并核对完整 Base URL 后，导入为默认停用、无 API Key 的自定义提供商；后续密钥由用户为该地址填写，已保存的模型和当前选择不随目录刷新改写。
 
 Chat Completions 在协议边界把当前上下文中的全部 `system` 内容按原顺序合并为首条唯一系统消息，兼容要求系统消息只能位于开头的模型 Chat Template。Responses 则把完整的 `system`/`developer` 上下文投影到 `instructions`，并将持久历史重建为带 `type: "message"` 的 input Items。
 
 Chat Completions 流式工具调用按 `index` 聚合，后续空 ID 不覆盖已经收到的有效 ID。响应结束时为缺失或冲突的 ID 分配响应级唯一值，并避让原历史、实际出站消息和本响应的既有 ID；工具结束事件与最终调用使用同一 ID。旧历史中的重复 ID 仅在出站副本中修复：调用批次和紧邻的工具结果必须完整且能一一配对，调用与结果同步改名，同一输入重复发送时保持一致。配对有歧义或跨消息边界时保留原记录；出站修复不改写持久历史，也不删除结果或重新执行工具。
 
-Responses 请求固定使用 `stream:true`、`store:false`，不发送 `previous_response_id`。Runtime 在同一次 run 的工具回合之间精确回放 Provider 返回的完整 output Items；因此 encrypted reasoning、服务端工具状态等 opaque 数据只存在于内存，不进入 IPC transcript、Room、日志或运行归档。持久会话只保留规范化回答、可见推理内容和 Eta 工具记录，后续 run 由这些稳定数据重新构建上下文。
+Responses 请求固定使用 `stream:true`、`store:false`，不发送 `previous_response_id`。Runtime 在同一次 run 的工具回合之间精确回放 Provider 返回的完整 output Items；因此 encrypted reasoning、服务端工具状态等 opaque 数据只存在于内存，不进入 IPC transcript、Room、日志或运行归档。持久会话只保留规范化回答、可见推理内容和 Maple_Code 工具记录，后续 run 由这些稳定数据重新构建上下文。
 
 兼容接口若在 `response.completed` 中省略 `output` 或返回空数组，Runtime 只使用同一 SSE 流中已经收到的标准文本、推理摘要和函数调用增量完成当前轮次；非空终态始终是权威结果，且本地恢复结果不会冒充 Provider 的 opaque output Items。
 
 OpenAI 请求按当前模型能力配置编码思考档位，不另行维护请求层的型号白名单；Codex 使用账号目录提供的档位，服务端拒绝会如实返回。
 
-推理界面展示 Provider 返回的可见推理内容，不由 Eta 生成或补写。Responses 支持 `reasoning_summary_text.delta` 和 `reasoning_text.delta`；终态读取 reasoning item 的 `summary[]` 与 `content[].reasoning_text`，并兼容旧接口的单字段 `reasoning_text`。标准内容与旧字段同时存在时不重复追加，终态仍按 item 和内容块身份校准流式结果。Responses 只对精确命中官方目录且未被远端显式标记为 `reasoning:false` 的模型补齐推理能力，不会因 Endpoint 类型而假定所有模型支持推理。
+推理界面展示 Provider 返回的可见推理内容，不由 Maple_Code 生成或补写。Responses 支持 `reasoning_summary_text.delta` 和 `reasoning_text.delta`；终态读取 reasoning item 的 `summary[]` 与 `content[].reasoning_text`，并兼容旧接口的单字段 `reasoning_text`。标准内容与旧字段同时存在时不重复追加，终态仍按 item 和内容块身份校准流式结果。Responses 只对精确命中官方目录且未被远端显式标记为 `reasoning:false` 的模型补齐推理能力，不会因 Endpoint 类型而假定所有模型支持推理。
 
 Chat Completions 消费 `reasoning_content`，并兼容 `reasoning` 和 `reasoning_details` 中的可见文本或摘要；同一分片同时包含多种表示时只显示一次。Anthropic 消费 `content_block_start` 中已有的文字及后续 `thinking_delta` / `text_delta`，思考签名和加密内容不作为文字展示。各协议共用 SSE 分帧，支持多行 `data:`、注释心跳和 UTF-8；正文、思考、工具的解释仍由各自 Provider 负责。Chat 在 `finish_reason` 到达时结束可见块，再接收用量与 `[DONE]`；Responses 和 Anthropic 收到各自终态事件后立即收尾，不等待连接关闭。缺少合法终态或 Anthropic 可见/工具块未闭合时返回未完成错误。
 
@@ -131,13 +131,13 @@ Anthropic 工具回合会在当前 run 的模型上下文中按原顺序回传�
 
 Chat Completions、Responses、Anthropic Messages 与 Gemini Interactions 在 Provider 边界统一投影为带 `round + block index` 身份的正文、思考和工具块。Responses 额外使用 `item_id/output_index/content_index` 区分同一轮中的多个 output item；Chat Completions 在 delta 类型切换时创建新块；Anthropic 直接保留 `content_block.index`，Gemini 使用 step index。正文、思考或工具不会跨越块身份回填；终态校准或引用补齐仅更新对应正文块，不用整轮聚合正文覆盖最后一个块。
 
-服务端网页搜索为独立开关，默认关闭。OpenAI-compatible Responses 开启后请求增加 `web_search` 托管工具；搜索开始和结束作为独立运行事件投影到 UI，不进入 Eta 本地工具执行器。实际启用托管搜索时，模型目录不再公开本地 `web_search` 函数；`fetch_url` 与 `browser_use` 仍按本地 `browserTools` 开关提供。托管搜索不受本地 `browserTools` 开关控制。Anthropic 和 Chat Completions 不启用该开关，也不会收到 Responses 工具字段。最终回答中的 `url_citation` 会去重并转换为可点击 Markdown 引用；偏移无效时降级为回答末尾的来源列表。当前不接入 file search、code interpreter、Provider 托管 MCP 或其他托管工具。
+服务端网页搜索为独立开关，默认关闭。OpenAI-compatible Responses 开启后请求增加 `web_search` 托管工具；搜索开始和结束作为独立运行事件投影到 UI，不进入 Maple_Code 本地工具执行器。实际启用托管搜索时，模型目录不再公开本地 `web_search` 函数；`fetch_url` 与 `browser_use` 仍按本地 `browserTools` 开关提供。托管搜索不受本地 `browserTools` 开关控制。Anthropic 和 Chat Completions 不启用该开关，也不会收到 Responses 工具字段。最终回答中的 `url_citation` 会去重并转换为可点击 Markdown 引用；偏移无效时降级为回答末尾的来源列表。当前不接入 file search、code interpreter、Provider 托管 MCP 或其他托管工具。
 
-Gemini 提供 Google AI Studio（默认）与 Google Cloud Vertex AI 两种接入平台，均使用 `x-goog-api-key`。AI Studio 走原生 Interactions API，固定 `stream:true`、`store:false`，由 Eta 提供完整输入。各 `step.start/delta/stop` 按 index 累积，只有 `interaction.completed` 明确进入 `requires_action` 后，完整的函数调用才交给本地执行器。
+Gemini 提供 Google AI Studio（默认）与 Google Cloud Vertex AI 两种接入平台，均使用 `x-goog-api-key`。AI Studio 走原生 Interactions API，固定 `stream:true`、`store:false`，由 Maple_Code 提供完整输入。各 `step.start/delta/stop` 按 index 累积，只有 `interaction.completed` 明确进入 `requires_action` 后，完整的函数调用才交给本地执行器。
 
-Vertex AI 对话使用标准项目端点的 `streamGenerateContent?alt=sse`，支持 Gemini 4 系列。官方地址使用 Project ID 或项目编号，`global`、`us`、`eu` 和单区域使用对应的官方主机。自定义 HTTPS 代理保持配置的域名。聊天和 `:countTokens` 连接测试都直接请求配置的路由，拒绝 HTTP 重定向。连接测试使用当前启用的选中模型或新建连接对应地域的预设。Google Search 托管工具开关仅用于 AI Studio，Vertex AI 对话使用 Eta 的本地网页搜索，与本地函数共用工具目录。
+Vertex AI 对话使用标准项目端点的 `streamGenerateContent?alt=sse`，支持 Gemini 4 系列。官方地址使用 Project ID 或项目编号，`global`、`us`、`eu` 和单区域使用对应的官方主机。自定义 HTTPS 代理保持配置的域名。聊天和 `:countTokens` 连接测试都直接请求配置的路由，拒绝 HTTP 重定向。连接测试使用当前启用的选中模型或新建连接对应地域的预设。Google Search 托管工具开关仅用于 AI Studio，Vertex AI 对话使用 Maple_Code 的本地网页搜索，与本地函数共用工具目录。
 
-Vertex AI 仅在收到完整 `STOP` 终态后提交回答或执行完整工具批次。`MAX_TOKENS` 和 `CONTINUATION` 会报告回复未完成，已流出的正文仍可在运行界面看到。工具结果沿用原始函数 ID，截图按函数调用放入 `functionResponse.parts`，仅用于接收该批结果的模型请求。Eta 为每个调用保留独立的本地标识，截图数据不进入持久会话。Vertex AI 显式思考档位按 Gemini 4 模型能力校验。
+Vertex AI 仅在收到完整 `STOP` 终态后提交回答或执行完整工具批次。`MAX_TOKENS` 和 `CONTINUATION` 会报告回复未完成，已流出的正文仍可在运行界面看到。工具结果沿用原始函数 ID，截图按函数调用放入 `functionResponse.parts`，仅用于接收该批结果的模型请求。Maple_Code 为每个调用保留独立的本地标识，截图数据不进入持久会话。Vertex AI 显式思考档位按 Gemini 4 模型能力校验。
 
 两种接入的累计 usage 按字段覆盖先前值，并在终态统一发布。上下文用量显示服务端 `total_tokens` 或 `totalTokenCount`，自动压缩使用输入 token，缓存 token 已包含在输入中。自定义请求头和正文不能覆盖认证、输入、工具目录、流式字段或会话保存策略。HTTP 400 可展示受控的错误类型和参数字段位置。
 
@@ -147,6 +147,12 @@ Gemini 的完整原生 steps、思考和搜索签名只在当前 run 内回放�
 
 Gemini Google Search 在用户开启且模型已确认支持时生效。搜索与函数混用使用 `validated`，能力目前属于预览。搜索调用与结果的完整签名回放留在模型层；引用来源提取为结构化列表随回答展示在底部来源抽屉，不向正文插入角标。`store=false` 仅控制 Interactions 保存，不承诺关闭 Google Search 自身的数据处理与留存，详见 [官方说明](https://ai.google.dev/gemini-api/terms#grounding-with-google-search)。
 
+### Ultra 思考强度
+
+Ultra 是会话级选择，只作用于普通对话轮次（压缩与角色改写不按 Ultra 编排），本轮开放子代理委派。模型能力标记了原生 `ultra` 档（GPT-6 系列的 Sol、Astra 及其小版本与日期快照、GPT-5.6 Sol；Codex 目录或远端模型列表把 `ultra` 列为可选强度时同样标记）时，OpenAI 写法的思考强度直接写成 `ultra`（Responses 为 `reasoning.effort`，Chat Completions 为 `reasoning_effort`），不再附加编排指引。其他模型发送自己能选的最高档，并在系统上下文附上 Ultra 编排指引。`ultra` 不进入通用的 `ReasoningEffort` 枚举，界面上的 Ultra 档对应的保存值仍是最高档加 `+ultra` 后缀。
+
+服务端以 HTTP 400/422 拒收 `ultra` 且尚未输出内容时，同一请求改按最高档并补上编排指引重发一次；重发成功后在本进程内记住该服务商与模型，后续请求直接按最高档加指引发送。重发同样失败说明问题不在 `ultra`，不做记录，按重发的失败上报。
+
 ### 模型等待与重试
 
 模型流使用独立的 HTTP 配置：连接等待 15 秒、写入等待 30 秒、读取等待 5 分钟；读取限制针对等待新数据，不是整个任务的总时限。MCP、模型列表与下载继续沿用各自配置。模型 HTTP 客户端关闭底层连接自动重试，模型回合的有限重试统一由 Loop 编排。
@@ -155,11 +161,31 @@ Gemini Google Search 在用户开启且模型已确认支持时生效。搜索�
 
 失败尝试不提交 assistant history，不执行其中的本地工具调用；前面完成的工具结果、当前回合的工具 schema 和截图在重试期间保持不变。重试使用新的展示轮次，失败的半截输出留在运行轨迹并标注重试，后续输出不会拼接到旧块；最终推理摘要不包含被替换的失败尝试。重试事件通过既有 IPC、checkpoint 和归档编码保存，恢复回放不会重新执行工具。若 Provider 已报告托管工具开始执行，本次失败不自动重试，避免重复触发服务端操作。
 
+## 目标模式与任务列表
+
+每个会话有一份目标与任务列表状态，保存在 `filesDir/conversation_tasks/<sha256(会话 id)>.json`，由 `data/repository/ConversationTaskRepository` 读写。Runtime 和输入栏面板用的是同一份进程内缓存，所以一边写入，另一边马上能看到。删除会话时这份文件一并删除。
+
+- **任务列表**：普通对话轮次和手动压缩都会带上 `update_plan`（`agent/goal/AgentTaskToolCatalog`）；两者的工具目录一致，前缀缓存不受影响。模型每次调用都传完整列表，最多 20 步，同一时刻最多一步 `in_progress`；传空数组表示清除。输入框上方的进度条显示当前步骤和完成数，点开是完整列表。
+- **目标**：非角色会话还会开放 `get_goal`、`create_goal`、`update_goal`。目标有四种状态：`active`、`paused`、`blocked`、`complete`。用户在输入栏打开目标按钮后，下一条发出的消息就成为目标：`AgentAppState` 在运行准备阶段先把目标写盘，再把请求交给 Runtime；模型也可以在用户明确要求时用 `create_goal` 创建目标。`blocked` 只能在目标进入进行中后累计三个目标回合时标记，`complete` 和 `blocked` 都必须附说明；这些条件由 `AgentTaskToolExecutor` 检查，不满足时以错误码返回给模型。
+- **续跑**：目标处于 `active` 时，模型一轮自然结束（没有工具调用）后，`AgentLoop` 先处理排队的用户补充指令，再问 `AgentGoalContinuationController` 是否继续。需要继续时，追加一条续跑消息：用户角色，id 为 `user-<runId>-goal-<n>`，带 `_eta_steering`，正文是用 `<goal_objective>` 包起来并转义过的目标和核对要求。同时发出 `GoalContinued` 事件，聊天里显示一个分隔标记。续跑消息不计入补充指令序号；界面按用户轮次对齐时（`AgentConversationRevisionReducer`、`AgentRuntimeHistoryReducer`）也按 id 跳过它们。
+- **停止条件**：目标被标记 `complete`、`blocked`，或被用户暂停、清除，下一次判断就停；连续三个目标回合没有调用任何推进工作的工具（只回答、只调 `update_plan` / `get_goal` 都不算）时，本次运行停下，目标仍是进行中；单次运行最多续跑 40 轮。改写回复、手动压缩、定时任务和语音入口不续跑。
+- **用户控制**：输入栏的目标面板可以暂停、恢复、编辑、清除目标，也可以清除任务列表。恢复时如果没有运行、输入栏也没有草稿，会立即发出“继续推进目标。”；运行中修改目标时，下一条续跑消息会告诉模型目标已变。
+
+## 后台子代理
+
+`subagent` 工具多了一个可选参数 `run_in_background`。传 `true` 时，`SubagentExecutor` 登记子代理后立即返回状态为 `background` 的回执，父代理继续做别的事；不传时照常前台等待。子代理统一跑在 `SubagentExecutor` 的守护线程池里，前台调用只是在条件变量上等它交付或转入后台。
+
+- **手动转后台**：子代理卡片的详情面板里有“转到后台”。界面经 `AgentRuntimeClient.moveSubagentToBackground` 发 `MSG_BACKGROUND_SUBAGENT`，服务端由 `SubagentBackgroundRegistry` 按运行 id 找到对应的 `SubagentExecutor`，前台等待随即返回 `background` 回执。6 秒内没有转成功时，面板内显示失败原因，子代理仍在前台。
+- **结果交回**：`SubagentExecutor` 实现 `AgentBackgroundWork`。`AgentLoop` 在每轮开始、以及一轮自然结束后，取走已完成的后台结果，合成一条用户角色消息：id 为 `user-<runId>-background-<n>`，带 `_eta_steering`，不计入补充指令序号；`AgentConversationRevisionReducer`、`AgentRuntimeHistoryReducer` 按 id 跳过它。同时发出 `BackgroundSubagentsReturned` 事件，聊天里显示一个“后台子代理已返回”的标记。
+- **等待**：一轮自然结束时如果还有后台子代理没跑完，`AgentLoop` 先不结束运行，每 500 ms 检查一次结果、补充指令和取消请求，结果到达后继续下一轮。这一步在目标续跑判断之前。改写回复和手动压缩不接后台子代理。
+- **结束**：父运行结束（完成、失败或被停止）时，`AgentRuntimeRunExecutor` 注销登记并停止仍在跑的后台子代理；界面把没报告结束的后台卡片标为已停止。
+- **收纳入口**：会话里有子代理时，输入框上方出现子代理条，显示数量和运行中、后台中的个数。点开是子代理列表，点某一项进入它的详情面板，详情面板里同样可以转后台。
+
 ## MCP 工具
 
-Eta 直接作为 MCP 客户端连接远程 Streamable HTTP 服务器，不把协议能力绑定到某个模型 Provider。当前优先使用 `2026-07-28` 无状态协议，并兼容需要 `initialize` 与 session 的 `2025-11-25` 服务；只接入 `tools/list` 和 `tools/call`，暂不支持 Resources、Prompts、Tasks、stdio、OAuth、交互式补充输入或 Provider 托管 MCP。
+Maple_Code 直接作为 MCP 客户端连接远程 Streamable HTTP 服务器，不把协议能力绑定到某个模型 Provider。当前优先使用 `2026-07-28` 无状态协议，并兼容需要 `initialize` 与 session 的 `2025-11-25` 服务；只接入 `tools/list` 和 `tools/call`，暂不支持 Resources、Prompts、Tasks、stdio、OAuth、交互式补充输入或 Provider 托管 MCP。
 
-工具默认关闭，服务器也可整体停用。添加服务器时先发现并缓存工具目录，用户再逐项启用；未标记只读的工具需要额外确认。现代服务的目录按 `ttlMs` 到期并在下次 run 前刷新，legacy 目录由用户手动刷新。工具发现遵循 MCP 游标分页规范（将 `nextCursor` 视为不透明字符串，仅在字段缺失或为 `null` 时结束），单服务器支持最多 2048 个工具、64 页与 200 万字符目录预算，并通过分块表持久化超大工具目录；若仍触及保护上界或检测到重复游标，会记录截断原因并在界面明确提示，不静默丢弃。每次 run 开始时一并冻结启用目录与 Bearer Token，并生成带服务器命名空间的模型工具名，因此后续设置变化不会改变正在执行的 schema 或账户。Eta 不因 `$ref`、组合关键字、条件关键字等复杂 Schema 禁用工具，而是保留参数声明，由 Provider 适配其接口格式，实际参数交给 MCP 服务解释；现代 Streamable HTTP 的 `x-mcp-header` 参数会同步映射为请求头。
+工具默认关闭，服务器也可整体停用。添加服务器时先发现并缓存工具目录，用户再逐项启用；未标记只读的工具需要额外确认。现代服务的目录按 `ttlMs` 到期并在下次 run 前刷新，legacy 目录由用户手动刷新。工具发现遵循 MCP 游标分页规范（将 `nextCursor` 视为不透明字符串，仅在字段缺失或为 `null` 时结束），单服务器支持最多 2048 个工具、64 页与 200 万字符目录预算，并通过分块表持久化超大工具目录；若仍触及保护上界或检测到重复游标，会记录截断原因并在界面明确提示，不静默丢弃。每次 run 开始时一并冻结启用目录与 Bearer Token，并生成带服务器命名空间的模型工具名，因此后续设置变化不会改变正在执行的 schema 或账户。Maple_Code 不因 `$ref`、组合关键字、条件关键字等复杂 Schema 禁用工具，而是保留参数声明，由 Provider 适配其接口格式，实际参数交给 MCP 服务解释；现代 Streamable HTTP 的 `x-mcp-header` 参数会同步映射为请求头。
 
 MCP 地址由用户直接配置，HTTP、HTTPS、局域网与本机地址使用同一条连接链路，并沿用共享 OkHttp 客户端的默认重定向和超时行为；HTTP 会明文传输 Token、工具参数和结果。Bearer Token 通过 Android Keystore 加密后保存在本机。MCP 原始参数与结果只在当前回合使用，持久 transcript、运行 checkpoint 和归档只保留脱敏记录；文本、结构化结果、图片、分页次数和单次 run 工具数仍有独立预算，不支持或超出预算的结果会携带明确标记。取消 run 会立即封闭新调用并关闭在途 HTTP 请求，legacy session 的释放只做异步 best-effort，不阻塞取消线程。
 
@@ -175,7 +201,7 @@ MCP 地址由用户直接配置，HTTP、HTTPS、局域网与本机地址使用�
 
 ## 本地工具能力合同
 
-`AgentToolRequirements` 为每个本地工具声明 `NONE / PARTIAL / REQUIRED` Root 要求与无障碍、普通系统授权、ROM 条件；工具未登记元数据时不能进入模型目录。`AgentToolCapabilities` 每轮捕获设备条件，投影后的 Schema 用于 Provider 声明，Loop 据此确定本轮可调用的工具名称。元数据属于 Eta 内部，不扩展 Provider 协议。UI 聚合卡关联真实工具 ID，“全部能力”只改变展示。
+`AgentToolRequirements` 为每个本地工具声明 `NONE / PARTIAL / REQUIRED` Root 要求与无障碍、普通系统授权、ROM 条件；工具未登记元数据时不能进入模型目录。`AgentToolCapabilities` 每轮捕获设备条件，投影后的 Schema 用于 Provider 声明，Loop 据此确定本轮可调用的工具名称。元数据属于 Maple_Code 内部，不扩展 Provider 协议。UI 聚合卡关联真实工具 ID，“全部能力”只改变展示。
 
 没有 Root 时，专属工具彻底移除；终端族与文件工具仅公开可用的 `identity=user`。本次运行已选择的默认身份和工作区保持不变，模型上下文同时说明当前权限与默认环境。执行器按实际执行身份核查当前 Root，失效的特权调用返回 `ROOT_REQUIRED`。普通前台 Intent 不要求无障碍；截图、节点、手势、输入和条件等待需要真实服务连接，已开启系统保护时保留有限修复链路。当前通知来自已连接的通知监听服务，断连返回明确错误，不以历史记录替代。用户选择保存在原有本地 Agent 配置与 RemotePreferences 协调链路中，能力变化不改写保存的开关。
 
@@ -244,11 +270,11 @@ Shell 子进程在校验失败或取消时可能提前关闭输入管道，执�
 
 `get_current_context` 在操作记录中显示为“读取时间与位置”，结果保留手机返回的本地时间和 UTC 偏移。位置显示系统最近一次位置记录及其年龄；未授权、系统定位关闭或没有缓存位置时明确提示，不将缓存位置表述为实时定位，也不额外解析城市或地址。
 
-`inspect_app` 属于设备直达工具，优先通过 PackageManager 查询精确包名，不要求目标应用具有桌面入口。结果包含版本、UID、安装来源及路径、启用/停止状态与分页权限列表。查询仅针对 Eta 所属 Android 用户；`user_id` 缺失时使用该用户，指定其他用户或工作资料时返回 `USER_SCOPE_UNSUPPORTED`。缺少包可见性时不会把查询不到直接断言成未安装，安装来源不可读也会单独标记。
+`inspect_app` 属于设备直达工具，优先通过 PackageManager 查询精确包名，不要求目标应用具有桌面入口。结果包含版本、UID、安装来源及路径、启用/停止状态与分页权限列表。查询仅针对 Maple_Code 所属 Android 用户；`user_id` 缺失时使用该用户，指定其他用户或工作资料时返回 `USER_SCOPE_UNSUPPORTED`。缺少包可见性时不会把查询不到直接断言成未安装，安装来源不可读也会单独标记。
 
 `get_logcat` 仍属于需要 Root 的敏感读取工具。它先按 PID、tag、最低 level 与 buffer 采集最近 `scan_lines` 条记录，再在样本中按 ISO 8601 的 `since` 和字面 `query` 筛选，最多返回 `max_lines` 条及有限文本。日志作用域为设备，不能用 `user_id` 冒充用户隔离。结果的采集起止时间、`scan_limited`、`capture_truncated`、`has_more` 与 `complete_within_scan` 分别说明采集和返回范围；`has_more` 只表示样本内有未返回匹配。日志源是环形缓冲区，`history_complete` 始终为 false，无匹配不代表更早记录不存在。
 
-`get_setting` 与系统写操作统一指定或报告 `user_id`，不再把 Root 命令中的前台用户当作 Eta 所属用户；当前不提供跨资料后端。`global` 设置和 Wi-Fi/蓝牙属于设备级状态。`set_setting`、`set_device_state`、`app_state_control`、`set_volume` 返回 `before`、`after`、`expected`、`changed` 与 `verified`，命令退出 0 或 API 接受请求不再等同于目标状态生效。读回未达到目标或过渡状态尚未结束时返回 `STATE_CHANGE_UNCONFIRMED`；无法比较前后值时 `changed` 为 null。已有目标状态可以验证成功而 `changed=false`。已验证的设备操作在记录中显示具体目标及前后状态，例如“自动旋转：关闭 → 开启”；音量、亮度和息屏时间使用读回值及对应单位，未知前值不推断为零或关闭。通用设置仅对语义明确的固定设置键展示值，其余保持不含原始值的修改摘要。
+`get_setting` 与系统写操作统一指定或报告 `user_id`，不再把 Root 命令中的前台用户当作 Maple_Code 所属用户；当前不提供跨资料后端。`global` 设置和 Wi-Fi/蓝牙属于设备级状态。`set_setting`、`set_device_state`、`app_state_control`、`set_volume` 返回 `before`、`after`、`expected`、`changed` 与 `verified`，命令退出 0 或 API 接受请求不再等同于目标状态生效。读回未达到目标或过渡状态尚未结束时返回 `STATE_CHANGE_UNCONFIRMED`；无法比较前后值时 `changed` 为 null。已有目标状态可以验证成功而 `changed=false`。已验证的设备操作在记录中显示具体目标及前后状态，例如“自动旋转：关闭 → 开启”；音量、亮度和息屏时间使用读回值及对应单位，未知前值不推断为零或关闭。通用设置仅对语义明确的固定设置键展示值，其余保持不含原始值的修改摘要。
 
 ## 个人上下文与一方应用操作
 
@@ -271,12 +297,12 @@ Shell 子进程在校验失败或取消时可能提前关闭输入管道，执�
 
 ### 一方应用操作
 
-[AgentPhoneToolCatalog](../app/src/main/kotlin/io/github/mangi/eta/agent/model/AgentPhoneToolCatalog.kt) 集中声明新增入口及其权限元数据。`agent/phone/` 按日历、时钟、便签和系统操作划分执行器；Root 通道以标准输入传输类型化请求，通过 `app_process` 调用 Eta 的固定入口，参数不拼入 Shell 命令。Root 身份使用真实调用归属，不冒充系统助手包名。
+[AgentPhoneToolCatalog](../app/src/main/kotlin/io/github/mangi/eta/agent/model/AgentPhoneToolCatalog.kt) 集中声明新增入口及其权限元数据。`agent/phone/` 按日历、时钟、便签和系统操作划分执行器；Root 执行器以标准输入传输类型化请求，通过 `app_process` 调用 Maple_Code 的固定入口，参数不拼入 Shell 命令。Root 身份使用真实调用归属，不冒充系统助手包名。
 
 | 领域 | 能力与边界 |
 | --- | --- |
 | 日历 | 列出可写日历、读取日程、创建单条或批量日程、修改及删除。可使用普通日历读写权限或 Root；多日历时必须明确选择。事件和提醒在事务中写入，批量最多 30 条。当前不编辑重复事件，删除整组须显式指定 `scope=series`。全天时间使用 UTC 零点与排他的结束日期。 |
-| 闹钟 | 保留标准 Intent 创建与计时器入口；兼容 ColorOS 的 Root 通道支持创建、读取、修改时间、启停和精确删除。修改时间保留原启用状态；显式震动参数使用标准 Intent，避免厂商接口忽略该参数。 |
+| 闹钟 | 保留标准 Intent 创建与计时器入口；兼容 ColorOS 的 Root 方式支持创建、读取、修改时间、启停和精确删除。修改时间保留原启用状态；显式震动参数使用标准 Intent，避免厂商接口忽略该参数。 |
 | 便签 | 兼容 ColorOS 的 Root 接口支持创建、按 UUID 读取、移入回收站；尚不提供富文本修改。创建前检查读取接口是否就绪，解析业务返回值并读回核对，不能凭非空 URI 宣称成功。 |
 | 系统 | 手电筒开关及状态；亮度、自动亮度、旋转、息屏时间、深色和护眼模式；音量、响铃和勿扰；Wi-Fi、蓝牙、移动数据、飞行模式、定位、NFC、省电和个人热点。具体 Root、权限和 ROM 条件由工具元数据与执行结果报告。 |
 
@@ -298,7 +324,7 @@ Shell 子进程在校验失败或取消时可能提前关闭输入管道，执�
 
 终端族与文件工具的 `environment` 明确区分设备控制与通用 Linux 工具，默认值为 `android`：
 
-- `android` 继续使用系统 Shell。文件与命令已确认 Root 授权时默认 `root`，否则 `user`；同一个私有工作区不随身份切换。`user` 是 Eta App UID，不等同于 ADB Shell，也不会因某条命令失败而升级权限。`root` 身份在 `su` 内探测 Magisk、KernelSU、APatch 或系统 BusyBox，并优先进入 standalone `ash`，因此 BusyBox applet 不要求预先加入 PATH。
+- `android` 继续使用系统 Shell。文件与命令已确认 Root 授权时默认 `root`，否则 `user`；同一个私有工作区不随身份切换。`user` 是 Maple_Code App UID，不等同于 ADB Shell，也不会因某条命令失败而升级权限。`root` 身份在 `su` 内探测 Magisk、KernelSU、APatch 或系统 BusyBox，并优先进入 standalone `ash`，因此 BusyBox applet 不要求预先加入 PATH。
 - `linux` 解析用户选择的发行版和后端。chroot 保持原有 rootfs、独立 mount namespace、`/data/local/tmp/eta` 工作区与特权挂载。新建 PRoot 环境和普通工作区使用 App UID 独占的 `filesDir/terminal-user` 目录，避开旧 Root 目录的属主限制；已有普通环境继续使用原位置，路径统一由 `TerminalPrivateStorage` 解析，`/workspace` 映射该私有工作区。仅映射有权访问的共享目录，拒绝“所有文件访问”后仍可导入导出。Linux 内的模拟 root 不意味着 Android Root，两个后端都不构成隔离安全沙箱。
 - 已建立会话和任务保存后端与实际 rootfs/工作区，不因 Root 变化自动切换。持久任务记录的后端与宿主工作区字段为可选，兼容旧记录。获得 Root 不迁移 PRoot，失去 Root 不删除 chroot 或改变文件属主。
 - 普通 Android Shell 与文件后端使用 App UID；Root 文件后端通过已授权的 su 访问目标路径。图片读取沿用自身的授权文件引用规则。无法直接访问的选择器文件经有界复制导入工作区；目录选择不能冒充可实时访问的路径。
@@ -311,9 +337,13 @@ Shell 子进程在校验失败或取消时可能提前关闭输入管道，执�
 
 后台命令复用 `DetachedTaskSupervisor` 的持久记录和 `ShellProcessSupervisor` 的进程归属与进程组回收。`terminal-daemons.json` 的生产者仍是该宿主，消费者为模型工具、后台观察器和终端页面；新增的命令类型、说明、超时、完成时间、退出码、结束原因及通知状态均可选，旧记录按后台服务读取。新命令另写 `.exit` 状态文件，App 重建时只认领或读取已有结果，不重新执行命令。后台观察器由 `AgentExecutionService` 持有，完成通知只包含任务说明与结果，不带原始命令或日志；点击通知进入终端页面查看任务。通知展示取决于系统通知权限，工具结果的 `completion_notifications_enabled` 报告当前可用性；终端页面与任务查询始终保留结果。
 
-用户在 Alpine 与 Debian 中选择一个当前 Linux 发行版，模型与终端统一通过 `environment=linux` 使用该选择。基础环境安装与基础工具安装是两个独立步骤：安装器先下载固定版本、大小和 SHA-256 的 rootfs，在临时目录解压，运行检查成功后才写入基础完成标记；PRoot 的流式解包校验归档路径和链接，支持取消与失败清理；用户随后安装只含通用命令的基础工具集。Python profile 只安装 uv，随后由 uv 把最新正式版 Python 安装到 `/opt/eta/python` 并把全局命令链接到 `/usr/local/bin`。Node.js profile 在 Debian 安装上游最新正式版 ARM64/x64 制品，在 Alpine 安装稳定分支提供的 `nodejs-current`；SSH 使用所选发行版的最新稳定包。App 侧只读取安装器完成标记，不再重复检查 rootfs 内的符号链接、二进制或执行权限。中国大陆网络下，Alpine 使用阿里云镜像，Debian 主仓库使用清华 TUNA、安全更新使用 Debian 官方源，各自只保留官方主仓库作为失败出口；APT 还启用重试并关闭 HTTP pipelining。
+用户在 Alpine 与 Debian 中选择一个当前 Linux 发行版，模型与终端统一通过 `environment=linux` 使用该选择。基础环境安装与基础工具安装是两个独立步骤：安装器先下载固定版本、大小和 SHA-256 的 rootfs，在临时目录解压，运行检查成功后才写入基础完成标记；PRoot 的流式解包校验归档路径和链接，支持取消与失败清理；用户随后安装只含通用命令的基础工具集。Python profile 只安装 uv，随后由 uv 把最新正式版 Python 安装到 `/opt/eta/python` 并把全局命令链接到 `/usr/local/bin`。Node.js profile 在 Debian 安装 Node.js 官方最新正式版 ARM64/x64 制品，在 Alpine 安装稳定分支提供的 `nodejs-current`；SSH 使用所选发行版的最新稳定包。App 侧只读取安装器完成标记，不再重复检查 rootfs 内的符号链接、二进制或执行权限。中国大陆网络下，Alpine 使用阿里云镜像，Debian 主仓库使用清华 TUNA、安全更新使用 Debian 官方源，各自只保留官方主仓库作为失败出口；APT 还启用重试并关闭 HTTP pipelining。
 
-APK 分析在 Alpine 与 Debian 中都作为可选档案显示。JADX、Apktool、smali 与 baksmali 使用当前最新正式版的固定官方 Release URL、大小和 SHA-256，下载完整校验后才进入 App 可写的 cache staging；不能把下载或解包暂存目录放进由 Root 创建的 Linux 管理目录。GitHub 制品先尝试一个 HTTPS 下载入口，再回到官方地址，但仍只接受与官方清单 SHA-256 完全一致的字节。JADX 只解出 CLI 脚本、运行库与许可证，成功验证全部命令后再原子切换当前版本。档案在 Alpine 安装 `openjdk25-jdk`，在 Debian 安装 `openjdk-25-jdk-headless`，但不安装全局 Gradle、Android SDK 或 NDK。由于 Google 的 Linux SDK、AAPT2 与 NDK 主机工具只提供 x86_64 构建，手机 ARM64 chroot 无法原生组成受官方支持的完整 Android 编译链；`apktool build` 因而稳定拒绝，解码、代码查看和独立 Smali 汇编/反汇编不受影响。
+APK 分析在 Alpine 与 Debian 中都作为可选档案显示。JADX、Apktool、APKEditor、smali 与 baksmali 使用固定官方 Release URL、大小和 SHA-256，完整校验后才进入 App 可写的 cache staging。JADX 只解出 CLI 脚本、运行库与许可证，验证全部命令后再切换当前版本。APKEditor 的 Apache-2.0 许可证随安装保留。档案同时安装 OpenJDK 25、发行版 Python 与 binutils；Debian 使用发行版 `capstone-tool`，Alpine 使用 `py3-capstone` 和随应用维护的 `cstool` 命令入口。`file_editor` 提供实际文件哈希与格式识别、ZIP 单文件导出、ELF 检查、十六进制查看和验证原字节后的新文件修改；其 `/usr/bin/python3` 入口避免受管 Python 与系统依赖目录混用。
+
+Debian 的 `aapt` 包提供原生 ARM64 `aapt2`，APK 分析档案同时安装 `aapt`、`apksigner`、`zipalign` 与 `dexdump`。Apktool 回编译通过 `--aapt` 使用当前环境的原生程序；Alpine 的资源解码与重建使用 APKEditor。安装验收执行版本命令、真实 ARM64 指令反汇编和 ZIP 对齐检查，成功后才写 revision 2 完成标记。内置 `apk-reverse` Skill 自动进入现有索引与启用流程，指导模型选择同一个 Linux 环境并执行解包、编辑、重建、对齐和验签，不附带共享签名密钥，不安装全局 Gradle、Android SDK 或 NDK。
+
+下载顺序为首选镜像 → 官方地址 → 其他镜像与兜底，HTTP 403 直接换源，不循环重试同一个被拒绝的地址。请求使用品牌 User-Agent、二进制 Accept、identity 编码及 no-cache，按当前 Android 网络进行 DNS 解析，保留本机代理连接失败后的直连出口。连接中断时仅对同一来源重试一次并携带 Range；只有起点、终点和总长度全部正确的 206 响应才续写。服务器返回 200 时从零重写，换源时删除旧前缀，完整文件仍须通过大小与 SHA-256 校验。取消会关闭请求并清除未验收文件。APT 与 APK 包管理器均设置 20 秒网络等待并记录镜像切换，基础工具 revision 2 会刷新旧环境中的安装入口，保留现有 rootfs 和工作区。
 
 Debian 安装基础工具时会刷新 `eta-apt` 入口，旧环境初始化中断后可直接重试。入口在安装前结合 `dpkg --audit` 与 `apt-get check` 检查包状态和依赖；发现异常时先尝试完成未配置的包，必要时运行 `apt-get --fix-broken --no-remove install`，修复后重新配置并验证。恢复依据包管理器自身的状态，自动修复不会删除软件包。修复未完成或安装留下不一致状态时停止本次操作，界面提示检查或修复失败及手动诊断命令；超时和其他安装失败也不再统一归因为网络。相关语义见 Debian 的 [dpkg 手册](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html)和 [APT 手册](https://manpages.debian.org/trixie/apt/apt-get.8.en.html)。
 
@@ -378,7 +408,7 @@ App 按上次成功提交的内容比较会话变更，只更新变化的元数�
 
 Provider 明确返回上下文溢出时直接报告失败，不自动压缩后重放原请求。空正文以长度上限结束时报告输出额度耗尽；内容过滤和普通空响应分别明确失败，不猜成输入溢出。已开始托管工具的请求不自动重放。失败或取消不提交半成品摘要，已经提交的安全快照随取消或失败结果保留。任务已完成时，压缩失败不改变任务成功状态，原始上下文完整保存；实际持久化失败仍报告失败，不用删头方式掩盖。用户停止时先取消网络与工具，收束运行并保存已完成的安全历史，再交付取消终态。
 
-设计依据：[Android Binder 事务限制](https://developer.android.com/reference/android/os/TransactionTooLargeException)、[ParcelFileDescriptor](https://developer.android.com/reference/android/os/ParcelFileDescriptor)、[CursorWindow](https://developer.android.com/reference/android/database/CursorWindow)。参考的会话模式见 [pi 的追加式压缩记录与上下文重建](https://github.com/earendil-works/pi/blob/b215884021491772a1eb7a9f92c6653a2a52a69d/packages/coding-agent/docs/compaction.md)。Eta 使用 Room 分块及当前会话读取工具适配 Android，不依赖桌面文件路径。
+设计依据：[Android Binder 事务限制](https://developer.android.com/reference/android/os/TransactionTooLargeException)、[ParcelFileDescriptor](https://developer.android.com/reference/android/os/ParcelFileDescriptor)、[CursorWindow](https://developer.android.com/reference/android/database/CursorWindow)。参考的会话模式见 [pi 的追加式压缩记录与上下文重建](https://github.com/earendil-works/pi/blob/b215884021491772a1eb7a9f92c6653a2a52a69d/packages/coding-agent/docs/compaction.md)。Maple_Code 使用 Room 分块及当前会话读取工具适配 Android，不依赖桌面文件路径。
 
 ## Skills 安装边界
 

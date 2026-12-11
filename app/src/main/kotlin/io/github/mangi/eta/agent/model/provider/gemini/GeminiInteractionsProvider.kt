@@ -58,6 +58,7 @@ internal object GeminiInteractionsProvider : AgentProviderClient {
                 runController.throwIfCancelled()
                 if (!response.isSuccessful) throw AgentModelFailure.http(
                     response.code, response.peekBody(16_384).string(), includeParameterDetails = true,
+                    retryAfter = response.header("Retry-After"),
                 )
                 val assistant = GeminiInteractionsStream(onEvent).read(response.body.byteStream(), runController)
                 onEvent(ProviderEvent.Completed(assistant.optString("finish_reason")))

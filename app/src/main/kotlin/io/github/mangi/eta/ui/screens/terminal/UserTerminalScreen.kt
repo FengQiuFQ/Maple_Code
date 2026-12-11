@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.terminal
 
 import android.content.ClipData
+import android.util.LruCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -29,12 +30,12 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -58,9 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.isLinux
 import io.github.mangi.eta.ui.state.TerminalBlockUi
@@ -70,13 +68,19 @@ import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.ansiPlainText
 import io.github.mangi.eta.ui.components.ansiToAnnotatedString
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -96,24 +100,18 @@ internal fun UserTerminalScreen(
     onOpenEnvironment: () -> Unit,
     onOpenConsole: (() -> Unit)? = null,
 ) {
-    val state by store.uiState.collectAsStateWithLifecycle()
+    val liveState = store.uiState.collectAsStateWithLifecycle()
+    // 命令输出只刷新块列表，工具栏、输入与弹层只读取会话状态。
+    val state by remember(liveState) {
+        derivedStateOf { liveState.value.copy(blocks = emptyList()) }
+    }
+    val hasBlocks by remember(liveState) {
+        derivedStateOf { liveState.value.blocks.isNotEmpty() }
+    }
     val input = remember { TextFieldState() }
     var showTasks by remember { mutableStateOf(false) }
     var showSessions by remember { mutableStateOf(false) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    // 从安装页返回后刷新 Linux 就绪态，引导页才会自动让位给终端；守护任务状态一并刷新。
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                store.refreshLinuxReady()
-                store.refreshDaemonTasks()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
+    val scope = rememberCoroutineScope()
     val showLinuxGuide = state.environment.isLinux && !state.linuxReady
 
     fun submit() {
@@ -138,7 +136,7 @@ internal fun UserTerminalScreen(
         TerminalToolbar(
             environment = state.environment,
             linuxEnvironment = state.linuxEnvironment,
-            onSwitchEnvironment = store::switchEnvironment,
+            onSwitchEnvironment = { environment -> scope.launch { store.switchEnvironment(environment) } },
             sessionCount = state.sessions.size,
             daemonRunning = state.daemonTasks.any { it.running },
             onOpenSessions = { showSessions = true },
@@ -154,13 +152,21 @@ internal fun UserTerminalScreen(
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            when {
-                showLinuxGuide -> LinuxGuide(onOpenEnvironment = onOpenEnvironment)
-                state.blocks.isEmpty() -> EmptyHint(state.failMessage)
-                else -> BlockList(
-                    blocks = state.blocks,
-                    onReinput = { input.setTextAndPlaceCursorAtEnd(it) },
-                )
+            // 引导、空态与输出列表三种主体之间淡入淡出，避免环境就绪或首条输出到达时硬切。
+            val body = when {
+                showLinuxGuide -> TerminalBody.LinuxGuide
+                !hasBlocks -> TerminalBody.Empty
+                else -> TerminalBody.Blocks
+            }
+            MapleCrossfade(state = body, modifier = Modifier.fillMaxSize()) { target ->
+                when (target) {
+                    TerminalBody.LinuxGuide -> LinuxGuide(onOpenEnvironment = onOpenEnvironment)
+                    TerminalBody.Empty -> EmptyHint(state.failMessage)
+                    TerminalBody.Blocks -> LiveBlockList(
+                        store = store,
+                        onReinput = { input.setTextAndPlaceCursorAtEnd(it) },
+                    )
+                }
             }
         }
         if (!showLinuxGuide) {
@@ -202,6 +208,16 @@ internal fun UserTerminalScreen(
     )
 }
 
+private enum class TerminalBody { LinuxGuide, Empty, Blocks }
+
+@Composable
+private fun LiveBlockList(store: UserTerminalStore, onReinput: (String) -> Unit) {
+    val blocksFlow = remember(store) { store.uiState.map { it.blocks }.distinctUntilChanged() }
+    val initialBlocks = remember(store) { store.uiState.value.blocks }
+    val blocks by blocksFlow.collectAsStateWithLifecycle(initialValue = initialBlocks)
+    BlockList(blocks = blocks, onReinput = onReinput)
+}
+
 @Composable
 private fun BlockList(
     blocks: List<TerminalBlockUi>,
@@ -227,11 +243,13 @@ private fun BlockList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items = blocks, key = { it.id }) { block ->
-            if (block.isSystem) {
-                SystemBlock(block)
-            } else {
-                CommandBlock(block = block, onReinput = onReinput)
+        items(items = blocks, key = { it.id }, contentType = { it.isSystem }) { block ->
+            Box(modifier = mapleAnimateItem()) {
+                if (block.isSystem) {
+                    SystemBlock(block)
+                } else {
+                    CommandBlock(block = block, onReinput = onReinput)
+                }
             }
         }
     }
@@ -250,6 +268,7 @@ private fun CommandBlock(
     val colors = MiuixTheme.colorScheme
     val exitCode = block.exitCode
     val failed = exitCode != null && exitCode != 0
+    val haptics = rememberMapleHaptics()
     Box {
         Column(
             modifier = Modifier
@@ -259,7 +278,10 @@ private fun CommandBlock(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
-                    onLongClick = { showMenu = true },
+                    onLongClick = {
+                        haptics.longPress()
+                        showMenu = true
+                    },
                 ),
         ) {
             if (block.cwdAtStart.isNotEmpty()) {
@@ -278,7 +300,7 @@ private fun CommandBlock(
                 modifier = Modifier.padding(top = 2.dp),
             )
             if (block.output.isNotEmpty()) {
-                val parsedOutput = remember(block.output) { ansiToAnnotatedString(block.output) }
+                val parsedOutput = rememberTerminalOutput(block)
                 Text(
                     text = parsedOutput,
                     style = MiuixTheme.textStyles.footnote1.copy(fontFamily = EtaMonospace),
@@ -294,10 +316,33 @@ private fun CommandBlock(
             anchorBounds = blockBounds,
             onDismiss = { showMenu = false },
             onCopyCommand = { scope.launch { clipboard.setPlainText(block.command) } },
-            onCopyOutput = { scope.launch { clipboard.setPlainText(ansiPlainText(block.output)) } },
+            onCopyOutput = {
+                scope.launch {
+                    val plain = withContext(Dispatchers.Default) { ansiPlainText(block.output) }
+                    clipboard.setPlainText(plain)
+                }
+            },
             onReinput = { onReinput(block.command) },
         )
     }
+}
+
+private data class TerminalRenderedOutput(val source: String, val text: AnnotatedString)
+
+/** 保留最近可见块的派生文本；重新进入终端直接复用，流式更新只在后台重解析。 */
+private val terminalOutputCache = LruCache<Long, TerminalRenderedOutput>(32)
+
+@Composable
+private fun rememberTerminalOutput(block: TerminalBlockUi): AnnotatedString {
+    val cached = terminalOutputCache.get(block.id)?.takeIf { it.source == block.output }?.text
+    val rendered by produceState(cached, block.id, block.output) {
+        value = withContext(Dispatchers.Default) {
+            val output = ansiToAnnotatedString(block.output)
+            terminalOutputCache.put(block.id, TerminalRenderedOutput(block.output, output))
+            output
+        }
+    }
+    return rendered ?: AnnotatedString("")
 }
 
 @Composable
@@ -354,6 +399,7 @@ private fun BlockMenu(
     val copyOutputText = stringResource(R.string.terminal_copy_output)
     val reinputText = stringResource(R.string.terminal_reinput)
     val overlayBackdrop = currentGlassOverlayBackdrop()
+    val haptics = rememberMapleHaptics()
     TopLayer {
         GlassPopup(
             show = show,
@@ -365,6 +411,7 @@ private fun BlockMenu(
                 text = copyCommandText,
                 icon = MiuixIcons.Glass.Copy,
                 onClick = {
+                    haptics.click()
                     onDismiss()
                     onCopyCommand()
                 },
@@ -374,6 +421,7 @@ private fun BlockMenu(
                 icon = MiuixIcons.Glass.Copy,
                 enabled = hasOutput,
                 onClick = {
+                    haptics.click()
                     onDismiss()
                     onCopyOutput()
                 },
@@ -382,6 +430,7 @@ private fun BlockMenu(
                 text = reinputText,
                 icon = MiuixIcons.Glass.Reply,
                 onClick = {
+                    haptics.click()
                     onDismiss()
                     onReinput()
                 },
@@ -415,6 +464,7 @@ private fun InputPanel(
 ) {
     val colors = MiuixTheme.colorScheme
     val canSend = input.text.isNotBlank()
+    val haptics = rememberMapleHaptics()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -447,7 +497,10 @@ private fun InputPanel(
             trailingIcon = {
                 val stopMode = running && !canSend
                 IconButton(
-                    onClick = if (stopMode) onStop else onSubmit,
+                    onClick = {
+                        haptics.click()
+                        if (stopMode) onStop() else onSubmit()
+                    },
                     enabled = stopMode || canSend,
                     minWidth = 36.dp,
                     minHeight = 36.dp,
@@ -535,15 +588,15 @@ internal fun TerminalPlaceholder(
             modifier = Modifier.padding(top = 14.dp),
         )
         if (actionText != null && onAction != null) {
-            TextButton(
+            MapleInlineButton(
                 text = actionText,
                 onClick = onAction,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.padding(top = 18.dp),
             )
         }
         if (secondaryActionText != null && onSecondaryAction != null) {
-            TextButton(
+            MapleInlineButton(
                 text = secondaryActionText,
                 onClick = onSecondaryAction,
                 modifier = Modifier.padding(top = 12.dp),

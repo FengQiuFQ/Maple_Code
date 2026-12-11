@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_access_title">Access</string>
+    <string name="maple_access_button">Access: %1$s</string>
+    <string name="maple_access_default">Default access</string>
+    <string name="maple_access_default_summary">Asks by your confirmation rules before changing files, running commands, calling MCP or operating the phone</string>
+    <string name="maple_access_full">Full access</string>
+    <string name="maple_access_full_summary">Commands, file changes, MCP calls, Android Shell and phone actions run directly without asking</string>
+    <string name="maple_access_footnote">Passwords and codes, system settings and apps on the do-not-touch list are still handed back to you; each can be opened separately in Phone control › Lift restrictions. A running task follows the new setting from its next step.</string>
+    <string name="maple_access_rules_paused">Full access is on; confirmation rules are paused</string>
+</resources>

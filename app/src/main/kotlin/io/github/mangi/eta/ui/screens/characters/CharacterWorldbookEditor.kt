@@ -1,17 +1,13 @@
 package io.github.mangi.eta.ui.screens.characters
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -19,8 +15,19 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.roleplay.CharacterBookEntryDraft
 import io.github.mangi.eta.agent.roleplay.CharacterWorldbook
+import io.github.mangi.eta.ui.components.PageDataKey
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleErrorState
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
-import top.yukonga.miuix.kmp.basic.Card
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -41,7 +48,7 @@ private fun CharacterWorldbookEntryEditor(
         Text(
             stringResource(R.string.character_worldbook_entry_unsupported_notice, unsupported.joinToString(semicolonSep)),
             style = MiuixTheme.textStyles.body2,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = MapleDimens.CardContentPadding, vertical = 8.dp),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -78,10 +85,12 @@ private fun CharacterWorldbookEntryEditor(
     TextButton(
         text = stringResource(R.string.character_worldbook_remove_entry),
         enabled = enabled,
-        onClick = onDelete,
+        onClick = rememberHapticClick(onDelete),
+        cornerRadius = MapleDimens.ButtonCorner,
+        minHeight = MapleDimens.ButtonHeight,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = MapleDimens.CardContentPadding, vertical = 10.dp),
     )
 }
 
@@ -90,44 +99,65 @@ private fun optionalNonNegativeInt(value: String, onValue: (Int?) -> Unit) {
     else value.toIntOrNull()?.takeIf { it >= 0 }?.let(onValue)
 }
 
-@Composable
-internal fun CharacterWorldbookSection(
+internal fun LazyListScope.characterWorldbookSection(
     store: CharacterLibraryStore,
+    advanced: Boolean,
     expanded: Boolean,
     expandedEntry: Int?,
     onToggleExpanded: () -> Unit,
     onExpandEntry: (Int?) -> Unit,
 ) {
     val card = store.draft ?: return
-    val book = remember(card) { card.worldbookDraft() }
+    val book = store.editorWorldbook
     val enabled = !store.busy
-    CharacterSectionHeader(stringResource(R.string.character_worldbook_section))
-    val countText = pluralStringResource(R.plurals.character_worldbook_entry_count, book.entries.size, book.entries.size)
-    val toggleText = stringResource(if (expanded) R.string.character_worldbook_collapse else R.string.character_worldbook_expand_edit)
-    ExpandableSectionCard(
-        title = stringResource(R.string.character_worldbook_embedded),
-        summary = stringResource(R.string.character_worldbook_summary_format, countText, toggleText),
-        expanded = expanded,
-        onToggle = onToggleExpanded,
-    )
-    AnimatedVisibility(
-        visible = expanded,
-        enter = expandVertically(tween(300)) + fadeIn(tween(300)),
-        exit = shrinkVertically(tween(300)) + fadeOut(tween(300)),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    characterEditorItem("worldbook-title", advanced) {
+        CharacterSectionHeader(stringResource(R.string.character_worldbook_section))
+    }
+    characterEditorItem("worldbook-expand", advanced) {
+        val summary = if (book == null) {
+            stringResource(R.string.character_editor_loading)
+        } else {
+            val countText = pluralStringResource(R.plurals.character_worldbook_entry_count, book.entries.size, book.entries.size)
+            val toggleText = stringResource(if (expanded) R.string.character_worldbook_collapse else R.string.character_worldbook_expand_edit)
+            stringResource(R.string.character_worldbook_summary_format, countText, toggleText)
+        }
+        ExpandableSectionCard(
+            title = stringResource(R.string.character_worldbook_embedded),
+            summary = summary,
+            expanded = expanded,
+            onToggle = onToggleExpanded,
+        )
+    }
+    // 收起时不注册成千上万个零高度条目，避免 Lazy 为填满视口仍组合全部条目。
+    if (!advanced || !expanded) return
+    if (book == null) {
+        characterEditorItem("worldbook-loading", true) {
+            if (store.isLoadingWorldbook) {
+                MapleLoadingState(text = stringResource(R.string.character_editor_loading))
+            } else {
+                MapleErrorState(
+                    message = stringResource(R.string.character_editor_load_failed),
+                    onAction = store::loadWorldbook,
+                )
+            }
+        }
+        return
+    }
+    characterEditorItem("worldbook-name", true) {
             CharacterTextField(stringResource(R.string.character_worldbook_name_label), book.name, { value -> store.updateWorldbook { it.copy(name = value) } }, enabled, singleLine = true)
+    }
+    characterEditorItem("worldbook-depth", true) {
             CharacterTextField(stringResource(R.string.character_worldbook_scan_depth_label), book.scanDepth?.toString().orEmpty(), { value ->
                 optionalNonNegativeInt(value) { number -> store.updateWorldbook { it.copy(scanDepth = number) } }
             }, enabled, singleLine = true)
+    }
+    characterEditorItem("worldbook-budget", true) {
             CharacterTextField(stringResource(R.string.character_worldbook_token_budget_label), book.tokenBudget?.toString().orEmpty(), { value ->
                 optionalNonNegativeInt(value) { number -> store.updateWorldbook { it.copy(tokenBudget = number) } }
             }, enabled, singleLine = true)
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = CharacterCardPadding)
-                    .padding(bottom = 12.dp),
-            ) {
+    }
+    characterEditorItem("worldbook-recursive", true) {
+            SettingsGroupCard {
                 SwitchPreference(
                     title = stringResource(R.string.character_worldbook_recursive_title),
                     summary = stringResource(R.string.character_worldbook_recursive_summary),
@@ -136,20 +166,28 @@ internal fun CharacterWorldbookSection(
                     onCheckedChange = { value -> store.updateWorldbook { it.copy(recursiveScanning = value) } },
                 )
             }
+    }
+    characterEditorItem("worldbook-entries-title", true) {
             CharacterSectionHeader(stringResource(R.string.character_worldbook_entries_section))
-            val unsupported = remember(card) {
-                CharacterWorldbook.unsupportedEntries(card).associate { it.index to it.reasons }
+    }
+    itemsIndexed(book.entries, key = { index, _ -> "worldbook-entry-$index" }, contentType = { _, _ -> "worldbook-entry" }) { index, entry ->
+        // 仅为真实进入视口的条目准备兼容信息；输入草稿不等这项派生结果。
+        val unsupported by produceState(emptyList<String>(), PageDataKey(entry)) {
+            value = withContext(Dispatchers.Default) {
+                CharacterWorldbook.unsupportedEntries(card.withWorldbook(book.copy(entries = listOf(entry))))
+                    .firstOrNull()?.reasons.orEmpty()
             }
-            book.entries.forEachIndexed { index, entry ->
-                key(index) {
+        }
+        MapleExpand(visible = true, modifier = mapleAnimateItem()) {
+                val haptics = rememberMapleHaptics()
                 val semicolonSep = stringResource(R.string.character_list_separator_semicolon)
                 val commaSep = stringResource(R.string.character_list_separator_comma)
                 val entryTitle = entry.name.take(120).ifBlank { stringResource(R.string.character_worldbook_entry_default_title, index + 1) }
                 val entrySummary = when {
                     !entry.enabled -> stringResource(R.string.character_worldbook_entry_disabled)
-                    !unsupported[index].isNullOrEmpty() -> stringResource(
+                    unsupported.isNotEmpty() -> stringResource(
                         R.string.character_worldbook_entry_skipped,
-                        unsupported[index].orEmpty().joinToString(semicolonSep),
+                        unsupported.joinToString(semicolonSep),
                     )
                     entry.constant -> stringResource(R.string.character_worldbook_entry_always_in_context)
                     else -> entry.keys.take(4).joinToString(commaSep).take(160)
@@ -160,15 +198,14 @@ internal fun CharacterWorldbookSection(
                         current.copy(entries = current.entries.toMutableList().apply { this[index] = entry.copy(enabled = value) })
                     }
                 }
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = CharacterCardPadding)
-                        .padding(bottom = 12.dp),
-                ) {
+                SettingsGroupCard {
                     ArrowPreference(
                         title = entryTitle,
                         summary = entrySummary,
-                        onClick = { onExpandEntry(if (expandedEntry == index) null else index) },
+                        onClick = {
+                            haptics.click()
+                            onExpandEntry(if (expandedEntry == index) null else index)
+                        },
                         endActions = {
                             Switch(
                                 checked = entry.enabled,
@@ -177,32 +214,31 @@ internal fun CharacterWorldbookSection(
                             )
                         },
                     )
-                    AnimatedVisibility(
-                        visible = expandedEntry == index,
-                        enter = expandVertically(tween(300)) + fadeIn(tween(300)),
-                        exit = shrinkVertically(tween(300)) + fadeOut(tween(300)),
-                    ) {
-                        CharacterWorldbookEntryEditor(
-                            entry = entry,
-                            enabled = enabled,
-                            unsupported = unsupported[index].orEmpty(),
-                            onChange = { updated ->
-                                store.updateWorldbook { current ->
-                                    current.copy(entries = current.entries.toMutableList().apply { this[index] = updated })
-                                }
-                            },
-                            onDelete = {
-                                onExpandEntry(null)
-                                store.updateWorldbook { current ->
-                                    current.copy(entries = current.entries.filterIndexed { i, _ -> i != index })
-                                }
-                            },
-                        )
+                    MapleExpand(visible = expandedEntry == index) {
+                        Column {
+                            CharacterWorldbookEntryEditor(
+                                entry = entry,
+                                enabled = enabled,
+                                unsupported = unsupported,
+                                onChange = { updated ->
+                                    store.updateWorldbook { current ->
+                                        current.copy(entries = current.entries.toMutableList().apply { this[index] = updated })
+                                    }
+                                },
+                                onDelete = {
+                                    onExpandEntry(null)
+                                    store.updateWorldbook { current ->
+                                        current.copy(entries = current.entries.filterIndexed { i, _ -> i != index })
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
-                }
-            }
-            TextButton(
+        }
+    }
+    characterEditorItem("worldbook-add-entry", true) {
+            MapleSecondaryButton(
                 text = stringResource(R.string.character_worldbook_add_entry),
                 onClick = {
                     val newIndex = book.entries.size
@@ -211,10 +247,8 @@ internal fun CharacterWorldbookSection(
                 },
                 enabled = enabled,
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(horizontal = CharacterCardPadding)
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = MapleDimens.GroupSpacing),
             )
-        }
     }
 }

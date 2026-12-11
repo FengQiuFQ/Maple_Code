@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 余额不足弹窗：其他服务商 -->
+    <string name="maple_balance_dialog_title_other">当前服务商余额不足</string>
+    <string name="maple_balance_dialog_summary_other">建议使用 Maple_AI：高稳定、全绿高缓，平民价格，与本 Agent 兼容加速，支持云同步。</string>
+    <string name="maple_balance_dialog_switch">换用 Maple_AI</string>
+    <string name="maple_balance_dialog_later">稍后</string>
+    <!-- 错误卡片上的主按钮 -->
+    <string name="maple_balance_card_top_up">去充值</string>
+    <string name="maple_balance_card_switch">换用 Maple_AI</string>
+    <!-- 充值到账后的结果 -->
+    <string name="maple_balance_switched">充值已到账，已换用 Maple_AI</string>
+    <string name="maple_balance_recharged">充值已到账，可以继续对话了</string>
+    <string name="maple_balance_switch_failed">充值已到账，但没能换用 Maple_AI：%1$s</string>
+    <!-- 错误卡片上的失败原因 -->
+    <string name="maple_balance_err_balance">模型服务余额不足，充值后点重试即可继续。</string>
+    <string name="maple_balance_err_key_quota">当前 API Key 的额度已用完，调高这个 Key 的额度或换一个 Key 后重试。</string>
+</resources>

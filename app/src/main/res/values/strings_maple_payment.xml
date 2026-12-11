@@ -1,0 +1,18 @@
+<resources>
+    <string name="maple_account_topup_amount_not_supported">Choose a cloud preset or enter a custom amount within the allowed range.</string>
+    <string name="maple_account_topup_custom_range">Cloud presets are available. Custom amounts: up to %1$s.</string>
+    <string name="maple_account_payment_amount">%1$s %2$s</string>
+    <string name="maple_account_payment_order_id">Order: %1$s</string>
+    <string name="maple_account_payment_transfer_amount">%1$s USDT · %2$s</string>
+    <string name="maple_account_payment_copy_address">Copy payment address</string>
+    <string name="maple_account_payment_open_cashier">Open payment page</string>
+    <string name="maple_account_payment_new">Make another top-up</string>
+    <string name="maple_account_payment_qr_loading">Preparing payment QR code</string>
+    <string name="maple_account_payment_qr_failed">The payment QR code could not be rendered. Reopen this order to try again.</string>
+    <string name="maple_account_payment_qr">Payment QR code</string>
+    <string name="maple_account_payment_scan">Scan with the matching payment app.</string>
+    <string name="maple_account_payment_abandon">Abandon order</string>
+    <string name="maple_account_payment_abandon_title">Abandon this order</string>
+    <string name="maple_account_payment_abandon_summary">Order %1$s stays pending on Maple_AI and Maple Code stops waiting for it. You go back to choosing an amount and method. A payment already sent is still credited and appears in your orders.</string>
+    <string name="maple_account_payment_abandon_keep">Keep paying</string>
+</resources>

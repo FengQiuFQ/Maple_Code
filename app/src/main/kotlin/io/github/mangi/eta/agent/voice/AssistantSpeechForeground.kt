@@ -11,16 +11,17 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
 import io.github.mangi.eta.agent.voice.audio.SpeechFailure
+import io.github.mangi.eta.core.MapleBrand
 
 /** Overlay 不等同于前台 Activity；只在可见浮窗采集或播放音频期间提升服务类型。 */
 internal class AssistantSpeechForeground(private val service: Service) {
     fun recording() = start(
         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-        AppStrings.get(R.string.voice_i18n_fg_listening, "Eta 正在聆听"),
+        AppStrings.get(R.string.voice_i18n_fg_listening, "${MapleBrand.APP_NAME} 正在聆听"),
     )
     fun playback() = start(
         ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        AppStrings.get(R.string.voice_i18n_fg_speaking, "Eta 正在朗读"),
+        AppStrings.get(R.string.voice_i18n_fg_speaking, "${MapleBrand.APP_NAME} 正在朗读"),
     )
 
     private fun start(type: Int, title: String) {

@@ -3,13 +3,8 @@
 package io.github.mangi.eta.ui.screens.providers
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -45,10 +40,14 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.NonSkippableComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,12 +63,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.agent.auth.ProviderAuthException
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.Model
@@ -79,22 +81,35 @@ import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.provider.GeminiModelCapabilities
 import io.github.mangi.eta.data.repository.ModelRepository
-import io.github.mangi.eta.data.repository.catalog.RemoteModelFetcher
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import io.github.mangi.eta.data.repository.catalog.RemoteModelFetcher
 import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.ui.components.DecimalDigits
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.StatusError
-import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.MapleTone
+import io.github.mangi.eta.ui.components.maple.color
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
 import io.github.mangi.eta.ui.model.ModelSearchQuery
 import io.github.mangi.eta.ui.model.formatCompactTokenCount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -116,8 +131,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 private val editableReasoningEfforts = listOf(
     ReasoningEffort.OFF,
@@ -172,14 +185,16 @@ internal fun contextWindowInputError(
     }
 }
 
-internal fun filterProviderModels(models: List<Model>, query: String): List<Model> {
+internal fun filterProviderModels(models: List<Model>, query: String): List<Model> =
+    filterSortedProviderModels(models.sortedBy { it.sortOrder }, query)
+
+private fun filterSortedProviderModels(models: List<Model>, query: String): List<Model> {
     val search = ModelSearchQuery(query)
-    return models
-        .sortedBy { it.sortOrder }
-        .filter { model -> search.matches(model.displayName, model.modelId) }
+    return models.filter { model -> search.matches(model.displayName, model.modelId) }
 }
 
 @Composable
+@NonSkippableComposable
 internal fun ProviderModelsTab(
     provider: ProviderSetting,
     scope: CoroutineScope,
@@ -190,7 +205,9 @@ internal fun ProviderModelsTab(
 ) {
     val context = LocalContext.current
     val fetchScope = rememberCoroutineScope()
-    val selectedModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
+    val selectedModelIdFlow = remember { RuntimeConfigRepository.selectedModelIdFlow() }
+    val initialSelectedModelId = remember { RuntimeConfigRepository.cachedSelectedModelId() }
+    val selectedModelId by selectedModelIdFlow.collectAsStateWithLifecycle(initialValue = initialSelectedModelId)
     var isFetching by remember { mutableStateOf(false) }
     var isMutatingModel by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -210,9 +227,26 @@ internal fun ProviderModelsTab(
     var modelSearchQuery by remember(provider.id) { mutableStateOf("") }
     var pendingImport by remember(provider.id) { mutableStateOf<RemoteModelImport?>(null) }
     val normalizedModelSearchQuery = modelSearchQuery.trim()
-    val filteredModels = remember(provider.models, modelSearchQuery) {
-        filterProviderModels(provider.models, modelSearchQuery)
-    }
+    val sourceModels = provider.models
+    val sortedModels = key(provider.id, PageDataKey(sourceModels)) {
+        produceState<List<Model>?>(null) {
+            value = withContext(Dispatchers.Default) { sourceModels.sortedBy { it.sortOrder } }
+        }
+    }.value
+    val currentModelSearchQuery = modelSearchQuery
+    val preparedModels = key(provider.id, PageDataKey(sortedModels), currentModelSearchQuery) {
+        produceState<List<Model>?>(null) {
+            value = if (sortedModels == null) null else {
+                withContext(Dispatchers.Default) {
+                    filterSortedProviderModels(sortedModels, currentModelSearchQuery)
+                }
+            }
+        }
+    }.value
+    val filteredModels = preparedModels.orEmpty()
+    val haptics = rememberMapleHaptics()
+    // 失败文案统一由 provider_error 包装，取它的前缀判断结果语义。
+    val errorPrefix = stringResource(R.string.provider_error, "")
 
     val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(
@@ -229,6 +263,7 @@ internal fun ProviderModelsTab(
             message = null
             try {
                 val catalog = RemoteModelFetcher.fetchCatalog(provider).getOrElse { throwable ->
+                    haptics.reject()
                     message = context.getString(
                         R.string.provider_error,
                         throwable.message ?: throwable.javaClass.simpleName,
@@ -238,6 +273,7 @@ internal fun ProviderModelsTab(
                 if (ProviderAuthModes.isOAuth(provider.authMode)) {
                     val sync = ModelRepository.syncRemoteCatalog(catalog)
                     RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                    haptics.confirm()
                     message = context.resources.getQuantityString(
                         R.plurals.provider_i18n_synced_remote_models,
                         sync.fetchedCount,
@@ -254,6 +290,7 @@ internal fun ProviderModelsTab(
                 if (sync.applied) {
                     RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                 }
+                if (sync.applied) haptics.confirm() else haptics.reject()
                 message = if (sync.applied) {
                     context.getString(R.string.provider_models_up_to_date)
                 } else {
@@ -262,6 +299,7 @@ internal fun ProviderModelsTab(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (throwable: Throwable) {
+                haptics.reject()
                 message = context.getString(
                     R.string.provider_error,
                     throwable.message ?: context.getString(R.string.provider_sync_failed),
@@ -282,6 +320,7 @@ internal fun ProviderModelsTab(
     }
 
     val tabBackdrop = rememberGlassBackdrop()
+    val tabGlass = rememberRigidMotionBackdrop(tabBackdrop)
     val scrollState = scrollBehavior?.state
     val nestedScrollConnection = scrollBehavior?.nestedScrollConnection
     val onOverscrollChanged: (Float) -> Unit = remember(scrollState) {
@@ -315,13 +354,7 @@ internal fun ProviderModelsTab(
             overscrollEffect = null,
         ) {
             item(key = "actions", contentType = "section") {
-                AnimatedVisibility(
-                    visible = !selectionMode,
-                    enter = expandVertically(selectionMotion(), expandFrom = Alignment.Top) +
-                        fadeIn(selectionFade(delayMillis = SelectionMotionMillis / 3)),
-                    exit = shrinkVertically(selectionMotion(), shrinkTowards = Alignment.Top) +
-                        fadeOut(selectionFade()),
-                ) {
+                MapleExpand(visible = !selectionMode) {
                     ProviderSection(title = stringResource(R.string.ui_model_management_183414)) {
                         val pullTitle = stringResource(
                             if (isFetching) R.string.page_retrieving_a880c9 else R.string.page_automatically_pull_from_remote_f883d0,
@@ -333,22 +366,31 @@ internal fun ProviderModelsTab(
                             title = pullTitle,
                             summary = pullSummary,
                             enabled = !isFetching,
-                            onClick = onPullRemoteModels,
+                            onClick = {
+                                haptics.click()
+                                onPullRemoteModels()
+                            },
                         )
                         ArrowPreference(
                             title = customTitle,
                             summary = customSummary,
                             enabled = !isFetching,
-                            onClick = onOpenAddCustomModel,
+                            onClick = {
+                                haptics.click()
+                                onOpenAddCustomModel()
+                            },
                         )
-                        val failPrefix = stringResource(R.string.page_fail_3e3c80)
-                        message?.let {
-                            Text(
-                                text = it,
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = if (it.startsWith(failPrefix)) StatusError else StatusSuccess,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            )
+                        // 拉取、保存、删除的结果在同一位置切换；失败用危险色并保留服务端原因。
+                        MapleCrossfade(state = message, modifier = Modifier.fillMaxWidth()) { shown ->
+                            if (shown != null) {
+                                val tone = if (shown.startsWith(errorPrefix)) MapleTone.Danger else MapleTone.Positive
+                                Text(
+                                    text = shown,
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = tone.color(),
+                                    modifier = Modifier.padding(horizontal = MapleDimens.CardContentPadding, vertical = 10.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -364,32 +406,30 @@ internal fun ProviderModelsTab(
                     label = stringResource(R.string.ui_search_model_df5586),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = MapleDimens.PageHorizontal)
                         .padding(top = 4.dp, bottom = 8.dp),
                 )
             }
 
-            if (provider.models.isEmpty() || filteredModels.isEmpty()) {
+            if (preparedModels == null && provider.models.isNotEmpty()) {
+                item(key = "models_loading", contentType = "loading") {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                }
+            } else if (provider.models.isEmpty() || filteredModels.isEmpty()) {
                 item(key = "models_empty", contentType = "empty") {
                     ProviderSection(
                         title = modelListTitle,
+                        modifier = mapleAnimateItem(),
                     ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (provider.models.isEmpty()) {
-                                        R.string.page_there_is_no_model_yet_please_pull_it_from_the_remote_ced865
-                                    } else {
-                                        R.string.page_no_matching_model_found_ae7e96
-                                    },
-                                ),
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
+                        ListEmptyState(
+                            title = stringResource(
+                                if (provider.models.isEmpty()) {
+                                    R.string.page_there_is_no_model_yet_please_pull_it_from_the_remote_ced865
+                                } else {
+                                    R.string.page_no_matching_model_found_ae7e96
+                                },
+                            ),
+                        )
                     }
                 }
             } else {
@@ -441,6 +481,7 @@ internal fun ProviderModelsTab(
                     PreferenceGroupItem(
                         isFirst = index == 0,
                         isLast = index == filteredModels.lastIndex,
+                        modifier = mapleAnimateItem(),
                     ) {
                         ModelListItem(
                             model = model,
@@ -472,11 +513,13 @@ internal fun ProviderModelsTab(
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (failure: ProviderAuthException) {
+                                        haptics.reject()
                                         message = context.getString(
                                             R.string.provider_error,
                                             failure.message ?: context.getString(R.string.state_ui_model_switching_failed_please_try_again_later_4af439),
                                         )
                                     } catch (_: Exception) {
+                                        haptics.reject()
                                         message = context.getString(
                                             R.string.provider_error,
                                             context.getString(R.string.state_ui_model_switching_failed_please_try_again_later_4af439),
@@ -502,16 +545,19 @@ internal fun ProviderModelsTab(
             }
         }
 
+        // 多选操作栏从底部整体升起、下沉退场，节奏取 MapleMotion。
         AnimatedVisibility(
             visible = selectionMode,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(selectionMotion()) { it } + fadeIn(selectionFade()),
-            exit = slideOutVertically(selectionMotion()) { it } + fadeOut(selectionFade()),
+            enter = slideInVertically(animationSpec = MapleMotion.spatial<IntOffset>()) { it } +
+                fadeIn(animationSpec = MapleMotion.standard()),
+            exit = slideOutVertically(animationSpec = MapleMotion.exit<IntOffset>()) { it } +
+                fadeOut(animationSpec = MapleMotion.exit()),
         ) {
             ModelDeleteBar(
                 selectedCount = selectedModelIds.size,
                 enabled = !isFetching,
-                backdrop = tabBackdrop,
+                backdrop = tabGlass,
                 onCancel = { selectionMode = false },
                 onDelete = { showBatchDeleteDialog = true },
             )
@@ -525,6 +571,7 @@ internal fun ProviderModelsTab(
             nativeGemini = provider is GeminiProviderSetting,
             vertexGemini = (provider as? GeminiProviderSetting)?.isVertexAi == true,
             model = activeEditingModel,
+            detectFromCatalog = { modelId -> ModelCatalogDetection.detect(provider, modelId) },
             isNew = isCreatingModel,
             isSaving = isMutatingModel,
             error = editorError,
@@ -544,9 +591,11 @@ internal fun ProviderModelsTab(
                         RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                         editingModel = null
                         message = context.getString(R.string.provider_model_saved, saved.displayName)
+                        haptics.confirm()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (throwable: Throwable) {
+                        haptics.reject()
                         editorError = throwable.message ?: context.getString(R.string.page_save_failed_40525a)
                     } finally {
                         isMutatingModel = false
@@ -676,9 +725,11 @@ internal fun ProviderModelsTab(
                             sync.addedCount,
                         )
                     }
+                    if (sync.applied) haptics.confirm() else haptics.reject()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (throwable: Throwable) {
+                    haptics.reject()
                     message = context.getString(
                         R.string.provider_error,
                         throwable.message ?: context.getString(R.string.provider_sync_failed),
@@ -690,15 +741,6 @@ internal fun ProviderModelsTab(
         },
     )
 }
-
-/** 进出多选的统一节奏：强调型减速曲线，起步干脆、收尾柔和，几处动画共用同一时长。 */
-private const val SelectionMotionMillis = 360
-private val SelectionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-private fun <T> selectionMotion() = tween<T>(SelectionMotionMillis, easing = SelectionEasing)
-
-private fun selectionFade(delayMillis: Int = 0) =
-    tween<Float>(SelectionMotionMillis / 2, delayMillis = delayMillis, easing = LinearEasing)
 
 @Composable
 private fun SelectionHeaderAction(
@@ -714,7 +756,7 @@ private fun SelectionHeaderAction(
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClick = rememberHapticClick(onClick))
             .padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }
@@ -749,7 +791,7 @@ private fun ModelDeleteBar(
         ) {
             TextButton(
                 text = stringResource(R.string.action_cancel),
-                onClick = onCancel,
+                onClick = rememberHapticClick(onCancel),
                 cornerRadius = cornerRadius,
                 minHeight = 38.dp,
                 insideMargin = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
@@ -761,7 +803,7 @@ private fun ModelDeleteBar(
                     stringResource(R.string.page_delete_3755f5)
                 },
                 enabled = active,
-                onClick = onDelete,
+                onClick = rememberHapticClick(onDelete),
                 cornerRadius = cornerRadius,
                 minHeight = 38.dp,
                 insideMargin = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
@@ -788,17 +830,28 @@ private fun ModelListItem(
     onSetCurrent: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberMapleHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
                 enabled = enabled,
-                onClick = if (selectionMode) onToggleChecked else onSetCurrent,
+                onClick = {
+                    haptics.click()
+                    if (selectionMode) onToggleChecked() else onSetCurrent()
+                },
                 onLongClick = {
-                    if (selectionMode) onToggleChecked() else onEnterSelection()
+                    if (selectionMode) {
+                        haptics.click()
+                        onToggleChecked()
+                    } else {
+                        // 长按进入多选，用长按波形标示模式切换。
+                        haptics.longPress()
+                        onEnterSelection()
+                    }
                 },
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = MapleDimens.CardContentPadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -842,7 +895,13 @@ private fun ModelListItem(
                 enabled = enabled,
             )
         } else {
-            IconButton(onClick = onEdit, enabled = enabled) {
+            IconButton(
+                onClick = {
+                    haptics.click()
+                    onEdit()
+                },
+                enabled = enabled,
+            ) {
                 Icon(
                     imageVector = MiuixIcons.Glass.Tune,
                     contentDescription = stringResource(R.string.ui_edit_model_parameters_ba4864),
@@ -867,7 +926,9 @@ private fun ModelEditDialog(
     onDismissFinished: () -> Unit,
     onSubmit: (Model) -> Unit,
     onDelete: (() -> Unit)?,
+    detectFromCatalog: (String) -> ModelCatalogDetection.Detected? = { null },
 ) {
+    var detectMessage by remember(model.id, isNew) { mutableStateOf<Pair<String, MapleTone>?>(null) }
     val initialCapabilities = when {
         vertexGemini -> GeminiModelCapabilities.resolveVertexReasoning(model)
         nativeGemini -> GeminiModelCapabilities.resolveReasoning(model)
@@ -904,6 +965,7 @@ private fun ModelEditDialog(
         )
     }
     val contextError = contextWindowInputError(contextWindowOverrideTextState.text.toString())
+    val haptics = rememberMapleHaptics()
 
     fun resetAutomaticReasoning() {
         reasoningOverrideActive = false
@@ -1031,6 +1093,47 @@ private fun ModelEditDialog(
                             enabled = !isSaving,
                         )
                     }
+                    val detectedTemplate = stringResource(R.string.data_model_catalog_detected)
+                    val detectedContext = stringResource(R.string.data_model_catalog_context)
+                    val detectedThinking = stringResource(R.string.data_model_catalog_thinking)
+                    val detectedNoThinking = stringResource(R.string.data_model_catalog_no_thinking)
+                    val detectMissing = stringResource(R.string.data_model_catalog_missing)
+                    ChoiceChip(
+                        text = stringResource(R.string.data_model_catalog_detect),
+                        selected = false,
+                        enabled = !isSaving && modelIdState.text.isNotBlank(),
+                        onClick = {
+                            val detected = detectFromCatalog(modelIdState.text.toString())
+                            if (detected == null) {
+                                haptics.reject()
+                                detectMessage = detectMissing to MapleTone.Warning
+                                return@ChoiceChip
+                            }
+                            detected.contextWindow?.let {
+                                contextWindowOverrideTextState.setTextAndPlaceCursorAtEnd(it.toString())
+                            }
+                            if (detected.reasoning != null && !nativeGemini) {
+                                reasoningOverrideActive = true
+                                reasoningEnabled = detected.reasoning
+                            }
+                            haptics.confirm()
+                            val parts = listOfNotNull(
+                                detected.contextWindow?.let { detectedContext.format(formatCompactTokenCount(it)) },
+                                detected.reasoning?.let { if (it) detectedThinking else detectedNoThinking },
+                            )
+                            detectMessage = detectedTemplate.format(parts.joinToString(" · ")) to MapleTone.Positive
+                        },
+                    )
+                }
+                MapleCrossfade(state = detectMessage, modifier = Modifier.fillMaxWidth()) { shown ->
+                    if (shown != null) {
+                        Text(
+                            text = shown.first,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = shown.second.color(),
+                            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                        )
+                    }
                 }
                 Text(
                     text = when {
@@ -1056,6 +1159,8 @@ private fun ModelEditDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !isSaving) {
+                            // 点整行切换时 Switch 本身不会震动，这里补上同语义的开关触感。
+                            haptics.toggle(!reasoningEnabled)
                             reasoningOverrideActive = true
                             reasoningEnabled = !reasoningEnabled
                         }
@@ -1085,7 +1190,8 @@ private fun ModelEditDialog(
                         enabled = !isSaving,
                     )
                 }
-                if (reasoningEnabled) {
+                // 这里是模型“支持哪些档位”的多选能力表，不是选一个强度，所以保留多选胶囊而不是拉条。
+                MapleExpand(visible = reasoningEnabled) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1115,13 +1221,15 @@ private fun ModelEditDialog(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                 )
-                (modelIdError ?: error)?.let { message ->
-                    Text(
-                        text = message,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = StatusError,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                MapleCrossfade(state = modelIdError ?: error, modifier = Modifier.fillMaxWidth()) { message ->
+                    if (message != null) {
+                        Text(
+                            text = message,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = StatusError,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
                 if (reasoningOverrideActive || onDelete != null) {
                     Row(
@@ -1136,10 +1244,10 @@ private fun ModelEditDialog(
                                 color = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable(
-                                        enabled = !isSaving,
-                                        onClick = ::resetAutomaticReasoning,
-                                    )
+                                    .clickable(enabled = !isSaving) {
+                                        haptics.click()
+                                        resetAutomaticReasoning()
+                                    }
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
                             )
                         }
@@ -1150,7 +1258,10 @@ private fun ModelEditDialog(
                                 color = MiuixTheme.colorScheme.error,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = !isSaving, onClick = delete)
+                                    .clickable(enabled = !isSaving) {
+                                        haptics.click()
+                                        delete()
+                                    }
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
                             )
                         }

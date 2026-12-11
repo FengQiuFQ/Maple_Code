@@ -1,5 +1,6 @@
 package io.github.mangi.eta.hook.system
 
+import io.github.mangi.eta.BuildConfig
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -21,9 +22,9 @@ import io.github.mangi.eta.core.safeLogType
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 在 system_server 存活期间按用户选择保持 Eta 无障碍服务可用。
+ * 在 system_server 存活期间按用户选择保持 Maple_Code 无障碍服务可用。
  *
- * 保护默认关闭；开启后只维护 owner 用户中的 Eta 组件与总开关，始终保留其他服务。
+ * 保护默认关闭；开启后只维护 owner 用户中的 Maple_Code 组件与总开关，始终保留其他服务。
  * 所有工作复用 Android 的 BackgroundThread，不创建额外线程，也不做周期轮询。
  */
 internal class AccessibilityServiceEnforcer(
@@ -206,7 +207,7 @@ internal class AccessibilityServiceEnforcer(
                 )
                 packageReceiverRegistered = true
             } catch (failure: RuntimeException) {
-                logFailure("无法监听 Eta 包变化", failure)
+                logFailure("无法监听 Maple_Code 包变化", failure)
             }
         }
 
@@ -260,7 +261,7 @@ internal class AccessibilityServiceEnforcer(
                 packageReceiver?.let(context::unregisterReceiver)
                 packageReceiverRegistered = false
             } catch (failure: RuntimeException) {
-                logFailure("无法注销 Eta 包监听", failure)
+                logFailure("无法注销 Maple_Code 包监听", failure)
             }
         }
         if (lifecycleReceiverRegistered) {
@@ -537,7 +538,7 @@ internal class AccessibilityServiceEnforcer(
             )
         ) {
             repairInProgress.set(false)
-            logFailure("无法临时关闭 Eta 无障碍服务")
+            logFailure("无法临时关闭 Maple_Code 无障碍服务")
             return
         }
 
@@ -550,7 +551,7 @@ internal class AccessibilityServiceEnforcer(
             }
         ) {
             repairInProgress.set(false)
-            logFailure("无法调度 Eta 无障碍服务重启")
+            logFailure("无法调度 Maple_Code 无障碍服务重启")
             schedule(context, "repair_schedule_failed", delayMs = 0L)
         }
     }
@@ -564,7 +565,7 @@ internal class AccessibilityServiceEnforcer(
                 enforce(context, "repair_${attempt.number}")
             }
         } catch (failure: RuntimeException) {
-            logFailure("无法重新启用 Eta 无障碍服务", failure)
+            logFailure("无法重新启用 Maple_Code 无障碍服务", failure)
         } finally {
             repairInProgress.set(false)
         }
@@ -740,7 +741,7 @@ internal class AccessibilityServiceEnforcer(
         } catch (_: PackageManager.NameNotFoundException) {
             return false
         } catch (failure: RuntimeException) {
-            logFailure("无法校验 Eta 无障碍服务组件", failure)
+            logFailure("无法校验 Maple_Code 无障碍服务组件", failure)
             return false
         }
         val applicationInfo = serviceInfo.applicationInfo
@@ -812,13 +813,13 @@ internal class AccessibilityServiceEnforcer(
         if (lastRestoreLogAt != 0L && now - lastRestoreLogAt < LOG_INTERVAL_MS) return
         lastRestoreLogAt = now
         logger.info(
-            "已恢复 Eta 无障碍: reason=$reason " +
+            "已恢复 Maple_Code 无障碍: reason=$reason " +
                 "serviceList=$restoredServices masterSwitch=$restoredMasterSwitch",
         )
     }
 
     private companion object {
-        const val APP_PACKAGE = "io.github.mangi.eta"
+        const val APP_PACKAGE = BuildConfig.APPLICATION_ID
         const val SERVICE_CLASS =
             "io.github.mangi.eta.agent.accessibility.AgentAccessibilityService"
         const val DISABLED = 0

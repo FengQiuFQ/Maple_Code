@@ -1,0 +1,7 @@
+/tools/package_builtin_skills.py text eol=lf
+/tools/builtin_skills/** text eol=lf
+/app/src/main/assets/builtin_skills/manifest.json text eol=lf
+/app/src/main/assets/builtin_skill_packages/*.zip -text
+/app/src/main/assets/licenses/builtin-har-MIT.txt text eol=lf
+/app/src/main/assets/licenses/BUILTIN_SKILL_NOTICES.md text eol=lf
+/docs/BUILTIN_SKILLS.md text eol=lf

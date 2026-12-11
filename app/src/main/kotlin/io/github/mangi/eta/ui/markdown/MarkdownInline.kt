@@ -62,6 +62,7 @@ internal class MarkdownInlineBuilder(
 ) {
     private val inlineMathSpecs = ArrayList<InlineMathSpec>()
     private var lastAppendedChar: Char = '\u0000'
+    private var insideLink = false
 
     fun build(nodes: List<ASTNode>): MarkdownInlineContent {
         inlineMathSpecs.clear()
@@ -282,11 +283,21 @@ internal class MarkdownInlineBuilder(
     }
 
     private fun AnnotatedString.Builder.appendCode(code: String) {
+        // 行内代码里的绝对文件路径可以点开（不在链接文字内部时）：模型提到文件时常这样写。
+        val fileUrl = if (insideLink) null else inlineCodeFileUrl(code)
+        if (fileUrl == null) {
+            appendCodeSpan(code, style.codeColor)
+        } else {
+            withLink(linkAnnotation(fileUrl)) { appendCodeSpan(code, style.linkColor) }
+        }
+    }
+
+    private fun AnnotatedString.Builder.appendCodeSpan(code: String, color: Color) {
         withStyle(
             SpanStyle(
                 fontFamily = EtaMonospace,
                 fontSize = 0.87.em,
-                color = style.codeColor,
+                color = color,
                 background = style.codeBackground,
             ),
         ) {
@@ -377,7 +388,12 @@ internal class MarkdownInlineBuilder(
         if (safeUrl == null) {
             label()
         } else {
-            withLink(linkAnnotation(safeUrl)) { label() }
+            insideLink = true
+            try {
+                withLink(linkAnnotation(safeUrl)) { label() }
+            } finally {
+                insideLink = false
+            }
         }
     }
 
@@ -419,17 +435,28 @@ internal class MarkdownInlineBuilder(
         lastAppendedChar = text.last()
     }
 
-    private fun linkAnnotation(url: String) = LinkAnnotation.Url(
-        url = url,
-        styles = TextLinkStyles(
+    private fun linkAnnotation(url: String): LinkAnnotation {
+        val styles = TextLinkStyles(
             style = SpanStyle(color = style.linkColor, fontWeight = FontWeight.Medium),
             pressedStyle = SpanStyle(
                 color = style.linkColor,
                 fontWeight = FontWeight.Medium,
                 background = style.linkColor.copy(alpha = 0.12f),
             ),
-        ),
-    )
+        )
+        // 文件引用不交给系统按 URI 打开（file:// 会被系统拒绝），由应用根部的文件打开流程处理；
+        // 没有接收方的界面（如系统助手浮窗）点按不做任何事。
+        if (isFileLinkUrl(url)) {
+            return LinkAnnotation.Clickable(
+                tag = url,
+                styles = styles,
+                linkInteractionListener = {
+                    io.github.mangi.eta.ui.components.chat.ChatFileOpener.requestOpenLink(url)
+                },
+            )
+        }
+        return LinkAnnotation.Url(url = url, styles = styles)
+    }
 
     private fun codeSpanText(node: ASTNode): String {
         val children = node.children
@@ -507,14 +534,43 @@ private fun Char.needsCjkMathKerning(): Boolean {
 
 internal fun ASTNode.child(type: IElementType): ASTNode? = children.firstOrNull { it.type == type }
 
-/** 只放行明确安全的协议；其他 scheme 作为普通文字显示，不交给系统打开。 */
+/** 只放行明确安全的协议；其他 scheme 作为普通文字显示，不交给系统打开。文件引用（file: / linux:）由应用自己打开。 */
 internal fun safeLinkUrl(url: String): String? {
     val trimmed = url.trim()
     val scheme = trimmed.substringBefore(':', missingDelimiterValue = "").lowercase()
-    return trimmed.takeIf { scheme in SAFE_LINK_SCHEMES }
+    return trimmed.takeIf { scheme in SAFE_LINK_SCHEMES || scheme in FILE_LINK_SCHEMES }
+}
+
+/** 模型引用文件的链接：`file:///绝对路径` 指 Android 路径，`linux:///绝对路径` 指 Linux 环境内的路径。 */
+internal fun isFileLinkUrl(url: String): Boolean =
+    url.trim().substringBefore(':', missingDelimiterValue = "").lowercase() in FILE_LINK_SCHEMES
+
+/**
+ * 行内代码是一条带文件名的绝对路径时给出对应的文件链接，否则返回 null。
+ * 只认得出所在环境的位置：Linux 工作区与家目录走 linux:，共享存储与应用数据目录走 file:。
+ */
+internal fun inlineCodeFileUrl(code: String): String? {
+    val path = code.trim().removeSurrounding("\"").removeSurrounding("'")
+    if (path.length < 3 || !path.startsWith('/') || path.any { it.isWhitespace() || it.isISOControl() }) return null
+    if (path.endsWith('/') || path.contains("..") || path.contains('*')) return null
+    val name = path.substringAfterLast('/')
+    // 只认文件：文件名里要有扩展名或是点文件（目录路径不链接）。
+    if (name.length < 2 || !name.dropLast(1).contains('.')) return null
+    val scheme = when {
+        LINUX_PATH_PREFIXES.any { path.startsWith(it) } -> "linux"
+        ANDROID_PATH_PREFIXES.any { path.startsWith(it) } -> "file"
+        else -> return null
+    }
+    val encoded = path.split('/').joinToString("/") { segment ->
+        java.net.URLEncoder.encode(segment, Charsets.UTF_8.name()).replace("+", "%20")
+    }
+    return "$scheme://$encoded"
 }
 
 private val SAFE_LINK_SCHEMES = setOf("http", "https", "mailto")
+private val FILE_LINK_SCHEMES = setOf("file", "linux")
+private val LINUX_PATH_PREFIXES = listOf("/workspace/", "/root/", "/home/")
+private val ANDROID_PATH_PREFIXES = listOf("/storage/", "/sdcard/", "/data/")
 
 /**
  * 处理 CommonMark 反斜杠转义与 HTML 实体。解析器把它们保留在 TEXT 叶子里，

@@ -162,6 +162,14 @@ internal interface ConversationDao : ChunkedTextDao {
         "FROM conversation_messages ORDER BY conversation_id, sort_index")
     fun messageSearchCursor(): Cursor
 
+    @Query("SELECT EXISTS(SELECT 1 FROM conversations WHERE id = :conversationId)")
+    suspend fun conversationExists(conversationId: String): Boolean
+
+    /** 引用预览只取最近几条有文字的提问与回答，按时间倒序；不读图片、工具记录和历史日志。 */
+    @Query("SELECT id, type, content FROM conversation_messages WHERE conversation_id = :conversationId " +
+        "AND type IN ('user', 'assistant') AND trim(content) != '' ORDER BY sort_index DESC LIMIT :limit")
+    suspend fun recentTextMessageRows(conversationId: String, limit: Int): List<ConversationPreviewRow>
+
     @Query("SELECT id, content FROM conversation_messages WHERE conversation_id = :conversationId AND id IN (:messageIds)")
     suspend fun messageContents(conversationId: String, messageIds: List<String>): List<ConversationMessageContent>
 

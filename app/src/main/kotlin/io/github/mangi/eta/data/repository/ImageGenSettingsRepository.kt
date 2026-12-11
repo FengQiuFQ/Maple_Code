@@ -96,7 +96,7 @@ internal object ImageGenSettingsRepository {
         }
     }
 
-    /** 返回可用于指定生图渠道一键复用的模型服务商列表（过滤掉不支持 API Key 的 OAuth 账号）。 */
+    /** 返回可用于指定生图服务一键复用的模型服务商列表（过滤掉不支持 API Key 的 OAuth 账号）。 */
     suspend fun availableLinkedProviders(backend: ImageGenBackend): List<LinkedImageProviderOption> =
         withContext(Dispatchers.IO) {
             runCatching {

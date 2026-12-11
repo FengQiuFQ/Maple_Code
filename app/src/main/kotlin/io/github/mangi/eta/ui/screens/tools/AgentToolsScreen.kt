@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.screens.tools
 
-import android.content.SharedPreferences
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,7 +21,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,20 +38,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.components.PageBottomSpacer
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.AgentToolsUiState
 import io.github.mangi.eta.ui.model.ToolGroupUi
 import io.github.mangi.eta.ui.model.projectToolGroups
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -79,59 +79,20 @@ fun AgentToolsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    remember(context.applicationContext) {
-        Prefs.initLocal(context)
-        true
-    }
-    val localPrefs = remember { Prefs.localAgentPreferences() }
-    var disabledTools by remember { mutableStateOf(Prefs.disabledTools(localPrefs)) }
-    DisposableEffect(localPrefs) {
-        val target = localPrefs ?: return@DisposableEffect onDispose {}
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changed, key ->
-            if (key == Prefs.Keys.AGENT_DISABLED_TOOLS_JSON) {
-                disabledTools = Prefs.disabledTools(changed)
-            }
-        }
-        target.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { target.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-
+    val coroutineScope = rememberCoroutineScope()
+    val switches = remember(context.applicationContext) { ToolSwitchState(context, coroutineScope) }
+    val disabledTools = switches.disabledTools
     val setToolEnabled: (String, Boolean) -> Unit = { toolId, enabled ->
-        val canonical = Prefs.canonicalToolSwitchId(toolId)
-        val next = disabledTools.toMutableSet().apply {
-            if (enabled) {
-                remove(toolId)
-                remove(canonical)
-            } else {
-                add(canonical)
-            }
-        }
-        disabledTools = next
-        Prefs.setToolEnabled(toolId, enabled, EtaApp.serviceInstance)
+        switches.setEnabled(listOf(toolId), enabled)
     }
-
-    val setGroupEnabled: (Collection<String>, Boolean) -> Unit = { toolIds, enabled ->
-        val next = disabledTools.toMutableSet().apply {
-            toolIds.forEach { id ->
-                val canonical = Prefs.canonicalToolSwitchId(id)
-                if (enabled) {
-                    remove(id)
-                    remove(canonical)
-                } else {
-                    add(canonical)
-                }
-            }
-        }
-        disabledTools = next
-        Prefs.setToolsEnabled(toolIds, enabled, EtaApp.serviceInstance)
-    }
+    val setGroupEnabled: (Collection<String>, Boolean) -> Unit = switches::setEnabled
 
     val capabilities = rememberDeviceCapabilities()
+    val haptics = rememberMapleHaptics()
     var showAll by rememberSaveable { mutableStateOf(false) }
     var selectedGroupId by rememberSaveable { mutableStateOf(ALL_GROUP_FILTER) }
     val currentListState = rememberLazyListState()
     val allListState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = if (showAll) 1 else 0, pageCount = { 2 })
     val currentPage by remember { derivedStateOf { pagerState.currentPage } }
     val currentTopBarState = rememberTopAppBarState()
@@ -164,6 +125,7 @@ fun AgentToolsScreen(
                 ),
                 selectedIndex = pagerState.targetPage,
                 onSelect = { index ->
+                    if (index != pagerState.targetPage) haptics.step()
                     showAll = index == 1
                     coroutineScope.launch { pagerState.springAnimateToPage(index) }
                 },
@@ -185,12 +147,9 @@ fun AgentToolsScreen(
         ) { page ->
             val pageShowAll = page == 1
             val pageListState = if (pageShowAll) allListState else currentListState
-            val pageVisibleGroups = projectToolGroups(
-                state.groups,
-                pageShowAll,
-                capabilities.root.isGranted,
-                capabilities.tools.colorOs,
-            )
+            val pageVisibleGroups = remember(state.groups, pageShowAll, capabilities.root.isGranted, capabilities.tools.colorOs) {
+                projectToolGroups(state.groups, pageShowAll, capabilities.root.isGranted, capabilities.tools.colorOs)
+            }
             val pageFilterId = if (selectedGroupId == ALL_GROUP_FILTER || pageVisibleGroups.any { it.id == selectedGroupId }) {
                 selectedGroupId
             } else {
@@ -223,6 +182,12 @@ fun AgentToolsScreen(
                     end = sidePadding,
                 ),
             ) {
+                if (!switches.loaded) {
+                    item(key = "tool_switch_loading") {
+                        MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                    }
+                    return@LazyColumn
+                }
                 item(key = "category-filter") {
                     ToolCategoryFilterStrip(
                         groups = pageVisibleGroups,
@@ -233,15 +198,14 @@ fun AgentToolsScreen(
                 }
                 if (pageFilterId == ALL_GROUP_FILTER) {
                     item(key = "capability-discovery") {
-                        Card(
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .padding(top = 4.dp, bottom = 8.dp),
-                        ) {
+                        SettingsGroupCard(modifier = mapleAnimateItem().padding(top = 4.dp)) {
                             ArrowPreference(
                                 title = stringResource(R.string.capability_enhancements),
                                 summary = stringResource(R.string.capability_enhancements_summary),
-                                onClick = { onAction(AgentToolsAction.OpenEnhancements) },
+                                onClick = {
+                                    haptics.click()
+                                    onAction(AgentToolsAction.OpenEnhancements)
+                                },
                             )
                         }
                     }
@@ -251,7 +215,7 @@ fun AgentToolsScreen(
                     val allEnabled = enabledCount == group.tools.size
                     item(key = "${group.id}-title") {
                         Row(
-                            modifier = Modifier
+                            modifier = mapleAnimateItem()
                                 .fillMaxWidth()
                                 .padding(end = 20.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -274,6 +238,7 @@ fun AgentToolsScreen(
                         PreferenceGroupItem(
                             isFirst = index == 0,
                             isLast = index == group.tools.lastIndex,
+                            modifier = mapleAnimateItem(),
                         ) {
                             ToolSwitchRow(
                                 tool = tool,
@@ -281,6 +246,7 @@ fun AgentToolsScreen(
                                 onCheckedChange = { enabled -> setToolEnabled(tool.id, enabled) },
                                 rootGranted = capabilities.root.isGranted,
                                 capabilities = capabilities.tools,
+                                capabilitiesReady = capabilities.toolsReady,
                                 onAction = onAction,
                             )
                         }
@@ -316,6 +282,7 @@ private fun ToolCategoryFilterStrip(
         }
     }
 
+    val haptics = rememberMapleHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -359,7 +326,10 @@ private fun ToolCategoryFilterStrip(
                         indication = null,
                         enabled = true,
                         role = Role.Tab,
-                        onClick = { onSelectGroup(key) },
+                        onClick = {
+                            if (!selected) haptics.step()
+                            onSelectGroup(key)
+                        },
                     )
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
@@ -388,6 +358,8 @@ internal fun GroupBatchTogglePill(
 ) {
     val label = stringResource(if (allEnabled) R.string.ui_misc_disable_all else R.string.ui_misc_enable_all)
     val source = remember { MutableInteractionSource() }
+    // 批量开关等同于一次切换，用与开关一致的波形；调用方不再另加触感。
+    val haptics = rememberMapleHaptics()
     val textColor = when {
         !enabled -> MiuixTheme.colorScheme.disabledOnSecondaryVariant
         allEnabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -401,7 +373,10 @@ internal fun GroupBatchTogglePill(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onToggleAll,
+                onClick = {
+                    haptics.toggle(!allEnabled)
+                    onToggleAll()
+                },
             )
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,

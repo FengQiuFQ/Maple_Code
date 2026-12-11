@@ -6,9 +6,8 @@ import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,7 +50,7 @@ internal fun EtaAssistantWave(
                 EtaWaveEffect(context)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                AndroidAgentLogger.warn("Eta assistant wave unavailable: type=${error.javaClass.simpleName}")
+                AndroidAgentLogger.warn("Maple_Code assistant wave unavailable: type=${error.javaClass.simpleName}")
                 null
             }
         }
@@ -65,10 +64,7 @@ internal fun EtaAssistantWave(
 
     val waveAlpha by animateFloatAsState(
         targetValue = if (active && entranceReachedBottom) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (active) 220 else 280,
-            easing = FastOutSlowInEasing,
-        ),
+        animationSpec = if (active) MapleMotion.standard() else MapleMotion.exit(),
         label = "assistant_wave_alpha",
     )
 
@@ -114,7 +110,7 @@ internal fun EtaAssistantWave(
                     drawRect(it.brush)
                 } catch (error: RuntimeException) {
                     unavailable = true
-                    AndroidAgentLogger.warn("Eta assistant wave draw failed: type=${error.javaClass.simpleName}")
+                    AndroidAgentLogger.warn("Maple_Code assistant wave draw failed: type=${error.javaClass.simpleName}")
                 }
             }
         }

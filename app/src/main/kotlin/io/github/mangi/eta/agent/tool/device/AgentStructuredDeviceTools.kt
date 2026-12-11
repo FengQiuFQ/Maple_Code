@@ -30,6 +30,7 @@ import io.github.mangi.eta.agent.phone.PhoneAppTools
 import io.github.mangi.eta.agent.phone.PhoneOperation
 import io.github.mangi.eta.agent.phone.PhoneOperationFailure
 import io.github.mangi.eta.core.AgentLogger
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.repository.NotificationHistoryRepository
 import java.util.Calendar
 import java.util.Locale
@@ -671,7 +672,7 @@ internal class AgentStructuredDeviceTools(
 
     private fun listenerNotifications(packageFilter: String, limit: Int): String {
         if (!AgentNotificationHistoryService.isEnabled(context)) {
-            return error("NOTIFICATION_ACCESS_REQUIRED", "请先在权限健康页授予 Eta 通知使用权")
+            return error("NOTIFICATION_ACCESS_REQUIRED", "请先在权限健康页授予 ${MapleBrand.APP_NAME} 通知使用权")
         }
         val notifications =
             AgentNotificationHistoryService.currentNotifications()

@@ -11,12 +11,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.data.t3.T3Repository
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -38,7 +41,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AndroidAgentLogger.info("Agent UI created: task=$taskId restored=${savedInstanceState != null}")
         var contentReady = false
-        installStartupSplash { contentReady }
+        installStartupSplash(
+            onFirstDraw = { (application as? EtaApp)?.container?.onFirstContentDrawn() },
+        ) { contentReady }
         enableEdgeToEdge()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -52,7 +57,8 @@ class MainActivity : ComponentActivity() {
             val initialAppearance = AppearanceSettingsRepository.settings()
             appliedPredictiveBackEnabled = initialAppearance.predictiveBackEnabled
             setContent {
-                val appearance by AppearanceSettingsRepository.settingsFlow()
+                val appearanceFlow = remember { AppearanceSettingsRepository.settingsFlow() }
+                val appearance by appearanceFlow
                     .collectAsStateWithLifecycle(initialValue = initialAppearance)
 
                 LaunchedEffect(appearance.themeMode) {
@@ -72,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 AgentAppTheme(
                     appearance = appearance,
                     provideGlassHost = true,
+                    themeWallpaper = true,
                     onResolvedDarkModeChange = ::updateSystemBars,
                 ) {
                     AgentAppRoot(
@@ -122,6 +129,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        T3Repository.get(this).onForeground()
         startedInstances.add(this)
         isInForeground = true
         AgentRuntimeService.onEtaUiVisibilityChanged()

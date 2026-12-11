@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.model
 
 import androidx.compose.runtime.Immutable
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.subagent.SubagentUsageSnapshot
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -14,6 +15,28 @@ internal data class AgentModelPickerUiState(
     val providerGroups: List<AgentModelProviderGroupUi> = emptyList(),
     val selectedModel: AgentModelOptionUi? = null,
     val isChanging: Boolean = false,
+    /** 服务商列表已至少投影过一次；此前的空列表不代表“没有可用模型”，首页不据此显示接入引导。 */
+    val isLoaded: Boolean = false,
+    /**
+     * 没有任何可用模型、但已选模型所在的服务商（或第一个带已启用模型的服务商）只差 API Key 时，
+     * 首页与顶栏直接指向它，而不是笼统地说“没有模型”。
+     */
+    val pendingKeyProvider: AgentModelSetupTarget? = null,
+    /**
+     * 当前选中的模型所在服务商还没填 API Key：顶栏照常显示这个模型，但它不在可选分组里，
+     * 选择器要把它单独列出来并指向填写 Key，而不是只列其他服务商的模型。
+     */
+    val selectedKeyMissing: AgentModelSetupTarget? = null,
+) {
+    /** 顶栏显示的模型能否真正发送；false 时顶栏点按去补齐配置而不是弹空列表。 */
+    val hasUsableModels: Boolean get() = providerGroups.isNotEmpty()
+}
+
+@Immutable
+internal data class AgentModelSetupTarget(
+    val providerId: String,
+    val providerName: String,
+    val modelName: String,
 )
 
 @Immutable
@@ -97,69 +120,121 @@ internal data class AgentContextUsageUi(
 }
 
 internal object AgentModelPickerProjector {
+    /** 服务商更新时准备一次；模型选择只读取已排序的选项，不重建整张目录。 */
+    fun prepare(providers: List<ProviderSetting>): AgentModelPickerCatalog = AgentModelPickerCatalog(providers)
+
+    /**
+     * [visibleProviderId] 是设置里“模型服务商”勾选的服务商：它可用（已启用、有凭据、有已启用模型）时，
+     * 选择器只列它的模型，其他服务商要在设置里改选后才出现；它不可用或没有勾选时列出全部可用服务商，
+     * 选择器不会因此变空。
+     */
     fun project(
         providers: List<ProviderSetting>,
         selectedProviderId: String?,
         selectedModelId: String?,
+        visibleProviderId: String? = selectedProviderId,
+    ): AgentModelPickerUiState = prepare(providers).project(selectedProviderId, selectedModelId, visibleProviderId)
+}
+
+internal class AgentModelPickerCatalog(providers: List<ProviderSetting>) {
+    private val enabledProviders = providers
+        .asSequence()
+        .filter(ProviderSetting::isEnabled)
+        .filter { it.authMode == ProviderAuthModes.API_KEY || ProviderAuthModes.isOAuth(it.authMode) }
+        .sortedBy(ProviderSetting::sortOrder)
+        .map { provider ->
+            val sourceType = ProviderSourceRegistry.resolve(provider)
+            val models = provider.models.filter { it.isEnabled }
+            val options = models.map { model -> provider.toOption(model, sourceType) }
+            val optionsById = buildMap {
+                options.forEach { option -> putIfAbsent(option.id, option) }
+            }
+            val orderedOptions = models.zip(options).sortedBy { it.first.sortOrder }.map { it.second }
+            PreparedProvider(
+                id = provider.id,
+                name = provider.name,
+                missingKey = provider.authMode == ProviderAuthModes.API_KEY && provider.apiKey.isBlank(),
+                optionsById = optionsById,
+                firstOption = orderedOptions.firstOrNull(),
+                group = orderedOptions.takeIf {
+                    it.isNotEmpty() && (ProviderAuthModes.isOAuth(provider.authMode) || provider.apiKey.isNotBlank())
+                }?.let { AgentModelProviderGroupUi(provider.id, provider.name, sourceType, it) },
+            )
+        }
+        .toList()
+    private val providersById = buildMap {
+        enabledProviders.forEach { provider -> putIfAbsent(provider.id, provider) }
+    }
+    private val firstOptionsById = buildMap {
+        enabledProviders.forEach { provider ->
+            provider.optionsById.forEach { (id, option) -> putIfAbsent(id, option) }
+        }
+    }
+    private val readyGroups = enabledProviders.mapNotNull { it.group }
+    private val groupsByProviderId = readyGroups.groupBy { it.providerId }
+
+    fun project(
+        selectedProviderId: String?,
+        selectedModelId: String?,
+        visibleProviderId: String? = selectedProviderId,
     ): AgentModelPickerUiState {
-        val enabledProviders = providers
-            .asSequence()
-            .filter(ProviderSetting::isEnabled)
-            .filter { it.authMode == ProviderAuthModes.API_KEY || ProviderAuthModes.isOAuth(it.authMode) }
-            .sortedBy(ProviderSetting::sortOrder)
-            .toList()
-        val selectedProvider = enabledProviders.firstOrNull { it.id == selectedProviderId }
-        val selectedModel = selectedProvider
-            ?.models
-            ?.firstOrNull { it.id == selectedModelId && it.isEnabled }
-            ?.let { model -> selectedProvider.toOption(model) }
-            ?: enabledProviders.asSequence()
-                .flatMap { provider ->
-                    provider.models.asSequence()
-                        .filter { it.isEnabled }
-                        .map { model -> provider.toOption(model) }
-                }
-                .firstOrNull { it.id == selectedModelId }
-        val groups = enabledProviders
-            .asSequence()
-            .filter {
-                ProviderAuthModes.isOAuth(it.authMode) ||
-                    (it.authMode == ProviderAuthModes.API_KEY && it.apiKey.isNotBlank())
+        val selectedProvider = providersById[selectedProviderId]
+        val selectedModel = selectedProvider?.optionsById?.get(selectedModelId) ?: firstOptionsById[selectedModelId]
+        val groups = groupsByProviderId[visibleProviderId] ?: readyGroups
+        val pendingKeyProvider = if (readyGroups.isEmpty()) {
+            pendingKeyTarget(enabledProviders, selectedProvider, selectedModel)
+        } else {
+            null
+        }
+        val selectedKeyMissing = selectedModel
+            ?.takeIf { model -> model.providerId !in groupsByProviderId }
+            ?.let { model ->
+                providersById[model.providerId]
+                    ?.takeIf { it.missingKey }
+                    ?.let { AgentModelSetupTarget(it.id, it.name, model.displayName) }
             }
-            .mapNotNull { provider ->
-                val sourceType = ProviderSourceRegistry.resolve(provider)
-                val models = provider.models
-                    .asSequence()
-                    .filter { it.isEnabled }
-                    .sortedBy { it.sortOrder }
-                    .map { model -> provider.toOption(model) }
-                    .toList()
-                models.takeIf(List<*>::isNotEmpty)?.let {
-                    AgentModelProviderGroupUi(
-                        providerId = provider.id,
-                        providerName = provider.name,
-                        providerSourceType = sourceType,
-                        models = models,
-                    )
-                }
-            }
-            .toList()
         return AgentModelPickerUiState(
             providerGroups = groups,
             selectedModel = selectedModel,
+            pendingKeyProvider = pendingKeyProvider,
+            selectedKeyMissing = selectedKeyMissing,
         )
     }
 
-    private fun ProviderSetting.toOption(model: Model): AgentModelOptionUi =
+    /** 选中的服务商优先；它不缺 Key（例如被停用）时，退到第一个有已启用模型、只缺 Key 的服务商。 */
+    private fun pendingKeyTarget(
+        enabledProviders: List<PreparedProvider>,
+        selectedProvider: PreparedProvider?,
+        selectedModel: AgentModelOptionUi?,
+    ): AgentModelSetupTarget? {
+        val provider = selectedProvider?.takeIf { it.missingKey && it.firstOption != null }
+            ?: enabledProviders.firstOrNull { it.missingKey && it.firstOption != null }
+            ?: return null
+        val modelName = selectedModel?.takeIf { it.providerId == provider.id }?.displayName
+            ?: provider.firstOption?.displayName
+            ?: ""
+        return AgentModelSetupTarget(provider.id, provider.name, modelName)
+    }
+
+    private fun ProviderSetting.toOption(model: Model, sourceType: String): AgentModelOptionUi =
         AgentModelOptionUi(
             id = model.id,
             providerId = id,
             providerName = name,
-            providerSourceType = ProviderSourceRegistry.resolve(this),
+            providerSourceType = sourceType,
             modelId = model.modelId,
             displayName = model.displayName.ifBlank { model.modelId },
             contextWindow = model.effectiveContextWindow,
         )
+
+    private data class PreparedProvider(
+        val id: String,
+        val name: String,
+        val missingKey: Boolean,
+        val optionsById: Map<String, AgentModelOptionUi>,
+        val firstOption: AgentModelOptionUi?,
+        val group: AgentModelProviderGroupUi?,
+    )
 }
 
 internal val AgentModelPickerUiState.modelCount: Int
@@ -180,23 +255,92 @@ internal fun AgentModelPickerUiState.filterGroups(query: String): List<AgentMode
 internal fun latestContextUsage(
     messages: List<AgentChatMessageUi>,
     selectedModel: AgentModelOptionUi?,
-): AgentContextUsageUi {
-    val sessionStats = deriveSessionStatsSummary(messages)
+): AgentContextUsageUi = AgentContextUsageUi(
+    contextTokens = latestContextTokens(messages),
+    contextWindow = selectedModel?.contextWindow,
+    sessionStats = deriveSessionStatsSummary(messages),
+)
+
+/** 统计只依赖用量、压缩记录和子代理快照；正文流式增长不重新统计或解码历史快照。 */
+internal class AgentContextUsageProjector(
+    private val decodeSubagentUsage: (String) -> SubagentUsageSnapshot? = { SubagentActivitySnapshot.decode(it)?.usage },
+) {
+    private var inputs: List<StatsInput> = emptyList()
+    private val subagentUsages = mutableMapOf<String, SubagentUsageSnapshot?>()
+    private var usage = AgentContextUsageUi(null, null)
+
+    fun project(messages: List<AgentChatMessageUi>, selectedModel: AgentModelOptionUi?): AgentContextUsageUi {
+        if (!hasSameInputs(messages)) {
+            val nextInputs = messages.mapNotNull { message ->
+                when (message) {
+                    is AgentMessageUi -> message.usage?.let { StatsInput.Assistant(it) }
+                    is ToolActivityMessageUi -> message.command
+                        ?.takeIf { message.toolName == "subagent" && it.isNotBlank() }
+                        ?.let { StatsInput.Subagent(it) }
+                    is SystemNoticeMessageUi -> message.takeIf { it.code == SystemNoticeCode.ContextCompaction }
+                        ?.let { StatsInput.Compaction(it) }
+                    else -> null
+                }
+            }
+            val commands = nextInputs.mapNotNull { (it as? StatsInput.Subagent)?.command }.toSet()
+            subagentUsages.keys.retainAll(commands)
+            val summary = deriveSessionStatsSummary(messages) { command ->
+                if (command in subagentUsages) subagentUsages[command] else {
+                    decodeSubagentUsage(command).also { subagentUsages[command] = it }
+                }
+            }
+            inputs = nextInputs
+            usage = AgentContextUsageUi(latestContextTokens(messages), selectedModel?.contextWindow, summary)
+        } else if (usage.contextWindow != selectedModel?.contextWindow) {
+            usage = usage.copy(contextWindow = selectedModel?.contextWindow)
+        }
+        return usage
+    }
+
+    private fun hasSameInputs(messages: List<AgentChatMessageUi>): Boolean {
+        var inputIndex = 0
+        for (message in messages) {
+            when (message) {
+                is AgentMessageUi -> if (message.usage != null) {
+                    val previous = inputs.getOrNull(inputIndex++) as? StatsInput.Assistant ?: return false
+                    if (previous.usage != message.usage) return false
+                }
+                is ToolActivityMessageUi -> if (message.toolName == "subagent" && !message.command.isNullOrBlank()) {
+                    val previous = inputs.getOrNull(inputIndex++) as? StatsInput.Subagent ?: return false
+                    if (previous.command != message.command) return false
+                }
+                is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
+                    val previous = inputs.getOrNull(inputIndex++) as? StatsInput.Compaction ?: return false
+                    if (previous.message != message) return false
+                }
+                else -> Unit
+            }
+        }
+        return inputIndex == inputs.size
+    }
+
+    private sealed interface StatsInput {
+        data class Assistant(val usage: TokenUsageUi) : StatsInput
+        data class Subagent(val command: String) : StatsInput
+        data class Compaction(val message: SystemNoticeMessageUi) : StatsInput
+    }
+}
+
+private fun latestContextTokens(messages: List<AgentChatMessageUi>): Int? {
     for (message in messages.asReversed()) {
         when (message) {
-            is AgentMessageUi -> message.usage?.contextTokens?.let {
-                return AgentContextUsageUi(it, selectedModel?.contextWindow, sessionStats)
-            }
-            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
-                return AgentContextUsageUi(null, selectedModel?.contextWindow, sessionStats)
-            }
+            is AgentMessageUi -> message.usage?.contextTokens?.let { return it }
+            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) return null
             else -> Unit
         }
     }
-    return AgentContextUsageUi(null, selectedModel?.contextWindow, sessionStats)
+    return null
 }
 
-internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): SessionStatsSummaryUi {
+internal fun deriveSessionStatsSummary(
+    messages: List<AgentChatMessageUi>,
+    decodeSubagentUsage: (String) -> SubagentUsageSnapshot? = { SubagentActivitySnapshot.decode(it)?.usage },
+): SessionStatsSummaryUi {
     var turns = 0
     var steps = 0
     var llmMs = 0L
@@ -290,9 +434,9 @@ internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): Sess
                 }
             }
             is ToolActivityMessageUi -> {
-                if (message.toolName == "subagent" && !message.command.isNullOrBlank()) {
-                    val snapshot = SubagentActivitySnapshot.decode(message.command)
-                    snapshot?.usage?.let { subUsage ->
+                val command = message.command
+                if (message.toolName == "subagent" && !command.isNullOrBlank()) {
+                    decodeSubagentUsage(command)?.let { subUsage ->
                         if (subUsage.inputTokens > 0 || subUsage.outputTokens > 0 || subUsage.cachedTokens > 0) {
                             hasTokenUsage = true
                             subagentCount += 1

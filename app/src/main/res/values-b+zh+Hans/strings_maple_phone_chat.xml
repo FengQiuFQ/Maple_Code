@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_phone_chat_working">正在处理手机技能…</string>
+    <string name="maple_phone_chat_exists">同名手机技能已存在，点击编辑打开手机技能管理。</string>
+</resources>

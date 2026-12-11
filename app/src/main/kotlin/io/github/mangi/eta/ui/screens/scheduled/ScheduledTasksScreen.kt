@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.screens.scheduled
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -32,7 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskHealthChecker
@@ -44,17 +45,23 @@ import io.github.mangi.eta.data.model.ScheduledTaskPresets
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -68,22 +75,19 @@ internal fun ScheduledTasksScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberMapleHaptics()
     val tasks by remember(context) { ScheduledTaskRepository.observeTasks(context) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val activeTaskIds by ScheduledTaskRunner.activeTaskIds.collectAsStateWithLifecycle()
-    var health by remember(context) { mutableStateOf(ScheduledTaskHealthChecker.inspect(context)) }
+    var health by remember(context) { mutableStateOf<ScheduledTaskHealthSnapshot?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                health = ScheduledTaskHealthChecker.inspect(context)
-                nowMs = System.currentTimeMillis()
-            }
+    LaunchedEffect(lifecycleOwner, context) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            health = withContext(Dispatchers.IO) { ScheduledTaskHealthChecker.inspect(context) }
+            nowMs = System.currentTimeMillis()
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val onToggleEnabled: (ScheduledTask, Boolean) -> Unit = { task, enabled ->
@@ -93,6 +97,7 @@ internal fun ScheduledTasksScreen(
                     ScheduledTaskRepository.setEnabled(task.id, enabled, context = context)
                 }
             }.onFailure {
+                haptics.reject()
                 Toast.makeText(
                     context,
                     resources.getString(R.string.scheduled_toast_toggle_failed),
@@ -103,7 +108,7 @@ internal fun ScheduledTasksScreen(
     }
 
     val onFixHealth: () -> Unit = {
-        openPrimaryHealthFix(context, health)
+        health?.let { openPrimaryHealthFix(context, it) }
     }
 
     val title = stringResource(R.string.route_scheduled_tasks)
@@ -120,32 +125,27 @@ internal fun ScheduledTasksScreen(
             )
         },
     ) {
-        if (!health.allHealthy) {
+        val currentHealth = health
+        if (currentHealth != null && !currentHealth.allHealthy) {
             item(key = "health_banner") {
                 HealthBannerCard(
-                    health = health,
+                    health = currentHealth,
                     onFix = onFixHealth,
+                    modifier = mapleAnimateItem(),
                 )
             }
         }
         if (tasks.isEmpty()) {
-            item(key = "empty_intro") {
-                SmallTitle(text = stringResource(R.string.scheduled_section_quick_start))
-            }
-            item(key = "presets_card") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    ScheduledTaskPresets.all.forEach { preset ->
-                        ArrowPreference(
-                            title = stringResource(preset.titleRes),
-                            summary = "${ScheduledTaskScheduleCalculator.describeSchedule(preset.schedule)} · ${stringResource(preset.subtitleRes)}",
-                            onClick = { onNavigate(AppRoute.ScheduledTaskEditor(presetId = preset.id)) },
-                        )
-                    }
+            settingsGroup(key = "presets_card", titleRes = R.string.scheduled_section_quick_start) {
+                ScheduledTaskPresets.all.forEach { preset ->
+                    ArrowPreference(
+                        title = stringResource(preset.titleRes),
+                        summary = "${ScheduledTaskScheduleCalculator.describeSchedule(preset.schedule)} · ${stringResource(preset.subtitleRes)}",
+                        onClick = {
+                            haptics.click()
+                            onNavigate(AppRoute.ScheduledTaskEditor(presetId = preset.id))
+                        },
+                    )
                 }
             }
             item(key = "empty_hint") {
@@ -154,13 +154,18 @@ internal fun ScheduledTasksScreen(
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                    modifier = mapleAnimateItem()
+                        .padding(horizontal = MapleDimens.CardContentPadding)
+                        .padding(bottom = MapleDimens.GroupSpacing),
                 )
             }
         } else {
             item(key = "tasks_header") {
                 val enabledCount = tasks.count { it.enabled }
-                SmallTitle(text = stringResource(R.string.scheduled_section_all_tasks, enabledCount, tasks.size))
+                SmallTitle(
+                    text = stringResource(R.string.scheduled_section_all_tasks, enabledCount, tasks.size),
+                    modifier = mapleAnimateItem(),
+                )
             }
             itemsIndexed(
                 items = tasks,
@@ -170,8 +175,12 @@ internal fun ScheduledTasksScreen(
                     task = task,
                     isRunning = task.id in activeTaskIds,
                     nowMs = nowMs,
-                    onClick = { onNavigate(AppRoute.ScheduledTaskDetail(task.id)) },
+                    onClick = {
+                        haptics.click()
+                        onNavigate(AppRoute.ScheduledTaskDetail(task.id))
+                    },
                     onToggle = { checked -> onToggleEnabled(task, checked) },
+                    modifier = mapleAnimateItem(),
                 )
             }
         }
@@ -182,18 +191,18 @@ internal fun ScheduledTasksScreen(
 private fun HealthBannerCard(
     health: ScheduledTaskHealthSnapshot,
     onFix: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val (title, summary, actionText) = healthGuidance(health)
-    Card(
-        modifier = Modifier
+    SettingsGroupCard(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
+            .padding(top = 8.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = MapleDimens.CardContentPadding, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
@@ -208,11 +217,10 @@ private fun HealthBannerCard(
                 lineHeight = 18.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            TextButton(
+            MaplePrimaryButton(
                 text = actionText,
                 onClick = onFix,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
     }
@@ -225,19 +233,25 @@ private fun ScheduledTaskCard(
     nowMs: Long,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheduleLine = buildScheduleMetaLine(task, nowMs)
     val statusLine = buildStatusMetaLine(task, isRunning, nowMs)
-    val dotColor = ScheduledTaskUiFormatting.statusDotColor(
-        status = task.lastStatus,
-        runningNow = isRunning,
-        autoDisabled = !task.autoDisabledReason.isNullOrBlank(),
+    // 运行状态切换时圆点颜色与状态文字平滑过渡。
+    val dotColor by animateColorAsState(
+        targetValue = ScheduledTaskUiFormatting.statusDotColor(
+            status = task.lastStatus,
+            runningNow = isRunning,
+            autoDisabled = !task.autoDisabledReason.isNullOrBlank(),
+        ),
+        animationSpec = MapleMotion.fast(),
+        label = "scheduled_status_dot",
     )
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+            .padding(horizontal = MapleDimens.PageHorizontal, vertical = 5.dp),
     ) {
         BasicComponent(
             onClick = onClick,
@@ -255,13 +269,15 @@ private fun ScheduledTaskCard(
                             .clip(CircleShape)
                             .background(dotColor),
                     )
-                    Text(
-                        text = statusLine,
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    MapleCrossfade(state = statusLine) { line ->
+                        Text(
+                            text = line,
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             },
             endActions = {

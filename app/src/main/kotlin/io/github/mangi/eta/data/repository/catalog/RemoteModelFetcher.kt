@@ -427,9 +427,10 @@ internal object RemoteModelFetcher {
         }
         val supportsToggle = "enable_thinking" in supportedParameters
         if (metadata == null && !supportsBudget && !supportsToggle) return null
-        val supportedEfforts = metadata
+        val effortNames = metadata
             ?.stringList("supported_efforts", "supportedEfforts")
             .orEmpty()
+        val supportedEfforts = effortNames
             .mapNotNull(ReasoningEffort::fromWireValue)
             .filter { it != ReasoningEffort.DEFAULT }
             .ifEmpty {
@@ -465,6 +466,8 @@ internal object RemoteModelFetcher {
                 "max_reasoning_tokens",
             ),
             supportsMaxTokens = metadata?.boolean("supports_max_tokens", "supportsMaxTokens"),
+            // 服务端把 `ultra` 列为可选强度时只记成模型能力，Ultra 模式下按 OpenAI 写法发出。
+            nativeUltra = effortNames.any { it.trim().equals("ultra", ignoreCase = true) },
         )
     }
 

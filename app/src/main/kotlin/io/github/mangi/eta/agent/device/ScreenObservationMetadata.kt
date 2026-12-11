@@ -57,7 +57,7 @@ internal object ScreenObservationMetadata {
             "timeout" -> "节点查询超时"
             "busy" -> "上一次节点查询尚未结束"
             "query_failed" -> "节点查询失败"
-            else -> "无障碍服务不可用，当前没有节点读取通道"
+            else -> "无障碍服务不可用，当前无法读取界面节点"
         }
         if (status == "not_requested" || status == "available") return description
         return description + if (screenshotAttached) {

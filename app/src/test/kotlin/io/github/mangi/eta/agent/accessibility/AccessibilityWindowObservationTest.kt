@@ -141,6 +141,77 @@ class AccessibilityWindowObservationTest {
         }
     }
 
+    @Test
+    fun forcedClipboardPasteSkipsSetTextPastesAndRestoresClipboard() = withService { service ->
+        val clipboard = service.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("original", "原内容"))
+        var setTextCalls = 0
+        var pastedClip: String? = null
+        // 窗口读取会复制节点；共享编辑器内容让副本也能读回粘贴结果。
+        val editorText = StringBuilder("前缀")
+        val root = AccessibilityNodeInfo().apply {
+            packageName = "editor.app"
+            isEditable = true
+            isFocused = true
+            isEnabled = true
+            isVisibleToUser = true
+            text = editorText
+            setTextSelection(2, 2)
+        }
+        shadowOf(root).setOnPerformActionListener { action, _ ->
+            when (action) {
+                AccessibilityNodeInfo.ACTION_SET_TEXT -> {
+                    setTextCalls++
+                    true
+                }
+                AccessibilityNodeInfo.ACTION_PASTE -> {
+                    pastedClip = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+                    editorText.append(pastedClip.orEmpty())
+                    true
+                }
+                else -> false
+            }
+        }
+        val window = window(1, 0, "editor.app")
+        shadowOf(window).setRoot(root)
+        shadowOf(service).setWindowsOnDisplay(0, listOf(window))
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            val pending = caller.submit<AgentAccessibilityService.NodeActionResult> {
+                service.pasteTextViaClipboard("很长的一段正文")
+            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!pending.isDone && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(1L)
+            }
+            val result = pending.get(1, TimeUnit.SECONDS)
+            assertTrue(result.toString(), result.ok)
+            assertEquals("ACTION_PASTE", result.method)
+            assertEquals(true, result.verified)
+            assertTrue(result.clipboardWritten)
+            assertEquals(0, setTextCalls)
+            assertEquals("很长的一段正文", pastedClip)
+            assertEquals("原内容", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        } finally {
+            caller.shutdownNow()
+        }
+    }
+
+    @Test
+    fun forcedClipboardPasteRejectsMissingFocusWithoutTouchingClipboard() = withService { service ->
+        val clipboard = service.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("original", "原内容"))
+        shadowOf(service).setWindowsOnDisplay(0, listOf(window(1, 0, "viewer.app")))
+
+        val result = query { service.pasteTextViaClipboard("正文") }
+
+        assertFalse(result.ok)
+        assertEquals("NO_FOCUSED_EDITABLE", result.code)
+        assertFalse(result.clipboardWritten)
+        assertEquals("原内容", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
     private fun window(id: Int, displayId: Int, packageName: String?, layer: Int = 1): AccessibilityWindowInfo =
         AccessibilityWindowInfo.obtain().also { window ->
             shadowOf(window).apply {

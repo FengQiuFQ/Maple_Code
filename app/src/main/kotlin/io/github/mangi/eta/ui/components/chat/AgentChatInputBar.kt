@@ -2,11 +2,11 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -22,7 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,14 +48,19 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,26 +71,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import io.github.mangi.eta.ui.state.ComposerDraftStore
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
@@ -95,17 +99,13 @@ import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassPopupItem
-import top.yukonga.miuix.kmp.glass.GlassPopupSizing
-import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.glass.glassPopupAnchor
-import top.yukonga.miuix.kmp.glass.glassPress
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Close
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -120,16 +120,24 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.StatusError
-import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
-import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
-private val StopIconSize = 10.dp
+/** 停止方块的边长：输入中途的小停止键 / 主按钮（32dp 圆）里的停止键。 */
+private val StopGlyphSize = 9.dp
+private val PrimaryStopGlyphSize = 12.dp
+
+// 输入器上方的排队条、附件条与编辑提示都向上展开：高度走空间弹簧（可打断、无过冲），透明度走短缓动。
+private val InputStripEnter: EnterTransition =
+    fadeIn(MapleMotion.standard()) +
+        expandVertically(animationSpec = MapleMotion.spatial(), expandFrom = Alignment.Bottom)
+private val InputStripExit: ExitTransition =
+    fadeOut(MapleMotion.exit()) +
+        shrinkVertically(animationSpec = MapleMotion.spatial(), shrinkTowards = Alignment.Bottom)
 
 /**
  * Agent 输入器始终保持同一空间结构，聚焦、输入和执行过程只改变状态，不搬动操作入口。
@@ -170,13 +178,52 @@ internal fun AgentChatInputBar(
     onCancelMessageEdit: () -> Unit,
     glassBackdrop: Backdrop? = null,
     modifier: Modifier = Modifier,
+    ultraMode: Boolean = false,
+    onUltraModeChange: (Boolean) -> Unit = {},
+    goalMode: AgentGoalModeUi = AgentGoalModeUi(),
+    onGoalModeArmedChange: (Boolean) -> Unit = {},
+    onDraftGoalMaxContinuationsChange: (Int) -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val hapticFeedback = LocalHapticFeedback.current
+    val haptics = rememberMapleHaptics()
+    val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
-    val textFieldState = rememberTextFieldState(initialText = input)
+    // 草稿跟随输入框而不是会话：外部没有指定内容（分支、撤回排队消息、编辑）时，接上一次没发出去的草稿，
+    // 切换会话、新建会话或重新打开应用后都还在。
+    val initialDraft = remember {
+        AppContextPromptCodec.parse(if (isEditingMessage) input else input.ifEmpty { ComposerDraftStore.text(context) })
+    }
+    val textFieldState = rememberTextFieldState(initialText = initialDraft.request)
+    val conversationTitles = LocalConversationReferenceTitles.current
+    val unnamedConversation = stringResource(R.string.conversation_unnamed)
+    // 粘贴的会话 ID 显示成带下划线的标题；轻点打开预览（见 conversationLinkTaps）。
+    val conversationLinkStyle = conversationLinkStyle()
+    val conversationOutput = remember(conversationTitles, unnamedConversation, conversationLinkStyle) {
+        ConversationReferenceOutputTransformation(conversationTitles, unnamedConversation, conversationLinkStyle)
+    }
+    val inputScrollState = rememberScrollState()
+    val inputLayout = remember { ConversationTextLayoutHolder() }
+    // 从侧栏拖进来的会话（或菜单“插入引用”）：在光标处插入会话 ID，显示成链接，发送时带上标题快照。
+    val conversationDrag = io.github.mangi.eta.ui.components.pane.LocalConversationDragState.current
+    LaunchedEffect(conversationDrag, textFieldState) {
+        conversationDrag?.insertions?.collect { id -> textFieldState.insertConversationReference(id) }
+    }
+    // 附加的应用与“手机操控”只在本地暂存，发送时以尾部块写进请求（见 AppContextPromptCodec）。
+    var pendingApps by remember { mutableStateOf(initialDraft.apps) }
+    var phoneControl by remember { mutableStateOf(initialDraft.phoneControl) }
+    var showPhoneSetup by remember { mutableStateOf(false) }
+    // 输入内容实时写入草稿；编辑旧消息时输入框里是那条消息，不覆盖草稿。
+    val editingForDraft by rememberUpdatedState(isEditingMessage)
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl) }
+            .collect { draft -> if (!editingForDraft) ComposerDraftStore.update(context, draft) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { ComposerDraftStore.flush() }
     val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val recognitionEnabled = speechSettings?.recognitionEnabled == true
+    val quickMessages by remember {
+        ContextExtensionsRepository.state.map { it.quickMessages }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = ContextExtensionsRepository.snapshot().quickMessages)
     val dictation = rememberSpeechInput(
         onHoldResult = { recognized ->
             val spoken = recognized.trim()
@@ -193,7 +240,9 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
-            onSubmit(toSubmit)
+            onSubmit(AppContextPromptCodec.append(toSubmit, pendingApps, phoneControl))
+            pendingApps = emptyList()
+            phoneControl = false
         },
         onResult = { recognized ->
             textFieldState.edit {
@@ -214,16 +263,26 @@ internal fun AgentChatInputBar(
     LaunchedEffect(isEditingMessage, recognitionEnabled) { dictation.cancel() }
     var wasEditingMessage by remember { mutableStateOf(isEditingMessage) }
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
-    val canSend = textFieldState.text.isNotBlank() ||
+    // 输入框“空 / 空白”只在真正变化时通知重组：逐字输入不再让整个输入器（模型、附件、按钮）每个字符重组一次。
+    val inputBlank by remember(textFieldState) { derivedStateOf { textFieldState.text.isBlank() } }
+    val inputEmpty by remember(textFieldState) { derivedStateOf { textFieldState.text.isEmpty() } }
+    val canSend = !inputBlank ||
         pendingImages.isNotEmpty() ||
-        pendingFileReferences.isNotEmpty()
+        pendingFileReferences.isNotEmpty() ||
+        pendingApps.isNotEmpty()
 
     LaunchedEffect(isEditingMessage, inputSyncVersion) {
         // 编辑态与排队消息撤回由外部业务状态驱动；普通输入只保留在本地，避免每个字符把聊天舞台
         // 的消息流、滚动和 Markdown 一起带入重组。
         val versionChanged = inputSyncVersion != syncedVersion
         if (isEditingMessage || wasEditingMessage || versionChanged) {
-            textFieldState.setTextAndPlaceCursorAtEnd(input)
+            // 退出编辑时外部给回的是空内容，接回编辑前的草稿。
+            val leavingEdit = wasEditingMessage && !isEditingMessage
+            val source = if (leavingEdit) input.ifEmpty { ComposerDraftStore.text(context) } else input
+            val parsedInput = AppContextPromptCodec.parse(source)
+            textFieldState.setTextAndPlaceCursorAtEnd(parsedInput.request)
+            pendingApps = parsedInput.apps
+            phoneControl = parsedInput.phoneControl
         }
         if (isEditingMessage || (versionChanged && input.isNotEmpty() && focusInputOnSync)) {
             focusRequester.requestFocus()
@@ -233,21 +292,26 @@ internal fun AgentChatInputBar(
         syncedVersion = inputSyncVersion
     }
 
+    // 目标与任务列表：输入框上方的进度条和控制行的目标按钮共用同一个面板。
+    val conversationTasks = rememberConversationTasks(goalMode.conversationId)
+    var showGoalSheet by rememberSaveable(goalMode.conversationId) { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxWidth(),
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
+        AgentTaskStripSlot(
+            tasks = conversationTasks,
+            onClick = { showGoalSheet = true },
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        SubagentShelfSlot(modifier = Modifier.padding(bottom = 8.dp))
         AnimatedVisibility(
             visible = queuedMessages.isNotEmpty(),
-            enter = fadeIn(tween(160)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(100)) + shrinkVertically(tween(150)),
+            enter = InputStripEnter,
+            exit = InputStripExit,
+
         ) {
             AgentChatQueueStrip(
                 queuedMessages = queuedMessages,
@@ -260,20 +324,9 @@ internal fun AgentChatInputBar(
         }
         AnimatedVisibility(
             visible = pendingFileReferences.isNotEmpty(),
-            enter = fadeIn(tween(180)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(120)) + shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-                shrinkTowards = Alignment.Bottom,
-            ),
+            enter = InputStripEnter,
+            exit = InputStripExit,
+
         ) {
             PendingFileReferenceStrip(
                 references = pendingFileReferences,
@@ -283,21 +336,33 @@ internal fun AgentChatInputBar(
         }
 
         AnimatedVisibility(
+            visible = pendingApps.isNotEmpty(),
+            enter = InputStripEnter,
+            exit = InputStripExit,
+        ) {
+            PendingAppStrip(
+                apps = pendingApps,
+                onRemove = { packageName -> pendingApps = pendingApps.filterNot { it.packageName == packageName } },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = phoneControl && !isEditingMessage,
+            enter = InputStripEnter,
+            exit = InputStripExit,
+        ) {
+            PhoneControlChip(
+                onRemove = { phoneControl = false },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(
             visible = pendingImages.isNotEmpty(),
-            enter = fadeIn(tween(180)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(120)) + shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-                shrinkTowards = Alignment.Bottom,
-            ),
+            enter = InputStripEnter,
+            exit = InputStripExit,
+
         ) {
             PendingImageStrip(
                 images = pendingImages,
@@ -306,10 +371,27 @@ internal fun AgentChatInputBar(
             )
         }
 
+        // 快捷消息只在输入框为空、且不在编辑旧消息时出现；点按只填入输入框，不直接发送。
+        AnimatedVisibility(
+            visible = quickMessages.isNotEmpty() && !isEditingMessage && inputEmpty,
+            enter = InputStripEnter,
+            exit = InputStripExit,
+        ) {
+            QuickMessageStrip(
+                messages = quickMessages,
+                onPick = { message ->
+                    textFieldState.setTextAndPlaceCursorAtEnd(message.content)
+                    focusRequester.requestFocus()
+                    keyboard?.show()
+                },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
         AnimatedVisibility(
             visible = isEditingMessage,
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
+            enter = InputStripEnter,
+            exit = InputStripExit,
         ) {
             Text(
                 text = if (preserveFollowingMessages) {
@@ -339,15 +421,24 @@ internal fun AgentChatInputBar(
                 isHoldingSpeech -> MiuixTheme.colorScheme.primary.copy(alpha = 0.38f)
                 else -> defaultInputBorderColor
             },
-            animationSpec = tween(durationMillis = 180),
+            animationSpec = MapleMotion.fast(),
             label = "input_container_border",
         )
         val inputBorderWidth by animateDpAsState(
             targetValue = if (isHoldingSpeech) 1.dp else 0.5.dp,
-            animationSpec = tween(durationMillis = 160),
+            animationSpec = MapleMotion.spatial(),
             label = "input_container_border_width",
         )
         val inputShape = remember { GlassShape(24.dp) }
+        // Ultra：两道流光线条沿输入框边缘快速流动，尾部散成小像素；按住说话时让位给语音描边。
+        val marqueeActive = ultraMode && !isHoldingSpeech
+        val marqueeClock = rememberUltraClock(marqueeActive)
+        val marqueePresence by animateFloatAsState(
+            targetValue = if (marqueeActive) 1f else 0f,
+            animationSpec = MapleMotion.standard(),
+            label = "ultra_marquee",
+        )
+        val marqueePalette = ultraPalette()
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
         Box(
             modifier = Modifier
@@ -389,6 +480,12 @@ internal fun AgentChatInputBar(
                             Modifier
                         },
                     )
+                    .ultraPixelMarquee(
+                        palette = marqueePalette,
+                        cornerRadius = 24.dp,
+                        presence = { marqueePresence },
+                        time = { marqueeClock.floatValue },
+                    )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Box(
@@ -404,14 +501,14 @@ internal fun AgentChatInputBar(
                         lineHeightStyle = EditorialLineHeightStyle,
                     )
                     val character = LocalRoleplayChat.current
-                    if (textFieldState.text.isBlank()) {
+                    if (inputBlank) {
                         val hintColor by animateColorAsState(
                             targetValue = when {
                                 isHoldingSpeech && holdCancelling -> StatusError
                                 isHoldingSpeech -> MiuixTheme.colorScheme.primary
                                 else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                             },
-                            animationSpec = tween(durationMillis = 150),
+                            animationSpec = MapleMotion.fast(),
                             label = "input_hint_color",
                         )
                         Text(
@@ -432,8 +529,12 @@ internal fun AgentChatInputBar(
                     }
                     BasicTextField(
                         state = textFieldState,
+                        outputTransformation = conversationOutput,
+                        onTextLayout = { getResult -> inputLayout.layout = getResult },
+                        scrollState = inputScrollState,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .conversationLinkTaps(textFieldState, inputScrollState, inputLayout)
                             .focusRequester(focusRequester),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
@@ -470,20 +571,45 @@ internal fun AgentChatInputBar(
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
                                 onAttachFilePath = onAttachFilePath,
+                                onAttachApp = { app ->
+                                    if (pendingApps.none { it.packageName == app.packageName }) {
+                                        pendingApps = pendingApps + app
+                                    }
+                                },
+                                onPhoneControl = {
+                                    if (PhoneControlReadiness.ready(context)) {
+                                        phoneControl = true
+                                        haptics.confirm()
+                                    } else {
+                                        showPhoneSetup = true
+                                    }
+                                },
                             )
 
                             Spacer(modifier = Modifier.width(2.dp))
 
-                            if (availableReasoningEfforts.isNotEmpty()) {
-                                ThinkingEffortChip(
-                                    effort = reasoningEffort,
-                                    options = availableReasoningEfforts,
-                                    enabled = !isStreaming,
-                                    glassBackdrop = glassBackdrop,
-                                    inputContainerTopPx = inputContainerTopPx,
-                                    onEffortChange = onReasoningEffortChange,
+                            // 访问权限与思考强度在任何模型上都显示，不随模型能力消失。
+                            AgentAccessControl()
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            if (goalMode.available) {
+                                AgentGoalButton(
+                                    goalMode = goalMode,
+                                    goal = conversationTasks.goal,
+                                    onClick = { showGoalSheet = true },
                                 )
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
+
+                            ThinkingEffortControl(
+                                effort = reasoningEffort,
+                                ultraMode = ultraMode,
+                                options = availableReasoningEfforts,
+                                enabled = !isStreaming,
+                                onEffortChange = onReasoningEffortChange,
+                                onUltraModeChange = onUltraModeChange,
+                            )
                         }
 
                         Spacer(modifier = Modifier.weight(1f))
@@ -511,8 +637,12 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
-                                val submittedText = textFieldState.text.toString()
+                                val submittedText = AppContextPromptCodec.append(
+                                    textFieldState.text.toString(), pendingApps, phoneControl,
+                                )
                                 textFieldState.clearText()
+                                pendingApps = emptyList()
+                                phoneControl = false
                                 if (interrupt) {
                                     onInterruptAndSubmit(submittedText)
                                 } else {
@@ -523,11 +653,14 @@ internal fun AgentChatInputBar(
 
                         AnimatedVisibility(
                             visible = showStreamingSend,
-                            enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.78f) + expandHorizontally(tween(160)),
-                            exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.78f) + shrinkHorizontally(tween(140)),
+                            enter = fadeIn(MapleMotion.fast()) + scaleIn(MapleMotion.spatial(), initialScale = 0.78f) + expandHorizontally(MapleMotion.spatial()),
+                            exit = fadeOut(MapleMotion.exit()) + scaleOut(MapleMotion.spatial(), targetScale = 0.78f) + shrinkHorizontally(MapleMotion.spatial()),
                         ) {
                             IconButton(
-                                onClick = onStop,
+                                onClick = {
+                                    haptics.click()
+                                    onStop()
+                                },
                                 minWidth = ChatInputActionSize,
                                 minHeight = ChatInputActionSize,
                             ) {
@@ -538,11 +671,10 @@ internal fun AgentChatInputBar(
                                         .background(MiuixTheme.colorScheme.surfaceContainerHigh),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
+                                    StopGlyph(
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        size = StopGlyphSize,
                                         contentDescription = stringResource(R.string.chat_stop),
-                                        modifier = Modifier.size(StopIconSize),
-                                        tint = MiuixTheme.colorScheme.onSurface,
                                     )
                                 }
                             }
@@ -553,11 +685,12 @@ internal fun AgentChatInputBar(
                         val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
                         val sendButtonColor by animateColorAsState(
                             targetValue = when {
-                                showPrimaryStop -> MiuixTheme.colorScheme.onSurface
+                                // 停止与发送同色，运行中只换图标；不用正文色整块填充（浅色下是一整块黑）。
+                                showPrimaryStop -> MiuixTheme.colorScheme.primary
                                 canSend -> MiuixTheme.colorScheme.primary
                                 else -> ink.copy(alpha = if (isDark) 0.08f else 0.06f)
                             },
-                            animationSpec = tween(durationMillis = 160),
+                            animationSpec = MapleMotion.fast(),
                             label = "send_button_color",
                         )
                         Box(
@@ -567,6 +700,7 @@ internal fun AgentChatInputBar(
                                 .combinedClickable(
                                     enabled = isStreaming || canSend,
                                     onClick = {
+                                        haptics.click()
                                         if (showPrimaryStop) {
                                             onStop()
                                         } else {
@@ -575,7 +709,7 @@ internal fun AgentChatInputBar(
                                     },
                                     onLongClick = if (showStreamingSend) {
                                         {
-                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            haptics.longPress()
                                             submitCurrentDraft(true)
                                         }
                                     } else {
@@ -594,32 +728,36 @@ internal fun AgentChatInputBar(
                                 AnimatedContent(
                                     targetState = showPrimaryStop,
                                     transitionSpec = {
-                                        (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.72f))
+                                        (fadeIn(MapleMotion.fast()) + scaleIn(MapleMotion.spatial(), initialScale = 0.72f))
                                             .togetherWith(
-                                                fadeOut(tween(90)) +
-                                                    scaleOut(tween(110), targetScale = 0.72f)
+                                                fadeOut(MapleMotion.exit()) +
+                                                    scaleOut(MapleMotion.spatial(), targetScale = 0.72f)
                                             )
                                     },
                                     label = "send_stop_icon",
                                 ) { stopIcon ->
-                                    Icon(
-                                        imageVector = if (stopIcon) {
-                                            Icons.Rounded.Stop
-                                        } else {
-                                            Icons.Rounded.ArrowUpward
-                                        },
-                                        contentDescription = when {
-                                            stopIcon -> stringResource(R.string.chat_stop)
-                                            isEditingMessage && preserveFollowingMessages -> stringResource(R.string.chat_save_message)
-                                            else -> stringResource(R.string.chat_send)
-                                        },
-                                        modifier = Modifier.size(if (stopIcon) 12.dp else 17.dp),
-                                        tint = when {
-                                            stopIcon -> MiuixTheme.colorScheme.surface
-                                            canSend -> MiuixTheme.colorScheme.onPrimary
-                                            else -> ink.copy(alpha = if (isDark) 0.28f else 0.24f)
-                                        },
-                                    )
+                                    if (stopIcon) {
+                                        StopGlyph(
+                                            color = MiuixTheme.colorScheme.onPrimary,
+                                            size = PrimaryStopGlyphSize,
+                                            contentDescription = stringResource(R.string.chat_stop),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowUpward,
+                                            contentDescription = if (isEditingMessage && preserveFollowingMessages) {
+                                                stringResource(R.string.chat_save_message)
+                                            } else {
+                                                stringResource(R.string.chat_send)
+                                            },
+                                            modifier = Modifier.size(17.dp),
+                                            tint = if (canSend) {
+                                                MiuixTheme.colorScheme.onPrimary
+                                            } else {
+                                                ink.copy(alpha = if (isDark) 0.28f else 0.24f)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -628,192 +766,27 @@ internal fun AgentChatInputBar(
         }
     }
 
-}
-
-/**
- * 思考强度胶囊：仅含开关两态时单击直接切换，支持多档强度时展开菜单并在胶囊上直接标明英文档位。
- */
-@Composable
-private fun ThinkingEffortChip(
-    effort: ReasoningEffort,
-    options: List<ReasoningEffort>,
-    enabled: Boolean,
-    glassBackdrop: Backdrop?,
-    inputContainerTopPx: Float,
-    onEffortChange: (ReasoningEffort) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var showPopup by remember { mutableStateOf(false) }
-    var chipTopPx by remember { mutableFloatStateOf(0f) }
-    var chipBottomPx by remember { mutableFloatStateOf(0f) }
-    var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
-    val active = effort != ReasoningEffort.OFF
-    val interactive = enabled && options.size > 1
-    val binaryToggleTarget = remember(options, effort) {
-        if (options.size == 2 && ReasoningEffort.OFF in options) {
-            options.firstOrNull { it != effort }
-        } else {
-            null
-        }
-    }
-    val popupAnchor = rememberGlassPopupAnchor()
-    val haptic = LocalHapticFeedback.current
-    LaunchedEffect(interactive) {
-        if (!interactive) showPopup = false
-    }
-
-    val colors = MiuixTheme.colorScheme
-    val isDark = colors.surface.luminance() < 0.5f
-    val ink = colors.onSurface.copy(alpha = 1f)
-    val contentColor by animateColorAsState(
-        targetValue = if (active) {
-            colors.primary
-        } else {
-            ink.copy(alpha = if (isDark) 0.58f else 0.54f)
+    PhoneControlSetupDialog(
+        show = showPhoneSetup,
+        onDismiss = { showPhoneSetup = false },
+        onReady = {
+            showPhoneSetup = false
+            phoneControl = true
+            haptics.confirm()
         },
-        animationSpec = tween(durationMillis = 160),
-        label = "thinking_content",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (active) {
-            colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.06f else 0.038f)
-        },
-        animationSpec = tween(durationMillis = 160),
-        label = "thinking_bg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (active) {
-            colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.10f else 0.065f)
-        },
-        animationSpec = tween(durationMillis = 160),
-        label = "thinking_border",
     )
 
-    val chipLabel = when (effort) {
-        ReasoningEffort.OFF -> stringResource(R.string.reasoning_chip_off)
-        ReasoningEffort.DEFAULT -> stringResource(R.string.reasoning_chip_default)
-        else -> effort.displayName
-    }
-    val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, effort.displayName)
-    val interactionSource = remember { MutableInteractionSource() }
-    val useTransformPopup = binaryToggleTarget == null
-    val popupLayout = rememberInputBarPopupLayout(
-        inputContainerTopPx = inputContainerTopPx,
-        anchorTopPx = chipTopPx,
-        anchorBottomPx = chipBottomPx,
-        measuredHeightPx = measuredPopupHeightPx,
+    AgentGoalSheet(
+        show = showGoalSheet,
+        goalMode = goalMode,
+        tasks = conversationTasks,
+        resumeSubmits = !isStreaming && !isCompacting && !isEditingMessage &&
+            textFieldState.text.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty(),
+        onArmedChange = onGoalModeArmedChange,
+        onDraftMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
+        onSubmitPrompt = onSubmit,
+        onDismiss = { showGoalSheet = false },
     )
-    val chipContent: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_atom),
-                contentDescription = null,
-                modifier = Modifier.size(14.5.dp),
-                tint = contentColor,
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = chipLabel,
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.5.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = contentColor,
-                maxLines = 1,
-            )
-        }
-    }
-
-    Box(modifier = modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .then(
-                    if (useTransformPopup) {
-                        Modifier
-                            .glassPopupAnchor(
-                                anchor = popupAnchor,
-                                cornerRadius = 15.dp,
-                            )
-                            .onGloballyPositioned {
-                                val bounds = it.boundsInWindow()
-                                chipTopPx = bounds.top
-                                chipBottomPx = bounds.bottom
-                            }
-                    } else {
-                        Modifier
-                    },
-                )
-                .heightIn(min = 30.dp)
-                .clip(CircleShape)
-                .background(bgColor, CircleShape)
-                .border(0.5.dp, borderColor, CircleShape)
-                .glassPress(interactionSource, enabled = interactive)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    enabled = interactive,
-                    role = Role.Button,
-                    onClick = {
-                        if (binaryToggleTarget != null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onEffortChange(binaryToggleTarget)
-                        } else {
-                            showPopup = true
-                        }
-                    },
-                )
-                .semantics {
-                    contentDescription = accessibilityLabel
-                }
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        ) {
-            chipContent()
-        }
-        if (binaryToggleTarget == null) {
-            val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-            TopLayer {
-                GlassTransformPopup(
-                    show = showPopup && interactive,
-                    onDismissRequest = { showPopup = false },
-                    anchor = popupAnchor,
-                    backdrop = overlayBackdrop,
-                    gap = popupLayout.gap,
-                    sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
-                    onMeasured = { measuredPopupHeightPx = it.height },
-                    anchorContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .heightIn(min = 30.dp)
-                                .clip(CircleShape)
-                                .background(bgColor, CircleShape)
-                                .border(0.5.dp, borderColor, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            chipContent()
-                        }
-                    },
-                ) {
-                    options.forEach { option ->
-                        GlassPopupItem(
-                            text = option.displayName,
-                            selected = option == effort,
-                            onClick = {
-                                showPopup = false
-                                onEffortChange(option)
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -846,11 +819,8 @@ private fun PendingImageStrip(
                 modifier = Modifier
                     .animateItem(
                         fadeInSpec = null,
-                        placementSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                        fadeOutSpec = tween(durationMillis = 120),
+                        placementSpec = MapleMotion.spatial(),
+                        fadeOutSpec = MapleMotion.exit(),
                     )
                     .attachmentItemEntrance()
                     .size(64.dp)
@@ -921,3 +891,22 @@ private fun PendingImageStrip(
 }
 
 private const val PendingImagesGroupKey = "pending_images_strip"
+
+/**
+ * 停止图标：直接画圆角方块。Material 的 Stop 图标在 24 视口里只占一半，缩到按钮里只剩几个像素。
+ */
+@Composable
+private fun StopGlyph(
+    color: Color,
+    size: Dp,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .semantics { this.contentDescription = contentDescription }
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.25f))
+            .background(color),
+    )
+}

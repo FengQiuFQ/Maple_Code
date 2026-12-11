@@ -9,6 +9,50 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationHistoryToolTest {
+    @Test fun referencedAndCurrentPagesHaveIndependentSnapshots() {
+        var referenceLoads = 0
+        val first = AgentModelClient.ConversationMessage("assistant", "A😀".repeat(8000))
+        val tool = ConversationHistoryTool(
+            referencedIds = { setOf("conv-first", "conv-second") },
+            referenceLoader = { id ->
+                referenceLoads++
+                if (id == "conv-first") listOf(first) else listOf(AgentModelClient.ConversationMessage("user", "B会话"))
+            },
+        ) { listOf(AgentModelClient.ConversationMessage("user", "当前会话")) }
+        val page = read(tool, JSONObject().put("conversation_id", "conv-first").put("max_chars", 256))
+        assertEquals("conv-first", page.getString("conversation_id"))
+        assertTrue(read(tool, JSONObject()).getJSONArray("entries").toString().contains("当前会话"))
+        assertTrue(read(tool, JSONObject().put("conversation_id", "conv-second")).getJSONArray("entries").toString().contains("B会话"))
+        val next = read(tool, JSONObject().put("conversation_id", "conv-first")
+            .put("message_index", page.getInt("next_message_index")).put("offset", page.getInt("next_offset")))
+        val entry = next.getJSONArray("entries").getJSONObject(0)
+        val serialized = AgentConversationCodec.toJsonObject(first).toString()
+        assertEquals(serialized.substring(entry.getInt("offset"), entry.getInt("offset") + entry.getString("text").length), entry.getString("text"))
+        assertEquals(2, referenceLoads)
+    }
+
+    @Test fun unmentionedConversationNeverInvokesLoaderAndDeletedReferenceReturnsAnError() {
+        var loads = 0
+        val tool = ConversationHistoryTool(referencedIds = { setOf("conv-deleted") }, referenceLoader = { loads++; null }) { emptyList() }
+        assertEquals("CONVERSATION_NOT_REFERENCED", read(tool, JSONObject().put("conversation_id", "conv-other")).getString("code"))
+        assertEquals(0, loads)
+        assertEquals("CONVERSATION_NOT_FOUND", read(tool, JSONObject().put("conversation_id", "conv-deleted")).getString("code"))
+        assertEquals(1, loads)
+    }
+
+    @Test fun midRunSupplementCanAddAReference() {
+        var ids = emptySet<String>()
+        val tool = ConversationHistoryTool(referencedIds = { ids }, referenceLoader = { listOf(AgentModelClient.ConversationMessage("user", "新引用")) }) { emptyList() }
+        val args = JSONObject().put("conversation_id", "conv-new")
+        assertFalse(read(tool, args).getBoolean("ok"))
+        ids = setOf("conv-new")
+        assertTrue(read(tool, args).getBoolean("ok"))
+    }
+
+    private fun read(tool: ConversationHistoryTool, args: JSONObject): JSONObject = JSONObject(
+        tool.execute(AgentModelClient.ToolCall("reference", "conversation_history", args.toString())).content,
+    )
+
     @Test fun pagesReconstructEveryCharacterOfLargeMessage() {
         val message = AgentModelClient.ConversationMessage("assistant", "事实😀".repeat(15_000))
         var loads = 0

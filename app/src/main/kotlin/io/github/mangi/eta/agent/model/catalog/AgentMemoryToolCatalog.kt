@@ -6,7 +6,16 @@ import org.json.JSONObject
 
 /** 声明持久记忆的有界读取与原子局部更新工具。 */
 internal object AgentMemoryToolCatalog {
-    fun appendTo(tools: JSONArray, writable: Boolean = true) {
+    /** scope 参数始终声明，工具表不随会话是否在分组中变化，保持请求前缀稳定。 */
+    private fun scopeProperty(): JSONObject = JSONObject()
+        .put("type", "string")
+        .put("enum", JSONArray().put("global").put("group"))
+        .put(
+            "description",
+            "global (default) is the user's cross-conversation MEMORY.md. group is the memory shared by every conversation in this conversation's group; use it only when the system prompt includes a group memory section.",
+        )
+
+    fun appendTo(tools: JSONArray, writable: Boolean = true, includeScope: Boolean = true) {
         tools
             .put(
                 AgentToolSchema.function(
@@ -38,7 +47,8 @@ internal object AgentMemoryToolCatalog {
                                         .put("minimum", AgentMemoryStore.MIN_READ_CHARS)
                                         .put("maximum", AgentMemoryStore.MAX_READ_CHARS)
                                         .put("description", "Maximum returned characters; default 12000, maximum 32000."),
-                                ),
+                                )
+                                .apply { if (includeScope) put("scope", scopeProperty()) },
                         ),
                 ),
             )
@@ -94,7 +104,8 @@ internal object AgentMemoryToolCatalog {
                                         .put("type", "string")
                                         .put("maxLength", AgentMemoryStore.MAX_WRITE_CONTENT_CHARS)
                                         .put("description", "Replacement or appended Markdown, at most 3500 characters. Empty content deletes a replace_range."),
-                                ),
+                                )
+                                .apply { if (includeScope) put("scope", scopeProperty()) },
                         )
                         .put("required", JSONArray().put("mode").put("revision")),
                 ),

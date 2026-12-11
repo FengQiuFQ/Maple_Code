@@ -41,6 +41,9 @@ internal object ConversationMarkdownExporter {
         val noticeRuntimeFailed: String,
         val noticeInterrupted: String,
         val noticeContextCompaction: String = AppStrings.get(R.string.context_compaction, "上下文压缩"),
+        val noticeGoalContinued: String = AppStrings.get(R.string.goal_notice_continued, "目标续跑"),
+        val noticeBackgroundSubagentsReturned: String =
+            AppStrings.get(R.string.subagent_notice_background_returned, "后台子代理结果已送回"),
     ) {
         fun toolStatus(status: ToolActivityStatusUi): String = when (status) {
             ToolActivityStatusUi.Running -> toolStatusRunning
@@ -53,6 +56,8 @@ internal object ConversationMarkdownExporter {
             SystemNoticeCode.Stopped -> noticeStopped
             SystemNoticeCode.EmptyResult -> noticeEmptyResult
             SystemNoticeCode.ContextCompaction -> noticeContextCompaction
+            SystemNoticeCode.GoalContinued -> noticeGoalContinued
+            SystemNoticeCode.BackgroundSubagentsReturned -> noticeBackgroundSubagentsReturned
             SystemNoticeCode.ModelRetry -> noticeModelRetry
             SystemNoticeCode.RuntimeFailed -> noticeRuntimeFailed
             SystemNoticeCode.Interrupted -> noticeInterrupted
@@ -86,7 +91,7 @@ internal object ConversationMarkdownExporter {
             .trim()
             .ifBlank { fallback }
         val timestamp = SimpleDateFormat(FILENAME_TIMESTAMP_PATTERN, Locale.US).format(Date(nowMillis))
-        return "Eta-$sanitized-$timestamp.md"
+        return "MapleCode-$sanitized-$timestamp.md"
     }
 
     private fun AgentChatMessageUi.toMarkdownBlock(labels: Labels): String? = when (this) {

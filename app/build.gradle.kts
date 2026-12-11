@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,16 +7,36 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val releaseStoreFile = System.getenv("ETA_RELEASE_STORE_FILE")
-val releaseStorePassword = System.getenv("ETA_RELEASE_STORE_PASSWORD")
-val releaseKeyAlias = System.getenv("ETA_RELEASE_KEY_ALIAS")
-val releaseKeyPassword = System.getenv("ETA_RELEASE_KEY_PASSWORD")
+val releaseStoreFile = System.getenv("MAPLE_RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("ETA_RELEASE_STORE_FILE")
+val releaseStorePassword = System.getenv("MAPLE_RELEASE_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("ETA_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("MAPLE_RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("ETA_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("MAPLE_RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("ETA_RELEASE_KEY_PASSWORD")
 val hasReleaseSigning = listOf(
     releaseStoreFile,
     releaseStorePassword,
     releaseKeyAlias,
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
+
+val t3LocalProperties = Properties().apply {
+    rootProject.file("t3.local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val t3AppKey = providers.environmentVariable("MAPLE_T3_APP_KEY").orNull
+    ?.takeIf { it.isNotBlank() }
+    ?: t3LocalProperties.getProperty("MAPLE_T3_APP_KEY", "")
+
+// 社区库（提示词库与 Skill 库）的 GitHub OAuth App Client ID，需开启 Device Flow；为空时应用内显示未配置。
+val mapleLocalProperties = Properties().apply {
+    rootProject.file("maple.local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val githubClientId = (
+    providers.environmentVariable("MAPLE_GITHUB_CLIENT_ID").orNull?.takeIf { it.isNotBlank() }
+        ?: mapleLocalProperties.getProperty("MAPLE_GITHUB_CLIENT_ID", "")
+    ).filter { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
 
 java {
     toolchain {
@@ -39,12 +61,15 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        applicationId = "io.github.mangi.eta"
+        // 包名独立于源码命名空间：命名空间保持 Eta 的源码目录结构，安装身份属于 Maple_Code。
+        applicationId = "dev.mapleai.code"
         minSdk = 34
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        versionCode = 2026112501
-        versionName = "4.0.0"
+        versionCode = 2026121002
+        versionName = "3.0.0"
+        buildConfigField("String", "T3_APP_KEY", "\"${t3AppKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
@@ -138,6 +163,10 @@ android {
                 "--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
                 "--enable-native-access=ALL-UNNAMED",
             )
+            // 截图测试的输出目录：只有显式传入 -Pmaple.screenshots.dir 时才出图，平时跳过。
+            providers.gradleProperty("maple.screenshots.dir").orNull?.let { dir ->
+                it.systemProperty("maple.screenshots.dir", dir)
+            }
         }
     }
 }
@@ -146,12 +175,23 @@ androidComponents {
     onVariants { variant ->
         // 文件名只取 versionName：构建类型标记与 CI 构建元数据都由 versionNameSuffix 带出
         variant.outputs.forEach { output ->
-            output.outputFileName.set(output.versionName.map { "Eta-v$it.apk" })
+            output.outputFileName.set(output.versionName.map { "MapleCode-v$it.apk" })
         }
     }
 }
 
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        doFirst { require(t3AppKey.isNotBlank()) { "MAPLE_T3_APP_KEY is required for Release builds" } }
+    }
+}
+
 dependencies {
+    implementation(files(
+        "libs/Android_CN_OAID-4.2.17.aar",
+        "libs/ads-identifier-huawei-3.4.62.300.aar",
+        "libs/ads-identifier-honor-1.0.2.301.aar",
+    ))
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(libs.jsoup)
     implementation(libs.commons.compress)
@@ -178,10 +218,14 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.activity.compose)
+    implementation(libs.webkit)
     // 只使用 GFM 解析器；聊天渲染层由 ui/markdown 自建，按块冻结并接入逐字显现。
     implementation(libs.intellij.markdown)
     implementation(libs.ratex.android)
     implementation(libs.hidden.api.bypass)
+    // Shizuku / Sui（Apache-2.0）：手机操控的连接方式之一，android_shell 与后台虚拟屏可用它代替 Root。
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     // DataStore：Provider / Model 结构化 JSON 与当前选中 ID 等键值
     implementation(libs.datastore.preferences)
@@ -194,6 +238,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.nimbus.jose.jwt)
     implementation(libs.okhttp.sse)
+    implementation(libs.bouncycastle.bcprov)
+    implementation(libs.zxing.core)
 
     // Kotlinx Serialization：Provider 设置与运行时配置 JSON
     implementation(libs.kotlinx.serialization.json)

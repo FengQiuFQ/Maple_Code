@@ -12,7 +12,6 @@ import io.github.mangi.eta.agent.roleplay.CharacterCard
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.runtime.AgentRunController
-import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -43,7 +42,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
@@ -57,7 +55,7 @@ class AgentAppStateConversationTitleTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        shadowOf(RuntimeEnvironment.getApplication()).declareActionUnbindable(AgentRuntimeWire.ACTION_BIND)
+        configureUnboundRuntimeForStateTest(context)
         EtaDatabase.closeForTests()
         context.deleteDatabase("eta.db")
         Prefs.initLocal(context)
@@ -72,8 +70,12 @@ class AgentAppStateConversationTitleTest {
     fun tearDown() {
         Prefs.localAgentPreferences()?.edit()?.clear()?.commit()
         scope.cancel()
-        awaitCondition { job.isCompleted }
-        EtaDatabase.closeForTests()
+        try {
+            configureUnboundRuntimeForStateTest(context)
+            awaitCondition { job.isCompleted }
+        } finally {
+            EtaDatabase.closeForTests()
+        }
     }
 
     @Test
@@ -366,7 +368,14 @@ class AgentAppStateConversationTitleTest {
         assertEquals("月见", state.homeState.roleplay?.characterName)
         assertEquals("旧城钟楼探秘", state.currentConversationTitle)
 
+        // UI selection precedes its queued save; only the persisted selection reloads as a full body.
+        awaitCondition {
+            runBlocking {
+                EtaDatabase.get(context).conversationDao().state()?.selectedConversationId == "conv-unloaded-themed"
+            }
+        }
         val reloaded = AgentConversationStore.load(context)
+        assertEquals("conv-unloaded-themed", reloaded.selectedConversationId)
         assertEquals("雨夜书店初遇", reloaded.titles["conv-loaded"])
         assertEquals("月见", reloaded.titles["conv-unloaded-default"])
         assertEquals("旧城钟楼探秘", reloaded.titles["conv-unloaded-themed"])

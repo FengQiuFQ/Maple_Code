@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceColorSpec
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
@@ -23,10 +24,14 @@ import io.github.mangi.eta.data.model.WebToolsSettings
 import kotlinx.serialization.json.Json
 import io.github.mangi.eta.data.model.Settings
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 
 internal object SettingsDataStore {
     private val SPEECH_SETTINGS = stringPreferencesKey("speech_settings_v1")
@@ -43,10 +48,10 @@ internal object SettingsDataStore {
 
     fun speechSettingsFlow(): Flow<SpeechSettings> {
         ensureInitialized()
-        return dataStore.data.map { prefs ->
-            prefs[SPEECH_SETTINGS]?.let { speechJson.decodeFromString<SpeechSettings>(it) }
+        return dataStore.data.onEach { cachedPreferences = it }.distinctPreference(SPEECH_SETTINGS).map { raw ->
+            raw?.let { speechJson.decodeFromString<SpeechSettings>(it) }
                 ?: SpeechSettings()
-        }
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     suspend fun speechSettings() = speechSettingsFlow().first()
@@ -58,15 +63,13 @@ internal object SettingsDataStore {
 
     fun webToolsSettingsFlow(): Flow<WebToolsSettings> {
         ensureInitialized()
-        return dataStore.data
-            .catch { cause ->
-                if (cause is IOException) emit(emptyPreferences()) else throw cause
-            }
-            .map { prefs ->
-                prefs[WEB_TOOLS_SETTINGS]?.let { raw ->
+        return preferencesFlow()
+            .distinctPreference(WEB_TOOLS_SETTINGS)
+            .map { value ->
+                value?.let { raw ->
                     runCatching { speechJson.decodeFromString<WebToolsSettings>(raw) }.getOrNull()
                 } ?: WebToolsSettings()
-            }
+            }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     suspend fun webToolsSettings(): WebToolsSettings = webToolsSettingsFlow().first()
@@ -78,15 +81,13 @@ internal object SettingsDataStore {
 
     fun imageGenSettingsFlow(): Flow<ImageGenSettings> {
         ensureInitialized()
-        return dataStore.data
-            .catch { cause ->
-                if (cause is IOException) emit(emptyPreferences()) else throw cause
-            }
-            .map { prefs ->
-                prefs[IMAGE_GEN_SETTINGS]?.let { raw ->
+        return preferencesFlow()
+            .distinctPreference(IMAGE_GEN_SETTINGS)
+            .map { value ->
+                value?.let { raw ->
                     runCatching { speechJson.decodeFromString<ImageGenSettings>(raw) }.getOrNull()
                 } ?: ImageGenSettings()
-            }
+            }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     suspend fun imageGenSettings(): ImageGenSettings = imageGenSettingsFlow().first()
@@ -98,15 +99,13 @@ internal object SettingsDataStore {
 
     fun subagentSettingsFlow(): Flow<SubagentSettings> {
         ensureInitialized()
-        return dataStore.data
-            .catch { cause ->
-                if (cause is IOException) emit(emptyPreferences()) else throw cause
-            }
-            .map { prefs ->
-                prefs[SUBAGENT_SETTINGS]?.let { raw ->
+        return preferencesFlow()
+            .distinctPreference(SUBAGENT_SETTINGS)
+            .map { value ->
+                value?.let { raw ->
                     runCatching { speechJson.decodeFromString<SubagentSettings>(raw) }.getOrNull()
                 } ?: SubagentSettings()
-            }
+            }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     suspend fun subagentSettings(): SubagentSettings = subagentSettingsFlow().first()
@@ -118,15 +117,13 @@ internal object SettingsDataStore {
 
     fun conversationTitleSettingsFlow(): Flow<ConversationTitleSettings> {
         ensureInitialized()
-        return dataStore.data
-            .catch { cause ->
-                if (cause is IOException) emit(emptyPreferences()) else throw cause
-            }
-            .map { prefs ->
-                prefs[CONVERSATION_TITLE_SETTINGS]?.let { raw ->
+        return preferencesFlow()
+            .distinctPreference(CONVERSATION_TITLE_SETTINGS)
+            .map { value ->
+                value?.let { raw ->
                     runCatching { speechJson.decodeFromString<ConversationTitleSettings>(raw) }.getOrNull()
                 } ?: ConversationTitleSettings()
-            }
+            }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     suspend fun conversationTitleSettings(): ConversationTitleSettings = conversationTitleSettingsFlow().first()
@@ -138,15 +135,13 @@ internal object SettingsDataStore {
 
     fun assistantOverlaySettingsFlow(): Flow<AssistantOverlaySettings> {
         ensureInitialized()
-        return dataStore.data
-            .catch { cause ->
-                if (cause is IOException) emit(emptyPreferences()) else throw cause
-            }
-            .map { prefs ->
-                prefs[ASSISTANT_OVERLAY_SETTINGS]?.let { raw ->
+        return preferencesFlow()
+            .distinctPreference(ASSISTANT_OVERLAY_SETTINGS)
+            .map { value ->
+                value?.let { raw ->
                     runCatching { speechJson.decodeFromString<AssistantOverlaySettings>(raw) }.getOrNull()
                 } ?: AssistantOverlaySettings()
-            }
+            }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     suspend fun assistantOverlaySettings(): AssistantOverlaySettings = assistantOverlaySettingsFlow().first()
@@ -167,6 +162,8 @@ internal object SettingsDataStore {
     private val APPEARANCE_MONET_ENABLED = booleanPreferencesKey("appearance_monet_enabled")
     private val APPEARANCE_PALETTE_STYLE = stringPreferencesKey("appearance_palette_style")
     private val APPEARANCE_ACCENT_COLOR = stringPreferencesKey("appearance_accent_color")
+    private val APPEARANCE_CUSTOM_ACCENT_COLOR = intPreferencesKey("appearance_custom_accent_color")
+    private val APPEARANCE_COLOR_SPEC = stringPreferencesKey("appearance_color_spec")
     private val APPEARANCE_PURE_BLACK_ENABLED = booleanPreferencesKey("appearance_pure_black_enabled")
     private val APPEARANCE_PROGRESSIVE_BLUR_ENABLED =
         booleanPreferencesKey("appearance_progressive_blur_enabled")
@@ -174,6 +171,10 @@ internal object SettingsDataStore {
         booleanPreferencesKey("appearance_swipe_dismiss_enabled")
     private val APPEARANCE_PREDICTIVE_BACK_ENABLED =
         booleanPreferencesKey("appearance_predictive_back_enabled")
+    private val APPEARANCE_HAPTIC_FEEDBACK_ENABLED =
+        booleanPreferencesKey("appearance_haptic_feedback_enabled")
+    private val APPEARANCE_INTERFACE_SCALE_PERCENT =
+        intPreferencesKey("appearance_interface_scale_percent")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -182,7 +183,7 @@ internal object SettingsDataStore {
     private lateinit var dataStore: DataStore<Preferences>
 
     @Volatile
-    private var cachedSettings: Settings? = null
+    private var cachedPreferences: Preferences? = null
 
     fun init(context: Context) {
         if (!::dataStore.isInitialized) {
@@ -190,19 +191,14 @@ internal object SettingsDataStore {
         }
     }
 
-    fun cachedSettingsOrNull(): Settings? = cachedSettings
+    fun cachedSettingsOrNull(): Settings? = cachedPreferences?.toSettings()
 
     fun settingsFlow(): Flow<Settings> {
         ensureInitialized()
-        return dataStore.data
-            .catch { cause ->
-                if (cause is IOException) {
-                    emit(emptyPreferences())
-                } else {
-                    throw cause
-                }
-            }
-            .map { preferences -> preferences.toSettings().also { cachedSettings = it } }
+        return preferencesFlow()
+            .map { preferences -> preferences.toSettings() }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
     }
 
     suspend fun settings(): Settings = settingsFlow().first()
@@ -232,10 +228,10 @@ internal object SettingsDataStore {
     }
 
     fun selectedProviderIdFlow(): Flow<String?> =
-        settingsFlow().map { it.selectedProviderId }
+        preferencesFlow().distinctPreference(SELECTED_PROVIDER_ID)
 
     fun selectedModelIdFlow(): Flow<String?> =
-        settingsFlow().map { it.selectedModelId }
+        preferencesFlow().distinctPreference(SELECTED_MODEL_ID)
 
     suspend fun selectedModelIdForProvider(providerId: String): String? {
         ensureInitialized()
@@ -252,7 +248,7 @@ internal object SettingsDataStore {
     }
 
     fun memoryEnabledFlow(): Flow<Boolean> =
-        settingsFlow().map { it.memoryEnabled }
+        preferencesFlow().distinctPreference(MEMORY_ENABLED).map { it ?: true }.distinctUntilChanged()
 
     fun linuxDistributionFlow(): Flow<String?> {
         ensureInitialized()
@@ -261,13 +257,14 @@ internal object SettingsDataStore {
                 if (cause is IOException) emit(emptyPreferences()) else throw cause
             }
             .map { preferences -> preferences[LINUX_DISTRIBUTION] }
+            .distinctUntilChanged()
     }
 
     fun linuxBackendFlow(distribution: String): Flow<String?> {
         ensureInitialized()
         return dataStore.data.catch { cause ->
             if (cause is IOException) emit(emptyPreferences()) else throw cause
-        }.map { it[stringPreferencesKey("linux_backend.$distribution")] }
+        }.distinctPreference(stringPreferencesKey("linux_backend.$distribution"))
     }
 
     suspend fun setLinuxBackend(distribution: String, backend: String?) {
@@ -279,7 +276,7 @@ internal object SettingsDataStore {
     }
 
     fun appearanceSettingsFlow(): Flow<AppearanceSettings> =
-        settingsFlow().map { it.appearance }
+        preferencesFlow().map { it.toAppearanceSettings() }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     suspend fun setSelectedProviderId(id: String?) {
         updateSettings { it.copy(selectedProviderId = id) }
@@ -338,6 +335,13 @@ internal object SettingsDataStore {
         }
     }
 
+    private fun preferencesFlow(): Flow<Preferences> {
+        ensureInitialized()
+        return dataStore.data.catch { cause ->
+            if (cause is IOException) emit(emptyPreferences()) else throw cause
+        }.onEach { cachedPreferences = it }
+    }
+
     private fun selectedModelByProviderKey(providerId: String): Preferences.Key<String> =
         stringPreferencesKey("$SELECTED_MODEL_BY_PROVIDER_PREFIX$providerId")
 
@@ -353,16 +357,24 @@ internal object SettingsDataStore {
         selectedProviderId = this[SELECTED_PROVIDER_ID],
         selectedModelId = this[SELECTED_MODEL_ID],
         memoryEnabled = this[MEMORY_ENABLED] ?: true,
-        appearance = AppearanceSettings(
+        appearance = toAppearanceSettings(),
+    )
+
+    private fun Preferences.toAppearanceSettings(): AppearanceSettings = AppearanceSettings(
             themeMode = AppearanceThemeMode.fromPersistedValue(this[APPEARANCE_THEME_MODE]),
             monetEnabled = this[APPEARANCE_MONET_ENABLED] ?: false,
             paletteStyle = AppearancePaletteStyle.fromPersistedValue(this[APPEARANCE_PALETTE_STYLE]),
             accentColor = AppearanceAccentColor.fromPersistedValue(this[APPEARANCE_ACCENT_COLOR]),
+            customAccentColor = this[APPEARANCE_CUSTOM_ACCENT_COLOR] ?: AppearanceSettings.DEFAULT_CUSTOM_ACCENT,
+            colorSpec = AppearanceColorSpec.fromPersistedValue(this[APPEARANCE_COLOR_SPEC]),
             pureBlackEnabled = this[APPEARANCE_PURE_BLACK_ENABLED] ?: false,
             progressiveBlurEnabled = this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] ?: true,
             swipeDismissEnabled = this[APPEARANCE_SWIPE_DISMISS_ENABLED] ?: true,
             predictiveBackEnabled = this[APPEARANCE_PREDICTIVE_BACK_ENABLED] ?: true,
-        ),
+            hapticFeedbackEnabled = this[APPEARANCE_HAPTIC_FEEDBACK_ENABLED] ?: true,
+            interfaceScalePercent = AppearanceSettings.clampInterfaceScale(
+                this[APPEARANCE_INTERFACE_SCALE_PERCENT] ?: AppearanceSettings.DEFAULT_INTERFACE_SCALE,
+            ),
     )
 
     private fun MutablePreferences.putAppearance(settings: AppearanceSettings) {
@@ -370,9 +382,17 @@ internal object SettingsDataStore {
         this[APPEARANCE_MONET_ENABLED] = settings.monetEnabled
         this[APPEARANCE_PALETTE_STYLE] = settings.paletteStyle.persistedValue
         this[APPEARANCE_ACCENT_COLOR] = settings.accentColor.persistedValue
+        this[APPEARANCE_CUSTOM_ACCENT_COLOR] = settings.customAccentColor
+        this[APPEARANCE_COLOR_SPEC] = settings.colorSpec.persistedValue
         this[APPEARANCE_PURE_BLACK_ENABLED] = settings.pureBlackEnabled
         this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] = settings.progressiveBlurEnabled
         this[APPEARANCE_SWIPE_DISMISS_ENABLED] = settings.swipeDismissEnabled
         this[APPEARANCE_PREDICTIVE_BACK_ENABLED] = settings.predictiveBackEnabled
+        this[APPEARANCE_HAPTIC_FEEDBACK_ENABLED] = settings.hapticFeedbackEnabled
+        this[APPEARANCE_INTERFACE_SCALE_PERCENT] = AppearanceSettings.clampInterfaceScale(settings.interfaceScalePercent)
     }
 }
+
+/** 先过滤未变的原始设置，再交给下游解析，其他设置写入不会重复解码。 */
+internal fun <T> Flow<Preferences>.distinctPreference(key: Preferences.Key<T>): Flow<T?> =
+    map { it[key] }.distinctUntilChanged()

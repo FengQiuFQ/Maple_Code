@@ -1,14 +1,12 @@
 package io.github.mangi.eta.ui.screens.voice
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -17,15 +15,19 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.TtsProvider
-import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import io.github.mangi.eta.ui.components.rememberUnsavedChangesBack
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleErrorState
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -61,11 +63,7 @@ internal fun SpeechGroupCard(
     if (title != null) {
         SmallTitle(title)
     }
-    Card(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
-    ) {
+    SettingsGroupCard {
         content()
     }
 }
@@ -82,14 +80,14 @@ internal fun SpeechNote(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun SpeechLoadingState(failure: String?) {
-    if (failure != null) {
-        ListEmptyState(title = failure, icon = Icons.Rounded.ErrorOutline)
-    } else {
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            InfiniteProgressIndicator(size = 24.dp)
+    MapleCrossfade(state = failure, transform = MapleMotion.StateSwap) { reason ->
+        if (reason != null) {
+            MapleErrorState(message = reason)
+        } else {
+            MapleLoadingState(
+                text = stringResource(R.string.maple_state_loading),
+                modifier = Modifier.padding(vertical = 28.dp),
+            )
         }
     }
 }
@@ -97,37 +95,69 @@ internal fun SpeechLoadingState(failure: String?) {
 @Composable
 internal fun SpeechFieldColumn(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier.padding(16.dp),
+        modifier = Modifier.padding(MapleDimens.CardContentPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
 }
+
+/**
+ * 保存、试听与识别测试的结果都写进 [SpeechSettingsStore.message]；消息出现时按成败给一次触感。
+ * 放在页面层调用而不是 Lazy 条目里，条目滚出再滚回不会重复触发。
+ */
+@Composable
+internal fun SpeechResultHaptics(store: SpeechSettingsStore) {
+    val haptics = rememberMapleHaptics()
+    val message = store.message
+    val isError = store.messageIsError
+    LaunchedEffect(message, isError) {
+        if (message == null) return@LaunchedEffect
+        if (isError) haptics.reject() else haptics.confirm()
+    }
+}
+
+/** 语音子页共用的返回拦截：有未保存修改时先问，“保存并返回”走与保存按钮相同的校验。 */
+@Composable
+internal fun rememberSpeechGuardedBack(
+    store: SpeechSettingsStore,
+    onBack: () -> Unit,
+    validate: () -> Unit,
+): () -> Unit = rememberUnsavedChangesBack(
+    dirty = store.dirty,
+    onBack = onBack,
+    onSave = { onSaved -> store.save(validate, onSaved) },
+    saving = store.saving,
+)
 
 @Composable
 internal fun SpeechSaveBlock(store: SpeechSettingsStore, validate: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = MapleDimens.PageHorizontal)
             .padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val text = stringResource(if (store.saving) R.string.speech_saving else R.string.speech_save)
-        TextButton(
+        MaplePrimaryButton(
             text = text,
             enabled = store.loaded && !store.saving,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
             onClick = { store.save(validate) },
         )
-        store.message?.let { message ->
-            Text(
-                text = message,
-                style = MiuixTheme.textStyles.footnote2,
-                color = if (store.messageIsError) StatusError else StatusSuccess,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+        MapleCrossfade(
+            state = store.message to store.messageIsError,
+            contentAlignment = Alignment.Center,
+        ) { (message, isError) ->
+            if (message != null) {
+                Text(
+                    text = message,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (isError) StatusError else StatusSuccess,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }

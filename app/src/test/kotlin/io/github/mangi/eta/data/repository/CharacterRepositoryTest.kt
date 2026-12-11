@@ -2,10 +2,13 @@ package io.github.mangi.eta.data.repository
 
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
 import io.github.mangi.eta.agent.roleplay.UserPersona
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.db.ConversationEntity
 import io.github.mangi.eta.data.db.EtaDatabase
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,7 +62,8 @@ class CharacterRepositoryTest {
     @Test
     fun defaultCharacterSeedsOnlyIntoEmptyLibraryAndNeverResurrects() = runBlocking {
         CharacterRepository.ensureDefaultCharacter()
-        assertEquals(listOf("小满"), CharacterRepository.list().map { it.card.name })
+        assertEquals(listOf("山田凉"), CharacterRepository.list().map { it.card.name })
+        assertBundledAvatar(CharacterRepository.list().single().avatarPath)
         CharacterRepository.ensureDefaultCharacter()
         assertEquals(1, CharacterRepository.list().size)
         CharacterRepository.delete(CharacterRepository.list().single().id)
@@ -67,7 +71,46 @@ class CharacterRepositoryTest {
         assertEquals(emptyList<String>(), CharacterRepository.list().map { it.id })
         // 用户主动恢复时不受播种标记限制。
         CharacterRepository.createDefaultCharacter()
-        assertEquals(listOf("小满"), CharacterRepository.list().map { it.card.name })
+        assertEquals(listOf("山田凉"), CharacterRepository.list().map { it.card.name })
+        assertBundledAvatar(CharacterRepository.list().single().avatarPath)
+    }
+
+    @Test
+    fun legacyDefaultCharacterIsReplacedOnlyWhenUntouchedAndWithoutStoryMemory() = runBlocking {
+        context.getSharedPreferences("eta_roleplay", 0).edit().putBoolean("default_character_seeded", true).commit()
+        val legacyCard = CharacterCardCodec.create("小满")
+            .withEdits(tags = listOf("大模型", "模型训练", "元气"), creator = MapleBrand.APP_NAME)
+        val untouched = CharacterRepository.create(legacyCard)
+        val remembered = CharacterRepository.create(legacyCard)
+        CharacterMemoryRepository.replaceAll(context, remembered.id, "在排练室请{{user}}喝过一次咖啡。")
+        val custom = CharacterRepository.create(CharacterCardCodec.create("小满"))
+
+        CharacterRepository.ensureDefaultCharacter()
+        val ids = CharacterRepository.list().map { it.id }.toSet()
+        assertFalse(untouched.id in ids)
+        assertTrue(remembered.id in ids)
+        assertTrue(custom.id in ids)
+        val replacement = CharacterRepository.list().single { it.card.name == "山田凉" }
+        assertBundledAvatar(replacement.avatarPath)
+
+        // 迁移只做一次：删掉山田凉后不再补回，也不再动剩下的小满。
+        CharacterRepository.delete(replacement.id)
+        CharacterRepository.ensureDefaultCharacter()
+        assertEquals(setOf(remembered.id, custom.id), CharacterRepository.list().map { it.id }.toSet())
+    }
+
+    @Test
+    fun seededLibraryWithoutLegacyDefaultGetsNoExtraCharacter() = runBlocking {
+        context.getSharedPreferences("eta_roleplay", 0).edit().putBoolean("default_character_seeded", true).commit()
+        val own = CharacterRepository.create(CharacterCardCodec.create("自建角色"))
+        CharacterRepository.ensureDefaultCharacter()
+        assertEquals(listOf(own.id), CharacterRepository.list().map { it.id })
+    }
+
+    private fun assertBundledAvatar(path: String?) {
+        val bytes = File(checkNotNull(path)).readBytes()
+        val bundled = context.assets.open("roleplay/default_character.png").use { it.readBytes() }
+        assertTrue(bytes.contentEquals(bundled))
     }
 
     @Test

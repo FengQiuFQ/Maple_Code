@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.format
 
 import androidx.annotation.StringRes
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.goal.AgentTaskToolCatalog
 import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -103,6 +104,10 @@ internal class AgentTraceFormatter {
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> summarizeSubagentProfileArguments(toolCall.argumentsJson)
             AgentConversationToolCatalog.READ_HISTORY ->
                 AppStrings.get(R.string.trace_arg_read_history, "读取当前会话历史")
+            AgentTaskToolCatalog.UPDATE_PLAN -> AppStrings.get(R.string.trace_arg_update_plan, "更新任务列表")
+            AgentTaskToolCatalog.GET_GOAL -> AppStrings.get(R.string.trace_arg_get_goal, "读取会话目标")
+            AgentTaskToolCatalog.CREATE_GOAL -> AppStrings.get(R.string.trace_arg_create_goal, "设定会话目标")
+            AgentTaskToolCatalog.UPDATE_GOAL -> summarizeGoalUpdateArguments(toolCall.argumentsJson)
             "memory_get", "character_memory_get", "memory_write", "character_memory_write" ->
                 AgentPersonalResultFormatter.summarizeArguments(toolCall.name, toolCall.argumentsJson)
                     ?: AppStrings.get(R.string.trace_arg_memory_fallback, "记忆")
@@ -133,6 +138,37 @@ internal class AgentTraceFormatter {
                     else -> label
                 }
             }
+        }
+
+    private fun summarizeGoalUpdateArguments(argumentsJson: String): String =
+        when (runCatching { JSONObject(argumentsJson).optString("status") }.getOrDefault("")) {
+            "complete" -> AppStrings.get(R.string.trace_arg_goal_complete, "标记目标完成")
+            "blocked" -> AppStrings.get(R.string.trace_arg_goal_blocked, "标记目标受阻")
+            "paused" -> AppStrings.get(R.string.trace_arg_goal_paused, "暂停目标")
+            else -> AppStrings.get(R.string.trace_arg_goal_update, "更新目标状态")
+        }
+
+    private fun summarizePlanResult(json: JSONObject?): String? {
+        json ?: return null
+        val total = json.optInt("total", -1)
+        return when {
+            total < 0 -> null
+            total == 0 -> AppStrings.get(R.string.trace_res_plan_cleared, "任务列表已清除")
+            else -> AppStrings.get(
+                R.string.trace_res_plan_updated,
+                "任务列表 %1\$d/%2\$d",
+                json.optInt("completed", 0),
+                total,
+            )
+        }
+    }
+
+    private fun summarizeGoalUpdateResult(json: JSONObject?): String? =
+        when (json?.optJSONObject("goal")?.optString("status")) {
+            "complete" -> AppStrings.get(R.string.trace_res_goal_complete, "目标已完成")
+            "blocked" -> AppStrings.get(R.string.trace_res_goal_blocked, "目标已标记受阻")
+            "paused" -> AppStrings.get(R.string.trace_res_goal_paused, "目标已暂停")
+            else -> null
         }
 
     /** 命令以脱敏后的用户可见投影进入运行轨迹；日志仍只记录长度。 */
@@ -405,6 +441,14 @@ internal class AgentTraceFormatter {
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> json?.let(::summarizeSubagentProfileResult) ?: done
             AgentConversationToolCatalog.READ_HISTORY ->
                 AppStrings.get(R.string.trace_res_history_read, "已读取历史分页")
+            AgentTaskToolCatalog.UPDATE_PLAN -> summarizePlanResult(json) ?: done
+            AgentTaskToolCatalog.GET_GOAL -> if (json?.optJSONObject("goal") == null) {
+                AppStrings.get(R.string.trace_res_goal_none, "当前没有目标")
+            } else {
+                AppStrings.get(R.string.trace_res_goal_read, "已读取目标")
+            }
+            AgentTaskToolCatalog.CREATE_GOAL -> AppStrings.get(R.string.trace_res_goal_created, "目标已设定")
+            AgentTaskToolCatalog.UPDATE_GOAL -> summarizeGoalUpdateResult(json) ?: done
             "observe_screen" -> if (result.images.isNotEmpty()) {
                 AppStrings.get(R.string.trace_res_screen_captured, "已截取当前屏幕")
             } else {
@@ -507,6 +551,9 @@ internal class AgentTraceFormatter {
     }.getOrDefault("Subagent")
 
     private fun summarizeSubagentResult(json: JSONObject): String {
+        if (json.optString("status") == SubagentActivitySnapshot.RESULT_STATUS_BACKGROUND) {
+            return AppStrings.get(R.string.subagent_status_background, "后台运行中")
+        }
         val toolCalls = json.optInt("tool_calls", 0)
         return if (toolCalls > 0) {
             AppStrings.quantity(
@@ -526,13 +573,13 @@ internal class AgentTraceFormatter {
         val action = args.optString("action").trim().lowercase()
         val name = sanitizeSummaryValue(args.optString("name"), 32)
         val label = when (action) {
-            "save" -> AppStrings.get(R.string.trace_arg_subagent_save, "保存 Subagent")
-            "delete" -> AppStrings.get(R.string.trace_arg_subagent_delete, "删除 Subagent")
-            "get" -> AppStrings.get(R.string.trace_arg_subagent_get, "读取 Subagent")
-            else -> AppStrings.get(R.string.trace_arg_subagent_list, "查看 Subagent 列表")
+            "save" -> AppStrings.get(R.string.trace_arg_subagent_save, "保存子代理")
+            "delete" -> AppStrings.get(R.string.trace_arg_subagent_delete, "删除子代理")
+            "get" -> AppStrings.get(R.string.trace_arg_subagent_get, "读取子代理")
+            else -> AppStrings.get(R.string.trace_arg_subagent_list, "查看子代理列表")
         }
         if (name.isNotBlank() && action != "list") "$label · $name" else label
-    }.getOrDefault(AppStrings.get(R.string.trace_arg_subagent_manage, "管理 Subagent"))
+    }.getOrDefault(AppStrings.get(R.string.trace_arg_subagent_manage, "管理子代理"))
 
     private fun summarizeSubagentProfileResult(json: JSONObject): String =
         when (json.optString("action")) {
@@ -549,8 +596,8 @@ internal class AgentTraceFormatter {
                 AppStrings.quantity(
                     R.plurals.trace_res_subagent_count,
                     count,
-                    "%1\$d 个 Subagent",
-                    "%1\$d 个 Subagent",
+                    "%1\$d 个子代理",
+                    "%1\$d 个子代理",
                     count,
                 )
             }

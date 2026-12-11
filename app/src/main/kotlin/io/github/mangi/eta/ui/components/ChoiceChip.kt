@@ -1,7 +1,6 @@
 package io.github.mangi.eta.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -13,6 +12,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -31,13 +32,15 @@ internal fun ChoiceChip(
     enabled: Boolean = true,
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    // 胶囊是同组选项间的切换，用步进触感。
+    val haptics = rememberMapleHaptics()
     val container by animateColorAsState(
         targetValue = if (selected) {
             MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
         } else {
             MiuixTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.059f)
         },
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = MapleMotion.fast(),
         label = "choice_chip_container",
     )
     val content by animateColorAsState(
@@ -46,7 +49,7 @@ internal fun ChoiceChip(
             selected -> MiuixTheme.colorScheme.primary
             else -> MiuixTheme.colorScheme.onSurfaceSecondary
         },
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = MapleMotion.fast(),
         label = "choice_chip_content",
     )
     Text(
@@ -58,7 +61,10 @@ internal fun ChoiceChip(
         modifier = modifier
             .semantics { this.selected = selected }
             .squircleSurface(color = container, cornerRadius = 16.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button) {
+                haptics.step()
+                onClick()
+            }
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )
 }

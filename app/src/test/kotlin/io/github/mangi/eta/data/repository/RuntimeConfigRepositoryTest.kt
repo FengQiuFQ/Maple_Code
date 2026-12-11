@@ -26,13 +26,45 @@ class RuntimeConfigRepositoryTest {
             id = "prompt-provider", name = "测试", baseUrl = "https://example.invalid/v1",
         )
         val model = Model(id = "model", modelId = "fixture", displayName = "测试")
-        for (prompt in listOf(null, "", "  ", "你是小满")) {
+        for (prompt in listOf(null, "", "  ", "你是山田凉")) {
             val config = RuntimeConfigRepository.buildRuntimeConfig(provider.copy(systemPrompt = prompt), model)
             val restored = Json.decodeFromString<AgentModelClient.ModelConfig>(
                 RuntimeConfigRepository.runtimeConfigJson(config),
             )
             assertEquals(prompt.orEmpty().trim(), restored.systemPrompt)
         }
+    }
+
+    @Test
+    fun globalSystemPromptPrecedesProviderPromptAndSkipsBlankParts() {
+        val provider = OpenAiCompatibleProviderSetting(
+            id = "prompt-provider", name = "测试", baseUrl = "https://example.invalid/v1",
+        )
+        val model = Model(id = "model", modelId = "fixture", displayName = "测试")
+        fun promptFor(global: String, providerPrompt: String?): String =
+            RuntimeConfigRepository.buildRuntimeConfig(
+                provider.copy(systemPrompt = providerPrompt),
+                model,
+                globalSystemPrompt = global,
+            ).systemPrompt
+
+        assertEquals("全局规则\n\n你是山田凉", promptFor("  全局规则 \n", " 你是山田凉 "))
+        assertEquals("全局规则", promptFor("全局规则", null))
+        assertEquals("全局规则", promptFor("全局规则", "   "))
+        assertEquals("你是山田凉", promptFor("", "你是山田凉"))
+        assertEquals("你是山田凉", promptFor(" \n ", "你是山田凉"))
+        assertEquals("", promptFor("", null))
+
+        // 合并结果随运行时配置一起序列化，跨进程读到的是同一份提示词。
+        val config = RuntimeConfigRepository.buildRuntimeConfig(
+            provider.copy(systemPrompt = "你是山田凉"),
+            model,
+            globalSystemPrompt = "全局规则",
+        )
+        val restored = Json.decodeFromString<AgentModelClient.ModelConfig>(
+            RuntimeConfigRepository.runtimeConfigJson(config),
+        )
+        assertEquals("全局规则\n\n你是山田凉", restored.systemPrompt)
     }
 
     @Test

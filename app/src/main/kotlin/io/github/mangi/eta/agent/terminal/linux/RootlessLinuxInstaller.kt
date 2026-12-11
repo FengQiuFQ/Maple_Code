@@ -12,14 +12,30 @@ import kotlin.coroutines.coroutineContext
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.terminalEnvironment
 
-internal class RootlessInstallFailure(val code: String, override val message: String) : IOException(message)
+/** [failure] 是可组织成界面文案的真实原因；[message] 是旧路径沿用的说明，仅作兜底。 */
+internal class RootlessInstallFailure(
+    val code: String,
+    override val message: String,
+    val failure: InstallFailure? = null,
+) : IOException(message)
 
 /** rootfs 的归属始终是 App UID；解包不创建设备节点，也不跟随归档中的链接写文件。 */
 internal object RootlessLinuxInstaller {
     private const val MAX_EXPANDED_BYTES = 3L * 1024 * 1024 * 1024
     private const val MAX_ENTRIES = 200_000
+    private const val ENTRY_HEADROOM_BYTES = 16L * 1024 * 1024
+    private const val MIN_BASE_FREE_BYTES = 512L * 1024 * 1024
+    private const val PROOT_PROBE_TIMEOUT_SECONDS = 20L
+    private const val ENTRY_PROGRESS_STEP = 64
 
-    suspend fun extract(archive: File, destination: File, xz: Boolean, stripComponents: Int = 0) {
+    /** [onEntries] 收到已处理的归档条目数：每 [ENTRY_PROGRESS_STEP] 条一次，结束时再报一次总数。 */
+    suspend fun extract(
+        archive: File,
+        destination: File,
+        xz: Boolean,
+        stripComponents: Int = 0,
+        onEntries: (suspend (Int) -> Unit)? = null,
+    ) {
         require(destination.mkdirs() || destination.isDirectory)
         val root = destination.canonicalFile
         val links = mutableListOf<Triple<File, String, Boolean>>()
@@ -32,6 +48,7 @@ internal object RootlessLinuxInstaller {
                     coroutineContext.ensureActive()
                     val entry = tar.nextEntry ?: break
                     require(++entries <= MAX_ENTRIES) { "归档条目过多" }
+                    if (onEntries != null && entries % ENTRY_PROGRESS_STEP == 0) onEntries(entries)
                     val path = normalizedArchivePath(entry.name, stripComponents) ?: continue
                     val target = safePath(root, path)
                     require(entry.size >= 0 && entry.size <= MAX_EXPANDED_BYTES - bytes) { "归档展开大小超限" }
@@ -43,8 +60,12 @@ internal object RootlessLinuxInstaller {
                             require(target.parentFile!!.mkdirs() || target.parentFile!!.isDirectory)
                             require(!Files.isSymbolicLink(target.toPath()))
                             val available = root.usableSpace
-                            if (available > 0 && entry.size + 16L * 1024 * 1024 > available) {
-                                throw RootlessInstallFailure("INSUFFICIENT_STORAGE", "存储空间不足，请清理内部存储后重试")
+                            if (available > 0 && entry.size + ENTRY_HEADROOM_BYTES > available) {
+                                throw RootlessInstallFailure(
+                                    "INSUFFICIENT_STORAGE",
+                                    "存储空间不足，请清理内部存储后重试",
+                                    InstallFailure.NoSpace(entry.size + ENTRY_HEADROOM_BYTES, available),
+                                )
                             }
                             target.outputStream().use { output ->
                                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -66,6 +87,7 @@ internal object RootlessLinuxInstaller {
                 }
             }
         }
+        onEntries?.invoke(entries)
         // 链接最后落盘；归档后续条目无法借链接覆盖环境外的文件。
         val pendingHardlinks = links.filter { it.third }.toMutableList()
         while (pendingHardlinks.isNotEmpty()) {
@@ -109,14 +131,30 @@ internal object RootlessLinuxInstaller {
         return path
     }
 
-    suspend fun installBase(artifact: VerifiedArtifact, archive: File, rootfs: File, distribution: LinuxDistribution): Boolean {
+    suspend fun installBase(
+        artifact: VerifiedArtifact,
+        archive: File,
+        rootfs: File,
+        distribution: LinuxDistribution,
+        log: InstallLogSink = InstallLogSink.None,
+        onEntries: (suspend (Int) -> Unit)? = null,
+    ): Boolean {
         val staging = File(rootfs.parentFile, "rootfs.installing")
         try {
             if (!staging.parentFile!!.mkdirs() && !staging.parentFile!!.isDirectory) throw RootlessInstallFailure("INSTALL_DIRECTORY_UNAVAILABLE", "无法创建环境目录，请检查内部存储")
             val available = staging.parentFile!!.usableSpace
-            if (available in 1 until 512L * 1024 * 1024) throw RootlessInstallFailure("INSUFFICIENT_STORAGE", "安装 Linux 至少需要 512 MB 可用内部存储，请清理后重试")
-            if (staging.exists() && !staging.deleteRecursively()) throw RootlessInstallFailure("STAGING_CLEANUP_FAILED", "无法清理未完成安装，请重启 Eta 后重试")
-            extract(archive, staging, xz = distribution == LinuxDistribution.DEBIAN, stripComponents = if (distribution == LinuxDistribution.DEBIAN) 1 else 0)
+            if (available in 1 until MIN_BASE_FREE_BYTES) {
+                throw RootlessInstallFailure("INSUFFICIENT_STORAGE", "安装 Linux 至少需要 512 MB 可用内部存储，请清理后重试", InstallFailure.NoSpace(MIN_BASE_FREE_BYTES, available))
+            }
+            if (staging.exists() && !staging.deleteRecursively()) throw RootlessInstallFailure("STAGING_CLEANUP_FAILED", "无法清理未完成安装，请重启 Maple Code 后重试")
+            log.line("extract ${archive.name} -> ${staging.name} (proot, ${available / (1024 * 1024)} MB free)")
+            extract(
+                archive,
+                staging,
+                xz = distribution == LinuxDistribution.DEBIAN,
+                stripComponents = if (distribution == LinuxDistribution.DEBIAN) 1 else 0,
+                onEntries = onEntries,
+            )
             listOf("proc", "sys", "dev", "dev/shm", "workspace", "storage/emulated/0", "tmp", "usr/local/bin", "root").forEach { File(staging, it).mkdirs() }
             File(staging, "etc/resolv.conf").apply {
                 Files.deleteIfExists(toPath())
@@ -137,8 +175,13 @@ internal object RootlessLinuxInstaller {
                 }
             }
             File(staging, "usr/local/bin/${helper.first}").apply { writeText(helper.second + "\n"); setExecutable(true, false) }
-            val result = InstallerShellRunner.run("/bin/sh -c ':'", 20, distribution.terminalEnvironment, staging.absolutePath)
-            if (result.exitCode != 0) throw RootlessInstallFailure("PROOT_START_FAILED", "免 Root Linux 无法启动（退出码 ${result.exitCode}），请确认使用受支持的 64 位设备并重试")
+            val result = InstallerShellRunner.run(
+                "/bin/sh -c ':'", PROOT_PROBE_TIMEOUT_SECONDS, distribution.terminalEnvironment, staging.absolutePath,
+                log = log, logLabel = "proot start probe: /bin/sh -c ':'",
+            )
+            if (result.exitCode != 0) {
+                throw RootlessInstallFailure("PROOT_START_FAILED", "免 Root Linux 无法启动（退出码 ${result.exitCode}），请确认使用受支持的 64 位设备并重试", result.failure(PROOT_PROBE_TIMEOUT_SECONDS))
+            }
             File(staging, LinuxEnvironmentPaths.READY_MARKER).writeText("version=${artifact.version}\nsha256=${artifact.sha256}\nbackend=proot\n")
             if (rootfs.exists()) throw RootlessInstallFailure("ENVIRONMENT_ALREADY_EXISTS", "已保留原环境目录，无法覆盖；请先导出所需文件再处理未完成的环境")
             if (!staging.renameTo(rootfs)) throw RootlessInstallFailure("ENVIRONMENT_ACTIVATION_FAILED", "无法启用新环境，请检查内部存储空间后重试")

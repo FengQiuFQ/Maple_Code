@@ -31,6 +31,16 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class SubagentTest {
     @Test
+    fun builtinAnalysisCatalogUsesTheExistingMcpProfilePermission() {
+        listOf("mcp_fixture_tool", "rea_search_tools", "rea_call_tool").forEach { name ->
+            assertTrue(SubagentProfile.CODER.isToolAllowed(name))
+            assertFalse(SubagentProfile.EXPLORE.isToolAllowed(name))
+            assertFalse(SubagentProfile.PLAN.isToolAllowed(name))
+        }
+        assertFalse(SubagentProfile.CODER.isToolAllowed("rea_unregistered"))
+    }
+
+    @Test
     fun builtinProfilesEnforceReadOnlyAndForbidRecursiveOrGuiTools() {
         val fullCatalog = AgentToolCatalog.build(
             terminalTools = true,

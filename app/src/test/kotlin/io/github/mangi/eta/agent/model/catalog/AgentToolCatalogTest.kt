@@ -122,11 +122,11 @@ class AgentToolCatalogTest {
     }
 
     @Test
-    fun typeTextReplacesLegacyTextToolsAndDescribesObservationPairing() {
+    fun typeTextAndDedicatedTextToolsDescribeObservationPairing() {
         val tools = AgentToolCatalog.build(terminalTools = false, browserTools = false)
-        val names = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function").getString("name") }
-        listOf("input_text", "replace_text", "clear_text", "paste_text").forEach { legacy ->
-            assertFalse("$legacy 不再向模型暴露", legacy in names)
+        val names = tools.toolNames()
+        listOf("type_text", "input_text", "replace_text", "clear_text", "paste_text").forEach { name ->
+            assertTrue("$name 应向模型暴露", name in names)
         }
 
         val function = tools.function("type_text")
@@ -136,6 +136,31 @@ class AgentToolCatalogTest {
         assertEquals(listOf("replace", "append"), properties.getJSONObject("mode").getJSONArray("enum").stringValues())
         assertEquals("boolean", properties.getJSONObject("submit").getString("type"))
         assertTrue(properties.getJSONObject("index").getString("description").contains("observation_id"))
+
+        listOf("replace_text", "clear_text").forEach { name ->
+            val nodeProperties = tools.function(name).getJSONObject("parameters").getJSONObject("properties")
+            assertTrue(nodeProperties.getJSONObject("index").getString("description").contains("observation_id"))
+            assertEquals("string", nodeProperties.getJSONObject("observation_id").getString("type"))
+        }
+        assertTrue(tools.function("clear_text").getJSONObject("parameters").requiredNames().isEmpty())
+        assertEquals(setOf("text"), tools.function("input_text").getJSONObject("parameters").requiredNames())
+        assertFalse(
+            "input_text 只追加到焦点，不接受 index",
+            tools.function("input_text").getJSONObject("parameters").getJSONObject("properties").has("index"),
+        )
+    }
+
+    @Test
+    fun pasteTextOffersAForcedClipboardMethod() {
+        val paste = AgentToolCatalog.build(terminalTools = false, browserTools = false).function("paste_text")
+        val parameters = paste.getJSONObject("parameters")
+        assertEquals(setOf("text"), parameters.requiredNames())
+        assertEquals(
+            listOf("auto", "clipboard"),
+            parameters.getJSONObject("properties").getJSONObject("method").getJSONArray("enum").stringValues(),
+        )
+        assertTrue(paste.getString("description").contains("还原原剪贴板"))
+        assertTrue(paste.getString("description").contains("clipboard_written"))
     }
 
     @Test
@@ -144,6 +169,9 @@ class AgentToolCatalogTest {
 
         assertEquals(4_000, tools.maxTextLength("type_text"))
         assertEquals(20_000, tools.maxTextLength("set_clipboard"))
+        assertEquals(1_000, tools.maxTextLength("input_text"))
+        assertEquals(4_000, tools.maxTextLength("replace_text"))
+        assertEquals(20_000, tools.maxTextLength("paste_text"))
     }
 
     @Test

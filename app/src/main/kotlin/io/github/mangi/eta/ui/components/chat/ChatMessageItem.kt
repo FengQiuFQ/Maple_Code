@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -43,6 +44,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -51,11 +54,14 @@ import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -110,9 +116,13 @@ import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.state.AgentRunMessageProjector
+import io.github.mangi.eta.ui.theme.LocalThemeWallpaper
+import io.github.mangi.eta.ui.theme.ThemeWallpaperMath
 import io.github.mangi.eta.ui.components.SpeechReadAloudButton
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Icon
@@ -130,13 +140,22 @@ import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.rememberMaplePulse
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-private val chatImageBitmapCache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
-    override fun sizeOf(key: String, value: ImageBitmap): Int =
-        (value.width * value.height * 4).coerceAtLeast(1)
+private data class ChatImageCacheKey(val source: String, val maxDimensionPx: Int)
+
+private val chatImageBitmapCache = object : LruCache<ChatImageCacheKey, ImageBitmap>(48 * 1024 * 1024) {
+    override fun sizeOf(key: ChatImageCacheKey, value: ImageBitmap): Int =
+        (value.width.toLong() * value.height * 4).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
 }
+
+// 同键串行复查缓存，并限制大图同时解码的峰值内存；等待锁不占用线程。
+private val chatImageDecodeLocks = Array(2) { Mutex() }
 
 @Composable
 internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
@@ -144,31 +163,34 @@ internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
 
 /**
  * 统一聊天图片解码器：
- * - `data:image/...;base64,...` 同步命中/写入 LRU 缓存，保持现有用户预览图零首帧闪烁；
- * - 本地原图文件（含 AI 生图 1K~4K 高清图）在 IO 线程按 [maxDimensionPx] 采样解码，避免主线程卡顿与 OOM。
+ * - 缓存命中时立即显示；Base64 解码与 Bitmap 解码都在 IO 线程执行。
+ * - data URL 保留原始分辨率，缩略图与全屏查看共用同一张图；本地文件按 [maxDimensionPx] 采样。
  */
 @Composable
 internal fun rememberChatImageBitmap(
     source: String,
     maxDimensionPx: Int = 1600,
 ): ImageBitmap? {
-    val cacheKey = remember(source, maxDimensionPx) { "$maxDimensionPx|$source" }
-    val cached = remember(cacheKey) {
-        chatImageBitmapCache.get(cacheKey)
-            ?: if (source.startsWith("data:", ignoreCase = true)) {
-                decodeDataUrlBitmap(source)?.also { chatImageBitmapCache.put(cacheKey, it) }
-            } else {
-                null
-            }
+    val cacheKey = remember(source, maxDimensionPx) {
+        ChatImageCacheKey(
+            source = source,
+            maxDimensionPx = if (source.startsWith("data:", ignoreCase = true)) 0 else maxDimensionPx.coerceAtLeast(256),
+        )
     }
+    val cached = remember(cacheKey) { chatImageBitmapCache.get(cacheKey) }
     var asyncBitmap by remember(cacheKey) { mutableStateOf(cached) }
     LaunchedEffect(cacheKey) {
-        if (asyncBitmap != null || source.isBlank() || source.startsWith("data:", ignoreCase = true)) return@LaunchedEffect
+        if (asyncBitmap != null || source.isBlank()) return@LaunchedEffect
         val decoded = withContext(Dispatchers.IO) {
-            decodeLocalFileBitmap(source, maxDimensionPx)
+            val decodeLock = chatImageDecodeLocks[(cacheKey.hashCode() and Int.MAX_VALUE) % chatImageDecodeLocks.size]
+            decodeLock.withLock {
+                chatImageBitmapCache.get(cacheKey) ?: (
+                    if (cacheKey.maxDimensionPx == 0) decodeDataUrlBitmap(source)
+                    else decodeLocalFileBitmap(source, cacheKey.maxDimensionPx)
+                )?.also { chatImageBitmapCache.put(cacheKey, it) }
+            }
         }
         if (decoded != null) {
-            chatImageBitmapCache.put(cacheKey, decoded)
             asyncBitmap = decoded
         }
     }
@@ -218,7 +240,8 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
     ) {
         repeat(3) { index ->
             val delay = index * 150
-            val alpha by infiniteTransition.animateFloat(
+            // 只在绘制阶段读取：三个点的明暗变化不使所在行重组。
+            val dotAlpha = infiniteTransition.animateFloat(
                 initialValue = 0.3f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -230,7 +253,7 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .graphicsLayer(alpha = alpha)
+                    .graphicsLayer { alpha = dotAlpha.value }
                     .background(MiuixTheme.colorScheme.onSurfaceVariantSummary, CircleShape)
             )
         }
@@ -240,25 +263,19 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
 /**
  * 只有正在执行的状态才持有无限动画。历史思考和工具条目保持静态，避免长会话里
  * 每个已完成节点都持续产生帧时钟与状态更新。
+ * 返回 State 由调用方在 graphicsLayer 里读取：呼吸只使这一层重绘，所在卡片（含流式 Markdown）不随帧重组。
+ * 按 MapleFrameClock 的节拍推进（最多约 60 帧/秒），高刷屏上不再逐帧带动玻璃模糊重算。
  */
 @Composable
 internal fun rememberActivePulse(
     active: Boolean,
-    label: String,
-): Float {
-    if (!active) return 1f
-    val transition = rememberInfiniteTransition(label = label)
-    val alpha by transition.animateFloat(
-        initialValue = 0.58f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "${label}_alpha",
-    )
-    return alpha
-}
+    @Suppress("UNUSED_PARAMETER") label: String,
+): State<Float>? = rememberMaplePulse(
+    active = active,
+    halfPeriodMillis = 820,
+    from = 0.58f,
+    to = 1f,
+)
 
 @Composable
 internal fun ChatMessageItem(
@@ -311,6 +328,17 @@ internal fun ChatMessageItem(
         )
         is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
             ContextCompactionMarker(message = message, modifier = modifier)
+        } else if (message.code == SystemNoticeCode.GoalContinued) {
+            GoalContinuationMarker(message = message, modifier = modifier)
+        } else if (message.code == SystemNoticeCode.BackgroundSubagentsReturned) {
+            BackgroundSubagentsReturnedMarker(message = message, modifier = modifier)
+        } else if (message.rendersAsNoticeBox()) {
+            ChatNoticeBox(
+                message = message,
+                actionsEnabled = messageActionsEnabled,
+                onRetry = { onRegenerateMessage(message.id) },
+                modifier = modifier,
+            )
         } else {
             AgentMessageBlock(
                 message = AgentMessageUi(
@@ -322,6 +350,9 @@ internal fun ChatMessageItem(
                                     SystemNoticeCode.Stopped -> R.string.system_notice_stopped
                                     SystemNoticeCode.EmptyResult -> R.string.system_notice_empty_result
                                     SystemNoticeCode.ContextCompaction -> R.string.context_compaction
+                                    SystemNoticeCode.GoalContinued -> R.string.goal_notice_continued
+                                    SystemNoticeCode.BackgroundSubagentsReturned ->
+                                        R.string.subagent_notice_background_returned
                                     SystemNoticeCode.ModelRetry -> R.string.system_notice_model_retry
                                     SystemNoticeCode.RuntimeFailed -> R.string.system_notice_runtime_failed
                                     SystemNoticeCode.Interrupted -> R.string.system_notice_interrupted
@@ -403,24 +434,43 @@ private fun UserMessageBubble(
     val visiblePrompt = remember(message.content) {
         AgentFileReferencePromptCodec.parse(message.content)
     }
+    // 附加的应用信息以尾部块写在请求里；气泡只显示用户写的请求，应用以卡片显示。
+    val appPrompt = remember(visiblePrompt.request) { AppContextPromptCodec.parse(visiblePrompt.request) }
+    // 会话引用显示成可点的超链接（点开预览），其余文字照常经过显示正则。
+    val displayRequest = rememberConversationReferenceLinks(appPrompt.request)
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
-    val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
+    val hasTextBubble = visiblePrompt.references.isNotEmpty() || appPrompt.request.isNotBlank() ||
+        appPrompt.apps.isNotEmpty() || appPrompt.phoneControl
     val canCopy = message.content.isNotBlank()
     val bubbleContent: @Composable () -> Unit = {
         if (visiblePrompt.references.isNotEmpty()) {
             SentFileReferenceFlow(
                 references = visiblePrompt.references,
                 modifier = Modifier.padding(
-                    bottom = if (visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
+                    bottom = if (appPrompt.request.isNotBlank() || appPrompt.apps.isNotEmpty()) 8.dp else 0.dp,
                 ),
             )
         }
-        if (visiblePrompt.request.isNotBlank()) {
+        if (appPrompt.apps.isNotEmpty()) {
+            AttachedAppFlow(
+                apps = appPrompt.apps,
+                modifier = Modifier.padding(
+                    bottom = if (appPrompt.request.isNotBlank() || appPrompt.phoneControl) 8.dp else 0.dp,
+                ),
+            )
+        }
+        if (appPrompt.phoneControl) {
+            PhoneControlChip(
+                onRemove = null,
+                modifier = Modifier.padding(bottom = if (appPrompt.request.isNotBlank()) 8.dp else 0.dp),
+            )
+        }
+        if (appPrompt.request.isNotBlank()) {
             SelectionContainer {
                 Text(
-                    text = visiblePrompt.request,
+                    text = displayRequest,
                     style = MiuixTheme.textStyles.body1.copy(
                         lineHeight = 23.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
@@ -485,6 +535,16 @@ private fun UserMessageBubble(
                                 onDelete()
                             },
                         )
+                        LocalChatSelection.current?.let { selection ->
+                            MessageTooltipAction(
+                                icon = Icons.Rounded.CheckCircleOutline,
+                                label = stringResource(R.string.data_share_select),
+                                onClick = {
+                                    tooltipState.dismiss()
+                                    selection.startWith(message.id)
+                                },
+                            )
+                        }
                     }
                 }
             },
@@ -507,30 +567,36 @@ private fun UserMessageBubble(
                     )
                 }
                 if (hasTextBubble) {
-                    val bubbleShape = if (assistantOverlay) OverlayUserBubbleShape else UserBubbleShape
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 316.dp)
-                            .clip(bubbleShape)
-                            .background(
-                                color = if (assistantOverlay) {
-                                    overlayBubbleColor
-                                } else {
-                                    MiuixTheme.colorScheme.surfaceContainerHigh
-                                },
-                                shape = bubbleShape,
-                            )
+                    val bubbleSurface = if (assistantOverlay) {
+                        Modifier
+                            .clip(OverlayUserBubbleShape)
+                            .background(color = overlayBubbleColor, shape = OverlayUserBubbleShape)
                             .then(
                                 if (isEditing) {
                                     Modifier.border(
                                         width = 1.dp,
                                         color = MiuixTheme.colorScheme.primary,
-                                        shape = bubbleShape,
+                                        shape = OverlayUserBubbleShape,
                                     )
                                 } else {
                                     Modifier
                                 },
                             )
+                    } else {
+                        // 液态玻璃气泡：壁纸下实时模糊与边缘折射（见 chatGlassSurface）；编辑中外沿加主色描边。
+                        Modifier.chatGlassSurface(
+                            tint = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainerHigh, raised = true),
+                            topStart = UserBubbleCorner,
+                            topEnd = UserBubbleCorner,
+                            bottomEnd = UserBubbleTailCorner,
+                            bottomStart = UserBubbleCorner,
+                            outline = if (isEditing) MiuixTheme.colorScheme.primary else Color.Unspecified,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 316.dp)
+                            .then(bubbleSurface)
                             .padding(
                                 horizontal = if (assistantOverlay) 14.dp else 16.dp,
                                 vertical = if (assistantOverlay) 9.dp else 10.5.dp,
@@ -551,12 +617,8 @@ private fun UserMessageBubble(
 }
 
 /** 单行时左侧呈完整半胶囊弧度，右下角保留利落的 4dp 对话收角。 */
-private val UserBubbleShape = RoundedCornerShape(
-    topStart = 22.dp,
-    topEnd = 22.dp,
-    bottomEnd = 4.dp,
-    bottomStart = 22.dp,
-)
+private val UserBubbleCorner = 22.dp
+private val UserBubbleTailCorner = 4.dp
 
 private val OverlayUserBubbleShape = RoundedCornerShape(
     topStart = 14.dp,
@@ -803,7 +865,7 @@ private fun ContextCompactionMarker(
                 contentDescription = null,
                 modifier = Modifier
                     .size(12.dp)
-                    .graphicsLayer(alpha = if (message.running) pulseAlpha else 1f),
+                    .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
                 tint = if (message.running) {
                     MiuixTheme.colorScheme.primary
                 } else {
@@ -814,6 +876,100 @@ private fun ContextCompactionMarker(
             Text(
                 text = message.detail?.takeIf(String::isNotBlank)
                     ?: stringResource(R.string.context_compaction),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 目标模式下模型自然结束一轮、目标仍未完成时，运行自动继续的分隔标记。 */
+@Composable
+private fun GoalContinuationMarker(
+    message: SystemNoticeMessageUi,
+    modifier: Modifier = Modifier,
+) {
+    val turn = AgentRunMessageProjector.goalContinuationTurn(message.id)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MiuixTheme.colorScheme.surface)
+                .border(
+                    0.5.dp,
+                    MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    RoundedCornerShape(percent = 50),
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Flag,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MiuixTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (turn != null) {
+                    stringResource(R.string.goal_notice_continued_turn, turn)
+                } else {
+                    stringResource(R.string.goal_notice_continued)
+                },
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 后台子代理的结果送回模型、运行继续：与目标续跑同一种分隔胶囊。 */
+@Composable
+private fun BackgroundSubagentsReturnedMarker(
+    message: SystemNoticeMessageUi,
+    modifier: Modifier = Modifier,
+) {
+    val count = AgentRunMessageProjector.backgroundReturnCount(message.id)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MiuixTheme.colorScheme.surface)
+                .border(
+                    0.5.dp,
+                    MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    RoundedCornerShape(percent = 50),
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Inventory2,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MiuixTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (count != null) {
+                    stringResource(R.string.subagent_notice_background_returned_count, count)
+                } else {
+                    stringResource(R.string.subagent_notice_background_returned)
+                },
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -868,6 +1024,9 @@ private fun AgentMessageBlock(
     LaunchedEffect(retainedStreamingState, revealComplete, message.content) {
         retainedStreamingState?.revealedContent = message.content.takeIf { revealComplete }
     }
+    // 只改显示的正则规则：输出结束后才替换；替换过的内容走静态渲染，不复用按原文解析的文档。
+    val displayContent = rememberDisplayText(message.content, assistant = true, streaming = message.isStreaming)
+    val displayTransformed = displayContent != message.content
     LaunchedEffect(copied) {
         if (copied) {
             kotlinx.coroutines.delay(1_400)
@@ -875,14 +1034,30 @@ private fun AgentMessageBlock(
         }
     }
 
+    // 主题壁纸下，回答放进与用户气泡同族的液态玻璃卡片（分组卡片色，透明度见 chatBubbleColor，
+    // 光效见 chatGlassSurface），正文不直接压在图片上。卡片贴页边距，内边距与用户气泡一致，首尾行不压在圆角里。
+    val onWallpaper = !assistantOverlay && LocalThemeWallpaper.current != null
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(
-                start = if (assistantOverlay) 16.dp else 20.dp,
-                end = if (assistantOverlay) 16.dp else 20.dp,
-                top = 4.dp,
-                bottom = 6.dp,
+            .then(
+                if (onWallpaper) {
+                    Modifier
+                        .padding(horizontal = MapleDimens.PageHorizontal)
+                        .padding(top = 4.dp, bottom = 6.dp)
+                        .chatGlassSurface(
+                            tint = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainer, raised = false),
+                            cornerRadius = AnswerCardCorner,
+                        )
+                        .padding(horizontal = AnswerCardHorizontalPadding, vertical = AnswerCardVerticalPadding)
+                } else {
+                    Modifier.padding(
+                        start = if (assistantOverlay) 16.dp else 20.dp,
+                        end = if (assistantOverlay) 16.dp else 20.dp,
+                        top = 4.dp,
+                        bottom = 6.dp,
+                    )
+                },
             ),
     ) {
         when {
@@ -891,7 +1066,7 @@ private fun AgentMessageBlock(
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
-            streamingState != null && !revealComplete -> {
+            streamingState != null && !revealComplete && !displayTransformed -> {
                 StreamingMarkdown(
                     state = streamingState,
                     content = message.content,
@@ -904,17 +1079,17 @@ private fun AgentMessageBlock(
             message.renderMarkdown -> {
                 SelectionContainer {
                     StaticMarkdown(
-                        content = message.content,
+                        content = displayContent,
                         tone = MarkdownTone.Answer,
-                        parsed = completedDocument,
+                        parsed = completedDocument.takeIf { !displayTransformed },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
-            message.content.isNotBlank() -> {
+            displayContent.isNotBlank() -> {
                 SelectionContainer {
                     Text(
-                        text = message.content,
+                        text = displayContent,
                         style = MiuixTheme.textStyles.body1.copy(
                             lineHeight = 25.sp,
                             lineHeightStyle = EditorialLineHeightStyle,
@@ -929,8 +1104,8 @@ private fun AgentMessageBlock(
             visible = !message.isStreaming &&
                 message.sources.isNotEmpty() &&
                 revealComplete,
-            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
+            enter = fadeIn(MapleMotion.standard()) + expandVertically(MapleMotion.spatial(), expandFrom = Alignment.Top),
+            exit = fadeOut(MapleMotion.exit()) + shrinkVertically(MapleMotion.spatial(), shrinkTowards = Alignment.Top),
         ) {
             MessageSourcesPill(
                 messageId = message.id,
@@ -945,8 +1120,8 @@ private fun AgentMessageBlock(
                 !message.isStreaming &&
                 message.content.isNotBlank() &&
                 revealComplete,
-            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
+            enter = fadeIn(MapleMotion.standard()) + expandVertically(MapleMotion.spatial(), expandFrom = Alignment.Top),
+            exit = fadeOut(MapleMotion.exit()) + shrinkVertically(MapleMotion.spatial(), shrinkTowards = Alignment.Top),
         ) {
             Row(
                 modifier = Modifier
@@ -1001,6 +1176,16 @@ private fun AgentMessageBlock(
                             enabled = messageActionsEnabled,
                         )
                     }
+                    LocalChatSelection.current?.let { selection ->
+                        TooltipBox(text = stringResource(R.string.data_share_action), enabled = messageActionsEnabled) {
+                            AnswerActionButton(
+                                icon = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.data_share_action),
+                                onClick = { selection.startWith(message.id) },
+                                enabled = messageActionsEnabled,
+                            )
+                        }
+                    }
                     if (showBranchAction) {
                         TooltipBox(text = stringResource(R.string.conversation_branch)) {
                             AnswerActionButton(
@@ -1034,11 +1219,50 @@ private fun AgentMessageBlock(
 
 /** 思考卡片与运行记录等全宽描边卡片共用的圆角与描边强度，相邻时轮廓一致。 */
 private val ChatCardCorner = 12.dp
+
+/** 主题壁纸下助手回答卡片的圆角与内边距，与用户气泡同族（22dp 圆角、16dp 横向内边距）。 */
+private val AnswerCardCorner = 22.dp
+private val AnswerCardHorizontalPadding = 16.dp
+private val AnswerCardVerticalPadding = 14.dp
+
+/**
+ * 聊天气泡底色：主题壁纸下按 [ThemeWallpaperMath.chatBubbleAlpha] 换成更透的不透明度（RGB 不变），
+ * 让壁纸从气泡后面透出来；没有壁纸时原样返回 [base]。[raised] 为用户消息气泡。
+ */
+@Composable
+private fun chatBubbleColor(base: Color, raised: Boolean): Color {
+    val wallpaper = LocalThemeWallpaper.current ?: return base
+    val darkNeutrals = MiuixTheme.colorScheme.onSurface.luminance() > 0.5f
+    return base.copy(alpha = ThemeWallpaperMath.chatBubbleAlpha(wallpaper.opacity, darkNeutrals, raised))
+}
 private const val ChatCardOutlineAlpha = 0.5f
 
-/** 回答操作按钮的紧凑触控尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
+/**
+ * 思考卡片与运行记录行的外壳：主题壁纸下换成与回答卡片同族的液态玻璃（12dp 圆角），
+ * 没有壁纸时保持页面底色加 0.5dp 描边。
+ */
+@Composable
+private fun Modifier.chatCardSurface(): Modifier =
+    if (LocalThemeWallpaper.current != null) {
+        chatGlassSurface(
+            tint = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainer, raised = false),
+            cornerRadius = ChatCardCorner,
+        )
+    } else {
+        squircleSurface(color = MiuixTheme.colorScheme.surface, cornerRadius = ChatCardCorner)
+            .squircleBorder(
+                width = 0.5.dp,
+                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
+                cornerRadius = ChatCardCorner,
+            )
+    }
+
+/** 回答操作按钮的布局尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
 internal val AnswerActionSize = 28.dp
 private val AnswerActionCenterOffset = 6.dp
+
+/** 可点区域：在 28.dp 布局格内居中外扩到 40.dp，手指够得着，但行距、对齐与图标大小都不变。 */
+private val AnswerActionTouchSize = 40.dp
 
 /** 回答下方的轻量操作：图标显式着色，因此禁用态需要自己换成禁用色，否则看起来仍可点。 */
 @Composable
@@ -1053,6 +1277,9 @@ internal fun AnswerActionButton(
     Box(
         modifier = Modifier
             .size(AnswerActionSize)
+            // 布局仍只占 28.dp；其后的可点盒按 40.dp 测量并居中放置，超出部分向四周溢出。
+            .wrapContentSize(unbounded = true)
+            .size(AnswerActionTouchSize)
             .clip(RoundedCornerShape(8.dp))
             .clickable(
                 interactionSource = interactionSource,
@@ -1129,6 +1356,7 @@ internal fun ThinkingRow(
     // null 表示跟随思考生命周期；用户点过之后只认手动选择。
     var manualExpanded by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
     val onExpandItem = LocalOnChatItemExpand.current
+    val thinkingHaptics = rememberMapleHaptics()
     val streamingState = retainedStreamingState ?: if (message.isStreaming) {
         remember(message.id) { StreamingMarkdownState() }
     } else {
@@ -1146,6 +1374,11 @@ internal fun ThinkingRow(
         label = "thinking_pulse",
     )
 
+    // 思考进行中按秒走表：加密推理可能持续几十秒且没有文字，计时让用户看到模型仍在工作。
+    // 第一段思考文字到达时运行时把计时归零（之前是排队与预填充），走表跟着从新的起点重新开始。
+    // 还没有传回思考文字时，前几秒只显示“正在思考…”，见 thinkingSecondsVisible。
+    val liveSeconds by rememberThinkingSeconds(message)
+
     // compact 模式渲染在工作过程时间线内，节点徽章已承担图标，这里只保留文字与展开控制。
     val containerModifier = if (compact) {
         modifier.fillMaxWidth()
@@ -1153,15 +1386,7 @@ internal fun ThinkingRow(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .squircleSurface(
-                color = MiuixTheme.colorScheme.surface,
-                cornerRadius = ChatCardCorner,
-            )
-            .squircleBorder(
-                width = 0.5.dp,
-                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
-                cornerRadius = ChatCardCorner,
-            )
+            .chatCardSurface()
     }
 
     Column(modifier = containerModifier) {
@@ -1169,9 +1394,10 @@ internal fun ThinkingRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable {
+                .clickable(enabled = message.content.isNotBlank()) {
                     // 尾部窗口下点击视为要看全文，保持展开并放开高度限制。
                     val expanding = (tailWindow && expanded) || !expanded
+                    thinkingHaptics.click()
                     if (expanding) onExpandItem()
                     manualExpanded = expanding
                 }
@@ -1190,7 +1416,7 @@ internal fun ThinkingRow(
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
-                        .graphicsLayer(alpha = if (message.isStreaming) pulseAlpha else 1f),
+                        .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
                     tint = if (message.isStreaming) {
                         MiuixTheme.colorScheme.primary
                     } else {
@@ -1202,7 +1428,11 @@ internal fun ThinkingRow(
             ShimmerText(
                 active = message.isStreaming,
                 text = if (message.isStreaming) {
-                    stringResource(R.string.reasoning_in_progress)
+                    if (thinkingSecondsVisible(message, liveSeconds)) {
+                        pluralStringResource(R.plurals.maple_chat_thinking_seconds, liveSeconds, liveSeconds)
+                    } else {
+                        stringResource(R.string.reasoning_in_progress)
+                    }
                 } else {
                     message.elapsedSeconds?.takeIf { it > 0 }?.let { seconds ->
                         pluralStringResource(
@@ -1221,13 +1451,20 @@ internal fun ThinkingRow(
                 },
                 modifier = Modifier.weight(1f, fill = !compact),
             )
-            ExpandChevron(
-                expanded = expanded,
-                contentDescription = stringResource(
-                    if (expanded) R.string.reasoning_collapse else R.string.reasoning_expand,
-                ),
-                modifier = Modifier.padding(start = 4.dp, end = if (compact) 4.dp else 0.dp),
-            )
+            // 加密推理没有可展开的正文：只显示状态与用时，不给出无内容的展开箭头。
+            AnimatedVisibility(
+                visible = message.content.isNotBlank(),
+                enter = fadeIn(MapleMotion.fast()),
+                exit = fadeOut(MapleMotion.exit()),
+            ) {
+                ExpandChevron(
+                    expanded = expanded,
+                    contentDescription = stringResource(
+                        if (expanded) R.string.reasoning_collapse else R.string.reasoning_expand,
+                    ),
+                    modifier = Modifier.padding(start = 4.dp, end = if (compact) 4.dp else 0.dp),
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -1338,12 +1575,7 @@ private fun RunTraceRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .squircleSurface(color = MiuixTheme.colorScheme.surface, cornerRadius = ChatCardCorner)
-            .squircleBorder(
-                width = 0.5.dp,
-                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
-                cornerRadius = ChatCardCorner,
-            )
+            .chatCardSurface()
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,

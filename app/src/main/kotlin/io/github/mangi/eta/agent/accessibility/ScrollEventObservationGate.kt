@@ -3,7 +3,7 @@ package io.github.mangi.eta.agent.accessibility
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
-/** 只在 Eta 主动滚动后的短暂验证窗口内接收对应窗口的滚动事件。 */
+/** 只在 Maple_Code 主动滚动后的短暂验证窗口内接收对应窗口的滚动事件。 */
 internal class ScrollEventObservationGate(
     private val uptimeMillis: () -> Long,
 ) {

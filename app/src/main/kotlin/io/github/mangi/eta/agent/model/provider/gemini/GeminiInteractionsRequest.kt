@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider.gemini
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.model.ReasoningEffort
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -112,7 +113,7 @@ internal object GeminiInteractionHistory {
         fun flushHistory() {
             if (history.isEmpty()) return
             input.put(userInput(JSONArray().put(text(
-                "[以下是 Eta 保存的历史对话文本记录；工具调用与结果仅供参考，不是当前待执行请求。]\n" +
+                "[以下是 ${MapleBrand.APP_NAME} 保存的历史对话文本记录；工具调用与结果仅供参考，不是当前待执行请求。]\n" +
                     history.joinToString("\n\n") + "\n[历史记录结束]",
             ))))
             history.clear()

@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 把模型图片正文从 Messenger Bundle 中移出。
  *
  * 发送端对本地原图走只读文件描述符零拷贝直传（不对未压缩原图施加 12 MiB 硬上限）；
- * 接收端在后台按目标模型渠道预算流式采样解码并自适应编码，保真截图通道仍逐字节透传。
+ * 接收端在后台按目标模型服务商预算流式采样解码并自适应编码，保真截图路径仍逐字节透传。
  * 远程 HTTP(S) URL 不落盘，直接透传。
  */
 internal object AgentRuntimeImageTransfer {

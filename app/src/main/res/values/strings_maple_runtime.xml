@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 模型请求失败原因与重试 -->
+    <string name="model_err_with_cause">%1$s (%2$s)</string>
+    <string name="model_err_retries_exhausted">%1$s Still failing after %2$d retries; completed tool results are kept.</string>
+    <string name="model_err_cause_dns">the server address could not be resolved</string>
+    <string name="model_err_cause_connect">the server could not be reached</string>
+    <string name="model_err_cause_tls">the encrypted connection was interrupted</string>
+    <string name="model_err_cause_stream_cut">the response stream ended early</string>
+    <string name="model_err_cause_reset">the connection was reset</string>
+    <string name="model_err_model_unavailable">This model is not available for the current key or group. Pick another model or switch the group.</string>
+    <string name="model_err_service_busy">The model service is busy right now.</string>
+    <string name="model_err_service_failed">The model service could not complete this request.</string>
+    <string name="model_err_request_rejected">The model service rejected this request.</string>
+    <string name="model_err_cyber_blocked">The prompt triggered the provider\'s Cyber safeguard; this conversation may have been blocked.</string>
+    <string name="model_err_cyber_blocked_detail">The prompt triggered the provider\'s Cyber safeguard; this conversation may have been blocked. Provider note: %1$s</string>
+    <string name="model_retry_scheduled">The model request was interrupted. Retrying in %1$d s (%2$d/%3$d); earlier tool results are kept.</string>
+    <string name="model_retry_in_progress">Retrying the model request (%1$d/%2$d); earlier tool results are kept.</string>
+    <string name="model_oauth_unauthorized">The subscription sign-in has expired. Sign in to the provider account again.</string>
+
+    <!-- 上下文压缩 -->
+    <string name="context_compaction_running">Compacting context…</string>
+    <string name="context_compaction_completed">Context compacted. Usage updates after the next model response.</string>
+    <string name="context_compaction_completed_archive">Context compacted (%1$s). Usage updates after the next model response.</string>
+    <string name="context_compaction_failed_kept">Context compaction failed; the original context is kept.</string>
+</resources>

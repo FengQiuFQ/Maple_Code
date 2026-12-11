@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -225,7 +226,9 @@ private fun QueuedMessagePreviewText(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val singleLine = item.content.replace(WHITESPACE_REGEX, " ").trim()
+    // 尾部的应用与手机操控块只给模型看，预览只显示用户写的请求。
+    val request = remember(item.content) { AppContextPromptCodec.parse(item.content).request }
+    val singleLine = rememberConversationReferenceText(request).replace(WHITESPACE_REGEX, " ").trim()
     val attachmentCount = item.pendingImages.size + item.pendingFileReferences.size
     val displayText = when {
         singleLine.isNotEmpty() -> singleLine

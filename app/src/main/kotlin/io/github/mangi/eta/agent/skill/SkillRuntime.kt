@@ -6,11 +6,15 @@ import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.SkillRegistryEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.zip.ZipInputStream
 
 private const val BUILTIN_SKILL_MANIFEST_ASSET = "builtin_skills/manifest.json"
 internal const val BUILTIN_SKILL_SOURCE = "builtin"
@@ -19,6 +23,72 @@ private const val BUILTIN_SOURCE = BUILTIN_SKILL_SOURCE
 private const val USER_SOURCE = USER_SKILL_SOURCE
 private const val INSTALL_STATE_INSTALLED = "installed"
 private const val INSTALL_STATE_REMOVED_BUILTIN = "removed_builtin"
+private const val BUILTIN_ARCHIVE_MARKER = ".maple-builtin-sha256"
+
+private fun requireSafeBuiltinAssetPath(path: String, prefix: String = "builtin_skills/") {
+    require(path.startsWith(prefix) && path.split('/').all {
+        it.isNotEmpty() && it != "." && it != ".." && '\\' !in it && ':' !in it && '\u0000' !in it
+    }) { "内置 Skill 资源路径无效" }
+}
+
+/** 内置归档只在首次读取时展开到私有 staging，限制与用户 Skill 包保持同一量级。 */
+internal fun extractBuiltinSkillArchive(input: InputStream, targetRoot: File, expectedSha256: String) {
+    require(!Files.isSymbolicLink(targetRoot.toPath())) { "内置 Skill 暂存目录无效" }
+    require(targetRoot.isDirectory || targetRoot.mkdirs()) { "内置 Skill 暂存目录创建失败" }
+    val digest = MessageDigest.getInstance("SHA-256")
+    val digestInput = DigestInputStream(input.buffered(), digest)
+    val root = targetRoot.canonicalFile.toPath()
+    val paths = mutableSetOf<String>()
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var totalBytes = 0L
+    var entryCount = 0
+    ZipInputStream(digestInput).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            require(++entryCount <= 2_048) { "内置 Skill 归档条目过多" }
+            val relativePath = entry.name.removeSuffix("/")
+            val segments = relativePath.split('/')
+            require(segments.size <= 16 && segments.all {
+                it.length in 1..255 && it != "." && it != ".." && '\\' !in it && ':' !in it && '\u0000' !in it
+            }) { "内置 Skill 归档路径无效" }
+            require(relativePath != BUILTIN_ARCHIVE_MARKER && paths.add(relativePath.lowercase(Locale.ROOT))) {
+                "内置 Skill 归档条目重复"
+            }
+            val target = File(targetRoot, relativePath)
+            require(!Files.isSymbolicLink(target.toPath()) && target.canonicalFile.toPath().let { it.startsWith(root) && it != root }) {
+                "内置 Skill 归档路径超出暂存目录"
+            }
+            if (entry.isDirectory) {
+                require(target.isDirectory || target.mkdirs()) { "内置 Skill 资源目录创建失败" }
+                require(zip.read() == -1) { "内置 Skill 目录条目包含数据" }
+            } else {
+                require(target.parentFile?.let { it.isDirectory || it.mkdirs() } == true) {
+                    "内置 Skill 资源父目录创建失败"
+                }
+                require(!target.exists() || target.isFile) { "内置 Skill 资源路径冲突" }
+                var fileBytes = 0L
+                val limit = if (relativePath == "SKILL.md") 512L * 1_024 else 32L * 1_024 * 1_024
+                target.outputStream().buffered().use { output ->
+                    while (true) {
+                        val read = zip.read(buffer)
+                        if (read < 0) break
+                        fileBytes += read
+                        totalBytes += read
+                        require(fileBytes <= limit && totalBytes <= 128L * 1_024 * 1_024) {
+                            "内置 Skill 资源大小超出限制"
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            zip.closeEntry()
+        }
+        // nextEntry 在中央目录前结束；摘要仍需覆盖归档的剩余字节。
+        while (digestInput.read(buffer) >= 0) Unit
+    }
+    val actualSha256 = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+    require(actualSha256 == expectedSha256) { "内置 Skill 归档摘要不匹配" }
+}
 
 internal fun isSafeBuiltinSkillInstallation(targetDir: File): Boolean {
     val skillFile = File(targetDir, "SKILL.md")
@@ -33,6 +103,12 @@ private data class BuiltinSkillAsset(
     val name: String = "",
     val description: String = "",
     val assetPath: String = "",
+    val archiveAssetPath: String = "",
+    val archiveSha256: String = "",
+    val indexFromManifest: Boolean = false,
+    val groupId: String = BuiltinSkillGroup.UNGROUPED.id,
+    val compatibility: String? = null,
+    val metadata: Map<String, String> = emptyMap(),
     val hasScripts: Boolean = false,
     val hasReferences: Boolean = false,
     val hasAssets: Boolean = false,
@@ -54,10 +130,6 @@ private class SkillRegistryStore(
     context: Context,
 ) {
     private val appContext = context.applicationContext
-
-    fun read(): LinkedHashMap<String, SkillRegistryEntry> {
-        return runCatching { readStrict() }.getOrElse { linkedMapOf() }
-    }
 
     fun readStrict(): LinkedHashMap<String, SkillRegistryEntry> = runBlocking(Dispatchers.IO) {
         EtaDatabase.get(appContext)
@@ -104,6 +176,21 @@ private class SkillRegistryStore(
         }
     }
 
+    fun setAll(entries: Map<String, SkillRegistryEntry>) {
+        runBlocking(Dispatchers.IO) {
+            EtaDatabase.get(appContext).skillDao().insertRegistryEntries(
+                entries.map { (skillId, entry) ->
+                    SkillRegistryEntity(
+                        skillId = skillId,
+                        enabled = entry.enabled,
+                        source = entry.source,
+                        installState = entry.installState,
+                    )
+                },
+            )
+        }
+    }
+
     fun remove(skillId: String) {
         runBlocking(Dispatchers.IO) {
             EtaDatabase.get(appContext)
@@ -122,25 +209,43 @@ private class BuiltinSkillAssetStore(
     private val skillsRoot: File,
 ) {
     private val builtins: List<BuiltinSkillAsset> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        runCatching {
-            context.assets.open(BUILTIN_SKILL_MANIFEST_ASSET).bufferedReader().use { reader ->
-                val json = JSONObject(reader.readText())
-                val arr = json.optJSONArray("skills") ?: return@runCatching emptyList()
-                (0 until arr.length()).mapNotNull { i ->
-                    val obj = arr.optJSONObject(i) ?: return@mapNotNull null
-                    BuiltinSkillAsset(
-                        id = obj.optString("id"),
-                        name = obj.optString("name"),
-                        description = obj.optString("description"),
-                        assetPath = obj.optString("assetPath"),
-                        hasScripts = obj.optBoolean("hasScripts"),
-                        hasReferences = obj.optBoolean("hasReferences"),
-                        hasAssets = obj.optBoolean("hasAssets"),
-                        hasEvals = obj.optBoolean("hasEvals"),
-                    )
-                }.filter { it.id.isNotBlank() && it.assetPath.isNotBlank() }
+        context.assets.open(BUILTIN_SKILL_MANIFEST_ASSET).bufferedReader().use { reader ->
+            val json = JSONObject(reader.readText())
+            val arr = json.getJSONArray("skills")
+            (0 until arr.length()).map { i ->
+                val obj = arr.getJSONObject(i)
+                val metadata = obj.optJSONObject("metadata")
+                BuiltinSkillAsset(
+                    id = obj.optString("id"),
+                    name = obj.optString("name"),
+                    description = obj.optString("description"),
+                    assetPath = obj.optString("assetPath"),
+                    archiveAssetPath = obj.optString("archiveAssetPath"),
+                    archiveSha256 = obj.optString("archiveSha256").lowercase(Locale.ROOT),
+                    indexFromManifest = obj.optBoolean("indexFromManifest") || obj.optString("archiveAssetPath").isNotBlank(),
+                    groupId = obj.optString("groupId").takeIf { id -> BuiltinSkillGroup.entries.any { it.id == id } }
+                        ?: BuiltinSkillGroup.UNGROUPED.id,
+                    compatibility = obj.optString("compatibility").takeIf(String::isNotBlank),
+                    metadata = metadata?.let { values ->
+                        values.keys().asSequence().associateWith(values::getString)
+                    }.orEmpty(),
+                    hasScripts = obj.optBoolean("hasScripts"),
+                    hasReferences = obj.optBoolean("hasReferences"),
+                    hasAssets = obj.optBoolean("hasAssets"),
+                    hasEvals = obj.optBoolean("hasEvals"),
+                )
+            }.also { skills ->
+                require(skills.map { it.id }.distinct().size == skills.size) { "内置 Skill 清单名称重复" }
+                skills.forEach { skill ->
+                    require(Regex("[a-z0-9]+(?:-[a-z0-9]+)*").matches(skill.id)) { "内置 Skill 名称无效" }
+                    requireSafeBuiltinAssetPath(skill.assetPath)
+                    if (skill.archiveAssetPath.isNotBlank()) {
+                        requireSafeBuiltinAssetPath(skill.archiveAssetPath, "builtin_skill_packages/")
+                        require(Regex("[0-9a-f]{64}").matches(skill.archiveSha256)) { "内置 Skill 归档摘要无效" }
+                    }
+                }
             }
-        }.getOrElse { emptyList() }
+        }
     }
 
     fun listBuiltins(): List<BuiltinSkillAsset> = builtins
@@ -149,7 +254,7 @@ private class BuiltinSkillAssetStore(
         listBuiltins().firstOrNull { it.id == skillId }
 
     fun seedMissingBuiltins(registryStore: SkillRegistryStore) {
-        val registry = registryStore.read()
+        val registry = registryStore.readStrict()
         val currentBuiltins = listBuiltins()
         val builtinIds = currentBuiltins.mapTo(mutableSetOf()) { it.id }
         var changed = false
@@ -172,10 +277,18 @@ private class BuiltinSkillAssetStore(
             if (entry?.installState == INSTALL_STATE_REMOVED_BUILTIN) return@forEach
             if (entry?.source == USER_SOURCE) return@forEach
             val targetDir = File(skillsRoot, builtin.id)
-            if (!isSafeBuiltinSkillInstallation(targetDir)) {
-                installBuiltinInternal(builtin)
-            } else {
-                syncBuiltinSkillFileIfChanged(builtin, targetDir)
+            // 新增内置名称与已有用户目录碰撞时，保留目录及其用户归属。
+            if (entry == null && Files.exists(targetDir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                registry[builtin.id] = SkillRegistryEntry(source = USER_SOURCE)
+                changed = true
+                return@forEach
+            }
+            if (!builtin.indexFromManifest) {
+                if (!isSafeBuiltinSkillInstallation(targetDir)) {
+                    installBuiltinInternal(builtin)
+                } else {
+                    syncBuiltinSkillFileIfChanged(builtin, targetDir)
+                }
             }
             if (entry?.source == BUILTIN_SOURCE && entry.installState == INSTALL_STATE_INSTALLED) {
                 return@forEach
@@ -201,14 +314,14 @@ private class BuiltinSkillAssetStore(
         }
     }
 
-    fun installBuiltin(skillId: String, registryStore: SkillRegistryStore) {
-        val builtin = findBuiltin(skillId)
-            ?: throw IllegalArgumentException("未找到内置 skill：$skillId")
-        installBuiltinInternal(builtin)
-        registryStore.set(
-            skillId,
-            SkillRegistryEntry(enabled = true, source = BUILTIN_SOURCE, installState = INSTALL_STATE_INSTALLED),
-        )
+    fun copyBuiltin(builtin: BuiltinSkillAsset, targetDir: File) {
+        if (builtin.archiveAssetPath.isNotBlank()) {
+            context.assets.open(builtin.archiveAssetPath).use { input ->
+                extractBuiltinSkillArchive(input, targetDir, builtin.archiveSha256)
+            }
+        } else {
+            copyAssetRecursively(context.assets, builtin.assetPath, targetDir)
+        }
     }
 
     private fun installBuiltinInternal(builtin: BuiltinSkillAsset) {
@@ -218,7 +331,7 @@ private class BuiltinSkillAssetStore(
                 error("无法安全清理内置 Skill 目录：${builtin.id}")
             }
         }
-        copyAssetRecursively(context.assets, builtin.assetPath, targetDir)
+        copyBuiltin(builtin, targetDir)
     }
 
     private fun copyAssetRecursively(assetManager: AssetManager, assetPath: String, target: File) {
@@ -248,12 +361,16 @@ class SkillIndexService(
     private val indexLock = Any()
     private val registryStore = SkillRegistryStore(context.applicationContext)
     private val builtinStore = BuiltinSkillAssetStore(context.applicationContext, skillsRoot)
+    private val groupStore = SkillGroupStore(context.applicationContext)
 
     @Volatile
     private var builtinsSeeded = false
 
     @Volatile
     private var cachedManagementEntries: List<SkillIndexEntry>? = null
+
+    private var cachedRegistry: Map<String, SkillRegistryEntry>? = null
+    private val materializedBuiltins = mutableSetOf<String>()
 
     /**
      * 所有可读写索引的入口都先在同一把跨进程锁内完成待处理文件事务与 Room 快照恢复。
@@ -279,9 +396,11 @@ class SkillIndexService(
             synchronized(indexLock) {
                 if (forceRefresh) builtinsSeeded = false
                 seedBuiltinSkillsLocked()
-                if (forceRefresh) cachedManagementEntries = null
-                cachedManagementEntries ?: buildManagementEntries().also {
+                val registry = registryStore.readStrict()
+                if (forceRefresh || registry != cachedRegistry) cachedManagementEntries = null
+                cachedManagementEntries ?: buildManagementEntries(registry).also {
                     cachedManagementEntries = it
+                    cachedRegistry = registry
                 }
             }
         }
@@ -289,19 +408,92 @@ class SkillIndexService(
     fun listInstalledSkills(): List<SkillIndexEntry> =
         listSkillsForManagement().filter { it.installed && it.enabled }
 
+    fun listGroupedSkillsForManagement(forceRefresh: Boolean = false): SkillManagementSnapshot =
+        withMutationLock {
+            synchronized(indexLock) {
+                groupStore.snapshot(
+                    skills = listSkillsForManagement(forceRefresh),
+                    builtinGroups = builtinStore.listBuiltins().associate { it.id to it.groupId },
+                )
+            }
+        }
+
+    fun createSkillGroup(name: String): String = withMutationLock {
+        synchronized(indexLock) {
+            groupStore.create(name)
+        }
+    }
+
+    fun moveSkillToGroup(skillId: String, groupId: String) {
+        withMutationLock {
+            synchronized(indexLock) {
+                if (listSkillsForManagement().none { it.id == skillId }) {
+                    throw SkillGroupException(SkillGroupError.SKILL_NOT_FOUND)
+                }
+                groupStore.moveSkill(skillId, groupId)
+            }
+        }
+    }
+
+    fun moveSkillGroup(groupId: String, offset: Int) {
+        withMutationLock {
+            synchronized(indexLock) { groupStore.moveGroup(groupId, offset) }
+        }
+    }
+
+    fun setSkillGroupEnabled(groupId: String, enabled: Boolean) {
+        withMutationLock {
+            synchronized(indexLock) {
+                val snapshot = listGroupedSkillsForManagement()
+                val group = snapshot.groups.firstOrNull { it.id == groupId }
+                    ?: throw SkillGroupException(SkillGroupError.GROUP_NOT_FOUND)
+                val skillIds = group.skillIds.toSet()
+                val entries = snapshot.skills.filter { it.id in skillIds && it.installed }
+                if (entries.isNotEmpty()) {
+                    registryStore.setAll(entries.associate { entry ->
+                        entry.id to SkillRegistryEntry(
+                            enabled = enabled,
+                            source = entry.source,
+                            installState = INSTALL_STATE_INSTALLED,
+                        )
+                    })
+                    invalidateIndexLocked()
+                }
+            }
+        }
+    }
+
     fun findInstalledSkill(identifier: String): SkillIndexEntry? {
         val normalized = SkillParser.normalizeSkillLookup(identifier)
         if (normalized.isBlank()) return null
-        val entries = listSkillsForManagement().filter { it.installed && it.enabled }
-        return entries.firstOrNull { SkillParser.normalizeSkillLookup(it.id) == normalized }
-            ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.name) == normalized }
-            ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.skillFilePath) == normalized }
-            ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.rootPath) == normalized }
+        return withMutationLock {
+            synchronized(indexLock) {
+                val entries = listSkillsForManagement().filter { it.installed }
+                val entry = entries.firstOrNull { SkillParser.normalizeSkillLookup(it.id) == normalized }
+                    ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.name) == normalized }
+                    ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.skillFilePath) == normalized }
+                    ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.rootPath) == normalized }
+                    ?: return@synchronized null
+                // 列表已在同一把锁内核对 registry，缓存不会复活另一进程移除的条目。
+                val current = cachedRegistry?.get(entry.id)
+                if (current?.installState == INSTALL_STATE_REMOVED_BUILTIN || !(current?.enabled ?: entry.enabled)) {
+                    return@synchronized null
+                }
+                val builtin = builtinStore.findBuiltin(entry.id)
+                if (builtin?.indexFromManifest == true && current?.source == BUILTIN_SOURCE) {
+                    materializeBuiltinLocked(builtin, reinstall = false)
+                    buildBuiltinPlaceholder(builtin, current, installed = true)
+                } else {
+                    entry.copy(enabled = current?.enabled ?: entry.enabled, source = current?.source ?: entry.source)
+                }
+            }
+        }
     }
 
     fun setSkillEnabled(skillId: String, enabled: Boolean): SkillIndexEntry {
         return withMutationLock {
             synchronized(indexLock) {
+                invalidateIndexLocked()
                 val entry = listSkillsForManagement().firstOrNull { it.id == skillId && it.installed }
                     ?: throw IllegalArgumentException("未找到已安装 skill：$skillId")
                 registryStore.set(
@@ -317,8 +509,19 @@ class SkillIndexService(
     fun deleteSkill(skillId: String): Boolean {
         return withMutationLock {
             synchronized(indexLock) {
+                invalidateIndexLocked()
                 val entry = listSkillsForManagement().firstOrNull { it.id == skillId && it.installed }
                     ?: return@synchronized false
+                val target = File(entry.rootPath)
+                if (entry.source == BUILTIN_SOURCE && !Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    registryStore.set(
+                        entry.id,
+                        SkillRegistryEntry(enabled = false, source = BUILTIN_SOURCE, installState = INSTALL_STATE_REMOVED_BUILTIN),
+                    )
+                    materializedBuiltins -= entry.id
+                    invalidateIndexLocked()
+                    return@synchronized true
+                }
                 val targetDir = managedSkillDirectory(entry) ?: return@synchronized false
                 val registrySnapshot = captureRegistryRecoverySnapshots(listOf(entry.id)).single()
                 val operation = runCatching {
@@ -360,6 +563,7 @@ class SkillIndexService(
                         registryStore.remove(entry.id)
                     }
                     invalidateIndexLocked()
+                    materializedBuiltins -= entry.id
                     journal.clear()
                     true
                 } catch (error: Exception) {
@@ -398,7 +602,10 @@ class SkillIndexService(
     fun installBuiltinSkill(skillId: String): SkillIndexEntry {
         return withMutationLock {
             synchronized(indexLock) {
-                builtinStore.installBuiltin(skillId, registryStore)
+                seedBuiltinSkillsLocked()
+                val builtin = builtinStore.findBuiltin(skillId)
+                    ?: throw IllegalArgumentException("未找到内置 skill：$skillId")
+                materializeBuiltinLocked(builtin, reinstall = true)
                 invalidateIndexLocked()
                 findInstalledSkill(skillId)
                     ?: throw IllegalStateException("安装内置 skill 后索引失败：$skillId")
@@ -454,6 +661,7 @@ class SkillIndexService(
         synchronized(indexLock) {
             val registry = registryStore.readStrict()
             recovered.flatMap { it.records }.forEach { record ->
+                materializedBuiltins -= record.id
                 val snapshot = record.registrySnapshot
                 if (snapshot.entryExisted) {
                     registry[snapshot.skillId] = SkillRegistryEntry(
@@ -473,6 +681,104 @@ class SkillIndexService(
     internal fun isBuiltinSkillId(skillId: String): Boolean =
         synchronized(indexLock) { builtinStore.findBuiltin(skillId) != null }
 
+    /** 调用单项 Skill 时才展开；文件树与 registry 复用安装器的跨进程恢复事务。 */
+    private fun materializeBuiltinLocked(builtin: BuiltinSkillAsset, reinstall: Boolean) {
+        val registry = registryStore.readStrict()[builtin.id]
+        require(registry?.source != USER_SOURCE) { "已有同名用户 Skill：${builtin.id}" }
+        val target = File(skillsRoot, builtin.id)
+        val targetExists = Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
+        require(!targetExists || registry?.source == BUILTIN_SOURCE) { "Skill 目录已有用户内容：${builtin.id}" }
+        val safeInstallation = isSafeBuiltinSkillInstallation(target)
+        val marker = File(target, BUILTIN_ARCHIVE_MARKER)
+        val markerMatches = safeInstallation && builtin.archiveSha256.isNotBlank() &&
+            !Files.isSymbolicLink(marker.toPath()) && marker.isFile && marker.length() == 64L &&
+            marker.readText() == builtin.archiveSha256
+        if (!reinstall && safeInstallation &&
+            (builtin.id in materializedBuiltins || markerMatches)
+        ) {
+            materializedBuiltins += builtin.id
+            return
+        }
+        require(!targetExists || isRecoverableSkillDirectoryTree(skillsRoot, target)) {
+            "Skill 目录包含特殊文件：${builtin.id}"
+        }
+
+        val operation = createSkillRecoveryOperationDirectory(skillsRoot)
+        val workRoot = skillInstallerWorkRoot(skillsRoot)
+        try {
+            val staging = File(operation, "staging")
+            if (targetExists && !reinstall) {
+                check(target.copyRecursively(staging)) { "内置 Skill 数据复制失败：${builtin.id}" }
+            } else {
+                check(staging.mkdir()) { "内置 Skill 暂存目录创建失败" }
+            }
+            builtinStore.copyBuiltin(builtin, staging)
+            val skillFile = File(staging, "SKILL.md")
+            require(isSafeBuiltinSkillInstallation(staging) && skillFile.length() <= 512L * 1_024) {
+                "内置 Skill 正文无效：${builtin.id}"
+            }
+            val parsed = requireNotNull(SkillParser.parseSkillFile(skillFile)) { "内置 Skill 正文缺失：${builtin.id}" }
+            require(SkillParser.sanitizeSkillId(builtin.id, parsed.frontmatter["name"]) == builtin.id) {
+                "内置 Skill 名称与清单不一致：${builtin.id}"
+            }
+            if (builtin.archiveSha256.isNotBlank()) {
+                File(staging, BUILTIN_ARCHIVE_MARKER).writeText(builtin.archiveSha256)
+            }
+            val backupRoot = File(operation, "backup")
+            check(backupRoot.mkdir()) { "内置 Skill 备份目录创建失败" }
+            val journal = PendingSkillRecoveryJournal.begin(
+                skillsRoot = skillsRoot,
+                operationDirectory = operation,
+                records = listOf(
+                    SkillRecoveryRecord(
+                        id = builtin.id,
+                        originalTargetExisted = targetExists,
+                        registrySnapshot = SkillRegistryRecoverySnapshot(
+                            skillId = builtin.id,
+                            entryExisted = registry != null,
+                            enabled = registry?.enabled ?: false,
+                            source = registry?.source.orEmpty(),
+                            installState = registry?.installState.orEmpty(),
+                        ),
+                    )
+                ),
+            )
+            if (targetExists) {
+                moveSkillDirectoryAtomically(target, File(backupRoot, builtin.id))
+                journal.markBackupCompleted(builtin.id)
+            }
+            moveSkillDirectoryAtomically(staging, target)
+            journal.markNewTargetCommitted(builtin.id)
+            registryStore.set(
+                builtin.id,
+                SkillRegistryEntry(
+                    enabled = if (reinstall) true else registry?.enabled ?: true,
+                    source = BUILTIN_SOURCE,
+                    installState = INSTALL_STATE_INSTALLED,
+                ),
+            )
+            journal.clear()
+            materializedBuiltins += builtin.id
+            invalidateIndexLocked()
+        } catch (error: Exception) {
+            if (Files.exists(File(operation, JOURNAL_FILE_NAME).toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                val restored = runCatching {
+                    val recovered = recoverPendingSkillOperations(skillsRoot)
+                    restoreRecoveredRegistry(recovered)
+                    completeRecoveredSkillOperations(skillsRoot, recovered)
+                }.isSuccess
+                if (!restored) throw SkillRecoveryRequiredException("内置 Skill 安装等待恢复：${builtin.id}", error)
+            }
+            materializedBuiltins -= builtin.id
+            invalidateIndexLocked()
+            throw error
+        } finally {
+            if (!Files.exists(File(operation, JOURNAL_FILE_NAME).toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                deleteSkillPathWithoutFollowingLinks(workRoot, operation)
+            }
+        }
+    }
+
     private fun seedBuiltinSkillsLocked() {
         if (builtinsSeeded) return
         if (!skillsRoot.exists() && !skillsRoot.mkdirs()) {
@@ -483,10 +789,13 @@ class SkillIndexService(
         invalidateIndexLocked()
     }
 
-    private fun buildManagementEntries(): List<SkillIndexEntry> {
-        val registry = registryStore.read()
+    private fun buildManagementEntries(registry: Map<String, SkillRegistryEntry>): List<SkillIndexEntry> {
         val builtinAssets = builtinStore.listBuiltins().associateBy { it.id }
-        val installed = scanInstalledEntries(registry, builtinAssets)
+        val indexedBuiltins = builtinAssets.values
+            .filter { it.indexFromManifest && registry[it.id]?.source != USER_SOURCE }
+        val installed = scanInstalledEntries(registry, builtinAssets) + indexedBuiltins
+            .filter { registry[it.id]?.installState != INSTALL_STATE_REMOVED_BUILTIN }
+            .map { buildBuiltinPlaceholder(it, registry[it.id], installed = true) }
         val installedIds = installed.mapTo(mutableSetOf()) { it.id }
         val removedBuiltins = builtinAssets.values
             .asSequence()
@@ -502,6 +811,7 @@ class SkillIndexService(
 
     private fun invalidateIndexLocked() {
         cachedManagementEntries = null
+        cachedRegistry = null
     }
 
     private fun scanInstalledEntries(
@@ -510,9 +820,13 @@ class SkillIndexService(
     ): List<SkillIndexEntry> {
         if (!skillsRoot.exists()) return emptyList()
         val canonicalRoot = skillsRoot.canonicalFile.toPath()
+        val indexedDirectories = builtinAssets.values
+            .filter { it.indexFromManifest && registry[it.id]?.source != USER_SOURCE }
+            .mapTo(mutableSetOf()) { File(skillsRoot, it.id).absoluteFile.toPath().normalize() }
         return skillsRoot.walkTopDown()
             .onEnter { dir ->
                 dir.name != ".git" &&
+                    dir.absoluteFile.toPath().normalize() !in indexedDirectories &&
                     !Files.isSymbolicLink(dir.toPath()) &&
                     runCatching { dir.canonicalFile.toPath().startsWith(canonicalRoot) }.getOrDefault(false)
             }
@@ -565,6 +879,7 @@ class SkillIndexService(
     private fun buildBuiltinPlaceholder(
         builtin: BuiltinSkillAsset,
         registryState: SkillRegistryEntry?,
+        installed: Boolean = false,
     ): SkillIndexEntry {
         val targetDir = File(skillsRoot, builtin.id)
         val skillFile = File(targetDir, "SKILL.md")
@@ -572,15 +887,17 @@ class SkillIndexService(
             id = builtin.id,
             name = builtin.name.ifBlank { builtin.id },
             description = builtin.description,
+            compatibility = builtin.compatibility,
+            metadata = builtin.metadata,
             rootPath = targetDir.absolutePath,
             skillFilePath = skillFile.absolutePath,
             hasScripts = builtin.hasScripts,
             hasReferences = builtin.hasReferences,
             hasAssets = builtin.hasAssets,
             hasEvals = builtin.hasEvals,
-            enabled = registryState?.enabled ?: false,
+            enabled = registryState?.enabled ?: installed,
             source = BUILTIN_SOURCE,
-            installed = false,
+            installed = installed,
         )
     }
 
@@ -605,14 +922,26 @@ class SkillIndexService(
 // SkillLoader — 加载技能正文和附属资源
 // =====================================================================================
 
-class SkillLoader(private val skillsRoot: File) {
+class SkillLoader(
+    private val skillsRoot: File,
+    private val indexService: SkillIndexService? = null,
+) {
     private val canonicalSkillsRoot = skillsRoot.canonicalFile
     private val resourceReader = SkillResourceReader(skillsRoot)
 
-    fun load(entry: SkillIndexEntry, triggerReason: String): ResolvedSkillContext? =
-        SkillMutationLock.withLock(skillsRoot) {
-            loadAfterRecovery(entry, triggerReason)
+    fun load(entry: SkillIndexEntry, triggerReason: String): ResolvedSkillContext? {
+        val index = indexService
+        return if (index != null) {
+            index.withMutationLock {
+                val current = index.findInstalledSkill(entry.id) ?: return@withMutationLock null
+                loadAfterRecovery(current, triggerReason)
+            }
+        } else {
+            SkillMutationLock.withLock(skillsRoot) {
+                loadAfterRecovery(entry, triggerReason)
+            }
         }
+    }
 
     private fun loadAfterRecovery(
         entry: SkillIndexEntry,
@@ -691,7 +1020,7 @@ object SkillRuntime {
     }
 
     fun createLoader(context: Context): SkillLoader =
-        SkillLoader(skillsRoot(context))
+        SkillLoader(skillsRoot(context), createIndexService(context))
 
     fun createPackageInstaller(context: Context): SkillPackageInstaller =
         SkillPackageInstaller(

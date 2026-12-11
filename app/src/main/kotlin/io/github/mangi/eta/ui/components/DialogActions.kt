@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -37,12 +38,17 @@ fun DialogActions(
     confirmEnabled: Boolean = true,
     destructive: Boolean = false,
 ) {
+    // 触感统一在这里给出：取消是普通点按，破坏性确认用拒绝波形提示不可逆，调用方不再重复触发。
+    val haptics = rememberMapleHaptics()
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         GlassDialogButton(
-            onClick = onCancel,
+            onClick = {
+                haptics.click()
+                onCancel()
+            },
             enabled = cancelEnabled,
             role = GlassDialogButtonRole.Normal,
             modifier = Modifier.weight(1f),
@@ -55,7 +61,10 @@ fun DialogActions(
             )
         }
         GlassDialogButton(
-            onClick = onConfirm,
+            onClick = {
+                if (destructive) haptics.reject() else haptics.click()
+                onConfirm()
+            },
             enabled = confirmEnabled,
             role = if (destructive) GlassDialogButtonRole.Destructive else GlassDialogButtonRole.Primary,
             modifier = Modifier.weight(1f),

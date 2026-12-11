@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_rea_group">Built-in tools</string>
+    <string name="maple_rea_title">REA analysis tools</string>
+    <string name="maple_rea_builtin_summary">Built-in catalog. Prepares the environment when an analysis tool is first used.</string>
+    <string name="maple_rea_summary">REA file analysis, JADX MCP, Node and full JDK. Installs and enables the MCP service automatically.</string>
+    <string name="maple_rea_ready">File analysis and JADX MCP verified. Starts when an analysis tool is used.</string>
+    <string name="maple_rea_install_summary">Bundled REA runtime. Prepare its Linux dependencies and register the MCP service with one tap.</string>
+    <string name="maple_rea_dependency_summary">Environment: %1$s · %2$s</string>
+    <string name="maple_rea_restore_mcp">Restore MCP setup</string>
+</resources>

@@ -1,7 +1,9 @@
 package io.github.mangi.eta.ui.screens.characters
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.ui.components.CharacterAvatar
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.maplePressScale
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -57,12 +63,22 @@ internal fun CharacterPortraitCard(
     modifier: Modifier = Modifier,
 ) {
     val card = profile.card
+    val haptics = rememberMapleHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(CharacterPortraitAspect)
+            // 自绘卡片按压时轻微下沉，与 MIUIX Card 的 Sink 反馈一致。
+            .maplePressScale(interactionSource)
             .squircleClip(CharacterPortraitCorner)
             .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+            ) {
+                haptics.click()
+                onClick()
+            },
     ) {
         CharacterAvatar(
             name = card.name,
@@ -87,7 +103,10 @@ internal fun CharacterPortraitCard(
                 .padding(6.dp)
                 .size(36.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onToggleFavorite),
+                .clickable {
+                    haptics.toggle(!card.favorite)
+                    onToggleFavorite()
+                },
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -96,14 +115,16 @@ internal fun CharacterPortraitCard(
                     .background(Color.Black.copy(alpha = 0.28f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (card.favorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    contentDescription = stringResource(
-                        if (card.favorite) R.string.character_action_unfavorite else R.string.character_action_favorite,
-                    ),
-                    modifier = Modifier.size(16.dp),
-                    tint = if (card.favorite) FavoriteColor else Color.White,
-                )
+                MapleCrossfade(state = card.favorite, contentAlignment = Alignment.Center) { favorite ->
+                    Icon(
+                        imageVector = if (favorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = stringResource(
+                            if (favorite) R.string.character_action_unfavorite else R.string.character_action_favorite,
+                        ),
+                        modifier = Modifier.size(16.dp),
+                        tint = if (favorite) FavoriteColor else Color.White,
+                    )
+                }
             }
         }
         Column(
@@ -160,6 +181,7 @@ internal fun CharacterAddTile(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val haptics = rememberMapleHaptics()
     Column(
         modifier = modifier
             .aspectRatio(CharacterPortraitAspect)
@@ -172,7 +194,10 @@ internal fun CharacterAddTile(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clickable(enabled = enabled, onClick = onCreate),
+                .clickable(enabled = enabled) {
+                    haptics.click()
+                    onCreate()
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -196,7 +221,10 @@ internal fun CharacterAddTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = enabled, onClick = onImport)
+                .clickable(enabled = enabled) {
+                    haptics.click()
+                    onImport()
+                }
                 .padding(vertical = 14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,

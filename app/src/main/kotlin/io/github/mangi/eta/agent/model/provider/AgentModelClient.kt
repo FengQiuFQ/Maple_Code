@@ -5,6 +5,7 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.skill.SkillContext
+import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
@@ -29,6 +30,8 @@ import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
+import io.github.mangi.eta.agent.model.AgentBackgroundWork
+import io.github.mangi.eta.agent.model.AgentGoalContinuation
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
@@ -121,15 +124,24 @@ internal object AgentModelClient {
         initialUserMessageId: String = "user-$operationId",
         initialSupplementIndex: Int = 0,
         roleplayContext: RoleplayRunContext? = null,
+        extensionContext: ContextExtensionsRunContext? = null,
         rewriteReply: Boolean = false,
         assistantScreenContext: String = "",
         extraSystemContext: String = "",
         toolFilter: ((JSONArray) -> JSONArray)? = null,
+        goalContinuation: AgentGoalContinuation? = null,
+        backgroundWork: AgentBackgroundWork? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
         onEvent: (AgentEvent) -> Unit = {}
     ): ModelResponse.Text {
         config.validate()
+        // 记忆自动更新开启时，提示 Agent 在结束前把值得长期保留的信息写入记忆。
+        val runExtraContext = MemoryAutoUpdatePrompt.extend(
+            extraSystemContext,
+            enabled = memoryContext.enabled && roleplayContext == null && !compactOnly && !rewriteReply &&
+                io.github.mangi.eta.config.Prefs.memoryAutoUpdateEnabled(),
+        )
         val initialCapabilities = capabilitiesProvider()
         val messages = AgentPromptBuilder.buildInitialMessages(
             config,
@@ -141,7 +153,7 @@ internal object AgentModelClient {
             rootAvailable = initialCapabilities.rootAvailable,
             roleplayContext = roleplayContext,
             executionContext = executionContext,
-            extraSystemContext = extraSystemContext,
+            extraSystemContext = runExtraContext,
         )
         if (rewriteReply) {
             messages.put(messages.length() - 1, AgentConversationCodec.userTextMessage(
@@ -166,7 +178,7 @@ internal object AgentModelClient {
             initialCapabilities.rootAvailable,
             roleplayContext,
             executionContext,
-            extraSystemContext,
+            runExtraContext,
         ).length()
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (rewriteReply) return JSONArray()
@@ -212,7 +224,7 @@ internal object AgentModelClient {
                     capabilities.rootAvailable,
                     roleplayContext,
                     executionContext,
-                    extraSystemContext,
+                    runExtraContext,
                 )
                 for (index in 0 until systemMessages.length()) {
                     messages.put(index, systemMessages.getJSONObject(index))
@@ -260,8 +272,11 @@ internal object AgentModelClient {
             onEvent = onEvent,
             purpose = if (rewriteReply) ProviderRequestPurpose.REPLY_REWRITE else ProviderRequestPurpose.CHAT,
             roleplayContext = roleplayContext,
+            extensionContext = extensionContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
+            goalContinuation = goalContinuation.takeUnless { rewriteReply || compactOnly },
+            backgroundWork = backgroundWork.takeUnless { rewriteReply || compactOnly },
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()
@@ -393,6 +408,8 @@ internal object AgentModelClient {
         val autoCompactionEnabled: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
         val authMode: String = ProviderAuthModes.API_KEY,
+        /** 本轮按 Ultra 编排：最高思考强度、开放子代理委派，并在系统上下文追加编排指引。 */
+        val ultraMode: Boolean = false,
     ) {
         val usesHostedWebSearch: Boolean
             get() = hostedWebSearchEnabled && when (providerType) {

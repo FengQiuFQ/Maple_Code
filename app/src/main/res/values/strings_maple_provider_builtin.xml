@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_provider_builtin_section">Built-in service</string>
+    <string name="maple_provider_builtin_signed_out">Register or sign in here to get a key and connect models automatically</string>
+    <string name="maple_provider_builtin_sign_in">Sign in / Register</string>
+    <string name="maple_provider_builtin_verification">Verify your account to connect models</string>
+    <string name="maple_provider_builtin_verify">Verify account</string>
+</resources>

@@ -1,9 +1,10 @@
 package io.github.mangi.eta.ui.screens.settings
 
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import io.github.mangi.eta.EtaApp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -24,38 +25,40 @@ import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.OptionalModelPickerContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.SettingsIcon
+import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.settingsGroup
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 @Composable
 internal fun AssistantOverlaySettingsScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
-    val primaryProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
-    val primaryModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
-    val overlaySettings by RuntimeConfigRepository.assistantOverlaySettingsFlow()
+    val providersFlow = remember { ProviderRepository.providersFlow() }
+    val primaryProviderIdFlow = remember { RuntimeConfigRepository.selectedProviderIdFlow() }
+    val primaryModelIdFlow = remember { RuntimeConfigRepository.selectedModelIdFlow() }
+    val overlaySettingsFlow = remember { RuntimeConfigRepository.assistantOverlaySettingsFlow() }
+    val initialProviders = remember { ProviderRepository.cachedProviders() }
+    val initialProviderId = remember { RuntimeConfigRepository.cachedSelectedProviderId() }
+    val initialModelId = remember { RuntimeConfigRepository.cachedSelectedModelId() }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = initialProviders)
+    val primaryProviderId by primaryProviderIdFlow.collectAsStateWithLifecycle(initialValue = initialProviderId)
+    val primaryModelId by primaryModelIdFlow.collectAsStateWithLifecycle(initialValue = initialModelId)
+    val overlaySettings by overlaySettingsFlow
         .collectAsStateWithLifecycle(initialValue = AssistantOverlaySettings())
 
-    LaunchedEffect(Unit) {
-        RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
-    }
-
-    val pickerState = remember(providers, primaryProviderId, primaryModelId) {
-        AgentModelPickerProjector.project(providers, primaryProviderId, primaryModelId)
-    }
-    val resolvedCustom = remember(providers, overlaySettings.modelId) {
-        overlaySettings.modelId?.takeIf { it.isNotBlank() }?.let { id ->
-            providers.enabledModel(id)
-        }
-    }
+    val modelProjection by rememberSettingsModelProjection(providers, primaryProviderId, primaryModelId, overlaySettings.modelId)
+    val pickerState = modelProjection.picker
+    val resolvedCustom = modelProjection.customModel
     val primaryModelName = pickerState.selectedModel?.displayName
     val followTitle = stringResource(R.string.assistant_overlay_settings_follow_primary)
     val followSubtitle = primaryModelName?.let {
@@ -68,12 +71,7 @@ internal fun AssistantOverlaySettingsScreen(
         else -> followTitle
     }
 
-    val effectiveCapabilities = remember(providers, resolvedCustom, primaryModelId) {
-        val target = resolvedCustom ?: providers.enabledModel(primaryModelId)
-        target?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)
-        }
-    }
+    val effectiveCapabilities = modelProjection.capabilities
     val effortOptions = remember(effectiveCapabilities) {
         val efforts = effectiveCapabilities?.selectableEfforts.orEmpty()
         listOf<ReasoningEffort?>(null) + efforts
@@ -98,18 +96,19 @@ internal fun AssistantOverlaySettingsScreen(
 
     val onSelectModel: (String?) -> Unit = { modelId ->
         showModelSheet = false
-        val nextTarget = modelId?.let { providers.enabledModel(it) } ?: providers.enabledModel(primaryModelId)
-        val nextCapabilities = nextTarget?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)
-        }
         val currentEffort = overlaySettings.resolvedReasoningEffort
-        val keepEffort = currentEffort != null &&
-            nextCapabilities?.selectableEfforts?.contains(currentEffort) == true
         scope.launch {
+            val keepEffort = withContext(Dispatchers.Default) {
+                val nextTarget = modelId?.let { providers.enabledModel(it) } ?: providers.enabledModel(primaryModelId)
+                val nextCapabilities = nextTarget?.let { (provider, model) ->
+                    RuntimeConfigRepository.reasoningCapabilities(provider, model)
+                }
+                currentEffort != null && nextCapabilities?.selectableEfforts?.contains(currentEffort) == true
+            }
             RuntimeConfigRepository.setAssistantOverlaySettings(
                 overlaySettings.copy(
                     modelId = modelId,
-                    reasoningEffort = if (keepEffort) currentEffort.wireValue else null,
+                    reasoningEffort = if (keepEffort) currentEffort?.wireValue else null,
                 ),
             )
         }
@@ -124,7 +123,6 @@ internal fun AssistantOverlaySettingsScreen(
     }
 
     val pageTitle = stringResource(R.string.assistant_overlay_settings_title)
-    val groupTitle = stringResource(R.string.assistant_overlay_settings_group)
     val modelTitle = stringResource(R.string.assistant_overlay_settings_model)
     val effortTitle = stringResource(R.string.conversation_title_settings_reasoning_effort)
     val unsupportedSummary = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
@@ -152,35 +150,43 @@ internal fun AssistantOverlaySettingsScreen(
             }
         },
     ) {
-        item(key = "assistant_overlay_settings_group") {
-            SmallTitle(groupTitle)
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = modelTitle,
-                    summary = modelSummary,
-                    onClick = { showModelSheet = true },
-                )
-                if (effortOptions.size > 1) {
-                    GlassDropdownPreference(
+        settingsGroup(
+            key = "assistant_overlay_settings_group",
+            titleRes = R.string.assistant_overlay_settings_group,
+        ) {
+            MapleArrowPreference(
+                title = modelTitle,
+                summary = modelSummary,
+                icon = Icons.Rounded.Hub,
+                enabled = pickerState.isLoaded,
+                onClick = { showModelSheet = true },
+            )
+            // 换模型后可选档位会变：有多档时显示拉条，否则说明当前模型不支持调整。
+            MapleCrossfade(
+                state = effortOptions.size > 1,
+                modifier = Modifier.fillMaxWidth(),
+                transform = MapleMotion.StateSwap,
+            ) { selectable ->
+                if (selectable) {
+                    SteppedSliderPreference(
                         title = effortTitle,
-                        items = effortLabels,
+                        labels = effortLabels,
                         selectedIndex = selectedEffortIndex,
-                        backdrop = currentGlassOverlayBackdrop(),
                         onSelectedIndexChange = onEffortChange,
+                        icon = Icons.Rounded.Tune,
                     )
                 } else {
                     BasicComponent(
                         title = effortTitle,
                         summary = unsupportedSummary,
+                        startAction = { SettingsIcon(Icons.Rounded.Tune, enabled = false) },
                         enabled = false,
                     )
                 }
             }
-            FooterHint(text = noteText)
+        }
+        item(key = "assistant_overlay_settings_note", contentType = "settings_footer") {
+            FooterHint(text = noteText, modifier = mapleAnimateItem())
         }
     }
 }

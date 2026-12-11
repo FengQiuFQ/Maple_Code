@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_provider_builtin_section">内置服务</string>
+    <string name="maple_provider_builtin_signed_out">在应用内注册或登录，自动获取密钥并接入模型</string>
+    <string name="maple_provider_builtin_sign_in">登录 / 注册</string>
+    <string name="maple_provider_builtin_verification">完成账户验证后接入模型</string>
+    <string name="maple_provider_builtin_verify">待验证</string>
+</resources>

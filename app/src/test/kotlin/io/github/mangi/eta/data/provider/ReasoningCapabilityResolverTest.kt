@@ -5,7 +5,9 @@ import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ReasoningEffort
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReasoningCapabilityResolverTest {
@@ -67,6 +69,22 @@ class ReasoningCapabilityResolverTest {
         assertEquals(ReasoningEffort.MEDIUM, sol61.defaultEffort)
         assertEquals(ReasoningEffort.MEDIUM, sol.defaultEffort)
         assertEquals(ReasoningEffort.MEDIUM, luna.defaultEffort)
+    }
+
+    @Test
+    fun nativeUltraIsDeclaredOnlyForSolAndAstraGptModels() {
+        for (model in listOf("gpt-6-astra", "gpt-6-sol", "gpt-6.1-sol", "gpt-5.6-sol")) {
+            assertTrue(model, resolve(ProviderSourceTypes.OPENAI, model).nativeUltra)
+        }
+        for (model in listOf("gpt-6-luna", "gpt-5.6", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5")) {
+            assertFalse(model, resolve(ProviderSourceTypes.OPENAI, model).nativeUltra)
+        }
+        assertTrue(ReasoningCapabilityResolver.supportsNativeUltra("openai/gpt-6.2-astra-2026-11-01"))
+        assertFalse(ReasoningCapabilityResolver.supportsNativeUltra("gpt-6.2-luna"))
+        assertFalse(ReasoningCapabilityResolver.supportsNativeUltra("claude-opus-5-5"))
+        // 其他厂商的模型不会带原生 ultra 档，Ultra 模式下发送各自的最高档。
+        assertFalse(resolve(ProviderSourceTypes.ANTHROPIC, "claude-opus-5-5").nativeUltra)
+        assertFalse(resolve(ProviderSourceTypes.DEEPSEEK, "deepseek-v4-pro").nativeUltra)
     }
 
     @Test
@@ -246,7 +264,7 @@ class ReasoningCapabilityResolverTest {
     }
 
     @Test
-    fun responsesRelayInfersOnlyExactOfficialModelUnlessExplicitlyDisabled() {
+    fun responsesCompatibleEndpointInfersOnlyExactOfficialModelUnlessExplicitlyDisabled() {
         val inferred = ReasoningCapabilityResolver.resolve(
             sourceType = ProviderSourceTypes.OPENAI,
             model = Model(id = "luna", modelId = "gpt-5.6-luna", displayName = "Luna"),
@@ -254,7 +272,7 @@ class ReasoningCapabilityResolverTest {
         )
         val unknown = ReasoningCapabilityResolver.resolve(
             sourceType = ProviderSourceTypes.OPENAI,
-            model = Model(id = "unknown", modelId = "relay-thinking", displayName = "Unknown"),
+            model = Model(id = "unknown", modelId = "compat-thinking", displayName = "Unknown"),
             inferExactCatalogModel = true,
         )
         val disabled = ReasoningCapabilityResolver.resolve(
@@ -272,6 +290,43 @@ class ReasoningCapabilityResolverTest {
         assertNull(unknown)
         assertNull(disabled)
     }
+
+    @Test
+    fun mapleAiModelsUseTheEffortsOfTheVendorParsedFromTheName() {
+        // 厂商目录里的同名型号直接沿用目录档位。
+        assertEquals(
+            resolve(ProviderSourceTypes.ANTHROPIC, "claude-opus-5-5"),
+            maple("claude-opus-5-5", reasoning = null),
+        )
+        assertEquals(
+            resolve(ProviderSourceTypes.DEEPSEEK, "deepseek-v4-pro"),
+            maple("deepseek-v4-pro", reasoning = null),
+        )
+        // 目录没有的型号按家族给出档位，路由前缀不影响识别。
+        val claude = maple("anthropic/claude-sonnet-4-6", reasoning = null)!!
+        assertEquals(ReasoningEffort.MAX, claude.selectableEfforts.last())
+        assertEquals(ReasoningEffort.OFF, claude.selectableEfforts.first())
+        val gpt = maple("gpt-5.2", reasoning = null)!!
+        assertEquals(ReasoningEffort.XHIGH, gpt.selectableEfforts.last())
+        assertEquals(
+            listOf(ReasoningEffort.DEFAULT, ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH),
+            maple("o4-mini", reasoning = null)!!.selectableEfforts,
+        )
+        // 不带思考的旧型号与服务端明确说不支持的型号不提供档位。
+        assertNull(maple("gpt-4o", reasoning = null))
+        assertNull(maple("claude-opus-5-5", reasoning = false))
+        // 认不出厂商：服务端标明支持思考时给通用档位，未知时不猜。
+        assertEquals(
+            listOf(ReasoningEffort.DEFAULT, ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH),
+            maple("house-model", reasoning = true)!!.selectableEfforts,
+        )
+        assertNull(maple("house-model", reasoning = null))
+    }
+
+    private fun maple(modelId: String, reasoning: Boolean?): ModelReasoningCapabilities? =
+        ReasoningCapabilityResolver.resolveByModelName(
+            Model(id = "id-$modelId", modelId = modelId, displayName = modelId, reasoning = reasoning),
+        )
 
     private fun resolve(source: String, modelId: String): ModelReasoningCapabilities =
         requireNotNull(

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -50,8 +51,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -62,10 +61,10 @@ import androidx.compose.ui.util.fastRoundToInt
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
+import io.github.mangi.eta.ui.theme.scaleAlpha
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -92,6 +91,12 @@ import io.github.mangi.eta.ui.components.TopBarBackdrop
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
+import io.github.mangi.eta.ui.components.maple.MAPLE_BANNER_ASPECT_RATIO
+import io.github.mangi.eta.ui.components.maple.MAPLE_BANNER_LEADING_INSET
+import io.github.mangi.eta.ui.components.maple.MAPLE_CODE_BANNER_OPTICAL_DROP
+import io.github.mangi.eta.ui.components.maple.MapleBanner
+import io.github.mangi.eta.ui.components.maple.MapleWordmark
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -103,7 +108,8 @@ internal object ConversationPanelMetrics {
     val BottomDockGap = 8.dp
     val DockButtonSize = 44.dp
     val DockIconSize = 20.dp
-    val BrandBadgeSize = 26.dp
+    /** 侧栏顶部字标宽度：高约 51dp，在 56dp 顶栏里留出上下余量。 */
+    val BrandBannerWidth = 176.dp
     val BrandIconSize = 16.dp
     val NewChatIconSize = 19.dp
 
@@ -157,14 +163,15 @@ internal fun conversationPaneEdgeBorderColor(): Color =
 @Composable
 internal fun ConversationPaneTopBar(
     containerColor: Color,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
+    isRevealed: () -> Boolean,
     onNewConversation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val fallbackBandBrush = remember(containerColor) {
         Brush.verticalGradient(
             0.0f to containerColor,
-            0.8f to containerColor.copy(alpha = 0.94f),
+            0.8f to containerColor.scaleAlpha(0.94f),
             1.0f to Color.Transparent,
         )
     }
@@ -184,7 +191,7 @@ internal fun ConversationPaneTopBar(
                 .height(ConversationPanelMetrics.TopBarHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PaneBrandHeader(modifier = Modifier.weight(1f))
+            PaneBrandHeader(isRevealed = isRevealed, modifier = Modifier.weight(1f))
             PaneNewChatButton(
                 backdrop = backdrop,
                 onClick = onNewConversation,
@@ -194,44 +201,23 @@ internal fun ConversationPaneTopBar(
 }
 
 @Composable
-private fun PaneBrandHeader(modifier: Modifier = Modifier) {
-    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val accent = MiuixTheme.colorScheme.primary
-    val badgeBrush = remember(accent, dark) {
-        Brush.linearGradient(
-            colors = listOf(
-                accent,
-                lerp(accent, if (dark) Color.White else Color.Black, 0.12f),
+private fun PaneBrandHeader(isRevealed: () -> Boolean, modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+        // 品牌字标始终显示，不做揭幕：侧栏每次展开时流光从左侧扫过一遍，之后循环；收起后停下。
+        // 位图左侧自带一段留白，向左移回，让字形左缘与下方会话列表对齐；
+        // 字形的视觉中线比位图中线偏上，向下移回，与右侧新建按钮视觉居中。
+        val bannerWidth = ConversationPanelMetrics.BrandBannerWidth
+        MapleBanner(
+            wordmark = MapleWordmark.MapleCode,
+            maxWidth = bannerWidth,
+            sweep = true,
+            reveal = false,
+            isActive = isRevealed,
+            replayOnActive = true,
+            modifier = Modifier.offset(
+                x = -bannerWidth * MAPLE_BANNER_LEADING_INSET,
+                y = bannerWidth / MAPLE_BANNER_ASPECT_RATIO * MAPLE_CODE_BANNER_OPTICAL_DROP,
             ),
-        )
-    }
-
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(ConversationPanelMetrics.BrandBadgeSize)
-                .clip(CircleShape)
-                .background(badgeBrush, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = ConversationPaneIcons.BrandEta,
-                contentDescription = null,
-                modifier = Modifier.size(ConversationPanelMetrics.BrandIconSize),
-                tint = Color.White,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MiuixTheme.textStyles.title3,
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -260,17 +246,18 @@ private fun PaneNewChatButton(
 @Composable
 internal fun ConversationPaneBottomDock(
     query: String,
-    isRevealed: Boolean,
+    isRevealed: () -> Boolean,
     hasPermissionAttention: Boolean,
     containerColor: Color,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     onSearchChange: (String) -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val revealed = isRevealed()
     // 仅在侧边栏实际展开且当前窗口持有焦点时避让 IME，防止弹窗或主聊天页键盘触发侧栏重排。
-    val applyIme = isRevealed && LocalWindowInfo.current.isWindowFocused
+    val applyIme = revealed && LocalWindowInfo.current.isWindowFocused
     val safeDockInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
         fixedBottomPadding = ConversationPanelMetrics.BottomDockVerticalPadding,
@@ -281,31 +268,35 @@ internal fun ConversationPaneBottomDock(
     val activeBackdrop = if (isRuntimeShaderSupported()) backdrop else null
     val progressiveBackdrop = if (progressiveBlurEnabled) activeBackdrop else null
 
+    // 遮罩按侧栏底色自身的透明度缩放：主题壁纸下底色是半透明的，底栏与侧栏其余部分透出同样的壁纸，
+    // 不会被改成一块近乎不透明的色带；纯色底色下与原来一致。
     val bottomScrimBrush = remember(containerColor) {
         Brush.verticalGradient(
             0.0f to Color.Transparent,
-            0.25f to containerColor.copy(alpha = 0.72f),
-            0.55f to containerColor.copy(alpha = 0.94f),
+            0.25f to containerColor.scaleAlpha(0.72f),
+            0.55f to containerColor.scaleAlpha(0.94f),
             1.0f to containerColor,
         )
     }
 
-    val backdropModifier = if (progressiveBackdrop != null) {
-        Modifier
-            .progressiveTextureBlur(
-                backdrop = progressiveBackdrop,
-                shape = RectangleShape,
-                gradient = ProgressiveBlur.Bottom.copy(curve = 1.6f),
-                blurRadius = 56f,
-                colors = BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(containerColor.copy(alpha = 0.36f)),
+    val backdropModifier = remember(progressiveBackdrop, containerColor, bottomScrimBrush) {
+        if (progressiveBackdrop != null) {
+            Modifier
+                .progressiveTextureBlur(
+                    backdrop = progressiveBackdrop,
+                    shape = RectangleShape,
+                    gradient = ProgressiveBlur.Bottom.copy(curve = 1.6f),
+                    blurRadius = 56f,
+                    colors = BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(containerColor.scaleAlpha(0.36f)),
+                        ),
                     ),
-                ),
-            )
-            .background(bottomScrimBrush)
-    } else {
-        Modifier.background(bottomScrimBrush)
+                )
+                .background(bottomScrimBrush)
+        } else {
+            Modifier.background(bottomScrimBrush)
+        }
     }
 
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -324,8 +315,8 @@ internal fun ConversationPaneBottomDock(
         }
     }
     // 侧栏收起时同步退出搜索态，确保不会在后台残留焦点或抢占返回键。
-    LaunchedEffect(isRevealed) {
-        if (!isRevealed && searchExpanded) {
+    LaunchedEffect(revealed) {
+        if (!revealed && searchExpanded) {
             searchExpanded = false
             focusManager.clearFocus()
             keyboard?.hide()
@@ -595,10 +586,12 @@ private fun PaneDockCircleButton(
     val colors = MiuixTheme.colorScheme
     val iconTint = colors.onSurface
     val badgeBorderColor = GlassTopAppBarDefaults.buttonFill()
+    // 设置、权限都是进入新页面的动作：点按即给一次轻触感，与顶栏按钮一致。
+    val hapticClick = rememberHapticClick(onClick)
 
     Box(modifier = Modifier.size(ConversationPanelMetrics.DockButtonSize)) {
         GlassIconButton(
-            onClick = { if (enabled) onClick() },
+            onClick = { if (enabled) hapticClick() },
             backdrop = backdrop,
             size = ConversationPanelMetrics.DockButtonSize,
             modifier = Modifier.fillMaxSize(),

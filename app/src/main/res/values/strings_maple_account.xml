@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 账户页：读取会话 -->
+    <string name="maple_account_restoring">Reading the sign-in status saved on this device</string>
+
+    <!-- 未登录：品牌头与服务配置 -->
+    <string name="maple_account_intro">After you sign in, Maple_AI models are added to Maple Code automatically. Balance and usage are shown here.</string>
+    <string name="maple_account_status_loading">Reading Maple_AI sign-in options</string>
+    <string name="maple_account_status_failed_title">Could not read Maple_AI sign-in options</string>
+    <string name="maple_account_web_only">Maple_AI currently requires human verification to sign in or register. Complete it on the Maple_AI website.</string>
+    <string name="maple_account_sign_in_disabled">Password sign-in is turned off on Maple_AI. Sign in on the Maple_AI website.</string>
+    <string name="maple_account_register_disabled">Maple_AI has closed registration.</string>
+    <string name="maple_account_open_website">Open Maple_AI website</string>
+    <string name="maple_account_manual_key">Enter a key manually</string>
+    <string name="maple_account_manual_key_summary">Add a Maple_AI key in Model providers</string>
+
+    <!-- 未登录：表单 -->
+    <string name="maple_account_tab_register">Register</string>
+    <string name="maple_account_field_username">Username</string>
+    <string name="maple_account_field_password">Password</string>
+    <string name="maple_account_field_confirm_password">Confirm password</string>
+    <string name="maple_account_field_email">Email</string>
+    <string name="maple_account_field_code">Verification code</string>
+    <string name="maple_account_field_invite">Invite code (optional)</string>
+    <string name="maple_account_password_show">Show password</string>
+    <string name="maple_account_password_hide">Hide password</string>
+    <string name="maple_account_password_mismatch">The two passwords do not match</string>
+    <string name="maple_account_register_submit">Create account</string>
+    <string name="maple_account_registered">Account %1$s created. Enter its password to sign in.</string>
+    <string name="maple_account_send_code">Send code</string>
+    <string name="maple_account_sending_code">Sending</string>
+    <string name="maple_account_resend_in">Resend in %1$d s</string>
+    <string name="maple_account_code_sent">Code sent to %1$s. If you do not see the email, check your spam folder.</string>
+    <string name="maple_account_email_code_digits">Enter the 6-digit verification code.</string>
+
+    <!-- 两步验证 -->
+    <string name="maple_account_two_factor_title">Two-step verification</string>
+    <string name="maple_account_two_factor_summary">Enter the code from your authenticator app, or a backup code.</string>
+    <string name="maple_account_two_factor_submit">Verify</string>
+    <string name="maple_account_two_factor_verifying">Verifying</string>
+
+    <!-- 已登录：身份与余额 -->
+    <string name="maple_account_refresh_failed">Refresh failed. Showing the data saved on this device.</string>
+    <string name="maple_account_identity_handle">\@%1$s</string>
+    <string name="maple_account_identity_line">\@%1$s · group %2$s</string>
+    <string name="maple_account_balance">Balance</string>
+    <string name="maple_account_used">Used</string>
+    <string name="maple_account_requests">Requests</string>
+    <string name="maple_account_redeem">Redeem code</string>
+    <string name="maple_account_check_in">Check in</string>
+    <string name="maple_account_checked_in">Checked in today</string>
+    <string name="maple_account_check_in_reward">Check-in added %1$s</string>
+    <plurals name="maple_account_check_in_month">
+        <item quantity="one">This month: checked in %1$d day, earned %2$s</item>
+        <item quantity="other">This month: checked in %1$d days, earned %2$s</item>
+    </plurals>
+
+    <!-- 已登录：模型接入 -->
+    <string name="maple_account_models_title">Model access</string>
+    <string name="maple_account_models_row">Maple_AI models</string>
+    <string name="maple_account_models_state_connected">Connected</string>
+    <string name="maple_account_models_state_syncing">Syncing</string>
+    <string name="maple_account_models_state_none">Not connected</string>
+    <string name="maple_account_models_connecting">Connecting group %1$s and syncing models</string>
+    <string name="maple_account_models_resyncing">Syncing models for group %1$s</string>
+    <string name="maple_account_models_failed_kept">The last sync failed. Showing the result of the previous sync.</string>
+    <string name="maple_account_models_failed">Could not connect models</string>
+    <string name="maple_account_models_none">Connect to add the Maple_AI models to Maple Code</string>
+    <plurals name="maple_account_models_connected">
+        <item quantity="one">%1$d model · group %2$s</item>
+        <item quantity="other">%1$d models · group %2$s</item>
+    </plurals>
+    <string name="maple_account_models_count_title">Models</string>
+    <plurals name="maple_account_models_count">
+        <item quantity="one">%1$d model</item>
+        <item quantity="other">%1$d models</item>
+    </plurals>
+    <string name="maple_account_models_key">Key</string>
+    <string name="maple_account_models_synced_at">Last synced</string>
+    <string name="maple_account_models_sync">Sync again</string>
+    <string name="maple_account_models_connect">Connect models</string>
+
+    <!-- 已登录：分组 -->
+    <string name="maple_account_group_title">Group</string>
+    <string name="maple_account_group_option">%1$s · ×%2$s</string>
+    <string name="maple_account_group_option_auto">%1$s · automatic</string>
+    <string name="maple_account_group_switching">Switching to %1$s and syncing models</string>
+
+    <!-- 已登录：更多 -->
+    <string name="maple_account_more_title">More</string>
+    <string name="maple_account_usage_summary">Requests, top-ups and charges</string>
+    <string name="maple_account_top_up">Top up</string>
+    <string name="maple_account_top_up_summary">Pay online to add balance</string>
+    <string name="maple_account_pricing">Pricing</string>
+    <string name="maple_account_pricing_summary">Model prices on the Maple_AI website</string>
+    <string name="maple_account_console">Console</string>
+    <string name="maple_account_console_summary">Keys, logs and account settings on the Maple_AI website</string>
+    <string name="maple_account_support">Contact support</string>
+    <string name="maple_account_support_summary">Contact Maple_AI support</string>
+    <string name="maple_account_no_browser">No app on this device can open the link</string>
+    <string name="maple_account_browser_blocked">The system blocked opening the link</string>
+
+    <!-- 退出登录 -->
+    <string name="maple_account_sign_out_title">Sign out of Maple_AI</string>
+    <string name="maple_account_sign_out_summary">The Maple_AI provider and its models stay on this device unless you remove them below.</string>
+    <string name="maple_account_sign_out_remove">Also remove the Maple_AI key and models from this device</string>
+
+    <!-- 兑换码 -->
+    <string name="maple_account_redeem_title">Redeem code</string>
+    <string name="maple_account_redeem_summary">The amount is added to your Maple_AI balance</string>
+    <string name="maple_account_redeem_field">Redemption code</string>
+    <string name="maple_account_redeem_submit">Redeem</string>
+    <string name="maple_account_redeeming">Redeeming</string>
+    <string name="maple_account_redeemed">%1$s added to your balance</string>
+
+    <!-- 设置主页摘要 -->
+    <string name="maple_account_summary_restoring">Reading sign-in status</string>
+    <string name="maple_account_summary_signed_out">Sign in to connect models and see your balance</string>
+    <string name="maple_account_summary_signed_in">%1$s · %2$s</string>
+
+    <!-- 用量明细 -->
+    <string name="maple_account_usage_type_top_up">Top-up</string>
+    <string name="maple_account_usage_type_consume">Usage</string>
+    <string name="maple_account_usage_type_manage">Admin</string>
+    <string name="maple_account_usage_type_system">System</string>
+    <string name="maple_account_usage_type_error">Error</string>
+    <string name="maple_account_usage_type_other">Other</string>
+    <string name="maple_account_usage_filter_all">All</string>
+    <string name="maple_account_usage_loading">Loading usage records</string>
+    <string name="maple_account_usage_failed">Could not load usage records</string>
+    <string name="maple_account_usage_empty">No records yet</string>
+    <string name="maple_account_usage_empty_summary">Requests, top-ups and check-ins are recorded here</string>
+    <string name="maple_account_usage_empty_filtered">No %1$s records among those loaded</string>
+    <string name="maple_account_usage_reload_failed">Refresh failed: %1$s</string>
+    <string name="maple_account_usage_loading_more">Loading earlier records</string>
+    <string name="maple_account_usage_more_failed">Could not load earlier records</string>
+    <string name="maple_account_usage_partial">Filtering the %1$s of %2$s records loaded so far</string>
+    <string name="maple_account_usage_load_more">Load more</string>
+    <plurals name="maple_account_usage_all_loaded">
+        <item quantity="one">All %1$s record loaded</item>
+        <item quantity="other">All %1$s records loaded</item>
+    </plurals>
+    <string name="maple_account_usage_tokens">Tokens %1$s in, %2$s out</string>
+    <string name="maple_account_usage_duration">%1$d s</string>
+    <string name="maple_account_usage_note_check_in">Daily check-in reward %1$s</string>
+    <string name="maple_account_usage_credit">+%1$s</string>
+    <string name="maple_route_account_orders">Top-up orders</string>
+    <string name="maple_route_account_payment">Payment</string>
+    <string name="maple_route_account_oauth">Third-party sign-in</string>
+    <string name="maple_account_topup_loading">Loading top-up options</string>
+    <string name="maple_account_topup_failed">Could not load top-up options</string>
+    <string name="maple_account_topup_orders_summary">Payment status of each online top-up</string>
+    <string name="maple_account_topup_website">Top up on the website</string>
+    <string name="maple_account_topup_website_summary">Opens the Maple_AI wallet in the browser</string>
+    <string name="maple_account_topup_amount_title">Amount</string>
+    <string name="maple_account_topup_amount_units">Top-up amount</string>
+    <string name="maple_account_topup_amount_tokens">Top-up quota</string>
+    <string name="maple_account_topup_preset_discount">%1$s · −%2$d%%</string>
+    <string name="maple_account_topup_credited">You get %1$s</string>
+    <string name="maple_account_topup_below_minimum">%1$s needs at least %2$s</string>
+    <string name="maple_account_topup_quoting">Calculating the amount to pay</string>
+    <string name="maple_account_topup_quote">Amount to pay: %1$s</string>
+    <string name="maple_account_topup_quote_failed">Could not get the amount to pay: %1$s</string>
+    <string name="maple_account_topup_method_title">Payment method</string>
+    <string name="maple_account_topup_method_minimum">Minimum %1$s</string>
+    <string name="maple_account_topup_pay">Pay</string>
+    <string name="maple_account_topup_products_title">Packages</string>
+    <string name="maple_account_topup_product_summary">Credits %1$s · %2$s</string>
+    <string name="maple_account_topup_buy">Buy</string>
+    <string name="maple_account_topup_buying">Ordering</string>
+    <string name="maple_account_topup_unavailable">Online top-up is off</string>
+    <string name="maple_account_topup_unavailable_summary">Maple_AI has not turned on online payment. You can use Redeem code further down the account page.</string>
+    <string name="maple_account_topup_waiting">Waiting for payment</string>
+    <string name="maple_account_topup_waiting_summary">Finish paying on the page that opened. When you come back, Maple Code checks the order and updates the balance.</string>
+    <string name="maple_account_topup_checking">Checking the latest order</string>
+    <string name="maple_account_topup_check_failed">Could not check the order: %1$s</string>
+    <string name="maple_account_topup_no_order">No top-up order yet</string>
+    <string name="maple_account_topup_latest_order">Latest order</string>
+    <string name="maple_account_topup_done">Done</string>
+    <string name="maple_account_topup_check_again">Check again</string>
+    <string name="maple_account_orders_reload_failed">Refresh failed: %1$s</string>
+    <string name="maple_account_orders_loading">Loading orders</string>
+    <string name="maple_account_orders_failed">Could not load orders</string>
+    <string name="maple_account_orders_empty">No top-up orders</string>
+    <string name="maple_account_orders_empty_summary">Online top-ups appear here with their payment status.</string>
+    <string name="maple_account_orders_loading_more">Loading more</string>
+    <string name="maple_account_orders_more_failed">Could not load more orders</string>
+    <string name="maple_account_orders_amount">Credit %1$s</string>
+    <string name="maple_account_orders_paid">Paid %1$s</string>
+    <string name="maple_account_orders_status_pending">Awaiting payment</string>
+    <string name="maple_account_orders_status_success">Credited</string>
+    <string name="maple_account_orders_status_failed">Failed</string>
+    <string name="maple_account_orders_status_expired">Expired</string>
+    <string name="maple_account_orders_status_unknown">Unknown</string>
+    <string name="maple_account_payment_failed">The payment page did not load</string>
+    <string name="maple_account_payment_no_app">No app on this device can open this payment link (%1$s)</string>
+    <string name="maple_account_oauth_title">Or continue with</string>
+    <string name="maple_account_oauth_continue">Continue with %1$s</string>
+    <string name="maple_account_oauth_page_title">Sign in with %1$s</string>
+    <string name="maple_account_oauth_blocked">Stopped opening %1$s: it is not part of this sign-in</string>
+    <string name="maple_account_oauth_starting">Preparing sign-in</string>
+    <string name="maple_account_oauth_completing">Signing in to Maple_AI</string>
+    <string name="maple_account_oauth_failed">Sign-in did not complete</string>
+    <string name="maple_account_oauth_two_factor_cancelled">Two-step verification was cancelled. Sign in again.</string>
+    <string name="maple_account_web_load_failed">Could not load %1$s: %2$s</string>
+    <string name="maple_account_web_http_failed">%1$s returned HTTP %2$d</string>
+    <string name="maple_account_web_ssl_failed">Secure connection to %1$s failed: %2$s</string>
+    <string name="maple_account_web_ssl_untrusted">the certificate is not trusted</string>
+    <string name="maple_account_web_ssl_expired">the certificate has expired</string>
+    <string name="maple_account_web_ssl_mismatch">the certificate does not match the site</string>
+    <string name="maple_account_web_ssl_not_yet_valid">the certificate is not valid yet</string>
+    <string name="maple_account_web_ssl_date_invalid">the certificate date is invalid</string>
+    <string name="maple_account_web_ssl_invalid">the certificate is invalid</string>
+    <plurals name="maple_account_orders_all_loaded">
+        <item quantity="one">All %1$s order loaded</item>
+        <item quantity="other">All %1$s orders loaded</item>
+    </plurals>
+    <string name="maple_account_picker_group">Maple_AI group</string>
+</resources>

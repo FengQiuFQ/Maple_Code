@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subagent_notice_background_returned">后台子代理结果已送回</string>
+    <string name="subagent_notice_background_returned_count">后台子代理结果已送回 · %1$d 个</string>
+    <string name="subagent_status_background">后台运行中</string>
+    <string name="subagent_badge_background">后台</string>
+    <string name="subagent_action_move_background">转到后台</string>
+    <string name="subagent_action_moving_background">正在转到后台…</string>
+    <string name="subagent_action_move_background_failed">没有转到后台，子代理仍在前台运行</string>
+    <string name="subagent_background_hint">转到后台后主对话立即继续，子代理结束时结果会自动送回模型。</string>
+    <string name="subagent_background_running_hint">正在后台运行，结束时结果会自动送回模型。</string>
+    <string name="subagent_shelf_label">子代理</string>
+    <string name="subagent_shelf_count">共 %1$d 个</string>
+    <string name="subagent_shelf_running">%1$d 个运行中</string>
+    <string name="subagent_shelf_background">%1$d 个在后台</string>
+    <string name="subagent_shelf_sheet_title">本会话的子代理</string>
+    <string name="subagent_shelf_back">返回列表</string>
+    <string name="subagent_shelf_open">打开子代理列表</string>
+</resources>

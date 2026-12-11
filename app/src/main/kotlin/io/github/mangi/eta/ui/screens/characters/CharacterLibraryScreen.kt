@@ -3,7 +3,6 @@ package io.github.mangi.eta.ui.screens.characters
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +14,6 @@ import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SportsBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
@@ -24,25 +22,28 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleInlineButton
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.icon.glass.Import
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val CharacterCardPadding = 12.dp
-private val CharacterGridSpacing = 12.dp
+// 角色页的左右边距与组间距跟随 Maple_Code 统一尺寸。
+internal val CharacterCardPadding = MapleDimens.PageHorizontal
+private val CharacterGridSpacing = MapleDimens.GroupSpacing
 
 @Composable
 internal fun CharacterLibraryScreen(
@@ -50,8 +51,14 @@ internal fun CharacterLibraryScreen(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
 ) {
+    val haptics = rememberMapleHaptics()
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) store.importCard(uri) { onNavigate(AppRoute.CharacterDetail(it)) }
+        if (uri != null) {
+            store.importCard(uri) {
+                haptics.confirm()
+                onNavigate(AppRoute.CharacterDetail(it))
+            }
+        }
     }
     val importCard = {
         importer.launch(arrayOf("image/png", "application/json", "text/plain", "application/octet-stream"))
@@ -60,7 +67,7 @@ internal fun CharacterLibraryScreen(
         store.prepareEditor(null)
         onNavigate(AppRoute.CharacterEditor())
     }
-    val rows = remember(store.characters, store.query) {
+    val rows = remember(PageDataKey(store.filteredCharacters), store.query) {
         val showAddTile = store.query.isBlank() && store.characters.isNotEmpty()
         val tiles: List<CharacterProfile?> = store.filteredCharacters + if (showAddTile) listOf(null) else emptyList()
         tiles.chunked(2)
@@ -75,7 +82,6 @@ internal fun CharacterLibraryScreen(
     val restoreDefaultText = stringResource(R.string.character_action_restore_default)
     val noResultsTitle = stringResource(R.string.character_library_no_results_title)
     val noResultsSummary = stringResource(R.string.character_library_no_results_summary)
-    val mineSectionTitle = stringResource(R.string.character_library_section_mine)
     val personaTitle = stringResource(R.string.character_persona_title)
     val personaSummary = stringResource(R.string.character_persona_entry_summary)
 
@@ -121,14 +127,13 @@ internal fun CharacterLibraryScreen(
             )
         }
         when {
-            (store.isLoadingLibrary || store.busy) && store.characters.isEmpty() -> {
+            ((store.isLoadingLibrary || store.busy) && store.characters.isEmpty()) ||
+                (store.isFilteringCharacters && store.filteredCharacters.isEmpty()) -> {
                 item(key = "loading") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        InfiniteProgressIndicator(size = 28.dp)
-                    }
+                    MapleLoadingState(
+                        text = stringResource(R.string.maple_state_loading),
+                        modifier = mapleAnimateItem(),
+                    )
                 }
             }
             store.characters.isEmpty() -> {
@@ -137,17 +142,18 @@ internal fun CharacterLibraryScreen(
                         title = emptyTitle,
                         summary = emptySummary,
                         icon = Icons.Rounded.SportsBar,
+                        modifier = mapleAnimateItem(),
                         action = {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                TextButton(
+                                MapleInlineButton(
                                     text = restoreDefaultText,
                                     onClick = { store.restoreDefaultCharacter() },
                                     enabled = !store.busy,
                                 )
-                                TextButton(
+                                MapleInlineButton(
                                     text = createCharacterText,
                                     onClick = createCharacter,
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    primary = true,
                                 )
                             }
                         },
@@ -160,13 +166,14 @@ internal fun CharacterLibraryScreen(
                         title = noResultsTitle,
                         summary = noResultsSummary,
                         icon = Icons.Rounded.SearchOff,
+                        modifier = mapleAnimateItem(),
                     )
                 }
             }
         }
         items(rows, key = { row -> row.joinToString("|") { it?.id ?: "add" } }) { row ->
             Row(
-                modifier = Modifier
+                modifier = mapleAnimateItem()
                     .fillMaxWidth()
                     .padding(horizontal = CharacterCardPadding)
                     .padding(bottom = CharacterGridSpacing),
@@ -192,19 +199,15 @@ internal fun CharacterLibraryScreen(
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        item(key = "persona") {
-            SmallTitle(mineSectionTitle)
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = personaTitle,
-                    summary = personaSummary,
-                    onClick = { onNavigate(AppRoute.CharacterPersona) },
-                )
-            }
+        settingsGroup(key = "persona", titleRes = R.string.character_library_section_mine) {
+            ArrowPreference(
+                title = personaTitle,
+                summary = personaSummary,
+                onClick = {
+                    haptics.click()
+                    onNavigate(AppRoute.CharacterPersona)
+                },
+            )
         }
     }
 }

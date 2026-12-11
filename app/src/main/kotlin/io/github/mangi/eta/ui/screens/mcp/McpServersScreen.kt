@@ -1,7 +1,6 @@
 package io.github.mangi.eta.ui.screens.mcp
 
 import android.widget.Toast
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -51,13 +51,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.mcp.McpConnectionStatus
+import io.github.mangi.eta.agent.mcp.BuiltinReaMcp
+import io.github.mangi.eta.agent.mcp.McpConnectionStatusStore
 import io.github.mangi.eta.agent.mcp.McpServerManager
+import io.github.mangi.eta.agent.mcp.McpStdioConfigs
+import io.github.mangi.eta.agent.mcp.McpStdioProcessPool
 import io.github.mangi.eta.agent.mcp.validateMcpEndpoint
 import io.github.mangi.eta.data.model.McpAuthorizationType
 import io.github.mangi.eta.data.model.McpDiscoveryTruncation
 import io.github.mangi.eta.data.model.McpProtocolMode
 import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.McpToolDefinition
+import io.github.mangi.eta.data.model.McpTransport
 import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
@@ -67,19 +73,29 @@ import io.github.mangi.eta.ui.components.SecureTextField
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassOverlayTextFieldColors
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.maple.StatusText
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.screens.tools.GroupBatchTogglePill
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -99,13 +115,22 @@ internal fun McpServersScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val servers by McpServerRepository.serversFlow().collectAsStateWithLifecycle(initialValue = emptyList())
+    val serversFlow = remember { McpServerRepository.serversFlow() }
+    val loadedServers by serversFlow.collectAsStateWithLifecycle(initialValue = null)
+    val servers = loadedServers.orEmpty()
     var showAdd by remember { mutableStateOf(false) }
     val nameState = remember { TextFieldState() }
     val urlState = remember { TextFieldState() }
     val tokenState = remember { TextFieldState() }
+    val commandState = remember { TextFieldState() }
+    val argsState = remember { TextFieldState() }
+    val envState = remember { TextFieldState() }
+    val directoryState = remember { TextFieldState() }
+    var stdioSelected by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val haptics = rememberMapleHaptics()
+    val connectionStatuses by McpConnectionStatusStore.statuses.collectAsStateWithLifecycle()
 
     val totalTools = servers.sumOf { it.tools.size }
     val totalEnabledTools = servers.sumOf { server ->
@@ -132,38 +157,63 @@ internal fun McpServersScreen(
     val onConfirmAdd: () -> Unit = {
         val normalizedName = nameState.text.toString().trim()
         val normalizedUrl = urlState.text.toString().trim()
-        val token = tokenState.text.toString()
+        val token = if (stdioSelected) "" else tokenState.text.toString()
+        val stdioDraft = if (stdioSelected) {
+            readStdioDraft(
+                resources = resources,
+                command = commandState.text.toString(),
+                args = argsState.text.toString(),
+                env = envState.text.toString(),
+                directory = directoryState.text.toString(),
+            )
+        } else {
+            null
+        }
         error = when {
             normalizedName.isBlank() -> resources.getString(R.string.mcp_name_required)
+            stdioDraft is StdioDraft.Invalid -> stdioDraft.message
+            stdioSelected -> null
             else -> runCatching { validateMcpEndpoint(normalizedUrl) }
                 .exceptionOrNull()?.message
         }
+        if (error != null) haptics.reject()
         if (error == null) {
             scope.launch {
                 working = true
+                // 先定下 id：连接状态与 stdio 进程从发现阶段起就挂在这个服务器上。
+                val draft = McpServerSetting(
+                    id = UUID.randomUUID().toString(),
+                    name = normalizedName,
+                    url = if (stdioSelected) "" else normalizedUrl,
+                    protocolMode = McpProtocolMode.AUTO,
+                    authorizationType = if (token.isBlank()) {
+                        McpAuthorizationType.NONE
+                    } else {
+                        McpAuthorizationType.BEARER
+                    },
+                    transport = if (stdioSelected) McpTransport.STDIO else McpTransport.HTTP,
+                    stdio = (stdioDraft as? StdioDraft.Valid)?.config,
+                )
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val draft = McpServerSetting(
-                            id = "",
-                            name = normalizedName,
-                            url = normalizedUrl,
-                            protocolMode = McpProtocolMode.AUTO,
-                            authorizationType = if (token.isBlank()) {
-                                McpAuthorizationType.NONE
-                            } else {
-                                McpAuthorizationType.BEARER
-                            },
-                        )
                         val discovered = McpServerManager.discover(draft, token)
                         McpServerRepository.add(discovered, token)
+                    }.onFailure {
+                        // 没有保存的草稿不留进程与状态。
+                        McpStdioProcessPool.forget(draft.id)
                     }
                 }
                 working = false
                 result.onSuccess {
+                    haptics.confirm()
                     showAdd = false
                     nameState.clearText()
                     urlState.clearText()
                     tokenState.clearText()
+                    commandState.clearText()
+                    argsState.clearText()
+                    envState.clearText()
+                    directoryState.clearText()
                     error = null
                     val messageRes = if (it.toolsTruncationReason != null) {
                         R.string.mcp_server_added_truncated
@@ -176,7 +226,8 @@ internal fun McpServersScreen(
                         Toast.LENGTH_SHORT,
                     ).show()
                 }.onFailure {
-                    error = it.message ?: resources.getString(R.string.mcp_connection_failed)
+                    haptics.reject()
+                    error = mcpFailureMessage(it, resources.getString(R.string.mcp_connection_failed))
                 }
             }
         }
@@ -207,6 +258,22 @@ internal fun McpServersScreen(
                             .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
                     ) {
+                        TabRowWithContour(
+                            tabs = listOf(
+                                stringResource(R.string.maple_mcp_transport_http),
+                                stringResource(R.string.maple_mcp_transport_stdio),
+                            ),
+                            selectedTabIndex = if (stdioSelected) 1 else 0,
+                            onTabSelected = { index ->
+                                val stdio = index == 1
+                                if (!working && stdio != stdioSelected) {
+                                    haptics.step()
+                                    stdioSelected = stdio
+                                    error = null
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         GlassTextField(
                             state = nameState,
                             lineLimits = TextFieldLineLimits.SingleLine,
@@ -214,29 +281,36 @@ internal fun McpServersScreen(
                             enabled = !working,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        GlassTextField(
-                            state = urlState,
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            label = stringResource(R.string.mcp_server_url),
-                            enabled = !working,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        SecureTextField(
-                            state = tokenState,
-                            label = stringResource(R.string.mcp_bearer_optional),
-                            colors = glassOverlayTextFieldColors(),
-                            enabled = !working,
-                            visible = false,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        error?.let {
-                            Text(
-                                text = it,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.error,
+                        MapleExpand(visible = !stdioSelected) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                GlassTextField(
+                                    state = urlState,
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    label = stringResource(R.string.mcp_server_url),
+                                    enabled = !working,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                SecureTextField(
+                                    state = tokenState,
+                                    label = stringResource(R.string.mcp_bearer_optional),
+                                    colors = glassOverlayTextFieldColors(),
+                                    enabled = !working,
+                                    visible = false,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        MapleExpand(visible = stdioSelected) {
+                            McpStdioFields(
+                                commandState = commandState,
+                                argsState = argsState,
+                                envState = envState,
+                                directoryState = directoryState,
+                                enabled = !working,
                             )
                         }
+                        MapleInlineError(message = error)
                     }
                     DialogActions(
                         modifier = Modifier.padding(top = 16.dp),
@@ -253,6 +327,14 @@ internal fun McpServersScreen(
             }
         },
     ) {
+        if (loadedServers != null) {
+            settingsGroup(key = "builtin-rea", titleRes = R.string.maple_rea_group) {
+                BuiltinReaSetupRow(
+                    onNavigate = onNavigate,
+                    server = servers.firstOrNull { it.id == BuiltinReaMcp.SERVER_ID },
+                )
+            }
+        }
         item(key = "servers") {
             Row(
                 modifier = Modifier
@@ -270,12 +352,10 @@ internal fun McpServersScreen(
                     )
                 }
             }
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                if (servers.isEmpty()) {
+            SettingsGroupCard {
+                if (loadedServers == null) {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                } else if (servers.isEmpty()) {
                     ListEmptyState(
                         title = stringResource(R.string.mcp_empty_title),
                         summary = stringResource(R.string.mcp_empty_summary),
@@ -283,7 +363,10 @@ internal fun McpServersScreen(
                         action = {
                             TextButton(
                                 text = stringResource(R.string.mcp_add_server),
-                                onClick = { showAdd = true },
+                                onClick = {
+                                    haptics.click()
+                                    showAdd = true
+                                },
                             )
                         },
                     )
@@ -294,14 +377,26 @@ internal fun McpServersScreen(
                         } else {
                             R.string.mcp_server_row_summary
                         }
+                        val status = connectionStatuses[server.id]
+                        val toolsSummary = stringResource(summaryRes, server.activeTools.size, server.tools.size)
                         ArrowPreference(
                             title = server.name,
-                            summary = stringResource(
-                                summaryRes,
-                                server.activeTools.size,
-                                server.tools.size,
-                            ),
-                            onClick = { onNavigate(AppRoute.McpServerDetail(server.id)) },
+                            summary = if (BuiltinReaMcp.isVirtual(server)) {
+                                stringResource(R.string.maple_rea_builtin_summary) + " · " + toolsSummary
+                            } else if (server.isStdio) {
+                                stringResource(R.string.maple_mcp_transport_stdio) + " · " + toolsSummary
+                            } else {
+                                toolsSummary
+                            },
+                            endActions = {
+                                if (status != null && status != McpConnectionStatus.Idle) {
+                                    StatusText(text = status.label(), tone = status.tone)
+                                }
+                            },
+                            onClick = {
+                                haptics.click()
+                                onNavigate(AppRoute.McpServerDetail(server.id))
+                            },
                         )
                     }
                 }
@@ -318,12 +413,21 @@ internal fun McpServerDetailScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val servers by McpServerRepository.serversFlow().collectAsStateWithLifecycle(initialValue = emptyList())
+    val serversFlow = remember { McpServerRepository.serversFlow() }
+    val loadedServers by serversFlow.collectAsStateWithLifecycle(initialValue = null)
+    val servers = loadedServers.orEmpty()
     val server = servers.firstOrNull { it.id == serverId }
     var working by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showToken by remember { mutableStateOf(false) }
     val tokenState = remember { TextFieldState() }
+    var showLaunch by remember { mutableStateOf(false) }
+    var launchError by remember { mutableStateOf<String?>(null) }
+    val commandState = remember { TextFieldState() }
+    val argsState = remember { TextFieldState() }
+    val envState = remember { TextFieldState() }
+    val directoryState = remember { TextFieldState() }
+    val haptics = rememberMapleHaptics()
 
     var optimisticServerEnabled by remember(server?.id, server?.enabled) {
         mutableStateOf(server?.enabled ?: true)
@@ -341,6 +445,8 @@ internal fun McpServerDetailScreen(
                 runCatching {
                     withContext(Dispatchers.IO) {
                         McpServerRepository.update(current.copy(enabled = enabled))
+                        // 停用的 stdio 服务器不再占着进程。
+                        if (!enabled && current.isStdio) McpStdioProcessPool.stop(current.id)
                     }
                 }.onFailure { failure ->
                     optimisticServerEnabled = previous
@@ -405,9 +511,16 @@ internal fun McpServerDetailScreen(
         scope.launch {
             working = true
             val result = withContext(Dispatchers.IO) {
-                runCatching { McpServerManager.refresh(serverId) }
+                runCatching {
+                    if (server?.let(BuiltinReaMcp::isVirtual) == true) {
+                        McpServerRepository.refreshBuiltinCatalog()
+                    } else {
+                        McpServerManager.refresh(serverId)
+                    }
+                }
             }
             working = false
+            if (result.isSuccess) haptics.confirm() else haptics.reject()
             Toast.makeText(
                 context,
                 result.fold(
@@ -419,10 +532,64 @@ internal fun McpServerDetailScreen(
                         }
                         resources.getString(messageRes, it.tools.size)
                     },
-                    onFailure = { it.message ?: resources.getString(R.string.mcp_refresh_failed) },
+                    onFailure = { mcpFailureMessage(it, resources.getString(R.string.mcp_refresh_failed)) },
                 ),
                 Toast.LENGTH_SHORT,
             ).show()
+        }
+    }
+
+    val openLaunchSettings: () -> Unit = {
+        server?.stdio?.let { config ->
+            commandState.setTextAndPlaceCursorAtEnd(config.command)
+            argsState.setTextAndPlaceCursorAtEnd(McpStdioConfigs.formatArgs(config.args))
+            envState.setTextAndPlaceCursorAtEnd(McpStdioConfigs.formatEnv(config.env))
+            directoryState.setTextAndPlaceCursorAtEnd(config.workingDirectory)
+        }
+        launchError = null
+        showLaunch = true
+    }
+
+    val saveLaunchSettings: () -> Unit = {
+        server?.let { current ->
+            when (
+                val draft = readStdioDraft(
+                    resources = resources,
+                    command = commandState.text.toString(),
+                    args = argsState.text.toString(),
+                    env = envState.text.toString(),
+                    directory = directoryState.text.toString(),
+                )
+            ) {
+                is StdioDraft.Invalid -> {
+                    haptics.reject()
+                    launchError = draft.message
+                }
+                is StdioDraft.Valid -> {
+                    showLaunch = false
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching {
+                                // 启动配置变了：旧进程停掉，下次刷新按新配置启动并重新发现工具。
+                                McpServerRepository.update(
+                                    current.copy(stdio = draft.config, lastProtocolVersion = null, toolsExpireAt = null),
+                                )
+                                McpStdioProcessPool.stop(current.id)
+                            }
+                        }
+                        if (saved.isSuccess) {
+                            onRefresh()
+                        } else {
+                            haptics.reject()
+                            Toast.makeText(
+                                context,
+                                saved.exceptionOrNull()?.message ?: resources.getString(R.string.settings_write_failed),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -483,6 +650,38 @@ internal fun McpServerDetailScreen(
             }
 
             GlassDialog(
+                show = showLaunch,
+                backdrop = overlayBackdrop,
+                title = stringResource(R.string.maple_mcp_stdio_launch_settings),
+                onDismissRequest = { showLaunch = false },
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        McpStdioFields(
+                            commandState = commandState,
+                            argsState = argsState,
+                            envState = envState,
+                            directoryState = directoryState,
+                            enabled = true,
+                        )
+                        MapleInlineError(message = launchError)
+                    }
+                    DialogActions(
+                        modifier = Modifier.padding(top = 16.dp),
+                        confirmText = stringResource(R.string.action_save),
+                        onCancel = { showLaunch = false },
+                        onConfirm = saveLaunchSettings,
+                    )
+                }
+            }
+
+            GlassDialog(
                 show = showDelete,
                 backdrop = overlayBackdrop,
                 title = stringResource(R.string.mcp_delete_server),
@@ -495,7 +694,10 @@ internal fun McpServerDetailScreen(
                     onCancel = { showDelete = false },
                     onConfirm = {
                         scope.launch {
-                            withContext(Dispatchers.IO) { McpServerRepository.delete(serverId) }
+                            withContext(Dispatchers.IO) {
+                                McpServerRepository.delete(serverId)
+                                McpStdioProcessPool.forget(serverId)
+                            }
                             onBack()
                         }
                     },
@@ -505,23 +707,37 @@ internal fun McpServerDetailScreen(
     ) {
         if (server == null) {
             item(key = "missing") {
-                ListEmptyState(title = stringResource(R.string.mcp_server_missing))
+                if (loadedServers == null) {
+                    MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+                } else {
+                    ListEmptyState(title = stringResource(R.string.mcp_server_missing))
+                }
             }
             return@ScaffoldPage
         }
-        item(key = "server") {
-            SmallTitle(stringResource(R.string.mcp_server_settings))
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                SwitchPreference(
-                    title = stringResource(R.string.mcp_enable_server),
-                    summary = server.url,
-                    checked = optimisticServerEnabled,
-                    onCheckedChange = onToggleServerEnabled,
+        settingsGroup(key = "server", titleRes = R.string.mcp_server_settings) {
+            SwitchPreference(
+                title = stringResource(R.string.mcp_enable_server),
+                summary = if (BuiltinReaMcp.isVirtual(server)) {
+                    stringResource(R.string.maple_rea_builtin_summary)
+                } else if (server.isStdio) {
+                    server.stdio?.let(McpStdioConfigs::describeForLog).orEmpty()
+                } else {
+                    server.url
+                },
+                checked = optimisticServerEnabled,
+                onCheckedChange = onToggleServerEnabled,
+            )
+            if (server.isStdio && !BuiltinReaMcp.isVirtual(server)) {
+                ArrowPreference(
+                    title = stringResource(R.string.maple_mcp_stdio_launch_settings),
+                    summary = stringResource(R.string.maple_mcp_stdio_launch_settings_summary),
+                    onClick = {
+                        haptics.click()
+                        openLaunchSettings()
+                    },
                 )
+            } else if (!server.isStdio) {
                 ArrowPreference(
                     title = stringResource(R.string.mcp_update_token),
                     summary = stringResource(
@@ -531,8 +747,14 @@ internal fun McpServerDetailScreen(
                             R.string.mcp_no_authentication
                         },
                     ),
-                    onClick = { showToken = true },
+                    onClick = {
+                        haptics.click()
+                        showToken = true
+                    },
                 )
+            }
+            if (!BuiltinReaMcp.isVirtual(server)) {
+                McpConnectionRow(server = server, onRestarted = onRefresh)
             }
         }
 
@@ -565,11 +787,7 @@ internal fun McpServerDetailScreen(
 
         server.toolsTruncationReason?.let { reason ->
             item(key = "tools-truncated") {
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
+                SettingsGroupCard(modifier = mapleAnimateItem()) {
                     BasicComponent(
                         title = stringResource(R.string.mcp_tools_truncated_title, server.tools.size),
                         titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
@@ -581,11 +799,7 @@ internal fun McpServerDetailScreen(
 
         if (server.tools.isEmpty()) {
             item(key = "tools-empty") {
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
+                SettingsGroupCard(modifier = mapleAnimateItem()) {
                     ListEmptyState(
                         title = stringResource(R.string.mcp_no_tools),
                         summary = stringResource(R.string.mcp_refresh_tools_hint),
@@ -601,6 +815,7 @@ internal fun McpServerDetailScreen(
                 PreferenceGroupItem(
                     isFirst = index == 0,
                     isLast = index == server.tools.lastIndex,
+                    modifier = mapleAnimateItem(),
                 ) {
                     McpToolSwitchRow(
                         tool = tool,
@@ -612,16 +827,15 @@ internal fun McpServerDetailScreen(
         }
 
         item(key = "delete") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 4.dp, bottom = 12.dp),
-            ) {
+            SettingsGroupCard(modifier = mapleAnimateItem(Modifier.padding(top = 4.dp))) {
                 BasicComponent(
                     title = stringResource(R.string.mcp_delete_server),
                     titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
                     summary = stringResource(R.string.mcp_delete_server_summary),
-                    onClick = { showDelete = true },
+                    onClick = {
+                        haptics.click()
+                        showDelete = true
+                    },
                 )
             }
         }
@@ -659,10 +873,11 @@ private fun McpToolSwitchRow(
     val canExpand = rawDescription.isNotBlank() && (isinherentlyMultiLine || hasVisualOverflow || expanded)
 
     val headerInteraction = remember { MutableInteractionSource() }
+    val haptics = rememberMapleHaptics()
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .mapleAnimateContentSize()
             .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {
         Row(
@@ -674,7 +889,11 @@ private fun McpToolSwitchRow(
                     indication = null,
                     enabled = true,
                     role = Role.Switch,
-                    onValueChange = onCheckedChange,
+                    // 点整行切换时不经过 Switch 自身的点击，触感在这里补上，与直接拨动开关一致。
+                    onValueChange = { enabled ->
+                        haptics.toggle(enabled)
+                        onCheckedChange(enabled)
+                    },
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -725,7 +944,10 @@ private fun McpToolSwitchRow(
                             Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { expanded = true }
+                            ) {
+                                haptics.click()
+                                expanded = true
+                            }
                         } else {
                             Modifier
                         },
@@ -752,7 +974,10 @@ private fun McpToolSwitchRow(
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .clickable(role = Role.Button) {
+                        haptics.click()
+                        expanded = !expanded
+                    }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),

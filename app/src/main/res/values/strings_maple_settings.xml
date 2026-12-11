@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置主页 -->
+    <string name="maple_settings_title">Settings</string>
+    <string name="maple_settings_default_model">Default model</string>
+    <string name="maple_settings_default_model_failed">Couldn\'t switch the default model: %1$s</string>
+    <string name="maple_settings_system_prompt">System prompt</string>
+    <string name="maple_settings_system_prompt_hint">Prompt applied to every model provider</string>
+    <string name="maple_settings_system_prompt_unset">Not set</string>
+    <string name="maple_settings_browser_tools">Enable web browsing tools</string>
+    <string name="maple_settings_linux_environment">Linux environment &amp; dependencies</string>
+    <string name="maple_settings_data_management">Data management</string>
+    <plurals name="maple_settings_permissions_attention">
+        <item quantity="one">%1$d item needs attention</item>
+        <item quantity="other">%1$d items need attention</item>
+    </plurals>
+    <string name="maple_settings_open_failed">Couldn\'t open: %1$s</string>
+
+    <!-- 系统入口 -->
+    <string name="maple_settings_power_target_gemini">Gemini</string>
+
+    <!-- 权限 -->
+    <string name="maple_settings_permissions_group_enhance">Accessibility &amp; enhancements</string>
+
+    <!-- 后台运行 -->
+    <string name="maple_settings_background_group_keep_alive">Keep running</string>
+    <string name="maple_settings_background_group_screen">Screen</string>
+    <string name="maple_settings_battery_optimization">Unrestricted battery use</string>
+    <string name="maple_settings_battery_optimization_summary">Lets Agent tasks keep running with the screen off. Opens the system battery optimization list.</string>
+    <string name="maple_settings_execution_notification">Task notifications</string>
+    <string name="maple_settings_execution_notification_summary">Shows running tasks in the notification shade, where you can stop them. Opens app notification settings.</string>
+    <string name="maple_settings_vendor_background">System power management</string>
+    <string name="maple_settings_vendor_background_summary">Opens this app\'s page in the system power manager through Root</string>
+
+    <!-- 外观 -->
+    <string name="maple_settings_haptic_feedback">Haptic feedback</string>
+    <string name="maple_settings_haptic_feedback_summary">Vibrates on taps, toggles and confirmations</string>
+
+    <!-- 数据管理 -->
+    <string name="maple_settings_backup_contents">Backup files contain chats, model providers, memories and API keys.</string>
+
+    <!-- Root 与系统增强 -->
+    <string name="maple_settings_enhance_group_access">Authorization &amp; connection</string>
+    <string name="maple_settings_root_title">Root</string>
+
+    <!-- 关于与更新 -->
+    <string name="maple_settings_about_group_app">App</string>
+    <string name="maple_settings_about_group_links">Links</string>
+    <string name="maple_settings_about_group_acknowledgements">Acknowledgements</string>
+    <string name="maple_settings_about_credit_eta">eta</string>
+    <string name="maple_settings_about_credit_dsh_go">dsh-go</string>
+    <string name="maple_settings_service_website">Maple_AI website</string>
+    <string name="maple_settings_contact_support">Contact support</string>
+    <string name="maple_settings_telegram_channel">Official Telegram channel</string>
+    <string name="maple_settings_telegram_title">%1$s official channel</string>
+    <string name="maple_settings_telegram_summary">Opens the channel in Telegram, or in the browser if Telegram isn\'t installed</string>
+    <string name="maple_settings_telegram_join">Join channel</string>
+    <string name="maple_settings_update_source_missing">No update source configured</string>
+    <string name="maple_settings_update_err_http">Update manifest request failed (HTTP %1$d)</string>
+    <string name="maple_settings_update_err_invalid_json">The update manifest is not valid JSON</string>
+    <string name="maple_settings_update_err_missing_fields">The update manifest is missing version or url</string>
+    <string name="maple_settings_update_check_failed">Check failed</string>
+    <string name="maple_settings_update_new_version">Version %1$s available</string>
+
+    <!-- 开源许可 -->
+    <string name="maple_settings_licenses_group_project">This app</string>
+    <string name="maple_settings_licenses_project_license">GNU General Public License v3.0</string>
+    <string name="maple_settings_licenses_group_files">Bundled licenses and notices</string>
+    <string name="maple_settings_licenses_loading">Loading license files…</string>
+    <string name="maple_settings_licenses_empty">No license files bundled</string>
+
+    <!-- Root：自定义 su 路径 -->
+    <string name="maple_root_su_path_title">su path</string>
+    <string name="maple_root_su_path_auto">Automatic: look up su in system paths</string>
+    <string name="maple_root_su_path_dialog_summary">Leave empty to look up su automatically. Common locations: /system/bin/su, /debug_ramdisk/su, /data/adb/ksu/bin/su, /data/adb/ap/bin/su. Saving runs a Root check with this path.</string>
+    <string name="maple_root_su_path_invalid">Enter an absolute path starting with /, without spaces, quotes or $</string>
+    <string name="maple_root_su_path_save">Save and check</string>
+    <string name="maple_root_su_path_reset">Use automatic lookup</string>
+</resources>

@@ -8,11 +8,27 @@ data class AppearanceSettings(
     val monetEnabled: Boolean = false,
     val paletteStyle: AppearancePaletteStyle = AppearancePaletteStyle.TONAL_SPOT,
     val accentColor: AppearanceAccentColor = AppearanceAccentColor.SYSTEM,
+    /** [AppearanceAccentColor.CUSTOM] 时的取色种子（ARGB），由主题或取色写入；其余强调色忽略它。 */
+    val customAccentColor: Int = DEFAULT_CUSTOM_ACCENT,
+    /** 取色算法版本；主题包可指定 2021 版，界面默认 2025 版。 */
+    val colorSpec: AppearanceColorSpec = AppearanceColorSpec.SPEC_2025,
     val pureBlackEnabled: Boolean = false,
     val progressiveBlurEnabled: Boolean = true,
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
-)
+    val hapticFeedbackEnabled: Boolean = true,
+    /** 界面缩放百分比，作用于整个应用的密度与字号；读写时都限制在 [MIN_INTERFACE_SCALE]..[MAX_INTERFACE_SCALE]。 */
+    val interfaceScalePercent: Int = DEFAULT_INTERFACE_SCALE,
+) {
+    companion object {
+        const val MIN_INTERFACE_SCALE = 80
+        const val MAX_INTERFACE_SCALE = 130
+        const val DEFAULT_INTERFACE_SCALE = 100
+        const val DEFAULT_CUSTOM_ACCENT: Int = 0xFF4285F4.toInt()
+
+        fun clampInterfaceScale(percent: Int): Int = percent.coerceIn(MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE)
+    }
+}
 
 @Serializable
 enum class AppearanceThemeMode(val persistedValue: String) {
@@ -55,10 +71,24 @@ enum class AppearanceAccentColor(val persistedValue: String) {
     ORANGE("orange"),
     YELLOW("yellow"),
     GREEN("green"),
-    TEAL("teal");
+    TEAL("teal"),
+
+    /** 任意取色种子，值在 [AppearanceSettings.customAccentColor]。 */
+    CUSTOM("custom");
 
     companion object {
         fun fromPersistedValue(value: String?): AppearanceAccentColor =
             entries.firstOrNull { it.persistedValue == value } ?: SYSTEM
+    }
+}
+
+@Serializable
+enum class AppearanceColorSpec(val persistedValue: String) {
+    SPEC_2021("2021"),
+    SPEC_2025("2025");
+
+    companion object {
+        fun fromPersistedValue(value: String?): AppearanceColorSpec =
+            entries.firstOrNull { it.persistedValue == value } ?: SPEC_2025
     }
 }

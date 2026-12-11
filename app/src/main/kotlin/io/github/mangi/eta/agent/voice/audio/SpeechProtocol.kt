@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.voice.audio
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
@@ -25,7 +26,7 @@ internal fun Throwable.speechFailure(): SpeechFailure = when (this) {
     )
     is SecurityException -> SpeechFailure(
         SpeechErrorCode.PERMISSION,
-        AppStrings.get(R.string.voice_i18n_mic_permission_required, "请允许 Eta 使用麦克风"),
+        AppStrings.get(R.string.voice_i18n_mic_permission_required, "请允许 ${MapleBrand.APP_NAME} 使用麦克风"),
     )
     is kotlinx.coroutines.TimeoutCancellationException -> SpeechFailure(
         SpeechErrorCode.TIMEOUT,

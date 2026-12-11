@@ -4,6 +4,7 @@ import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -399,6 +400,69 @@ class ProviderReasoningTest {
             )
 
             assertEquals(setOf("metadata"), request.keys().asSequence().toSet())
+        }
+    }
+
+    @Test
+    fun mapleAiSendsEffortsInTheWayOfTheModelsVendor() {
+        val maple = { model: String, effort: ReasoningEffort ->
+            JSONObject().also {
+                ProviderReasoning.applyOpenAiCompatibleRequest(
+                    it,
+                    config(ProviderSourceTypes.CUSTOM, effort, model).copy(
+                        providerId = io.github.mangi.eta.data.provider.BuiltinProviders.MAPLE_AI_ID,
+                    ),
+                )
+            }
+        }
+        assertEquals("high", maple("claude-opus-5-5", ReasoningEffort.HIGH).getString("reasoning_effort"))
+        // DeepSeek 只有 low / high / max，并带思考开关。
+        val deepseek = maple("deepseek-v4-pro", ReasoningEffort.XHIGH)
+        assertEquals("max", deepseek.getString("reasoning_effort"))
+        assertEquals("enabled", deepseek.getJSONObject("thinking").getString("type"))
+        assertFalse(maple("qwen3-max", ReasoningEffort.OFF).getBoolean("enable_thinking"))
+        assertFalse(maple("gpt-5.2", ReasoningEffort.DEFAULT).has("reasoning_effort"))
+    }
+
+    @Test
+    fun ultraModeSendsNativeUltraOnlyForModelsThatDeclareIt() {
+        NativeUltraEffort.resetForTest()
+        try {
+            val base = config(ProviderSourceTypes.OPENAI, ReasoningEffort.MAX, model = "gpt-6-sol")
+            val native = base.copy(
+                ultraMode = true,
+                reasoningCapabilities = base.reasoningCapabilities!!.copy(nativeUltra = true),
+            )
+            val chat = JSONObject()
+            ProviderReasoning.applyOpenAiCompatibleRequest(chat, native)
+            assertEquals("ultra", chat.getString("reasoning_effort"))
+            val responses = JSONObject()
+            ProviderReasoning.applyResponsesRequest(responses, native)
+            assertEquals("ultra", responses.getJSONObject("reasoning").getString("effort"))
+            val maple = JSONObject()
+            ProviderReasoning.applyOpenAiCompatibleRequest(maple, native.copy(providerId = BuiltinProviders.MAPLE_AI_ID))
+            assertEquals("ultra", maple.getString("reasoning_effort"))
+
+            // 不在 Ultra 模式：照常发送所选档位。
+            val plain = JSONObject()
+            ProviderReasoning.applyResponsesRequest(plain, native.copy(ultraMode = false))
+            assertEquals("max", plain.getJSONObject("reasoning").getString("effort"))
+
+            // 没有原生 ultra 档的模型在 Ultra 下发送自己的最高档。
+            val other = JSONObject()
+            ProviderReasoning.applyOpenAiCompatibleRequest(
+                other,
+                config(ProviderSourceTypes.CUSTOM, ReasoningEffort.MAX).copy(ultraMode = true),
+            )
+            assertEquals("max", other.getString("reasoning_effort"))
+
+            // 服务端拒收过 ultra 的模型改发最高档。
+            NativeUltraEffort.markRejected(native)
+            val fallback = JSONObject()
+            ProviderReasoning.applyOpenAiCompatibleRequest(fallback, native)
+            assertEquals("max", fallback.getString("reasoning_effort"))
+        } finally {
+            NativeUltraEffort.resetForTest()
         }
     }
 

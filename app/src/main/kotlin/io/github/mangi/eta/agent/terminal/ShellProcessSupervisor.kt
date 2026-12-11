@@ -88,7 +88,7 @@ internal class ShellProcessSupervisor(
         }
         val process = runCatching {
             val builder = if (identity == "root") {
-                ProcessBuilder("su", "-c", launcher)
+                ProcessBuilder(io.github.mangi.eta.agent.device.RootAccess.suBinary(), "-c", launcher)
             } else {
                 ProcessBuilder("sh", "-c", launcher)
             }
@@ -253,7 +253,7 @@ internal class ShellProcessSupervisor(
      * Root 会话优先进入 Magisk/KernelSU/APatch BusyBox standalone ash，补齐 Android PATH 外的 applet。
      *
      * 交互式 PTY 例外：BusyBox 1.35.0–1.36.x 的 ash 在提示符等待输入时，任何信号打断 poll 都会让
-     * 行编辑返回并另起一行新提示符（上游 bug 15256，1.37.0 修复，1.36.1 未回移）。控制台随软键盘和横竖屏
+     * 行编辑返回并另起一行新提示符（BusyBox bug 15256，1.37.0 修复，1.36.1 未回移）。控制台随软键盘和横竖屏
      * 同步窗口尺寸，每次 SIGWINCH 都会多出一行空提示符。命中这些版本时改用系统 sh（与 su 默认 shell 一致），
      * 并把 BusyBox applet 链接追加到 PATH 末尾，系统命令仍然优先。
      */
@@ -478,7 +478,7 @@ internal class ShellProcessSupervisor(
         }
         val process = runCatching {
             val builder = if (metadata.identity == "root") {
-                ProcessBuilder("su", "-c", guardedCommand)
+                ProcessBuilder(io.github.mangi.eta.agent.device.RootAccess.suBinary(), "-c", guardedCommand)
             } else {
                 ProcessBuilder("sh", "-c", guardedCommand)
             }

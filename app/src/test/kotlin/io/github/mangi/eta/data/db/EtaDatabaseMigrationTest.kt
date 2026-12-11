@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.db
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -21,6 +22,63 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class EtaDatabaseMigrationTest {
+    @Test
+    fun migration32To33PreservesSkillsAndGroups() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val databaseName = "skill-groups-migration-${UUID.randomUUID()}.db"
+        val registry = SkillRegistryEntity("existing-skill", false, "user", "installed")
+        val original = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName).build()
+        try {
+            runBlocking(Dispatchers.IO) { original.skillDao().upsertRegistryEntry(registry) }
+        } finally {
+            original.close()
+        }
+        // 还原 v32 的完整实际数据库，仅移除本次新增的两表。
+        SQLiteDatabase.openDatabase(
+            context.getDatabasePath(databaseName).absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
+        ).use { database ->
+            database.execSQL("DROP TABLE skill_group_memberships")
+            database.execSQL("DROP TABLE skill_groups")
+            database.version = 32
+        }
+
+        val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
+            .addMigrations(EtaDatabase.MIGRATION_32_33)
+            .build()
+        try {
+            runBlocking(Dispatchers.IO) {
+                val dao = upgraded.skillDao()
+                assertEquals(listOf(registry), dao.registryEntries())
+                assertEquals(emptyList<SkillGroupEntity>(), dao.groups())
+                dao.insertGroup(SkillGroupEntity("first", "First", 0))
+                dao.insertGroup(SkillGroupEntity("second", "Second", 1))
+                dao.setGroupMembership(SkillGroupMembershipEntity("existing-skill", "first"))
+                dao.moveGroup("first", 1)
+                dao.replaceRegistry(emptyList())
+                assertEquals(listOf("second", "first"), dao.groups().map { it.id })
+            }
+        } finally {
+            upgraded.close()
+        }
+
+        val reopened = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName).build()
+        try {
+            runBlocking(Dispatchers.IO) {
+                assertEquals(emptyList<SkillRegistryEntity>(), reopened.skillDao().registryEntries())
+                assertEquals(listOf("second", "first"), reopened.skillDao().groups().map { it.id })
+                assertEquals(
+                    listOf(SkillGroupMembershipEntity("existing-skill", "first")),
+                    reopened.skillDao().groupMemberships(),
+                )
+            }
+        } finally {
+            reopened.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
     @Test
     fun migration6To23PreservesDataAndMovesCompleteConversationContext() {
         val context = RuntimeEnvironment.getApplication() as Context
@@ -65,6 +123,8 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_28_29,
                 EtaDatabase.MIGRATION_29_30,
                 EtaDatabase.MIGRATION_30_31,
+                EtaDatabase.MIGRATION_31_32,
+                EtaDatabase.MIGRATION_32_33,
             )
             .build()
         try {
@@ -138,6 +198,18 @@ class EtaDatabaseMigrationTest {
             assertEquals(listOf("mcp-1"), mcpServers.map { it.id })
             assertEquals(null, mcpServers.single().toolsExpireAt)
             assertEquals(null, mcpServers.single().toolsTruncationReason)
+            // 31 → 32：已有服务器保持 HTTP 传输，stdio 配置为空。
+            assertEquals("http", mcpServers.single().transport)
+            assertEquals(null, mcpServers.single().stdioConfigJson)
+            assertEquals(
+                listOf(SkillRegistryEntity("legacy-skill", false, "user", "installed")),
+                runBlocking(Dispatchers.IO) { database.skillDao().registryEntries() },
+            )
+            assertEquals(emptyList<SkillGroupEntity>(), runBlocking(Dispatchers.IO) { database.skillDao().groups() })
+            assertEquals(
+                emptyList<SkillGroupMembershipEntity>(),
+                runBlocking(Dispatchers.IO) { database.skillDao().groupMemberships() },
+            )
 
             // 验证超大 MCP 工具目录通过分块表存储与恢复，且删除服务器后触发器自动清理分块。
             val hugeToolsJson = "[\"${"x".repeat(40_000)}\"]"
@@ -181,6 +253,7 @@ class EtaDatabaseMigrationTest {
                 object : SupportSQLiteOpenHelper.Callback(6) {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         VERSION_6_SCHEMA.forEach(db::execSQL)
+                        db.execSQL("INSERT INTO skill_registry VALUES ('legacy-skill', 0, 'user', 'installed')")
                         db.execSQL(
                             "INSERT INTO conversations " +
                                 "(id, title, thinking_enabled, history_json, created_at, updated_at) " +

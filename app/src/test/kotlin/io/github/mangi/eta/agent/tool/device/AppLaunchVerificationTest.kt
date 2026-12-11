@@ -84,7 +84,7 @@ class AppLaunchVerificationTest {
                 },
                 checkCancellation = {},
                 elapsedRealtime = { 0L },
-                sleep = { error("查询通道不可用时不应反复查询") },
+                sleep = { error("查询方式不可用时不应反复查询") },
             )
 
             assertEquals(1, queries)

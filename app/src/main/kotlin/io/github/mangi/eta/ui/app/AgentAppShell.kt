@@ -46,13 +46,17 @@ import io.github.mangi.eta.ui.components.TopBarBackdrop
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.pageContainerColor
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import io.github.mangi.eta.ui.navigation.AppRoute
+import io.github.mangi.eta.ui.screens.settings.titleRes
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -106,6 +110,7 @@ internal fun AgentAppShell(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationBranch: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onOpenTools: () -> Unit,
     onOpenSkills: () -> Unit,
@@ -122,14 +127,20 @@ internal fun AgentAppShell(
     hasPermissionAttention: Boolean = false,
     onHomeModelSelected: (String) -> Unit = {},
     onOpenCharacter: () -> Unit = {},
+    onOpenModelProvider: (String) -> Unit = {},
+    onOpenConversationGroups: () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val pageContent: @Composable () -> Unit = {
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
         val pageBackdrop = rememberGlassBackdrop()
+        // 顶栏玻璃与取样内容同在这一页里，侧栏滑动、转场时一起移动，不必逐帧重画模糊。
+        val pageGlass = rememberRigidMotionBackdrop(pageBackdrop)
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            // 主题壁纸在页面条目里画在下面（glassEntry），壳层底色此时透明。
+            containerColor = pageContainerColor(),
             contentWindowInsets = WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
             ),
@@ -139,7 +150,7 @@ internal fun AgentAppShell(
                         route = currentRoute,
                         isCurrentRoute = isCurrentRoute,
                         scrollBehavior = scrollBehavior,
-                        backdrop = pageBackdrop,
+                        backdrop = pageGlass,
                         onBack = onBack,
                         onOpenConversationPane = onOpenConversationPane,
                         onNewConversation = onNewConversation,
@@ -151,11 +162,17 @@ internal fun AgentAppShell(
                         isHomeStreaming = isHomeStreaming,
                         onHomeModelSelected = onHomeModelSelected,
                         onOpenCharacter = onOpenCharacter,
+                        // 没有可用模型、或选中模型的服务商没填 Key 时：直接打开那个服务商，否则去服务商列表。
+                        onSetupModels = {
+                            val pending = homeModelPickerState?.pendingKeyProvider
+                                ?: homeModelPickerState?.selectedKeyMissing
+                            if (pending != null) onOpenModelProvider(pending.providerId) else onOpenModelProviders()
+                        },
                     )
                 }
             },
         ) { padding ->
-            CompositionLocalProvider(LocalGlassPageBackdrop provides pageBackdrop) {
+            CompositionLocalProvider(LocalGlassPageBackdrop provides pageGlass) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -185,6 +202,7 @@ internal fun AgentAppShell(
                 onConversationTogglePin = onConversationTogglePin,
                 onConversationRename = onConversationRename,
                 onConversationExport = onConversationExport,
+                onConversationBranch = onConversationBranch,
                 onConversationDelete = onConversationDelete,
                 onOpenSettings = onOpenSettings,
                 onOpenModelProviders = onOpenModelProviders,
@@ -195,6 +213,7 @@ internal fun AgentAppShell(
                 onOpenPermissions = onOpenPermissions,
                 activeModelLabel = homeModelPickerState?.selectedModel?.displayName,
                 hasPermissionAttention = hasPermissionAttention,
+                onOpenConversationGroups = onOpenConversationGroups,
             ) {
                 pageContent()
             }
@@ -231,6 +250,7 @@ private fun AgentTopBar(
     isHomeStreaming: Boolean,
     onHomeModelSelected: (String) -> Unit,
     onOpenCharacter: () -> Unit,
+    onSetupModels: () -> Unit,
 ) {
     val isHome = route is AppRoute.Home
     if (isHome && homeModelPickerState != null) {
@@ -249,6 +269,7 @@ private fun AgentTopBar(
                 isStreaming = isHomeStreaming,
                 onModelSelected = onHomeModelSelected,
                 onOpenCharacter = onOpenCharacter,
+                onSetupModels = onSetupModels,
             )
         }
         return
@@ -287,7 +308,7 @@ private fun HomeTopBar(
     } else {
         null
     }
-    val buttonBackdrop = progressiveBackdrop ?: backdrop
+    val buttonBackdrop = rememberRigidMotionBackdrop(progressiveBackdrop) ?: backdrop
     val captureModifier = if (progressiveBackdrop != null) {
         Modifier
             .onGloballyPositioned { backgroundCoordinates = it }
@@ -316,7 +337,7 @@ private fun HomeTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlassIconButton(
-                onClick = onOpenConversationPane,
+                onClick = rememberHapticClick(onOpenConversationPane),
                 backdrop = buttonBackdrop,
             ) {
                 Icon(
@@ -369,9 +390,10 @@ private fun TopBarOverflowMenu(
         if (autoReadEnabled) R.string.speech_disable_auto_read else R.string.speech_enable_auto_read,
     )
     val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
+    val openMenu = rememberHapticClick { showMenu = true }
 
     GlassIconButton(
-        onClick = { showMenu = true },
+        onClick = openMenu,
         backdrop = backdrop,
         modifier = Modifier.glassPopupAnchor(
             anchor = moreAnchor,
@@ -457,6 +479,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.ImageGenSettings -> stringResource(R.string.image_gen_settings_title)
     is AppRoute.ImageGenGallery -> stringResource(R.string.image_gen_gallery_title)
     is AppRoute.Skills -> stringResource(R.string.route_skills)
+    is AppRoute.SkillLibrary -> stringResource(R.string.maple_library_skill_title)
     is AppRoute.ScheduledTasks -> stringResource(R.string.route_scheduled_tasks)
     is AppRoute.ScheduledTaskDetail -> stringResource(R.string.route_scheduled_task_detail)
     is AppRoute.ScheduledTaskEditor -> stringResource(
@@ -473,6 +496,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Permissions -> stringResource(R.string.route_permissions)
     is AppRoute.SystemEnhance -> stringResource(R.string.route_system_enhancements)
     is AppRoute.Settings -> stringResource(R.string.route_settings)
+    is AppRoute.SettingsCategoryPage -> stringResource(route.category.titleRes)
     is AppRoute.SpeechSettings -> stringResource(R.string.speech_settings_title)
     is AppRoute.SpeechRecognition -> stringResource(R.string.speech_recognition_title)
     is AppRoute.SpeechSynthesis -> stringResource(R.string.speech_synthesis_title)
@@ -480,8 +504,12 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.AppearanceSettings -> stringResource(R.string.appearance_title)
     is AppRoute.DataBackup -> stringResource(R.string.data_backup_title)
     is AppRoute.Memory -> stringResource(R.string.route_memory)
+    is AppRoute.ConversationGroups -> stringResource(R.string.maple_group_title)
+    is AppRoute.ConversationGroupMemory -> stringResource(R.string.maple_group_memory)
+    is AppRoute.Prompts -> stringResource(R.string.maple_prompts_title)
     is AppRoute.LinuxEnvironment -> stringResource(R.string.route_linux_environment)
     is AppRoute.Workspace -> stringResource(R.string.capability_workspace)
+    is AppRoute.BlockedPaths -> stringResource(R.string.maple_system_blocked_title)
     is AppRoute.SharedFolders -> stringResource(R.string.route_shared_folders)
     is AppRoute.LinuxFiles -> stringResource(R.string.route_linux_files)
     is AppRoute.ModelProviders -> stringResource(R.string.route_model_providers)
@@ -491,5 +519,29 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.McpServerDetail -> stringResource(R.string.route_mcp_server_detail)
     is AppRoute.ModelProviderDetail -> stringResource(R.string.route_provider_details)
     is AppRoute.ModelProviderNew -> stringResource(R.string.route_new_provider)
+    is AppRoute.MapleAccount -> stringResource(R.string.maple_route_account)
+    is AppRoute.MapleAccountUsage -> stringResource(R.string.maple_route_account_usage)
+    is AppRoute.MapleAccountOrders -> stringResource(R.string.maple_route_account_orders)
+    is AppRoute.MapleAccountPayment -> stringResource(R.string.maple_route_account_payment)
+    is AppRoute.MapleAccountOAuth -> stringResource(R.string.maple_route_account_oauth)
+    is AppRoute.Onboarding -> stringResource(R.string.maple_route_onboarding)
+    is AppRoute.SystemEntrySettings -> stringResource(R.string.maple_route_system_entry)
+    is AppRoute.BackgroundRunSettings -> stringResource(R.string.maple_route_background_run)
+    is AppRoute.PhoneControl -> stringResource(R.string.maple_phone_ui_title)
+    is AppRoute.About -> stringResource(R.string.maple_route_about)
+    is AppRoute.OpenSourceLicenses -> stringResource(R.string.maple_route_licenses)
+    is AppRoute.InstallLog -> stringResource(R.string.maple_route_install_log)
+    is AppRoute.CustomLinuxTools -> stringResource(R.string.maple_custom_tools_title)
+    is AppRoute.ConversationShare -> stringResource(R.string.data_share_route_title)
+    is AppRoute.LocalChatServer -> stringResource(R.string.data_local_server_title)
+    is AppRoute.CloudSync -> stringResource(R.string.data_sync_title)
+    is AppRoute.LoreBooks -> stringResource(R.string.maple_lore_title)
+    is AppRoute.LoreBookDetail -> stringResource(R.string.maple_lore_title)
+    is AppRoute.LoreEntryEditor -> stringResource(
+        if (route.entryId == null) R.string.maple_lore_entry_create else R.string.maple_lore_entry_edit,
+    )
+    is AppRoute.RegexRules -> stringResource(R.string.maple_regex_title)
+    is AppRoute.QuickMessages -> stringResource(R.string.maple_quick_title)
+    is AppRoute.ThemeStore -> stringResource(R.string.theme_store_title)
     null -> stringResource(R.string.app_name)
 }

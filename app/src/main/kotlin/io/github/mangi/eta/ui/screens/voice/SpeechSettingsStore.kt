@@ -39,6 +39,11 @@ internal class SpeechSettingsStore(
         private set
     var messageIsError by mutableStateOf(false)
         private set
+    private var savedSettings by mutableStateOf(SpeechSettings())
+    private var savedCredentials by mutableStateOf(SpeechCredentials())
+
+    /** 草稿与最近一次加载 / 保存的内容不同。 */
+    val dirty: Boolean get() = loaded && (settings != savedSettings || !credentials.sameValues(savedCredentials))
     val recognition = SpeechInputController(context, scope, onResult = {
         message = context.getString(R.string.speech_test_result, it)
         messageIsError = false
@@ -49,9 +54,11 @@ internal class SpeechSettingsStore(
         scope.launch {
             try {
                 settings = SpeechSettingsRepository.settings()
+                savedSettings = settings
                 hasProviderDeepSeekKey = SpeechSettingsRepository.deepSeekProviderCredentials() != null
                 try {
                     credentials = SpeechSettingsRepository.credentials(context)
+                    savedCredentials = credentials
                 } catch (_: SpeechCredentialsUnavailable) {
                     message = context.getString(R.string.speech_credentials_lost)
                     messageIsError = true
@@ -82,8 +89,11 @@ internal class SpeechSettingsStore(
         playback.stop()
     }
 
-    /** [validate] 由页面按自己的方向提供（识别 / 播报 / 不校验），校验失败即中断保存。 */
-    fun save(validate: () -> Unit) {
+    /**
+     * [validate] 由页面按自己的方向提供（识别 / 播报 / 不校验），校验失败即中断保存。
+     * [onSaved] 只在落盘成功后调用，供“保存并返回”离开页面。
+     */
+    fun save(validate: () -> Unit, onSaved: () -> Unit = {}) {
         if (!loaded || saving) return
         val config = settings
         val secrets = credentials
@@ -103,6 +113,8 @@ internal class SpeechSettingsStore(
             try {
                 SpeechSettingsRepository.saveCredentials(context, secrets)
                 SpeechSettingsRepository.save(config)
+                savedSettings = config
+                savedCredentials = secrets
                 message = context.getString(
                     if (settings === config && credentials === secrets) {
                         R.string.speech_saved
@@ -111,6 +123,7 @@ internal class SpeechSettingsStore(
                     },
                 )
                 messageIsError = false
+                onSaved()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 val reason = (error as? SpeechFailure)?.userMessage
@@ -123,3 +136,18 @@ internal class SpeechSettingsStore(
         }
     }
 }
+
+/** SpeechCredentials 不是 data class（避免 toString 带出明文），按字段比较内容。 */
+private fun SpeechCredentials.sameValues(other: SpeechCredentials): Boolean =
+    qwenAsr == other.qwenAsr &&
+        qwenTts == other.qwenTts &&
+        doubaoAsr == other.doubaoAsr &&
+        doubaoTts == other.doubaoTts &&
+        ossAccessKeyId == other.ossAccessKeyId &&
+        ossAccessKeySecret == other.ossAccessKeySecret &&
+        geminiTts == other.geminiTts &&
+        minimaxTts == other.minimaxTts &&
+        mimoAsr == other.mimoAsr &&
+        mimoTts == other.mimoTts &&
+        deepseekAsr == other.deepseekAsr &&
+        deepseekTts == other.deepseekTts

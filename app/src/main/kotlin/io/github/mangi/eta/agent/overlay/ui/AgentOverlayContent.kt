@@ -141,13 +141,14 @@ internal fun AgentOverlayGlow(
     state: AgentOverlayState,
     corners: ScreenCornerRadii,
     virtualDisplay: VirtualDisplaySnapshot = VirtualDisplaySnapshot.Inactive,
+    edgeBeam: Boolean = true,
 ) {
     if (virtualDisplay.materializingToMain) {
         VirtualDisplayMaterializeOverlay(snapshot = virtualDisplay, corners = corners)
         return
     }
-    // 后台虚拟屏激活时，物理屏幕属于用户，不绘制四边流光。
-    if (virtualDisplay.active) return
+    // 后台虚拟屏激活时，物理屏幕属于用户，不绘制四边流光；手机操控页里关掉边缘光时也不画。
+    if (virtualDisplay.active || !edgeBeam) return
     val phase = state.phase
     if (phase != AgentOverlayPhase.RUNNING && phase != AgentOverlayPhase.PAUSED) return
     val running = phase == AgentOverlayPhase.RUNNING
@@ -486,7 +487,7 @@ private fun ResultCardActions(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 复制是图标按钮，主次两个文字按钮分别是"完成"（留在当前应用）与"回到 Eta"或"打开画面"。
+        // 复制是图标按钮，主次两个文字按钮分别是"完成"（留在当前应用）与"返回"（回到 Maple_Code）或"打开画面"。
         IconButton(
             onClick = {
                 clipboard.setText(AnnotatedString(content))

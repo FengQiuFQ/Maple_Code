@@ -1,7 +1,9 @@
 package io.github.mangi.eta.agent.model.provider
 
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.core.AppStrings
 
 /** 重试只包围模型请求；完整响应返回前不提交历史或执行本地工具。 */
 internal class AgentModelRetry(
@@ -44,17 +46,24 @@ internal class AgentModelRetry(
                 val classified = AgentModelFailure.transport(failure) ?: throw failure
                 if (hostedToolStarted) throw AgentModelFailure(
                     classified.code, false, classified.message.orEmpty(), classified,
+                    balanceExhausted = classified.balanceExhausted,
+                    keyQuotaExhausted = classified.keyQuotaExhausted,
                 )
                 if (!classified.retryable) throw classified
                 if (retries == MAX_RETRIES) {
                     throw AgentModelFailure(
                         classified.code, false,
-                        "${classified.message} 已重试 $MAX_RETRIES 次仍未恢复，已保留此前完成的工具结果。",
+                        AppStrings.get(
+                            R.string.model_err_retries_exhausted,
+                            "%1\$s 已重试 %2\$d 次仍未恢复，已保留此前完成的工具结果。",
+                            classified.message.orEmpty(),
+                            MAX_RETRIES,
+                        ),
                         classified,
                     )
                 }
                 retries += 1
-                val delayMs = BASE_DELAY_MS shl (retries - 1)
+                val delayMs = delayFor(retries, classified.retryAfterMs)
                 onEvent(AgentEvent.ModelRetryScheduled(round, retries, MAX_RETRIES, delayMs.toInt(), classified.code))
                 waitBeforeRetry(controller, delayMs)
                 controller.throwIfCancelled()
@@ -66,7 +75,14 @@ internal class AgentModelRetry(
     }
 
     companion object {
-        private const val MAX_RETRIES = 3
+        /** 2、4、8、16 秒，共约 30 秒：覆盖移动网络切换与模型服务短时繁忙。 */
+        internal const val MAX_RETRIES = 4
         private const val BASE_DELAY_MS = 2_000L
+
+        /** 指数退避；服务端给出 Retry-After 时至少等到它指定的时间（上限见 [AgentModelFailure.MAX_RETRY_AFTER_MS]）。 */
+        internal fun delayFor(retry: Int, retryAfterMs: Long?): Long {
+            val backoff = BASE_DELAY_MS shl (retry - 1)
+            return maxOf(backoff, retryAfterMs ?: 0L)
+        }
     }
 }

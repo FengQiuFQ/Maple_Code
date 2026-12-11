@@ -33,6 +33,8 @@ import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.RootRequirement
 import io.github.mangi.eta.ui.components.ItemDescriptionDialog
 import io.github.mangi.eta.ui.components.iconForTool
+import io.github.mangi.eta.ui.components.maple.SettingsIcon
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.ToolItemUi
 import io.github.mangi.eta.ui.model.actualToolName
@@ -51,6 +53,7 @@ internal fun ToolSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     rootGranted: Boolean,
     capabilities: AgentToolCapabilities,
+    capabilitiesReady: Boolean = true,
     onAction: (AgentToolsAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -60,9 +63,13 @@ internal fun ToolSwitchRow(
     } else {
         tool.summary
     }
-    val requirementText = toolRequirementText(tool.id, rootGranted, capabilities)
+    val requirementText = if (capabilitiesReady) {
+        toolRequirementText(tool.id, rootGranted, capabilities)
+    } else {
+        stringResource(R.string.maple_state_loading)
+    }
     val fullDescription = listOfNotNull(description, requirementText).joinToString("\n\n")
-    val action = toolCardAction(tool.id, capabilities)
+    val action = if (capabilitiesReady) toolCardAction(tool.id, capabilities) else null
     val actionLabel = when (action) {
         AgentToolsAction.OpenWebToolsSettings -> stringResource(R.string.web_tools_configure_action)
         AgentToolsAction.OpenImageGenSettings -> stringResource(R.string.image_gen_configure_action)
@@ -72,36 +79,35 @@ internal fun ToolSwitchRow(
         else -> null
     }
     val iconVector = iconForTool(tool.id)
+    val haptics = rememberMapleHaptics()
 
     BasicComponent(
         modifier = modifier,
-        onClick = { onCheckedChange(!checked) },
+        // 点整行切换时 Switch 本身不发触感，这里补上与开关一致的切换波形。
+        onClick = {
+            haptics.toggle(!checked)
+            onCheckedChange(!checked)
+        },
         role = Role.Switch,
         startAction = {
-            Box(
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .size(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = if (checked) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f)
-                    },
-                )
-            }
+            SettingsIcon(
+                icon = iconVector,
+                tint = if (checked) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f)
+                },
+            )
         },
         endActions = {
             Box(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button) { showDescription = true }
+                    .clickable(role = Role.Button) {
+                        haptics.click()
+                        showDescription = true
+                    }
                     .align(Alignment.CenterVertically),
                 contentAlignment = Alignment.Center,
             ) {
@@ -164,7 +170,10 @@ internal fun ToolSwitchRow(
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable(role = Role.Button) { onAction(action) }
+                    .clickable(role = Role.Button) {
+                        haptics.click()
+                        onAction(action)
+                    }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),

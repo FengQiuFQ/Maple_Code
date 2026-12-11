@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.state
 
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
@@ -17,6 +18,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentRunMessageProjectorTest {
+    @Test
+    fun consecutiveDeltasKeepHistoryInstancesAndRecheckExternallyChangedLists() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val history = listOf<AgentChatMessageUi>(
+            UserMessageUi("old-user", "Question"),
+            AgentMessageUi("assistant-old-1-0", "Earlier answer"),
+        )
+        val first = projector.appendTextDelta("run", 1, 0, "a", history)
+        val second = projector.appendTextDelta("run", 1, 0, "b", first)
+
+        assertSame(history[0], second[0])
+        assertSame(history[1], second[1])
+        assertEquals("ab", (second.last() as AgentMessageUi).content)
+
+        val external = second + ThinkingMessageUi("run-thinking-1-2", "reason", isStreaming = true)
+        val resumed = projector.appendTextDelta("run", 1, 0, "c", external)
+
+        assertEquals("abc", (resumed[2] as AgentMessageUi).content)
+        assertFalse((resumed.last() as ThinkingMessageUi).isStreaming)
+        assertTrue((resumed[2] as AgentMessageUi).isStreaming)
+    }
+
+    @Test
+    fun completedBlocksAndMissingToolsPreserveListIdentity() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val messages = listOf<AgentChatMessageUi>(AgentMessageUi("assistant-run-1-0", "Answer"))
+
+        assertSame(messages, projector.finalizeText("run", messages))
+        assertSame(messages, projector.finalizeTextRound("run", 1, messages))
+        assertSame(messages, projector.finalizeTextBlock("run", 1, 0, null, messages))
+        assertSame(messages, projector.finalizeThinking("run", messages))
+        assertSame(messages, projector.failRunningTools("failure", messages))
+    }
+
     @Test
     fun textBlockEndAttachesAndDeduplicatesStructuredSources() {
         val projector = AgentRunMessageProjector { 1_000L }
@@ -61,6 +96,7 @@ class AgentRunMessageProjectorTest {
         val message = withUsage.filterIsInstance<AgentMessageUi>().single()
         assertEquals(100, message.usage?.contextTokens)
         assertFalse(message.isStreaming)
+        assertSame(withUsage, projector.applyEvent("run", AgentEvent.UsageReceived(1, AgentTokenUsage(100, 80, 20, null, null)), withUsage))
     }
 
     @Test
@@ -662,6 +698,40 @@ class AgentRunMessageProjectorTest {
     }
 
     @Test
+    fun thinkingClockRestartsWhenReasoningTextFirstAppears() {
+        var now = 1_000L
+        val projector = AgentRunMessageProjector(nowElapsedRealtime = { now })
+        val runId = "run-restart-clock"
+        var messages: List<AgentChatMessageUi> = listOf(UserMessageUi(id = "user-$runId", content = "分析日志"))
+
+        // 请求发出时开出的占位“思考中”行，等了 5 秒才有第一段思考文字。
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.AssistantBlockStart(1, AgentEvent.AssistantBlockKind.THINKING, 0),
+            messages,
+        )
+        assertEquals(1_000L, messages.filterIsInstance<ThinkingMessageUi>().single().startedAtElapsedMs)
+        now = 6_000L
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.AssistantBlockDelta(1, AgentEvent.AssistantBlockKind.THINKING, 0, deltaChars = 2, delta = "先看"),
+            messages,
+        )
+        assertEquals(0, messages.filterIsInstance<ThinkingMessageUi>().single().elapsedSeconds)
+        assertEquals(6_000L, messages.filterIsInstance<ThinkingMessageUi>().single().startedAtElapsedMs)
+
+        now = 8_000L
+        messages = projector.appendReasoningDelta(runId, round = 1, index = 0, delta = "错误", messages)
+        assertEquals(2, messages.filterIsInstance<ThinkingMessageUi>().single().elapsedSeconds)
+        assertEquals(6_000L, messages.filterIsInstance<ThinkingMessageUi>().single().startedAtElapsedMs)
+
+        now = 9_000L
+        messages = projector.finalizeThinkingRound(runId, round = 1, messages)
+        assertEquals(3, messages.filterIsInstance<ThinkingMessageUi>().single().elapsedSeconds)
+        assertEquals(null, messages.filterIsInstance<ThinkingMessageUi>().single().startedAtElapsedMs)
+    }
+
+    @Test
     fun interleavedThinkingInSameRoundKeepsEarlierBlockElapsedSeconds() {
         var now = 1_000L
         val projector = AgentRunMessageProjector(nowElapsedRealtime = { now })
@@ -834,4 +904,127 @@ class AgentRunMessageProjectorTest {
         assertEquals(completed, (finishedValid.last() as ToolActivityMessageUi).command)
         assertSame(finishedValid, projector.applyEvent(runId, progressEvent, finishedValid))
     }
+
+    @Test
+    fun goalContinuationInsertsOneMarkerPerTurn() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val history = listOf<AgentChatMessageUi>(
+            UserMessageUi("user-run", "Fix the build"),
+            AgentMessageUi("assistant-run-1-0", "First pass done"),
+        )
+
+        val continued = projector.applyEvent("run", AgentEvent.GoalContinued(round = 2, turn = 1), history)
+        val marker = continued.last() as SystemNoticeMessageUi
+        assertEquals(SystemNoticeCode.GoalContinued, marker.code)
+        assertEquals(AgentRunMessageProjector.goalContinuationNoticeId("run", 1), marker.id)
+        assertEquals(1, AgentRunMessageProjector.goalContinuationTurn(marker.id))
+
+        // 回放同一事件不重复插入。
+        assertSame(continued, projector.applyEvent("run", AgentEvent.GoalContinued(round = 2, turn = 1), continued))
+        assertEquals(null, AgentRunMessageProjector.goalContinuationTurn("assistant-run-compaction-x"))
+    }
+
+    @Test
+    fun backgroundSubagentKeepsUpdatingAfterItsCallReturns() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val runId = "run-bg"
+        var messages: List<AgentChatMessageUi> = projector.startTool(
+            runId,
+            AgentEvent.ToolStarted(
+                round = 1,
+                toolCallId = "call_sub",
+                name = "subagent",
+                argsPreview = "explore · 查日志",
+                command = subagentSnapshot(SubagentActivitySnapshot.STATUS_RUNNING, "开始", background = false),
+            ),
+            listOf(UserMessageUi(id = "user-$runId", content = "帮我查日志")),
+        )
+
+        // 转到后台：父级调用带后台快照返回，工具行结束但子代理仍在跑。
+        messages = projector.finishTool(
+            runId,
+            AgentEvent.ToolFinished(
+                round = 1,
+                toolCallId = "call_sub",
+                name = "subagent",
+                resultSummary = "后台运行中",
+                imageCount = 0,
+                imageBytes = 0,
+                success = true,
+                command = subagentSnapshot(SubagentActivitySnapshot.STATUS_RUNNING, "后台运行中"),
+            ),
+            messages,
+        )
+        val returned = messages.last() as ToolActivityMessageUi
+        assertEquals(ToolActivityStatusUi.Success, returned.status)
+        assertTrue(with(AgentRunMessageProjector) { returned.isBackgroundSubagentRunning() })
+
+        // 父级调用返回后，后台进度继续更新卡片，直到子代理自己结束。
+        val progress = subagentSnapshot(SubagentActivitySnapshot.STATUS_RUNNING, "正在读取日志")
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.SubagentProgress(1, "call_sub", "sub_1", "explore", progress),
+            messages,
+        )
+        assertEquals(progress, (messages.last() as ToolActivityMessageUi).command)
+        val done = subagentSnapshot(SubagentActivitySnapshot.STATUS_COMPLETED, "完成")
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.SubagentProgress(1, "call_sub", "sub_1", "explore", done),
+            messages,
+        )
+        assertEquals(done, (messages.last() as ToolActivityMessageUi).command)
+        // 结束后迟到的中间进度不再回写。
+        assertSame(
+            messages,
+            projector.applyEvent(runId, AgentEvent.SubagentProgress(1, "call_sub", "sub_1", "explore", progress), messages),
+        )
+    }
+
+    @Test
+    fun failedRunStopsBackgroundSubagentsThatNeverReportedTheirEnd() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val background = ToolActivityMessageUi(
+            id = "run-tool-1-call_sub",
+            toolName = "subagent",
+            status = ToolActivityStatusUi.Success,
+            argumentsSummary = "explore · 查日志",
+            command = subagentSnapshot(SubagentActivitySnapshot.STATUS_RUNNING, "正在读取日志"),
+        )
+
+        val settled = projector.applyEvent("run", AgentEvent.RunFailed("网络中断"), listOf(background))
+        val snapshot = SubagentActivitySnapshot.decode((settled.single() as ToolActivityMessageUi).command)!!
+        assertEquals(SubagentActivitySnapshot.STATUS_CANCELLED, snapshot.status)
+        assertTrue(snapshot.background)
+        assertEquals(ToolActivityStatusUi.Success, (settled.single() as ToolActivityMessageUi).status)
+    }
+
+    @Test
+    fun backgroundReturnInsertsOneMarkerPerResultMessage() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val history = listOf<AgentChatMessageUi>(UserMessageUi("user-run", "查日志"))
+        val event = AgentEvent.BackgroundSubagentsReturned(round = 3, index = 1, count = 2)
+
+        val returned = projector.applyEvent("run", event, history)
+        val marker = returned.last() as SystemNoticeMessageUi
+        assertEquals(SystemNoticeCode.BackgroundSubagentsReturned, marker.code)
+        assertEquals(2, AgentRunMessageProjector.backgroundReturnCount(marker.id))
+        assertSame(returned, projector.applyEvent("run", event, returned))
+
+        assertEquals(
+            "run-a-b" to "call-x-1",
+            AgentRunMessageProjector.toolActivityRunAndCall("run-a-b-tool-3-call-x-1"),
+        )
+        assertEquals(null, AgentRunMessageProjector.toolActivityRunAndCall("assistant-run-1-0"))
+    }
+
+    private fun subagentSnapshot(status: String, action: String, background: Boolean = true): String =
+        SubagentActivitySnapshot(
+            subagentId = "sub_1",
+            subagentType = "explore",
+            description = "查日志",
+            background = background,
+            status = status,
+            currentAction = action,
+        ).encodeForWire()
 }

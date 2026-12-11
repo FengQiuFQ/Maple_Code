@@ -51,6 +51,8 @@ internal data class SubagentActivitySnapshot(
     val prompt: String = "",
     val model: String = "",
     val resumed: Boolean = false,
+    /** 已转到后台：父级调用已经返回，子代理仍按 [status] 运行，结束后结果送回主循环。旧快照缺省为 false。 */
+    val background: Boolean = false,
     val status: String = STATUS_RUNNING,
     val currentAction: String = "",
     val steps: List<SubagentStepSnapshot> = emptyList(),
@@ -201,6 +203,9 @@ internal data class SubagentActivitySnapshot(
         const val STATUS_COMPLETED = "completed"
         const val STATUS_FAILED = "failed"
         const val STATUS_CANCELLED = "cancelled"
+
+        /** 转到后台时父级 `subagent` 调用返回的状态；快照本身仍是 [STATUS_RUNNING]。 */
+        const val RESULT_STATUS_BACKGROUND = "background"
 
         /** 默认 Wire 序列化上限，留足余量避免触达 IPC 通用 16,000 字符裁剪线。 */
         const val WIRE_BUDGET_CHARS = 12_000

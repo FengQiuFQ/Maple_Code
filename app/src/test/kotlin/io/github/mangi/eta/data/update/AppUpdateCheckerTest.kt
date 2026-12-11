@@ -1,10 +1,77 @@
 package io.github.mangi.eta.data.update
 
+import java.io.IOException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdateCheckerTest {
+
+    @Test
+    fun updateSourceIsTheLatestGithubReleaseManifest() {
+        assertEquals(
+            "https://github.com/FengQiuFQ/Maple_Code/releases/latest/download/update.json",
+            AppUpdateChecker.RELEASE_MANIFEST_URL,
+        )
+        assertTrue(AppUpdateChecker.isConfigured)
+    }
+
+    @Test
+    fun githubAddressesFallBackToMirrorsAfterTheOfficialOne() {
+        val url = "https://github.com/FengQiuFQ/Maple_Code/releases/download/v1.0.1/MapleCode-v1.0.1.apk"
+        val candidates = AppUpdateChecker.downloadCandidates(url)
+        assertEquals(url, candidates.first())
+        assertTrue(candidates.size > 1)
+        assertTrue(candidates.drop(1).all { it.endsWith(url) && it != url })
+        assertEquals(listOf("https://example.invalid/a.apk"), AppUpdateChecker.downloadCandidates("https://example.invalid/a.apk"))
+    }
+
+    @Test
+    fun blankManifestUrlFailsWithoutNetworkRequest() {
+        assertThrows(IOException::class.java) { AppUpdateChecker.fetchLatest("") }
+        assertThrows(IOException::class.java) { AppUpdateChecker.fetchLatest("   ") }
+    }
+
+    @Test
+    fun manifestParsesVersionUrlAndNotes() {
+        val release = AppUpdateChecker.parseManifest(
+            """{"version":" v1.0.1 ","url":"https://example.invalid/maple-code/1.0.1","notes":" 修复若干问题 "}""",
+        )
+        assertEquals(
+            AppLatestRelease(
+                version = "1.0.1",
+                url = "https://example.invalid/maple-code/1.0.1",
+                notes = "修复若干问题",
+            ),
+            release,
+        )
+    }
+
+    @Test
+    fun manifestNotesAreOptional() {
+        val release = AppUpdateChecker.parseManifest(
+            """{"version":"1.2.0","url":"https://example.invalid/maple-code.apk"}""",
+        )
+        assertEquals("1.2.0", release.version)
+        assertEquals("", release.notes)
+    }
+
+    @Test
+    fun manifestMissingVersionOrUrlIsRejected() {
+        assertThrows(IOException::class.java) {
+            AppUpdateChecker.parseManifest("""{"url":"https://example.invalid/maple-code.apk"}""")
+        }
+        assertThrows(IOException::class.java) {
+            AppUpdateChecker.parseManifest("""{"version":"1.0.1","url":"  "}""")
+        }
+    }
+
+    @Test
+    fun invalidManifestJsonIsRejected() {
+        assertThrows(IOException::class.java) { AppUpdateChecker.parseManifest("<html></html>") }
+    }
 
     @Test
     fun newerPatchVersionIsNewer() {

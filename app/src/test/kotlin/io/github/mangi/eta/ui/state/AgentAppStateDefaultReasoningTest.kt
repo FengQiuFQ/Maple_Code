@@ -2,7 +2,6 @@ package io.github.mangi.eta.ui.state
 
 import android.content.Context
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
-import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -29,7 +28,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
@@ -43,7 +41,7 @@ class AgentAppStateDefaultReasoningTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        shadowOf(RuntimeEnvironment.getApplication()).declareActionUnbindable(AgentRuntimeWire.ACTION_BIND)
+        configureUnboundRuntimeForStateTest(context)
         EtaDatabase.closeForTests()
         context.deleteDatabase("eta.db")
         Prefs.initLocal(context)
@@ -57,8 +55,12 @@ class AgentAppStateDefaultReasoningTest {
     fun tearDown() {
         Prefs.localAgentPreferences()?.edit()?.clear()?.commit()
         scope.cancel()
-        awaitCondition { job.isCompleted }
-        EtaDatabase.closeForTests()
+        try {
+            configureUnboundRuntimeForStateTest(context)
+            awaitCondition { job.isCompleted }
+        } finally {
+            EtaDatabase.closeForTests()
+        }
     }
 
     @Test

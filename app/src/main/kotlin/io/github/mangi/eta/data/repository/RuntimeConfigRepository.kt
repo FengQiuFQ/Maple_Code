@@ -26,6 +26,8 @@ import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import io.github.mangi.eta.data.provider.ProviderConnectionProfile
 import io.github.mangi.eta.data.provider.ReasoningCapabilityResolver
 import io.github.libxposed.service.XposedService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -69,15 +71,15 @@ internal object RuntimeConfigRepository {
      */
     suspend fun assistantOverlayRuntimeConfig(): AgentModelClient.ModelConfig? {
         val settings = SettingsDataStore.assistantOverlaySettings()
+        val providers = ProviderRepository.ensureBuiltInsMerged()
         val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
         val base = if (customModelId != null) {
-            ProviderRepository.ensureBuiltInsMerged()
-            ProviderRepository.allProviders().enabledModel(customModelId)?.let { (provider, model) ->
+            providers.enabledModel(customModelId)?.let { (provider, model) ->
                 buildRuntimeConfig(provider, model)
             }
         } else {
             null
-        } ?: currentRuntimeConfig() ?: return null
+        } ?: currentRuntimeConfig(providers) ?: return null
         return applyAssistantOverlaySettings(base, settings)
     }
 
@@ -114,15 +116,15 @@ internal object RuntimeConfigRepository {
     ): AgentModelClient.ModelConfig? {
         val settings = SettingsDataStore.conversationTitleSettings()
         if (!settings.enabled) return null
+        val providers = ProviderRepository.ensureBuiltInsMerged()
         val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
         val base = if (customModelId != null) {
-            ProviderRepository.ensureBuiltInsMerged()
-            ProviderRepository.allProviders().enabledModel(customModelId)?.let { (provider, model) ->
+            providers.enabledModel(customModelId)?.let { (provider, model) ->
                 buildRuntimeConfig(provider, model)
             }
         } else {
             null
-        } ?: runtimeConfigFor(conversationModelId) ?: return null
+        } ?: runtimeConfigFor(conversationModelId, providers) ?: return null
         return applyTitleGenerationSettings(base, settings)
     }
 
@@ -176,8 +178,7 @@ internal object RuntimeConfigRepository {
         val settings = SettingsDataStore.subagentSettings()
         val secondaryModelId = settings.modelId?.takeIf { it.isNotBlank() }
         val resolvedSecondary = if (secondaryModelId != null) {
-            ProviderRepository.ensureBuiltInsMerged()
-            ProviderRepository.allProviders().enabledModel(secondaryModelId)
+            ProviderRepository.ensureBuiltInsMerged().enabledModel(secondaryModelId)
         } else {
             null
         }
@@ -204,6 +205,8 @@ internal object RuntimeConfigRepository {
             deviceSensitiveReadTools = primaryConfig.deviceSensitiveReadTools,
             deviceSensitiveActionTools = primaryConfig.deviceSensitiveActionTools,
             subagentTools = false,
+            // 子代理不再继续编排，Ultra 指引只属于父轮次。
+            ultraMode = false,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
@@ -245,21 +248,28 @@ internal object RuntimeConfigRepository {
         ProviderRepository.repairSelection()
     }
 
-    suspend fun currentRuntimeConfig(): AgentModelClient.ModelConfig? {
-        ProviderRepository.ensureBuiltInsMerged()
-        val settings = ProviderRepository.repairSelection()
-        val provider = settings.selectedProviderId?.let { ProviderRepository.providerById(it) } ?: return null
+    suspend fun currentRuntimeConfig(): AgentModelClient.ModelConfig? =
+        currentRuntimeConfig(ProviderRepository.ensureBuiltInsMerged())
+
+    private suspend fun currentRuntimeConfig(providers: List<ProviderSetting>): AgentModelClient.ModelConfig? {
+        val settings = SettingsDataStore.settings()
+        val provider = providers.firstOrNull { it.id == settings.selectedProviderId } ?: return null
         val model = provider.selectedOrFirstModel(settings.selectedModelId) ?: return null
         return buildRuntimeConfig(provider, model)
     }
 
     /** 会话绑定的模型仍可用时使用它，否则回落到默认模型。 */
-    suspend fun runtimeConfigFor(modelId: String?): AgentModelClient.ModelConfig? {
-        ProviderRepository.ensureBuiltInsMerged()
-        ProviderRepository.allProviders().enabledModel(modelId)?.let { (provider, model) ->
+    suspend fun runtimeConfigFor(modelId: String?): AgentModelClient.ModelConfig? =
+        runtimeConfigFor(modelId, ProviderRepository.ensureBuiltInsMerged())
+
+    private suspend fun runtimeConfigFor(
+        modelId: String?,
+        providers: List<ProviderSetting>,
+    ): AgentModelClient.ModelConfig? {
+        providers.enabledModel(modelId)?.let { (provider, model) ->
             return buildRuntimeConfig(provider, model)
         }
-        return currentRuntimeConfig()
+        return currentRuntimeConfig(providers)
     }
 
     suspend fun oauthRuntimeConfigFor(
@@ -274,23 +284,30 @@ internal object RuntimeConfigRepository {
         return buildRuntimeConfig(provider, model)
     }
 
-    suspend fun syncToRemotePreferences(service: XposedService?): Boolean {
-        val prefs = Prefs.remotePreferencesForUi(service) ?: return false
-        val config = currentRuntimeConfig() ?: return clearRuntimeConfig(prefs)
-        return writeRuntimeConfig(prefs, config)
+    suspend fun syncToRemotePreferences(service: XposedService?): Boolean = withContext(Dispatchers.IO) {
+        val prefs = Prefs.remotePreferencesForUi(service) ?: return@withContext false
+        val config = currentRuntimeConfig() ?: return@withContext clearRuntimeConfig(prefs)
+        writeRuntimeConfig(prefs, config)
     }
 
     suspend fun ensureDefaults(service: XposedService?) {
-        ProviderRepository.ensureBuiltInsMerged()
-        ProviderRepository.repairSelection()
-        syncToRemotePreferences(service)
+        withContext(Dispatchers.IO) {
+            val providers = ProviderRepository.ensureBuiltInsMerged()
+            val prefs = Prefs.remotePreferencesForUi(service) ?: return@withContext
+            val config = currentRuntimeConfig(providers)
+            if (config == null) clearRuntimeConfig(prefs) else writeRuntimeConfig(prefs, config)
+        }
     }
 
     fun runtimeConfigJson(config: AgentModelClient.ModelConfig): String =
         json.encodeToString(if (config.authMode == ProviderAuthModes.API_KEY) config else config.copy(apiKey = ""))
 
-    fun buildRuntimeConfig(provider: ProviderSetting, model: Model): AgentModelClient.ModelConfig {
-        val systemPrompt = provider.systemPrompt.orEmpty().trim()
+    fun buildRuntimeConfig(
+        provider: ProviderSetting,
+        model: Model,
+        globalSystemPrompt: String = Prefs.globalSystemPrompt(),
+    ): AgentModelClient.ModelConfig {
+        val systemPrompt = combineSystemPrompts(globalSystemPrompt, provider.systemPrompt)
         val sourceType = ProviderSourceRegistry.resolve(provider)
         val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
         val endpointMode = profile?.endpointMode ?: provider.endpointMode()
@@ -329,10 +346,23 @@ internal object RuntimeConfigRepository {
         )
     }
 
+    /**
+     * 全局提示词与服务商提示词进入运行时配置的唯一合并点：全局在前、服务商在后，
+     * 空白部分跳过，两段之间空一行。下游（提示词构建、跨进程下发）只看合并结果。
+     */
+    internal fun combineSystemPrompts(global: String?, provider: String?): String =
+        listOfNotNull(global?.trim(), provider?.trim())
+            .filter(String::isNotEmpty)
+            .joinToString(separator = "\n\n")
+
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
         if (provider is GeminiProviderSetting) {
             if (provider.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             return GeminiModelCapabilities.resolveReasoning(model)
+        }
+        // Maple_AI 汇集多家模型：按模型名认出厂商后用该厂商的档位，请求时也按该厂商的写法发送。
+        if (provider.id == io.github.mangi.eta.data.provider.BuiltinProviders.MAPLE_AI_ID) {
+            return ReasoningCapabilityResolver.resolveByModelName(model)
         }
         val sourceType = ProviderSourceRegistry.resolve(provider)
         val inferOpenAiCatalog = sourceType == io.github.mangi.eta.data.model.ProviderSourceTypes.CUSTOM &&

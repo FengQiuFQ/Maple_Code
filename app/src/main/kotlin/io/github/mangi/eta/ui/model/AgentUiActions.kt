@@ -8,6 +8,13 @@ sealed interface AgentHomeAction {
     data object RetryConversationLoad : AgentHomeAction
     data object CompactContext : AgentHomeAction
     data class ReasoningEffortChanged(val effort: ReasoningEffort) : AgentHomeAction
+    data class UltraModeChanged(val enabled: Boolean) : AgentHomeAction
+    data class GoalModeArmedChanged(val armed: Boolean) : AgentHomeAction
+    data class DraftGoalMaxContinuationsChanged(val limit: Int) : AgentHomeAction
+    /** 把子代理工具行 [messageId] 对应的前台子代理转到后台。 */
+    data class MoveSubagentToBackground(val messageId: String) : AgentHomeAction
+    /** 余额不足错误卡片上的按钮：重新打开去充值 / 换用 Maple_AI 的提示。 */
+    data object OpenBalancePrompt : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
     data class SubmitMessage(val text: String) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String) : AgentHomeAction
@@ -34,6 +41,12 @@ sealed interface AgentHomeAction {
     data object OpenSettings : AgentHomeAction
     data object OpenBrowser : AgentHomeAction
     data object ExpandRunTrace : AgentHomeAction
+    /** 首页接入引导：前往 Maple_AI 账户页登录或处理接入失败。 */
+    data object OpenMapleAccount : AgentHomeAction
+    /** 首页接入引导：前往模型服务商列表自行添加。 */
+    data object OpenModelProviders : AgentHomeAction
+    data class OpenModelProvider(val providerId: String) : AgentHomeAction
+    data class OpenRecentConversation(val conversationId: String) : AgentHomeAction
 }
 
 sealed interface PermissionHealthAction {
@@ -53,12 +66,18 @@ sealed interface AgentToolsAction {
 sealed interface AgentSkillsAction {
     data object NavigateBack : AgentSkillsAction
     data class ImportZip(val uri: String) : AgentSkillsAction
+    data object OpenLibrary : AgentSkillsAction
     data object ConfirmZipReplacement : AgentSkillsAction
     data object CancelZipReplacement : AgentSkillsAction
     data object DismissNotice : AgentSkillsAction
     data class ToggleSkill(val skillId: String, val enabled: Boolean) : AgentSkillsAction
     data class DeleteSkill(val skillId: String) : AgentSkillsAction
     data class ReinstallBuiltin(val skillId: String) : AgentSkillsAction
+    data class SelectImportGroup(val groupId: String) : AgentSkillsAction
+    data class CreateGroup(val name: String) : AgentSkillsAction
+    data class MoveSkill(val skillId: String, val groupId: String) : AgentSkillsAction
+    data class MoveGroup(val groupId: String, val offset: Int) : AgentSkillsAction
+    data class ToggleGroup(val groupId: String, val enabled: Boolean) : AgentSkillsAction
 }
 
 sealed interface AgentSystemEnhanceAction {

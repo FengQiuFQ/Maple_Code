@@ -195,6 +195,8 @@ internal class FileToolSearch(
             if (!includeHidden && entry.name.startsWith('.')) continue
             val relative = if (frame.relative.isEmpty()) entry.name else "${frame.relative}/${entry.name}"
             validateRelative(relative)
+            // 用户禁止访问的路径：不进入、不匹配，只记为跳过。
+            if (backend.blockedRule(join(root, relative)) != null) { skip(state, skipped, relative, "PATH_BLOCKED"); continue }
             if (entry.kind == FileToolKind.DIRECTORY) {
                 if (state.frames.size >= MAX_DEPTH) { skip(state, skipped, relative, "DEPTH_LIMIT"); continue }
                 state.frames += Frame(relative, 0, entry.revision)

@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.auth
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -31,10 +32,10 @@ internal class LoopbackAuthorizationReceiver(port: Int = CodexOAuth.CALLBACK_POR
                             respond(
                                 socket,
                                 "200 OK",
-                                AppStrings.get(R.string.auth_callback_success_html, "授权已返回，请回到 Eta 完成登录。"),
+                                AppStrings.get(R.string.auth_callback_success_html, "授权已返回，请回到 ${MapleBrand.APP_NAME} 完成登录。"),
                             )
                         } catch (_: java.io.IOException) {
-                            // 浏览器可能在回调后立即关闭标签页，已验证的授权码仍交给 Eta 换码。
+                            // 浏览器可能在回调后立即关闭标签页，已验证的授权码仍交给 Maple_Code 换码。
                             controller.throwIfCancelled()
                         }
                         return result
@@ -43,7 +44,7 @@ internal class LoopbackAuthorizationReceiver(port: Int = CodexOAuth.CALLBACK_POR
                             respond(
                                 socket,
                                 "400 Bad Request",
-                                AppStrings.get(R.string.auth_callback_failed_html, "授权未完成，请回到 Eta 重试。"),
+                                AppStrings.get(R.string.auth_callback_failed_html, "授权未完成，请回到 ${MapleBrand.APP_NAME} 重试。"),
                             )
                         } catch (_: java.io.IOException) {
                             controller.throwIfCancelled()
@@ -127,7 +128,7 @@ internal class LoopbackAuthorizationReceiver(port: Int = CodexOAuth.CALLBACK_POR
     }
 
     private fun respond(socket: Socket, status: String, message: String) {
-        val body = "<!doctype html><meta charset=utf-8><title>Eta</title><p>$message</p>".toByteArray(Charsets.UTF_8)
+        val body = "<!doctype html><meta charset=utf-8><title>${MapleBrand.APP_NAME}</title><p>$message</p>".toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\n" +
             "Cache-Control: no-store\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n"
         socket.getOutputStream().apply { write(headers.toByteArray(Charsets.US_ASCII)); write(body); flush() }

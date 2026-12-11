@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="maple_chat_files_title">
+        <item quantity="other">本輪改動了 %1$d 個檔案</item>
+    </plurals>
+    <string name="maple_chat_files_show_all">顯示全部 %1$d 個檔案</string>
+    <string name="maple_chat_files_collapse">收起</string>
+    <string name="maple_chat_files_written">已寫入</string>
+    <string name="maple_chat_files_edited">已修改</string>
+    <string name="maple_chat_files_location_android">Android · %1$s</string>
+    <string name="maple_chat_files_location_linux">Linux · %1$s</string>
+    <string name="maple_chat_files_open">開啟 %1$s</string>
+    <string name="maple_chat_files_open_with">開啟方式</string>
+    <string name="maple_chat_files_missing">檔案已不存在：%1$s</string>
+    <string name="maple_chat_files_not_file">這是一個資料夾，不能直接開啟</string>
+    <string name="maple_chat_files_protected">這個位置屬於 Maple Code 內部資料或在禁止存取路徑中，不從對話中開啟</string>
+    <string name="maple_chat_files_denied">Maple Code 沒有讀取這個位置的權限，可在 權限 中授予檔案存取後再試</string>
+    <string name="maple_chat_files_too_large">檔案超過 64 MB，請在檔案管理器中開啟</string>
+    <string name="maple_chat_files_no_app">沒有可以開啟這類檔案的應用程式</string>
+    <string name="maple_chat_files_failed">無法開啟檔案：%1$s</string>
+    <string name="maple_chat_files_linux_only">%1$s 在 Linux 環境內，目前為 chroot 模式，請在終端機中檢視</string>
+</resources>

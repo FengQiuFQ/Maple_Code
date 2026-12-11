@@ -145,10 +145,11 @@ internal fun ProviderSetting.toEntity(): ProviderEntity =
 internal fun ProviderSetting.toModelEntities(): List<ProviderModelEntity> =
     models.map { model -> model.toEntity(providerId = id) }
 
-internal fun ProviderWithModels.toDomain(): ProviderSetting {
-    val domainModels = models
+internal fun ProviderWithModels.toDomain(
+    domainModels: List<Model> = models
         .sortedBy { it.sortOrder }
-        .map(ProviderModelEntity::toDomain)
+        .map(ProviderModelEntity::toDomain),
+): ProviderSetting {
     val sourceType = ProviderConnectionProfile.forAuthMode(provider.authMode)?.sourceType ?: ProviderSourceRegistry.resolve(
         providerId = provider.id,
         baseUrl = provider.baseUrl,
@@ -273,7 +274,7 @@ private fun Model.toEntity(providerId: String): ProviderModelEntity =
         createdAt = createdAt,
     )
 
-private fun ProviderModelEntity.toDomain(): Model =
+internal fun ProviderModelEntity.toDomain(): Model =
     Model(
         id = id,
         modelId = modelId,

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.core.MapleBrand
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
@@ -144,7 +145,7 @@ internal object AgentToolRequirements {
         val properties = function.getJSONObject("parameters").optJSONObject("properties")
         if (function.getString("name") in AgentFileToolCatalog.names + AgentTerminalToolCatalog.names) {
             properties?.optJSONObject("identity")?.put("enum", JSONArray().put("user"))
-                ?.put("description", "显式选择宿主身份；当前可用 user（Eta App UID）。省略时沿用本次运行的默认身份。")
+                ?.put("description", "显式选择宿主身份；当前可用 user（${MapleBrand.APP_NAME} App UID）。省略时沿用本次运行的默认身份。")
         }
         when (function.getString("name")) {
             "read_image" -> properties?.getJSONObject("path")?.put("description",

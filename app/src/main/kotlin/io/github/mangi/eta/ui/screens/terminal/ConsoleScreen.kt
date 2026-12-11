@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
@@ -39,14 +40,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.TerminalKey
 import io.github.mangi.eta.agent.terminal.TerminalModifiers
 import io.github.mangi.eta.ui.state.ConsoleStore
+import io.github.mangi.eta.ui.state.ConsoleFrame
 import io.github.mangi.eta.ui.state.ConsoleUiState
 import io.github.mangi.eta.ui.state.UserTerminalStore
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -57,21 +64,38 @@ internal fun TerminalEntryScreen(
     consoleStore: ConsoleStore,
     onOpenEnvironment: () -> Unit,
 ) {
-    val consoleState by consoleStore.uiState.collectAsStateWithLifecycle()
+    val ptySupportedFlow = remember(consoleStore) {
+        consoleStore.uiState.map { it.ptySupported }.distinctUntilChanged()
+    }
+    val initialPtySupported = remember(consoleStore) { consoleStore.uiState.value.ptySupported }
+    val ptySupported by ptySupportedFlow.collectAsStateWithLifecycle(
+        initialValue = initialPtySupported,
+    )
     var consoleMode by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        terminalStore.refreshLinuxReady()
-        consoleStore.refreshLinuxEnvironment()
-        consoleStore.probePtySupport()
+    var environmentReady by remember(terminalStore, consoleStore) { mutableStateOf(initialPtySupported != null) }
+    val scope = rememberCoroutineScope()
+    // 入口统一刷新，两个终端页面不再各自重复探测；首次真实状态就绪后才创建会话。
+    LifecycleStartEffect(terminalStore, consoleStore) {
+        val refresh = scope.launch {
+            terminalStore.refreshLinuxReady()
+            consoleStore.refreshLinuxEnvironment()
+            consoleStore.probePtySupport()
+            environmentReady = true
+            terminalStore.refreshDaemonTasks()
+        }
+        onStopOrDispose { refresh.cancel() }
     }
     when {
-        // 探测只检查随包组件，结果几乎立即返回；期间留白，避免先闪出块式终端再切换。
-        consoleState.ptySupported == null -> Box(
+        // 冷进入只等待终端所需的真实配置；热进入立即复用会话，刷新在后台进行。
+        !environmentReady || ptySupported == null -> Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MiuixTheme.colorScheme.surface),
-        )
-        consoleMode && consoleState.ptySupported == true -> ConsoleScreen(
+            contentAlignment = Alignment.Center,
+        ) {
+            MapleLoadingState(text = stringResource(R.string.maple_state_loading))
+        }
+        consoleMode && ptySupported == true -> ConsoleScreen(
             store = consoleStore,
             terminalStore = terminalStore,
             onExitConsole = { consoleMode = false },
@@ -80,7 +104,7 @@ internal fun TerminalEntryScreen(
         else -> UserTerminalScreen(
             store = terminalStore,
             onOpenEnvironment = onOpenEnvironment,
-            onOpenConsole = if (consoleState.ptySupported == true) {
+            onOpenConsole = if (ptySupported == true) {
                 { consoleMode = true }
             } else {
                 null
@@ -101,8 +125,21 @@ internal fun ConsoleScreen(
     onExitConsole: () -> Unit,
     onOpenEnvironment: () -> Unit,
 ) {
-    val state by store.uiState.collectAsStateWithLifecycle()
-    val terminalState by terminalStore.uiState.collectAsStateWithLifecycle()
+    // PTY 帧只交给网格消费；工具栏、键盘与会话弹层不跟随每次终端输出重组。
+    val screenStateFlow = remember(store) {
+        store.uiState.map { it.copy(frame = ConsoleFrame()) }.distinctUntilChanged()
+    }
+    val initialScreenState = remember(store) { store.uiState.value.copy(frame = ConsoleFrame()) }
+    val state by screenStateFlow.collectAsStateWithLifecycle(
+        initialValue = initialScreenState,
+    )
+    val daemonTasksFlow = remember(terminalStore) {
+        terminalStore.uiState.map { it.daemonTasks }.distinctUntilChanged()
+    }
+    val initialDaemonTasks = remember(terminalStore) { terminalStore.uiState.value.daemonTasks }
+    val daemonTasks by daemonTasksFlow.collectAsStateWithLifecycle(
+        initialValue = initialDaemonTasks,
+    )
     var showTasks by remember { mutableStateOf(false) }
     var showSessions by remember { mutableStateOf(false) }
     var composing by remember { mutableStateOf("") }
@@ -146,7 +183,7 @@ internal fun ConsoleScreen(
             linuxEnvironment = state.linuxEnvironment,
             onSwitchEnvironment = store::switchEnvironment,
             sessionCount = state.sessions.size,
-            daemonRunning = terminalState.daemonTasks.any { it.running },
+            daemonRunning = daemonTasks.any { it.running },
             onOpenSessions = { showSessions = true },
             onOpenTasks = {
                 terminalStore.refreshDaemonTasks()
@@ -155,8 +192,8 @@ internal fun ConsoleScreen(
             modeTarget = TerminalModeTarget.BLOCKS,
             onSwitchMode = onExitConsole,
         )
-        ConsoleGrid(
-            state = state,
+        LiveConsoleGrid(
+            store = store,
             composing = composing,
             onGridSize = { cols, rows -> store.open(state.environment, cols, rows) },
             onReconnect = store::reconnect,
@@ -191,7 +228,7 @@ internal fun ConsoleScreen(
 
     DaemonTasksDialog(
         show = showTasks,
-        tasks = terminalState.daemonTasks,
+        tasks = daemonTasks,
         onDismiss = { showTasks = false },
         onStop = terminalStore::stopDaemonTask,
         onLoadLogs = terminalStore::daemonLogs,
@@ -219,8 +256,30 @@ internal fun ConsoleScreen(
 
 private val GRID_HORIZONTAL_PADDING = 8.dp
 
+private data class ConsolePlaceholder(val message: String, val failed: Boolean)
+
 /** 软键盘动画期间网格高度逐帧变化；停稳后再同步尺寸，避免程序被连续的 SIGWINCH 反复重绘。 */
 private const val RESIZE_SETTLE_MS = 120L
+
+@Composable
+private fun LiveConsoleGrid(
+    store: ConsoleStore,
+    composing: String,
+    onGridSize: (cols: Int, rows: Int) -> Unit,
+    onReconnect: () -> Unit,
+    onOpenEnvironment: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state by store.uiState.collectAsStateWithLifecycle()
+    ConsoleGrid(
+        state = state,
+        composing = composing,
+        onGridSize = onGridSize,
+        onReconnect = onReconnect,
+        onOpenEnvironment = onOpenEnvironment,
+        modifier = modifier,
+    )
+}
 
 @Composable
 private fun ConsoleGrid(
@@ -265,7 +324,7 @@ private fun ConsoleGrid(
                 lastVisible >= layoutInfo.totalItemsCount - 1
             }
         }
-        LaunchedEffect(frame) {
+        LaunchedEffect(state.activeSessionId, frame.lines.size, frame.lines.lastOrNull()?.id) {
             if (atBottom && frame.lines.isNotEmpty()) {
                 listState.scrollToItem(frame.lines.lastIndex)
             }
@@ -294,16 +353,28 @@ private fun ConsoleGrid(
             }
         }
 
-        if (state.exited || state.failMessage != null) {
-            TerminalPlaceholder(
-                icon = Icons.Rounded.Terminal,
-                message = state.failMessage ?: stringResource(R.string.terminal_session_closed),
-                actionText = stringResource(R.string.terminal_reconnect),
-                onAction = onReconnect,
-                secondaryActionText = state.failMessage?.let { stringResource(R.string.terminal_open_environment) },
-                onSecondaryAction = onOpenEnvironment,
-                modifier = Modifier.background(colors.surface),
+        // 会话断开或失败的遮罩淡入淡出；过渡期间按进入时的文案渲染，不随新状态跳字。
+        val closedMessage = stringResource(R.string.terminal_session_closed)
+        val placeholder = if (state.exited || state.failMessage != null) {
+            ConsolePlaceholder(
+                message = state.failMessage ?: closedMessage,
+                failed = state.failMessage != null,
             )
+        } else {
+            null
+        }
+        MapleCrossfade(state = placeholder, modifier = Modifier.fillMaxSize()) { target ->
+            if (target != null) {
+                TerminalPlaceholder(
+                    icon = Icons.Rounded.Terminal,
+                    message = target.message,
+                    actionText = stringResource(R.string.terminal_reconnect),
+                    onAction = onReconnect,
+                    secondaryActionText = if (target.failed) stringResource(R.string.terminal_open_environment) else null,
+                    onSecondaryAction = onOpenEnvironment,
+                    modifier = Modifier.background(colors.surface),
+                )
+            }
         }
     }
 }

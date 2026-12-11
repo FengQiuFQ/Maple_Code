@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_route_onboarding">开始使用</string>
+    <string name="maple_onboarding_step_account">账户</string>
+    <string name="maple_onboarding_step_permissions">权限</string>
+    <string name="maple_onboarding_step_linux">Linux</string>
+    <string name="maple_onboarding_step_finish">完成</string>
+    <string name="maple_onboarding_next">下一步</string>
+    <string name="maple_onboarding_skip">跳过这一步</string>
+    <string name="maple_onboarding_status_done">已完成</string>
+    <string name="maple_onboarding_status_pending">未设置</string>
+    <string name="maple_onboarding_status_skipped">已跳过</string>
+    <string name="maple_onboarding_status_connecting">接入中</string>
+    <string name="maple_onboarding_account_title">登录 Maple_AI</string>
+    <string name="maple_onboarding_account_summary">登录后，Maple Code 会为这台设备创建密钥，并自动添加 Maple_AI 的模型。</string>
+    <string name="maple_onboarding_account_signed_in">已登录：%1$s</string>
+    <string name="maple_onboarding_account_connecting">正在创建密钥并同步模型</string>
+    <string name="maple_onboarding_account_failed">模型接入失败：%1$s</string>
+    <string name="maple_onboarding_own_key">使用自己的 API 密钥</string>
+    <string name="maple_onboarding_own_key_summary">在模型服务商里添加服务商与密钥</string>
+    <string name="maple_onboarding_model_ready">已选好可用的模型</string>
+    <string name="maple_onboarding_permissions_title">核心权限</string>
+    <string name="maple_onboarding_permissions_summary">授予后，Maple Code 才能操作其他应用、显示悬浮窗、在后台持续执行任务并显示任务进度。</string>
+    <string name="maple_onboarding_permissions_all">全部权限</string>
+    <string name="maple_onboarding_permissions_all_summary">查看每一项权限及其状态</string>
+    <string name="maple_onboarding_linux_title">Linux 环境</string>
+    <string name="maple_onboarding_linux_summary">选择发行版并安装基础环境，模型在其中运行命令与工具。</string>
+    <string name="maple_onboarding_linux_more_summary">可选工具、文件与完整的安装列表</string>
+    <string name="maple_onboarding_finish_title">准备就绪</string>
+    <string name="maple_onboarding_finish_summary">下面每一项之后都可以在设置里修改，点按可回到对应步骤。</string>
+    <string name="maple_onboarding_start">开始使用 Maple Code</string>
+    <string name="maple_onboarding_reopen">重新打开新手引导</string>
+    <string name="maple_onboarding_reopen_summary">Maple_AI 登录、核心权限与 Linux 环境</string>
+</resources>

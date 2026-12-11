@@ -23,8 +23,6 @@ class LanguageSettingsRepository(context: Context) {
         require(locale == null || locale in supportedLocales)
         val locales = if (locale == null) LocaleList.getEmptyLocaleList() else LocaleList(locale)
         // 系统统一保存应用语言并分发配置变更，避免与系统设置形成两份偏好。
-        if (localeManager.applicationLocales != locales) {
-            localeManager.applicationLocales = locales
-        }
+        localeManager.applicationLocales = locales
     }
 }

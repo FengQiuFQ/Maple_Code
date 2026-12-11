@@ -171,7 +171,7 @@ internal class SpeechInputController(
                         } else {
                             begin()
                             val wav = withTimeout(65_000) { collectSpeechAudio(audio.frames) }
-                            // 关闭通道可能同步唤醒收集器，旧会话不能在取消传播完成前启动请求。
+                            // 关闭录音队列可能同步唤醒收集器，旧会话不能在取消传播完成前启动请求。
                             coroutineContext.ensureActive()
                             if (generation != session) throw CancellationException("Speech session replaced")
                             recognizeFile(context, config, secrets, wav) { progress ->
@@ -203,7 +203,7 @@ internal class SpeechInputController(
                 if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
                 if (generation == session) {
                     val failure = error.speechFailure()
-                    AndroidAgentLogger.warn("Eta speech recognition failed: code=${failure.code} type=${error.javaClass.simpleName}")
+                    AndroidAgentLogger.warn("Maple_Code speech recognition failed: code=${failure.code} type=${error.javaClass.simpleName}")
                     cancel()
                     mutableState.value = SpeechInputState(
                         error = failure.userMessage,
@@ -232,7 +232,7 @@ internal class SpeechInputController(
         } catch (error: Exception) {
             if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
             val failure = error.speechFailure()
-            AndroidAgentLogger.warn("Eta speech refine skipped: code=${failure.code} type=${error.javaClass.simpleName}")
+            AndroidAgentLogger.warn("Maple_Code speech refine skipped: code=${failure.code} type=${error.javaClass.simpleName}")
             text
         }
     }
@@ -253,7 +253,7 @@ internal class SpeechInputController(
     fun cancel() {
         generation++
         finishRequested = false
-        // 先取消识别协程，避免关闭录音通道被当作正常录音完成而提交请求。
+        // 先取消识别协程，避免关闭录音队列被当作正常录音完成而提交请求。
         job?.cancel(); job = null
         recorder?.cancel(); recorder = null
         releaseCapture()

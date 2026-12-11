@@ -19,11 +19,12 @@ internal fun SpeechOssScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val store = remember { SpeechSettingsStore(context, scope) }
     SpeechLifecycle { store.stop() }
+    SpeechResultHaptics(store)
     val settings = store.settings
 
     ScaffoldPage(
         title = stringResource(R.string.speech_oss_title),
-        onBack = onBack,
+        onBack = rememberSpeechGuardedBack(store, onBack) {},
         modifier = Modifier.imePadding(),
     ) {
         if (!store.loaded) {

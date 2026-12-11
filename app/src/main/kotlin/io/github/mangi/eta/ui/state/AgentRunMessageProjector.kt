@@ -22,6 +22,14 @@ internal class AgentRunMessageProjector(
     private val nowElapsedRealtime: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     private val thinkingStartedAt = mutableMapOf<String, Long>()
+    // 连续增量沿用已完成块切换的列表；列表身份变化时重新核对，兼容恢复与交错事件。
+    private var visibleMessages: List<AgentChatMessageUi>? = null
+    private var visibleRunId: String? = null
+    private var visibleRound = -1
+    private var visibleKind: AgentEvent.AssistantBlockKind? = null
+    private var visibleIndex = -1
+    // 还有进行中重试提示的运行；流式增量很密，只有在这里的运行才去核对提示是否该收起。
+    private val pendingRetryRuns = mutableSetOf<String>()
 
     /**
      * App 与系统助手浮层共用的事件到消息投影。无可见变化的事件原样返回同一列表，
@@ -32,6 +40,23 @@ internal class AgentRunMessageProjector(
         event: AgentEvent,
         messages: List<AgentChatMessageUi>,
         replayEpochMs: Long? = null,
+    ): List<AgentChatMessageUi> {
+        val projected = projectEvent(runId, event, messages, replayEpochMs)
+        if (runId !in pendingRetryRuns) return projected
+        // 重试后的请求拿到正常响应或开始产出、或整个运行结束：收起重试提示。
+        return when (event) {
+            is AgentEvent.RunFinished, is AgentEvent.RunFailed -> resolveModelRetry(runId, projected) { true }
+            else -> event.retrySucceededRound()?.let { round ->
+                resolveModelRetry(runId, projected) { noticeRound -> noticeRound < round }
+            } ?: projected
+        }
+    }
+
+    private fun projectEvent(
+        runId: String,
+        event: AgentEvent,
+        messages: List<AgentChatMessageUi>,
+        replayEpochMs: Long?,
     ): List<AgentChatMessageUi> = when (event) {
         is AgentEvent.GuiControlChanged -> messages
         is AgentEvent.AssistantBlockStart ->
@@ -40,7 +65,15 @@ internal class AgentRunMessageProjector(
             AgentEvent.AssistantBlockKind.TEXT ->
                 appendTextDelta(runId, event.round, event.index, event.delta, messages)
             AgentEvent.AssistantBlockKind.THINKING ->
-                appendReasoningDelta(runId, event.round, event.index, event.delta, messages)
+                appendReasoningDelta(
+                    runId,
+                    event.round,
+                    event.index,
+                    event.delta,
+                    messages,
+                    // 回放历史事件时“现在”不是文字到达的时刻，沿用记录的开始时间，结束时以 Runtime 用时为准。
+                    restartTimerOnFirstText = replayEpochMs == null,
+                )
             AgentEvent.AssistantBlockKind.TOOL_CALL -> messages
         }
         is AgentEvent.AssistantBlockEnd -> when (event.kind) {
@@ -80,6 +113,18 @@ internal class AgentRunMessageProjector(
                 tokensBefore = event.tokensBefore,
             )
         }
+        is AgentEvent.BackgroundSubagentsReturned -> {
+            // 后台子代理的结果送回模型、运行继续：放一个分隔标记，回放时同一条结果消息只插入一次。
+            val id = backgroundReturnNoticeId(runId, event.index, event.count)
+            if (messages.any { it.id == id }) messages
+            else messages + SystemNoticeMessageUi(id = id, code = SystemNoticeCode.BackgroundSubagentsReturned)
+        }
+        is AgentEvent.GoalContinued -> {
+            // 目标未完成、运行自动继续：在两轮之间放一个分隔标记，回放时同一续跑轮次只插入一次。
+            val id = goalContinuationNoticeId(runId, event.turn)
+            if (messages.any { it.id == id }) messages
+            else messages + SystemNoticeMessageUi(id = id, code = SystemNoticeCode.GoalContinued)
+        }
         is AgentEvent.ModelRetryScheduled -> scheduleModelRetry(runId, event, messages)
         is AgentEvent.RunFailed -> failRunningTools(event.reason, finalizeText(runId, finalizeThinking(runId, messages)))
         is AgentEvent.AssistantReceived -> if (event.reasoningContent.isBlank()) messages else {
@@ -114,16 +159,18 @@ internal class AgentRunMessageProjector(
             message is UserMessageUi ||
                 (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.id.startsWith("assistant-$runId-retry-"))
         }
-        return messages.mapIndexed { index, message ->
-            when {
-                index == targetIndex && message is AgentMessageUi -> message.copy(usage = usage)
-                index > turnStartIndex && index < targetIndex &&
-                    message is AgentMessageUi &&
-                    isAssistantMessageForRun(message.id, runId) &&
-                    message.usage != null -> message.copy(usage = null)
-                else -> message
+        val target = messages[targetIndex] as AgentMessageUi
+        var next = if (target.usage == usage) null else messages.toMutableList().apply {
+            set(targetIndex, target.copy(usage = usage))
+        }
+        for (index in (turnStartIndex + 1) until targetIndex) {
+            val message = messages[index]
+            if (message is AgentMessageUi && isAssistantMessageForRun(message.id, runId) && message.usage != null) {
+                val updated = next ?: messages.toMutableList().also { next = it }
+                updated[index] = message.copy(usage = null)
             }
         }
+        return next ?: messages
     }
 
     /** 回放从该 run 的空轨迹重建；仅重排有回放事件的补充输入，旧 handoff 独有的输入必须保留。 */
@@ -154,7 +201,7 @@ internal class AgentRunMessageProjector(
         runId: String,
         messages: List<AgentChatMessageUi>,
         detail: String,
-    ): List<AgentChatMessageUi> = messages.map { message ->
+    ): List<AgentChatMessageUi> = messages.mapChanged { message ->
         if (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ContextCompaction &&
             message.id.startsWith("assistant-$runId-compaction-") && message.running) {
             message.copy(detail = detail, running = false)
@@ -169,12 +216,55 @@ internal class AgentRunMessageProjector(
         val finalized = finalizeTextRound(
             runId, event.round, finalizeThinkingRound(runId, event.round, messages),
         )
+        val noticeId = "assistant-$runId-retry-${event.round}"
+        val existing = finalized.firstOrNull { it.id == noticeId } as? SystemNoticeMessageUi
         val notice = SystemNoticeMessageUi(
-            id = "assistant-$runId-retry-${event.round}",
+            id = noticeId,
             code = SystemNoticeCode.ModelRetry,
             detail = event.displayMessage,
+            running = true,
+            retryAttempt = event.attempt,
+            retryMaxAttempts = event.maxAttempts,
+            // 同一次重试的重复事件沿用已有的倒计时终点，不让倒计时重新开始。
+            retryAtElapsedMs = existing
+                ?.takeIf { it.running && it.retryAttempt == event.attempt }
+                ?.retryAtElapsedMs
+                ?: (nowElapsedRealtime() + event.delayMs),
         )
-        return finalized.filterNot { it.id == notice.id } + notice
+        // 新的一次重试接替之前的提示：同一时刻只显示一个。
+        val superseded = resolveModelRetry(runId, finalized) { noticeRound -> noticeRound != event.round }
+        pendingRetryRuns += runId
+        return superseded.filterNot { it.id == noticeId } + notice
+    }
+
+    /**
+     * 收起本次运行里满足条件的进行中重试提示。条目本身留在列表里（不显示）：
+     * 终态补全依赖“最后一次重试”之后的位置，不能覆盖失败尝试留下的半截输出。
+     */
+    private inline fun resolveModelRetry(
+        runId: String,
+        messages: List<AgentChatMessageUi>,
+        shouldResolve: (noticeRound: Int) -> Boolean,
+    ): List<AgentChatMessageUi> {
+        val prefix = "assistant-$runId-retry-"
+        var stillPending = false
+        val next = messages.mapChanged { message ->
+            if (message is SystemNoticeMessageUi && message.running &&
+                message.code == SystemNoticeCode.ModelRetry && message.id.startsWith(prefix)
+            ) {
+                val noticeRound = message.id.removePrefix(prefix).toIntOrNull()
+                if (noticeRound == null || shouldResolve(noticeRound)) {
+                    message.copy(running = false)
+                } else {
+                    stillPending = true
+                    message
+                }
+            } else {
+                message
+            }
+        }
+        if (!stillPending) pendingRetryRuns -= runId
+        return next
     }
 
     fun startAssistantBlock(
@@ -184,11 +274,29 @@ internal class AgentRunMessageProjector(
         replayEpochMs: Long? = null,
     ): List<AgentChatMessageUi> {
         if (event.kind == AgentEvent.AssistantBlockKind.THINKING) {
+            val thinkingId = thinkingMessageId(runId, event.round, event.index)
             recordThinkingStart(
-                thinkingId = thinkingMessageId(runId, event.round, event.index),
+                thinkingId = thinkingId,
                 startedAtEpochMs = event.startedAtEpochMs,
                 replayEpochMs = replayEpochMs,
             )
+            val transitioned = transitionVisibleBlock(
+                runId = runId,
+                round = event.round,
+                kind = event.kind,
+                index = event.index,
+                messages = messages,
+            )
+            // 思考块一开始就出现“思考中”：加密推理整段没有文字增量，不能等第一段文字才显示。
+            if (transitioned.any { it.id == thinkingId }) return transitioned
+            return rememberVisibleBlock(runId, event.round, event.kind, event.index, transitioned + ThinkingMessageUi(
+                id = thinkingId,
+                content = "",
+                isStreaming = true,
+                elapsedSeconds = elapsedSeconds(thinkingId),
+                collapsed = false,
+                startedAtElapsedMs = thinkingStartedAt[thinkingId],
+            ))
         }
         return transitionVisibleBlock(
             runId = runId,
@@ -216,27 +324,21 @@ internal class AgentRunMessageProjector(
             messages = messages,
         )
         val assistantId = assistantMessageId(runId, round, index)
-        var updated = false
-        val next = transitioned.map { message ->
-            if (message is AgentMessageUi && message.id == assistantId) {
-                updated = true
-                message.copy(
-                    content = message.content + delta,
-                    isStreaming = true,
-                    renderMarkdown = false,
-                )
-            } else {
-                message
-            }
-        }
-        if (updated) return next
-
-        return next + AgentMessageUi(
+        val targetIndex = transitioned.indexOfLast { it is AgentMessageUi && it.id == assistantId }
+        val next = if (targetIndex >= 0) {
+            val message = transitioned[targetIndex] as AgentMessageUi
+            transitioned.replacing(targetIndex, message.copy(
+                content = message.content + delta,
+                isStreaming = true,
+                renderMarkdown = false,
+            ))
+        } else transitioned + AgentMessageUi(
             id = assistantId,
             content = delta,
             isStreaming = true,
             renderMarkdown = false,
         )
+        return rememberVisibleBlock(runId, round, AgentEvent.AssistantBlockKind.TEXT, index, next)
     }
 
     fun appendReasoningDelta(
@@ -245,6 +347,7 @@ internal class AgentRunMessageProjector(
         index: Int,
         delta: String,
         messages: List<AgentChatMessageUi>,
+        restartTimerOnFirstText: Boolean = true,
     ): List<AgentChatMessageUi> {
         if (delta.isEmpty()) return messages
 
@@ -256,30 +359,34 @@ internal class AgentRunMessageProjector(
             messages = messages,
         )
         val thinkingId = thinkingMessageId(runId, round, index)
-        val elapsedSeconds = elapsedSeconds(thinkingId)
-        var updated = false
-        val next = transitioned.map { message ->
-            if (message is ThinkingMessageUi && message.id == thinkingId) {
-                updated = true
-                message.copy(
-                    content = message.content + delta,
-                    isStreaming = true,
-                    elapsedSeconds = elapsedSeconds,
-                    collapsed = false,
-                )
-            } else {
-                message
-            }
+        val targetIndex = transitioned.indexOfLast { it is ThinkingMessageUi && it.id == thinkingId }
+        // 思考链出现：占位的“思考中”行此前一直没有文字，计时从第一段思考文字重新开始，
+        // 与 Runtime 的思考用时、输出速度口径一致（加密推理没有文字，不受影响）。
+        if (restartTimerOnFirstText &&
+            targetIndex >= 0 &&
+            (transitioned[targetIndex] as ThinkingMessageUi).let { it.isStreaming && it.content.isEmpty() }
+        ) {
+            thinkingStartedAt[thinkingId] = nowElapsedRealtime()
         }
-        if (updated) return next
-
-        return next + ThinkingMessageUi(
+        val elapsedSeconds = elapsedSeconds(thinkingId)
+        val next = if (targetIndex >= 0) {
+            val message = transitioned[targetIndex] as ThinkingMessageUi
+            transitioned.replacing(targetIndex, message.copy(
+                content = message.content + delta,
+                isStreaming = true,
+                elapsedSeconds = elapsedSeconds,
+                collapsed = false,
+                startedAtElapsedMs = thinkingStartedAt[thinkingId],
+            ))
+        } else transitioned + ThinkingMessageUi(
             id = thinkingId,
             content = delta,
             isStreaming = true,
             elapsedSeconds = elapsedSeconds,
             collapsed = false,
+            startedAtElapsedMs = thinkingStartedAt[thinkingId],
         )
+        return rememberVisibleBlock(runId, round, AgentEvent.AssistantBlockKind.THINKING, index, next)
     }
 
     fun ensureCompletedThinking(
@@ -288,11 +395,17 @@ internal class AgentRunMessageProjector(
         content: String,
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> {
-        if (messages.any {
-                it is ThinkingMessageUi && isThinkingMessageForRound(it.id, runId, round)
+        val roundThinking = messages.filter {
+            it is ThinkingMessageUi && isThinkingMessageForRound(it.id, runId, round)
+        }
+        if (roundThinking.isNotEmpty()) {
+            val finalized = finalizeThinkingRound(runId, round, messages)
+            // 只开过占位块、全程没有文字增量时，用最终回复携带的推理文字补上。
+            if (roundThinking.any { (it as ThinkingMessageUi).content.isNotBlank() }) return finalized
+            val targetId = roundThinking.last().id
+            return finalized.mapChanged { message ->
+                if (message is ThinkingMessageUi && message.id == targetId) message.copy(content = content) else message
             }
-        ) {
-            return finalizeThinkingRound(runId, round, messages)
         }
 
         val thinkingId = thinkingFallbackMessageId(runId, round)
@@ -313,7 +426,7 @@ internal class AgentRunMessageProjector(
         if (messages.none { it is ThinkingMessageUi && it.isStreaming && it.id.startsWith("$runId-thinking-") }) {
             return messages
         }
-        return messages.map { message ->
+        return messages.mapChanged { message ->
             if (message is ThinkingMessageUi && message.isStreaming && message.id.startsWith("$runId-thinking-")) {
                 message.finished()
             } else {
@@ -323,8 +436,8 @@ internal class AgentRunMessageProjector(
     }
 
     /** 终态不依赖各块结束事件全部到齐；缺少工具结果时只能标为未知，不能推断执行成功。 */
-    fun finalizeRun(runId: String, messages: List<AgentChatMessageUi>): List<AgentChatMessageUi> =
-        finalizeText(runId, finalizeThinking(runId, messages)).map { message ->
+    fun finalizeRun(runId: String, messages: List<AgentChatMessageUi>): List<AgentChatMessageUi> {
+        val finalized = finalizeText(runId, finalizeThinking(runId, messages)).mapChanged { message ->
             if (
                 message is ToolActivityMessageUi &&
                 message.id.startsWith("$runId-tool-") &&
@@ -335,6 +448,9 @@ internal class AgentRunMessageProjector(
                 message
             }
         }
+        // 运行结束后不再有待发的重试：成功时提示收起，失败时由失败提示说明原因。
+        return resolveModelRetry(runId, finalized) { true }
+    }
 
     fun finalizeThinkingRound(
         runId: String,
@@ -344,7 +460,7 @@ internal class AgentRunMessageProjector(
         if (messages.none { it is ThinkingMessageUi && it.isStreaming && isThinkingMessageForRound(it.id, runId, round) }) {
             return messages
         }
-        return messages.map { message ->
+        return messages.mapChanged { message ->
             if (message is ThinkingMessageUi && message.isStreaming && isThinkingMessageForRound(message.id, runId, round)) {
                 message.finished()
             } else {
@@ -363,7 +479,7 @@ internal class AgentRunMessageProjector(
     ): List<AgentChatMessageUi> {
         val thinkingId = thinkingMessageId(runId, round, index)
         var changed = false
-        val next = messages.map { message ->
+        val next = messages.mapChanged { message ->
             if (message is ThinkingMessageUi && message.id == thinkingId) {
                 val updated = if (message.isStreaming) {
                     message.finished(replacementContent, elapsedMs)
@@ -385,6 +501,12 @@ internal class AgentRunMessageProjector(
                 message
             }
         }
+        // 按请求参数开出的思考块：不到一秒就结束且没有任何文字，说明模型没有思考，直接移除，
+        // 不留下一条空的“已思考”。
+        val settled = next.firstOrNull { it.id == thinkingId } as? ThinkingMessageUi
+        if (settled != null && !settled.isStreaming && settled.content.isBlank() && (settled.elapsedSeconds ?: 0) == 0) {
+            return next.filterNot { it.id == thinkingId }
+        }
         return if (changed) next else messages
     }
 
@@ -392,13 +514,9 @@ internal class AgentRunMessageProjector(
         runId: String,
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> =
-        messages.map { message ->
+        messages.mapChanged { message ->
             if (message is AgentMessageUi && isAssistantMessageForRun(message.id, runId)) {
-                message.copy(
-                    content = message.content.trimEnd(),
-                    isStreaming = false,
-                    renderMarkdown = true,
-                )
+                message.finished()
             } else {
                 message
             }
@@ -411,13 +529,9 @@ internal class AgentRunMessageProjector(
     ): List<AgentChatMessageUi> {
         // 定稿时裁掉尾部空白：模型输出常以换行收尾，Markdown 渲染会把每个尾部
         // 换行节点变成一段固定间距，在正文与后续工具卡片之间形成莫名的空行。
-        return messages.map { message ->
+        return messages.mapChanged { message ->
             if (message is AgentMessageUi && isAssistantMessageForRound(message.id, runId, round)) {
-                message.copy(
-                    content = message.content.trimEnd(),
-                    isStreaming = false,
-                    renderMarkdown = true,
-                )
+                message.finished()
             } else {
                 message
             }
@@ -433,7 +547,7 @@ internal class AgentRunMessageProjector(
         sources: List<CitationSource> = emptyList(),
     ): List<AgentChatMessageUi> {
         val assistantId = assistantMessageId(runId, round, index)
-        return messages.map { message ->
+        return messages.mapChanged { message ->
             if (message is AgentMessageUi && message.id == assistantId) {
                 val mergedSources = if (sources.isEmpty()) {
                     message.sources
@@ -492,28 +606,23 @@ internal class AgentRunMessageProjector(
         val targetIndex = messages.indexOfLast { it is ToolActivityMessageUi && it.id == targetId }
         if (targetIndex < 0) return messages
 
-        return messages.mapIndexed { index, message ->
-            if (index == targetIndex && message is ToolActivityMessageUi) {
-                val nextCommand = if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
-                    val incoming = event.command
-                    when {
-                        incoming == null -> message.command
-                        SubagentActivitySnapshot.decode(incoming) != null -> incoming
-                        else -> message.command
-                    }
-                } else {
-                    event.command ?: message.command
-                }
-                message.copy(
-                    status = status,
-                    command = nextCommand,
-                    resultSummary = event.resultSummary,
-                    imageCount = event.imageCount,
-                )
-            } else {
-                message
+        val message = messages[targetIndex] as ToolActivityMessageUi
+        val nextCommand = if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
+            val incoming = event.command
+            when {
+                incoming == null -> message.command
+                SubagentActivitySnapshot.decode(incoming) != null -> incoming
+                else -> message.command
             }
+        } else {
+            event.command ?: message.command
         }
+        return messages.replacing(targetIndex, message.copy(
+            status = status,
+            command = nextCommand,
+            resultSummary = event.resultSummary,
+            imageCount = event.imageCount,
+        ))
     }
 
     fun updateSubagentProgress(
@@ -526,16 +635,11 @@ internal class AgentRunMessageProjector(
         if (targetIndex < 0) return messages
         val target = messages[targetIndex] as? ToolActivityMessageUi ?: return messages
         // 忽略终态后迟到进度、重复进度与损坏快照，避免把正常详情覆盖回退态。
-        if (target.status != ToolActivityStatusUi.Running) return messages
+        // 转到后台的子代理例外：父级调用已经返回，卡片按快照继续更新，直到子代理自己结束。
+        if (target.status != ToolActivityStatusUi.Running && !target.isBackgroundSubagentRunning()) return messages
         if (target.command == event.snapshotJson) return messages
         if (SubagentActivitySnapshot.decode(event.snapshotJson) == null) return messages
-        return messages.mapIndexed { index, message ->
-            if (index == targetIndex && message is ToolActivityMessageUi) {
-                message.copy(command = event.snapshotJson)
-            } else {
-                message
-            }
-        }
+        return messages.replacing(targetIndex, target.copy(command = event.snapshotJson))
     }
 
     fun startHostedTool(
@@ -558,7 +662,7 @@ internal class AgentRunMessageProjector(
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> {
         val targetId = toolActivityMessageId(runId, event.round, event.toolCallId)
-        return messages.map { message ->
+        return messages.mapChanged { message ->
             if (message is ToolActivityMessageUi && message.id == targetId) {
                 message.copy(
                     status = if (event.success) ToolActivityStatusUi.Success else ToolActivityStatusUi.Failed,
@@ -574,12 +678,14 @@ internal class AgentRunMessageProjector(
         reason: String,
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> =
-        messages.map { message ->
+        messages.mapChanged { message ->
             if (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running) {
                 message.copy(
                     status = ToolActivityStatusUi.Failed,
                     resultSummary = reason.take(MAX_TOOL_RESULT_PREVIEW_CHARS),
                 )
+            } else if (message is ToolActivityMessageUi) {
+                message.settledBackgroundSubagent()
             } else {
                 message
             }
@@ -589,26 +695,54 @@ internal class AgentRunMessageProjector(
         reason: String,
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> =
-        messages.map { message ->
+        messages.mapChanged { message ->
             if (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running) {
                 message.copy(
                     status = ToolActivityStatusUi.Unknown,
                     resultSummary = reason.take(MAX_TOOL_RESULT_PREVIEW_CHARS),
                 )
+            } else if (message is ToolActivityMessageUi) {
+                message.settledBackgroundSubagent()
             } else {
                 message
             }
         }
 
+    /**
+     * 运行已经结束（失败、停止或中断）但后台子代理的最后一帧快照没送到：它随父运行一起停止，
+     * 卡片改为已停止，不留一直“后台运行中”的状态。
+     */
+    private fun ToolActivityMessageUi.settledBackgroundSubagent(): ToolActivityMessageUi {
+        if (!isBackgroundSubagentRunning()) return this
+        val snapshot = SubagentActivitySnapshot.decode(command) ?: return this
+        return copy(
+            command = snapshot.copy(
+                status = SubagentActivitySnapshot.STATUS_CANCELLED,
+                currentAction = "",
+            ).encodeForWire(),
+        )
+    }
+
     fun clearRun(runId: String) {
         thinkingStartedAt.keys.removeAll { it.startsWith("$runId-thinking-") }
+        pendingRetryRuns -= runId
+        if (visibleRunId == runId) visibleMessages = null
+    }
+
+    private fun AgentMessageUi.finished(): AgentMessageUi {
+        val nextContent = content.trimEnd()
+        return if (!isStreaming && renderMarkdown && nextContent == content) this else copy(
+            content = nextContent,
+            isStreaming = false,
+            renderMarkdown = true,
+        )
     }
 
     private fun ThinkingMessageUi.finished(
         authoritativeContent: String? = null,
         authoritativeElapsedMs: Long? = null,
     ): ThinkingMessageUi {
-        val startedAt = thinkingStartedAt.remove(id)
+        val startedAt = thinkingStartedAt.remove(id) ?: startedAtElapsedMs
         val settledElapsedSeconds = authoritativeElapsedMs
             ?.let { (it / 1000L).toInt().coerceAtLeast(0) }
             ?: if (isStreaming) {
@@ -623,6 +757,7 @@ internal class AgentRunMessageProjector(
             isStreaming = false,
             elapsedSeconds = settledElapsedSeconds,
             collapsed = true,
+            startedAtElapsedMs = null,
         )
     }
 
@@ -652,6 +787,8 @@ internal class AgentRunMessageProjector(
         index: Int,
         messages: List<AgentChatMessageUi>,
     ): List<AgentChatMessageUi> {
+        if (visibleMessages === messages && visibleRunId == runId && visibleRound == round &&
+            visibleKind == kind && visibleIndex == index) return messages
         val activeAssistantId = if (kind == AgentEvent.AssistantBlockKind.TEXT) {
             assistantMessageId(runId, round, index)
         } else {
@@ -662,17 +799,13 @@ internal class AgentRunMessageProjector(
         } else {
             null
         }
-        return messages.map { message ->
+        val next = messages.mapChanged { message ->
             when {
                 message is AgentMessageUi &&
                     message.isStreaming &&
                     isAssistantMessageForRound(message.id, runId, round) &&
                     message.id != activeAssistantId ->
-                    message.copy(
-                        content = message.content.trimEnd(),
-                        isStreaming = false,
-                        renderMarkdown = true,
-                    )
+                    message.finished()
 
                 message is ThinkingMessageUi &&
                     message.isStreaming &&
@@ -683,6 +816,40 @@ internal class AgentRunMessageProjector(
                 else -> message
             }
         }
+        return rememberVisibleBlock(runId, round, kind, index, next)
+    }
+
+    private fun rememberVisibleBlock(
+        runId: String,
+        round: Int,
+        kind: AgentEvent.AssistantBlockKind,
+        index: Int,
+        messages: List<AgentChatMessageUi>,
+    ): List<AgentChatMessageUi> {
+        visibleRunId = runId
+        visibleRound = round
+        visibleKind = kind
+        visibleIndex = index
+        visibleMessages = messages
+        return messages
+    }
+
+    private fun List<AgentChatMessageUi>.replacing(index: Int, message: AgentChatMessageUi): List<AgentChatMessageUi> =
+        if (this[index] == message) this else toMutableList().apply { set(index, message) }
+
+    private inline fun List<AgentChatMessageUi>.mapChanged(
+        transform: (AgentChatMessageUi) -> AgentChatMessageUi,
+    ): List<AgentChatMessageUi> {
+        var result: MutableList<AgentChatMessageUi>? = null
+        for (index in indices) {
+            val message = this[index]
+            val next = transform(message)
+            if (next !== message && next != message) {
+                val updated = result ?: toMutableList().also { result = it }
+                updated[index] = next
+            }
+        }
+        return result ?: this
     }
 
     private fun List<AgentChatMessageUi>.insertBeforeFirstAssistant(
@@ -723,6 +890,38 @@ internal class AgentRunMessageProjector(
         "$runId-tool-$round-${toolCallId.ifBlank { "unknown" }}"
 
     companion object {
+        private const val GOAL_NOTICE_MARKER = "-goal-"
+        private const val BACKGROUND_NOTICE_MARKER = "-background-"
+        private val toolActivityIdPattern = Regex("^(.+?)-tool-\\d+-(.+)$")
+
+        fun backgroundReturnNoticeId(runId: String, index: Int, count: Int): String =
+            "assistant-$runId$BACKGROUND_NOTICE_MARKER$index-$count"
+
+        /** 后台结果标记 id 末尾的结果个数；不是该标记时返回 null。 */
+        fun backgroundReturnCount(noticeId: String): Int? =
+            noticeId.substringAfterLast(BACKGROUND_NOTICE_MARKER, missingDelimiterValue = "")
+                .substringAfter('-', missingDelimiterValue = "")
+                .toIntOrNull()
+
+        /** 工具行 id（`<runId>-tool-<round>-<toolCallId>`）拆出运行与调用 id；格式不符时返回 null。 */
+        fun toolActivityRunAndCall(messageId: String): Pair<String, String>? =
+            toolActivityIdPattern.matchEntire(messageId)?.let { match ->
+                match.groupValues[1] to match.groupValues[2]
+            }
+
+        /** 转到后台、仍在运行的子代理：父级工具调用已返回，状态以快照为准。 */
+        fun ToolActivityMessageUi.isBackgroundSubagentRunning(): Boolean =
+            toolName == AgentSubagentToolCatalog.TOOL_NAME &&
+                SubagentActivitySnapshot.decode(command)?.let { snapshot ->
+                    snapshot.background && snapshot.status == SubagentActivitySnapshot.STATUS_RUNNING
+                } == true
+
+        fun goalContinuationNoticeId(runId: String, turn: Int): String = "assistant-$runId$GOAL_NOTICE_MARKER$turn"
+
+        /** 续跑标记 id 末尾的轮次序号；不是续跑标记时返回 null。 */
+        fun goalContinuationTurn(noticeId: String): Int? =
+            noticeId.substringAfterLast(GOAL_NOTICE_MARKER, missingDelimiterValue = "").toIntOrNull()
+
         /**
          * 手动压缩 run 的结果与压缩事件共用同一条时间线标记：事件标记已携带压缩前后的
          * token 信息，成功时原样保留；仍在进行中、失败或事件缺失时才改写或补写。
@@ -787,6 +986,7 @@ internal class AgentRunMessageProjector(
             content: String,
             notice: SystemNoticeCode?,
             detail: String? = null,
+            balanceExhausted: Boolean = false,
         ): List<AgentChatMessageUi> {
             val targetIndex = resultTargetIndex(runId, messages)
             if (targetIndex < 0) {
@@ -794,11 +994,13 @@ internal class AgentRunMessageProjector(
                 return messages + if (notice == null) {
                     AgentMessageUi(id = id, content = content, isStreaming = false, renderMarkdown = true)
                 } else {
-                    SystemNoticeMessageUi(id, notice, detail)
+                    SystemNoticeMessageUi(id, notice, detail, balanceExhausted = balanceExhausted)
                 }
             }
             val target = messages[targetIndex] as AgentMessageUi
-            val replacement = if (notice != null) SystemNoticeMessageUi(target.id, notice, detail) else {
+            val replacement = if (notice != null) {
+                SystemNoticeMessageUi(target.id, notice, detail, balanceExhausted = balanceExhausted)
+            } else {
                 val round = target.id.assistantRound(runId)
                 val sameRoundBlocks = round?.let {
                     messages.count { message -> message is AgentMessageUi && message.id.assistantRound(runId) == it }
@@ -835,6 +1037,17 @@ internal class AgentRunMessageProjector(
 }
 
 private const val MAX_TOOL_RESULT_PREVIEW_CHARS = 48
+
+/** 这些事件说明某一轮请求已经拿到正常响应或开始产出（占位思考块在请求发出时就开，不算）。 */
+private fun AgentEvent.retrySucceededRound(): Int? = when (this) {
+    is AgentEvent.ProviderResponseStarted -> round.takeIf { httpCode in 200..299 }
+    is AgentEvent.AssistantBlockStart -> round.takeIf { kind != AgentEvent.AssistantBlockKind.THINKING }
+    is AgentEvent.AssistantBlockDelta -> round
+    is AgentEvent.UsageReceived -> round
+    is AgentEvent.ToolStarted -> round
+    is AgentEvent.HostedToolStarted -> round
+    else -> null
+}
 
 internal fun AgentTokenUsage.toUi(): TokenUsageUi =
     TokenUsageUi(

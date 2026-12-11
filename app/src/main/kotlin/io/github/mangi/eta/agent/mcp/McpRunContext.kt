@@ -7,6 +7,10 @@ import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.McpToolDefinition
 import io.github.mangi.eta.data.repository.McpServerRepository
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,6 +19,7 @@ internal class McpRunTool(
     val server: McpServerSetting,
     val definition: McpToolDefinition,
     val bearerToken: String?,
+    val operation: McpRunOperation = McpRunOperation.DIRECT,
 )
 
 /** 一次 run 使用冻结的 MCP 工具目录，设置变更从下一次 run 生效。 */
@@ -51,13 +56,11 @@ internal class McpRunSnapshot(
         val EMPTY = McpRunSnapshot(emptyList())
 
         suspend fun load(): McpRunSnapshot {
-            val projected = mutableListOf<McpRunTool>()
+            val available = mutableListOf<Pair<McpServerSetting, String?>>()
             val now = System.currentTimeMillis()
             McpServerRepository.enabledServers().forEach { configured ->
                 val bearerToken = McpServerRepository.bearerToken(configured.id)
-                val needsRefresh = configured.lastProtocolVersion == null ||
-                    configured.lastProtocolVersion == McpProtocolMode.LATEST &&
-                    (configured.toolsExpireAt == null || configured.toolsExpireAt <= now)
+                val needsRefresh = needsDiscovery(configured, now)
                 val server = if (needsRefresh) {
                     runCatching {
                         McpServerManager.discover(configured, bearerToken).also {
@@ -68,8 +71,23 @@ internal class McpRunSnapshot(
                 } else {
                     configured
                 }
-                server.activeTools.forEach { tool ->
-                    if (projected.size >= MAX_RUN_TOOLS) return@forEach
+                available += server to bearerToken
+            }
+            return project(available)
+        }
+
+        internal fun needsDiscovery(server: McpServerSetting, now: Long): Boolean =
+            !BuiltinReaMcp.isVirtual(server) && (server.lastProtocolVersion == null ||
+                server.lastProtocolVersion == McpProtocolMode.LATEST &&
+                (server.toolsExpireAt == null || server.toolsExpireAt <= now))
+
+        internal fun project(servers: List<Pair<McpServerSetting, String?>>): McpRunSnapshot {
+            val builtin = servers.firstOrNull { it.first.id == BuiltinReaMcp.SERVER_ID }
+                ?.let { (server, token) -> ReaMcpCatalog.project(server, token) }.orEmpty()
+            val directLimit = MAX_RUN_TOOLS - builtin.size
+            val projected = mutableListOf<McpRunTool>()
+            servers.filterNot { it.first.id == BuiltinReaMcp.SERVER_ID }.forEach { (server, bearerToken) ->
+                server.activeTools.take(directLimit - projected.size).forEach { tool ->
                     projected += McpRunTool(
                         modelName = modelToolName(server.id, tool.name),
                         server = server,
@@ -78,7 +96,7 @@ internal class McpRunSnapshot(
                     )
                 }
             }
-            return McpRunSnapshot(projected)
+            return McpRunSnapshot(projected + builtin)
         }
 
         private fun modelToolName(serverId: String, toolName: String): String {
@@ -101,29 +119,65 @@ internal class McpRunSnapshot(
 
 internal class McpToolExecutor(
     private val snapshot: McpRunSnapshot,
+    private val prepareBuiltinRea: suspend (McpServerSetting) -> McpServerSetting = McpServerRepository::prepareBuiltinRea,
+    private val clientFactory: (McpServerSetting, String?) -> McpClient = ::openMcpClient,
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
     private val lifecycleLock = Any()
-    private val clients = mutableMapOf<String, McpHttpClient>()
+    private val clients = mutableMapOf<String, McpClient>()
+    private val preparedBuiltins = mutableMapOf<String, McpServerSetting>()
+    private val preparationJob = SupervisorJob()
     private var closed = false
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
-        val tool = snapshot.resolve(toolCall.name) ?: return failure(
+        var tool = snapshot.resolve(toolCall.name) ?: return failure(
             code = "UNKNOWN_MCP_TOOL",
             message = "MCP 工具未在本次运行中启用",
         )
-        val arguments = runCatching { JSONObject(toolCall.argumentsJson.ifBlank { "{}" }) }
+        var arguments = runCatching { JSONObject(toolCall.argumentsJson.ifBlank { "{}" }) }
             .getOrElse { return failure("INVALID_ARGUMENT", "MCP 工具参数不是 JSON object") }
+        synchronized(lifecycleLock) {
+            if (closed) return failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
+        }
+        when (tool.operation) {
+            McpRunOperation.CATALOG_SEARCH -> return runCatching {
+                AgentModelClient.ToolResult(content = ReaMcpCatalog.search(tool.server, arguments).toString(), sensitive = true)
+            }.getOrElse { failure("INVALID_ARGUMENT", it.message.orEmpty()) }
+            McpRunOperation.CATALOG_CALL -> {
+                val resolved = runCatching { ReaMcpCatalog.resolveCall(tool, arguments) }
+                    .getOrElse { return failure("MCP_TOOL_NOT_ENABLED", it.message.orEmpty()) }
+                tool = resolved.first
+                arguments = resolved.second
+            }
+            McpRunOperation.DIRECT -> Unit
+        }
         return runCatching {
+            if (BuiltinReaMcp.isVirtual(tool.server)) {
+                val frozen = tool.server
+                val prepared = synchronized(lifecycleLock) { preparedBuiltins[frozen.id] }
+                    ?: runBlocking(preparationJob + Dispatchers.IO) { prepareBuiltinRea(frozen) }.also {
+                        synchronized(lifecycleLock) { preparedBuiltins[frozen.id] = it }
+                    }
+                require(prepared.tools.any { it.name == tool.definition.name }) {
+                    "REA tool is missing after preparation: ${tool.definition.name}"
+                }
+                tool = McpRunTool(
+                    tool.modelName, BuiltinReaMcp.withPreparedLaunch(frozen, prepared),
+                    tool.definition, tool.bearerToken, tool.operation,
+                )
+            }
             val client = synchronized(lifecycleLock) {
                 if (closed) return failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
-                clients[tool.server.id] ?: McpHttpClient(
-                    server = tool.server,
-                    bearerToken = tool.bearerToken,
-                ).also { clients[tool.server.id] = it }
+                clients[tool.server.id] ?: clientFactory(tool.server, tool.bearerToken)
+                    .also { clients[tool.server.id] = it }
             }
             adaptResult(tool, client.callTool(tool.definition, arguments))
-        }.getOrElse {
-            failure("MCP_CALL_FAILED", "MCP 工具调用失败")
+        }.getOrElse { error ->
+            // 会话过期、进程退出等原因如实交给模型；调用不会被自动重发。
+            if (synchronized(lifecycleLock) { closed }) {
+                failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
+            } else {
+                failure("MCP_CALL_FAILED", McpFailureText.describe(error))
+            }
         }
     }
 
@@ -133,8 +187,10 @@ internal class McpToolExecutor(
         val closing = synchronized(lifecycleLock) {
             if (closed) return
             closed = true
+            preparedBuiltins.clear()
             clients.values.toList().also { clients.clear() }
         }
+        preparationJob.cancel()
         closing.forEach { runCatching { it.close() } }
     }
 

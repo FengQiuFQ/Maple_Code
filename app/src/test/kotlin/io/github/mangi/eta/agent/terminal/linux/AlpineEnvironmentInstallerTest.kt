@@ -52,6 +52,10 @@ class AlpineEnvironmentInstallerTest {
         File(rootfs, AlpineEnvironmentPaths.COMMON_TOOLS_MARKER).writeText("3.24.1\n")
         assertFalse(AlpineEnvironmentPaths.commonToolsReady(rootfs.absolutePath))
 
+        File(rootfs, AlpineEnvironmentPaths.COMMON_TOOLS_MARKER).writeText("toolset=1\n")
+        assertFalse(AlpineEnvironmentPaths.commonToolsReady(rootfs.absolutePath))
+        assertTrue(AlpineEnvironmentPaths.rootfsReady(rootfs.absolutePath))
+
         File(rootfs, AlpineEnvironmentPaths.COMMON_TOOLS_MARKER).writeText(
             "alpine=3.24.1\ntoolset=${AlpineEnvironmentPaths.TOOLSET_REVISION}\nprofiles=agent\n",
         )
@@ -85,7 +89,7 @@ class AlpineEnvironmentInstallerTest {
         assertTrue(script.indexOf("mirrors.aliyun.com") < script.indexOf("dl-cdn.alpinelinux.org"))
         assertFalse(script.contains("mirrors.ustc.edu.cn"))
         assertFalse(script.contains("mirrors.tuna.tsinghua.edu.cn"))
-        assertTrue(script.contains("apk update && apk add --no-cache"))
+        assertTrue(script.contains("apk --timeout 20 update && apk --timeout 20 add --no-cache"))
     }
 
     @Test
@@ -168,7 +172,7 @@ class AlpineEnvironmentInstallerTest {
         assertTrue(alpineUv.fileName.contains("musl"))
         assertEquals("0.12.7", debianUv.version)
         assertTrue(debianUv.fileName.contains("gnu"))
-        assertEquals("26.8.1", debianNode.version)
+        assertEquals("26.15.0", debianNode.version)
         assertTrue(debianNode.url.startsWith("https://nodejs.org/"))
         assertTrue(debianNode.preferredUrls.single().startsWith("https://cdn.npmmirror.com/"))
         assertNull(
@@ -185,6 +189,9 @@ class AlpineEnvironmentInstallerTest {
         val rootfs = temporaryFolder.newFolder("analysis-rootfs")
 
         File(rootfs, AlpineEnvironmentPaths.APK_ANALYSIS_MARKER).writeText("profile=0\n")
+        assertFalse(linuxApkAnalysisReady(rootfs))
+
+        File(rootfs, AlpineEnvironmentPaths.APK_ANALYSIS_MARKER).writeText("profile=1\n")
         assertFalse(linuxApkAnalysisReady(rootfs))
 
         File(rootfs, AlpineEnvironmentPaths.APK_ANALYSIS_MARKER).writeText(

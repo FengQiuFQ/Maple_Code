@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_skills_group_workflow">Workflow &amp; tasks</string>
+    <string name="maple_skills_group_documents">Documents &amp; data</string>
+    <string name="maple_skills_group_research">Research &amp; records</string>
+    <string name="maple_skills_group_mobile">APK &amp; mobile</string>
+    <string name="maple_skills_group_software">Software &amp; systems</string>
+    <string name="maple_skills_group_web">Web &amp; protocols</string>
+    <string name="maple_skills_group_graphics">Games &amp; graphics</string>
+    <string name="maple_skills_group_ungrouped">Ungrouped</string>
+    <string name="maple_skills_groups">Skill groups</string>
+    <string name="maple_skills_group_import_target">Import into</string>
+    <string name="maple_skills_group_create">New group</string>
+    <string name="maple_skills_group_create_title">New Skill group</string>
+    <string name="maple_skills_group_name">Group name</string>
+    <string name="maple_skills_group_count">%1$d / %2$d enabled</string>
+    <string name="maple_skills_group_updating">Updating groups…</string>
+    <string name="maple_skills_group_move_skill">Move to group</string>
+    <string name="maple_skills_group_move_title">Move “%1$s”</string>
+    <string name="maple_skills_group_move_target">Target group</string>
+    <string name="maple_skills_group_move_confirm">Move</string>
+    <string name="maple_skills_group_move_up">Move group up</string>
+    <string name="maple_skills_group_move_down">Move group down</string>
+    <string name="maple_skills_group_expanded">Expanded</string>
+    <string name="maple_skills_group_collapsed">Collapsed</string>
+    <string name="maple_skills_group_toggle_named">Toggle all Skills in “%1$s”</string>
+    <string name="maple_skills_group_operation_failed">Group update failed</string>
+    <string name="maple_skills_group_name_required">Enter a group name</string>
+    <string name="maple_skills_group_name_duplicate">A group with this name already exists</string>
+    <string name="maple_skills_group_name_too_long">Group names can contain up to 80 characters</string>
+    <string name="maple_skills_group_not_found">Group no longer exists. Refresh and try again.</string>
+    <string name="maple_skills_group_skill_not_found">Skill is not installed. Refresh and try again.</string>
+    <string name="maple_skills_group_error_retry">%1$s. Try again.</string>
+    <string name="maple_skills_group_import_failed">Skill installed, but saving its group failed: %1$s</string>
+</resources>

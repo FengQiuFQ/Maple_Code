@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置主页 -->
+    <string name="maple_settings_title">设置</string>
+    <string name="maple_settings_default_model">默认模型</string>
+    <string name="maple_settings_default_model_failed">无法切换默认模型：%1$s</string>
+    <string name="maple_settings_system_prompt">系统提示词</string>
+    <string name="maple_settings_system_prompt_hint">对所有模型提供商生效的提示词</string>
+    <string name="maple_settings_system_prompt_unset">未设置</string>
+    <string name="maple_settings_browser_tools">启用网页浏览工具</string>
+    <string name="maple_settings_linux_environment">Linux 环境与依赖</string>
+    <string name="maple_settings_data_management">数据管理</string>
+    <plurals name="maple_settings_permissions_attention">
+        <item quantity="other">%1$d 项待处理</item>
+    </plurals>
+    <string name="maple_settings_open_failed">无法打开：%1$s</string>
+
+    <!-- 系统入口 -->
+    <string name="maple_settings_power_target_gemini">Gemini</string>
+
+    <!-- 权限 -->
+    <string name="maple_settings_permissions_group_enhance">无障碍与增强</string>
+
+    <!-- 后台运行 -->
+    <string name="maple_settings_background_group_keep_alive">保持运行</string>
+    <string name="maple_settings_background_group_screen">屏幕</string>
+    <string name="maple_settings_battery_optimization">不受电池优化限制</string>
+    <string name="maple_settings_battery_optimization_summary">息屏后 Agent 任务继续执行；点按打开系统电池优化列表</string>
+    <string name="maple_settings_execution_notification">执行通知</string>
+    <string name="maple_settings_execution_notification_summary">在通知栏显示进行中的任务，可直接停止；点按打开应用通知设置</string>
+    <string name="maple_settings_vendor_background">系统耗电管理</string>
+    <string name="maple_settings_vendor_background_summary">通过 Root 打开系统耗电管理中本应用的页面</string>
+
+    <!-- 外观 -->
+    <string name="maple_settings_haptic_feedback">触感反馈</string>
+    <string name="maple_settings_haptic_feedback_summary">点按、切换与确认时振动</string>
+
+    <!-- 数据管理 -->
+    <string name="maple_settings_backup_contents">备份文件包含对话、模型提供商、记忆与 API Key。</string>
+
+    <!-- Root 与系统增强 -->
+    <string name="maple_settings_enhance_group_access">授权与连接</string>
+    <string name="maple_settings_root_title">Root</string>
+
+    <!-- 关于与更新 -->
+    <string name="maple_settings_about_group_app">应用</string>
+    <string name="maple_settings_about_group_links">链接</string>
+    <string name="maple_settings_about_group_acknowledgements">致谢</string>
+    <string name="maple_settings_about_credit_eta">eta</string>
+    <string name="maple_settings_about_credit_dsh_go">dsh-go</string>
+    <string name="maple_settings_service_website">Maple_AI 官网</string>
+    <string name="maple_settings_contact_support">联系支持</string>
+    <string name="maple_settings_telegram_channel">官方 Telegram 频道</string>
+    <string name="maple_settings_telegram_title">%1$s 官方频道</string>
+    <string name="maple_settings_telegram_summary">在 Telegram 中打开频道；未安装 Telegram 时用浏览器打开</string>
+    <string name="maple_settings_telegram_join">加入频道</string>
+    <string name="maple_settings_update_source_missing">未配置更新源</string>
+    <string name="maple_settings_update_err_http">更新清单请求失败（HTTP %1$d）</string>
+    <string name="maple_settings_update_err_invalid_json">更新清单不是有效的 JSON</string>
+    <string name="maple_settings_update_err_missing_fields">更新清单缺少 version 或 url 字段</string>
+    <string name="maple_settings_update_check_failed">检查失败</string>
+    <string name="maple_settings_update_new_version">可更新到 %1$s</string>
+
+    <!-- 开源许可 -->
+    <string name="maple_settings_licenses_group_project">本应用</string>
+    <string name="maple_settings_licenses_project_license">GNU General Public License v3.0</string>
+    <string name="maple_settings_licenses_group_files">随附的许可证与声明</string>
+    <string name="maple_settings_licenses_loading">正在读取许可证文件…</string>
+    <string name="maple_settings_licenses_empty">未打包许可证文件</string>
+
+    <!-- Root：自定义 su 路径 -->
+    <string name="maple_root_su_path_title">su 路径</string>
+    <string name="maple_root_su_path_auto">自动：在系统路径中查找 su</string>
+    <string name="maple_root_su_path_dialog_summary">留空则自动查找 su。常见位置：/system/bin/su、/debug_ramdisk/su、/data/adb/ksu/bin/su、/data/adb/ap/bin/su。保存后会用这个路径重新检测 Root。</string>
+    <string name="maple_root_su_path_invalid">请填写以 / 开头的绝对路径，不含空格、引号和 $</string>
+    <string name="maple_root_su_path_save">保存并检测</string>
+    <string name="maple_root_su_path_reset">恢复自动查找</string>
+</resources>

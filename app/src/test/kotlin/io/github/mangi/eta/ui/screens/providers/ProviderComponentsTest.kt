@@ -10,6 +10,7 @@ import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.ProviderConnectionProfile
+import io.github.mangi.eta.ui.components.isMapleProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -145,10 +146,12 @@ class ProviderComponentsTest {
 
     @Test
     fun everyBuiltInProviderHasABrandLogo() {
-        val logos = BuiltinProviders.PROVIDERS.map(::providerBrandLogoRes)
+        // Maple_AI 用矢量枫叶标识（MapleLeafMark），不走位图 Logo。
+        val brandable = BuiltinProviders.PROVIDERS.filterNot { isMapleProvider(it) }
+        val logos = brandable.map(::providerBrandLogoRes)
 
-        assertEquals(BuiltinProviders.PROVIDERS.size, logos.filterNotNull().size)
-        assertEquals(BuiltinProviders.PROVIDERS.size, logos.filterNotNull().toSet().size)
+        assertEquals(brandable.size, logos.filterNotNull().size)
+        assertEquals(brandable.size, logos.filterNotNull().toSet().size)
     }
 
     @Test

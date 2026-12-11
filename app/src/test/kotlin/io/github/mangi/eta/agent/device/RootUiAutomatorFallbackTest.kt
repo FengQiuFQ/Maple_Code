@@ -24,7 +24,7 @@ class RootUiAutomatorFallbackTest {
             ReflectionHelpers.callInstanceMethod<Unit>(serviceController.get(), "onServiceConnected")
             RootShellDeviceController(
                 logger = NoOpLogger,
-                rootAvailable = { error("无障碍已重连，不应再进入 Root 读取通道") },
+                rootAvailable = { error("无障碍已重连，不应再改用 Root 读取") },
             ).use { device ->
                 val result = ReflectionHelpers.callInstanceMethod<Any>(
                     device,

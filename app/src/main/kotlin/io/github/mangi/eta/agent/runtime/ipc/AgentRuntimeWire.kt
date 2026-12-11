@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.runtime.ipc
 
+import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
 
@@ -105,7 +106,10 @@ internal object AgentRuntimeWire {
     /** service -> client：返回 steering 是否已被当前活跃 run 接纳及分配的补充序号。 */
     const val MSG_STEER_RESPONSE = 19
 
-    private const val MODULE_PACKAGE = "io.github.mangi.eta"
+    /** client -> service：把运行中 run 的某个前台子代理转到后台；父级调用立即返回，结果之后送回主循环。 */
+    const val MSG_BACKGROUND_SUBAGENT = 20
+
+    private const val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
     private const val KEY_TYPE = "type"
@@ -137,6 +141,7 @@ internal object AgentRuntimeWire {
     private const val KEY_DEVICE_SENSITIVE_READ_TOOLS = "device_sensitive_read_tools"
     private const val KEY_DEVICE_SENSITIVE_ACTION_TOOLS = "device_sensitive_action_tools"
     private const val KEY_SUBAGENT_TOOLS = "subagent_tools"
+    private const val KEY_ULTRA_MODE = "ultra_mode"
     private const val KEY_THINKING_ENABLED = "thinking_enabled"
     private const val KEY_REASONING_EFFORT = "reasoning_effort"
     private const val KEY_REASONING_CAPABILITIES_JSON = "reasoning_capabilities_json"
@@ -162,6 +167,10 @@ internal object AgentRuntimeWire {
     private const val KEY_CONTENT = "content"
     private const val KEY_REASONING_CONTENT = "reasoning_content"
     private const val KEY_ERROR = "error"
+    private const val KEY_ERROR_CODE = "error_code"
+
+    /** 运行失败于模型服务的余额、密钥额度或计费限制。 */
+    const val ERROR_BALANCE_EXHAUSTED = "BALANCE_EXHAUSTED"
     private const val KEY_RESULT = "result"
     private const val KEY_TRANSCRIPT_JSON = "transcript_json"
     private const val KEY_HANDOFF = "handoff"
@@ -264,6 +273,8 @@ internal object AgentRuntimeWire {
         val ok: Boolean,
         val content: String,
         val error: String? = null,
+        /** 失败类别；余额或额度用尽时为 [ERROR_BALANCE_EXHAUSTED]，其余为模型失败码或空。 */
+        val errorCode: String? = null,
         val reasoningContent: String = "",
         val transcript: List<AgentModelClient.ConversationMessage> = emptyList(),
         val contextSnapshot: AgentContextSnapshot? = null,
@@ -364,6 +375,7 @@ internal object AgentRuntimeWire {
         putBoolean(KEY_DEVICE_SENSITIVE_READ_TOOLS, request.config.deviceSensitiveReadTools)
         putBoolean(KEY_DEVICE_SENSITIVE_ACTION_TOOLS, request.config.deviceSensitiveActionTools)
         putBoolean(KEY_SUBAGENT_TOOLS, request.config.subagentTools)
+        putBoolean(KEY_ULTRA_MODE, request.config.ultraMode)
         putBoolean(KEY_THINKING_ENABLED, request.config.effectiveReasoningEffort.enablesReasoning)
         putString(KEY_REASONING_EFFORT, request.config.effectiveReasoningEffort.wireValue)
         request.config.reasoningCapabilities?.let {
@@ -524,6 +536,7 @@ internal object AgentRuntimeWire {
                     KEY_SUBAGENT_TOOLS,
                     Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
                 ),
+                ultraMode = bundle.getBoolean(KEY_ULTRA_MODE, false),
                 thinkingEnabled = bundle.getBoolean(KEY_THINKING_ENABLED),
                 reasoningEffort = if (bundle.containsKey(KEY_REASONING_EFFORT)) {
                     ReasoningEffort.fromWireValue(bundle.getString(KEY_REASONING_EFFORT))
@@ -603,6 +616,7 @@ internal object AgentRuntimeWire {
             ),
         )
         putString(KEY_ERROR, error?.boundedText(MAX_DRAIN_CONTENT_CHARS))
+        errorCode?.let { putString(KEY_ERROR_CODE, it) }
         putString(
             KEY_TRANSCRIPT_JSON,
             if (compactForDrain) {
@@ -623,6 +637,7 @@ internal object AgentRuntimeWire {
             ok = bundle.getBoolean(KEY_OK),
             content = bundle.getString(KEY_CONTENT).orEmpty(),
             error = bundle.getString(KEY_ERROR),
+            errorCode = bundle.getString(KEY_ERROR_CODE),
             reasoningContent = bundle.getString(KEY_REASONING_CONTENT).orEmpty(),
             transcript = AgentConversationCodec.decodeTranscript(bundle.getString(KEY_TRANSCRIPT_JSON)),
         )
@@ -657,6 +672,13 @@ internal object AgentRuntimeWire {
     fun ackBundle(runId: String): Bundle = Bundle().apply {
         putString(KEY_RUN_ID, runId)
     }
+
+    fun backgroundSubagentBundle(runId: String, toolCallId: String): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, runId)
+        putString(KEY_TOOL_CALL_ID, toolCallId)
+    }
+
+    fun toolCallIdFromBundle(bundle: Bundle): String = bundle.getString(KEY_TOOL_CALL_ID).orEmpty()
 
     fun activeRunsToBundle(runs: List<ActiveRunSnapshot>): Bundle = Bundle().apply {
         putParcelableArrayList("active_runs", ArrayList(runs.map { run ->
@@ -836,6 +858,19 @@ internal object AgentRuntimeWire {
                 putString("text", event.text)
             }
 
+            is AgentEvent.BackgroundSubagentsReturned -> {
+                putString(KEY_TYPE, "background_subagents_returned")
+                putInt("round", event.round)
+                putInt("index", event.index)
+                putInt("count", event.count)
+            }
+
+            is AgentEvent.GoalContinued -> {
+                putString(KEY_TYPE, "goal_continued")
+                putInt("round", event.round)
+                putInt("turn", event.turn)
+            }
+
             is AgentEvent.ToolStarted -> {
                 putString(KEY_TYPE, "tool_started")
                 putInt("round", event.round)
@@ -1013,6 +1048,17 @@ internal object AgentRuntimeWire {
         "user_supplement_received" -> AgentEvent.UserSupplementReceived(
             index = bundle.getInt("index"),
             text = bundle.getString("text").orEmpty(),
+        )
+
+        "background_subagents_returned" -> AgentEvent.BackgroundSubagentsReturned(
+            round = bundle.getInt("round"),
+            index = bundle.getInt("index"),
+            count = bundle.getInt("count"),
+        )
+
+        "goal_continued" -> AgentEvent.GoalContinued(
+            round = bundle.getInt("round"),
+            turn = bundle.getInt("turn"),
         )
 
         "tool_started" -> AgentEvent.ToolStarted(

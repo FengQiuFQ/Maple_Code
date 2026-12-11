@@ -12,12 +12,19 @@ import io.github.mangi.eta.agent.model.provider.openai.OpenAiResponsesProvider
 internal object ProviderClientFactory {
 
     fun getClient(config: AgentModelClient.ModelConfig): AgentProviderClient {
+        // Ultra 模式下带原生 `ultra` 档的模型包一层降级重发（服务端不接受时改发最高档）；其余请求原样返回。
         ProviderConnectionProfile.forAuthMode(config.authMode)?.let { profile ->
-            return when (profile.endpointMode) {
+            val connected = when (profile.endpointMode) {
                 OpenAiEndpointMode.RESPONSES -> OpenAiResponsesProvider
                 else -> OpenAiChatCompletionsProvider
             }
+            return NativeUltraEffort.wrap(connected, config)
         }
+        // 配置了备用 API Key 的服务商在请求层轮换密钥；没有备用密钥时返回原客户端。
+        return NativeUltraEffort.wrap(KeyRotationPolicy.wrap(baseClient(config), config), config)
+    }
+
+    private fun baseClient(config: AgentModelClient.ModelConfig): AgentProviderClient {
         return when (config.providerType) {
             ProviderTypes.OPENAI_COMPATIBLE -> when (config.openAiEndpointMode) {
                 OpenAiEndpointMode.RESPONSES -> OpenAiResponsesProvider

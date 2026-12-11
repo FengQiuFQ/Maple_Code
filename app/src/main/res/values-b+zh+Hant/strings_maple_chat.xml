@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_chat_copy_conversation_id">複製對話 ID</string>
+    <string name="maple_chat_reference_not_mentioned">使用者訊息中尚未引用這個對話。</string>
+    <string name="maple_chat_reference_missing">引用的對話已不存在。</string>
+    <string name="maple_chat_branch_conversation">分支對話</string>
+    <!-- 思考强度拉条 -->
+    <string name="maple_chat_effort_sheet_title">思考強度</string>
+    <string name="maple_chat_effort_name_off">關閉</string>
+    <string name="maple_chat_effort_name_default">預設</string>
+    <string name="maple_chat_effort_name_minimal">極簡</string>
+    <string name="maple_chat_effort_name_low">低</string>
+    <string name="maple_chat_effort_name_medium">中</string>
+    <string name="maple_chat_effort_name_high">高</string>
+    <string name="maple_chat_effort_name_xhigh">超高</string>
+    <string name="maple_chat_effort_name_max">最高</string>
+    <string name="maple_chat_effort_name_ultra">Ultra</string>
+    <string name="maple_chat_effort_desc_off">不做推理，直接作答。</string>
+    <string name="maple_chat_effort_desc_default">使用模型自身的推理設定。</string>
+    <string name="maple_chat_effort_desc_minimal">作答前只做最少的推理。</string>
+    <string name="maple_chat_effort_desc_low">推理簡短，回覆更快。</string>
+    <string name="maple_chat_effort_desc_medium">推理深度與速度兼顧。</string>
+    <string name="maple_chat_effort_desc_high">遇到難題時推理更久。</string>
+    <string name="maple_chat_effort_desc_xhigh">為複雜任務延長推理。</string>
+    <string name="maple_chat_effort_desc_max">使用模型最大的推理預算。</string>
+    <string name="maple_chat_effort_desc_ultra">最高思考強度並開啟子代理：先規劃，把相互獨立的部分並行交給子代理，逐項核驗後再作答。</string>
+
+    <!-- 首頁：沒有可用模型時的接入引導 -->
+    <string name="maple_chat_setup_title">還沒有可用的模型</string>
+    <string name="maple_chat_setup_signed_out">登入 %1$s 即可使用其模型，也可以新增自己的模型服務商。</string>
+    <string name="maple_chat_setup_sign_in">登入 %1$s</string>
+    <string name="maple_chat_setup_add_provider">新增模型服務商</string>
+    <string name="maple_chat_setup_connection_failed">已登入 %1$s，但接入模型失敗：%2$s</string>
+    <string name="maple_chat_setup_connecting">正在接入 %1$s 模型</string>
+    <string name="maple_chat_setup_signed_in_no_models">已登入 %1$s，還沒有啟用的模型。</string>
+    <string name="maple_chat_setup_open_account">開啟 %1$s 帳戶</string>
+
+    <!-- 訊息流 -->
+    <string name="maple_chat_waiting_first_token">正在等待模型回應</string>
+    <string name="maple_chat_output_show_all">展開全部</string>
+    <string name="maple_chat_output_show_less">收起</string>
+</resources>

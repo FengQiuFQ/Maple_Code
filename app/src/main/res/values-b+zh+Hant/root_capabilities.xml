@@ -56,9 +56,9 @@
     <string name="capability_workspace_failed">檔案操作失敗，請檢查權限與剩餘空間</string>
     <string name="capability_notifications_title">背景任務通知</string>
     <string name="capability_notifications_summary">在通知欄檢視和停止正在執行的終端與 Agent 任務</string>
-    <string name="capability_background_failed">無法開始背景任務，請回到 Eta 後重試</string>
+    <string name="capability_background_failed">無法開始背景任務，請回到 Maple Code 後重試</string>
     <string name="capability_location_foreground">前景使用時可讀取位置；背景任務需要額外的位置授權</string>
-    <string name="capability_xposed_help_summary">需在 LSPosed 中啟用 Eta 並勾選對應作用範圍後才會生效。</string>
+    <string name="capability_xposed_help_summary">需在 LSPosed 中啟用 Maple Code 並勾選對應作用範圍後才會生效。</string>
     <string name="capability_terminal_ordinary_summary">使用一般 Android Shell 或免 Root Linux 環境執行命令與背景任務</string>
     <string name="capability_notification_access_required">授權通知存取權後可用</string>
     <string name="capability_usage_access_required">授權使用情況存取權後可用</string>
@@ -73,6 +73,5 @@
     <string name="capability_workspace_public_denied">公共目錄尚未授權。可重試授權，或透過「工作區與檔案」匯入需要的檔案</string>
     <string name="capability_workspace_files">工作區檔案</string>
     <string name="capability_workspace_empty_summary">匯入檔案，或透過終端任務產生檔案</string>
-    <string name="capability_workspace_file_export">%1$s · 點按匯出</string>
     <string name="settings_tools_list">工具清單</string>
 </resources>

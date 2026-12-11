@@ -195,7 +195,7 @@ class EtaBackupRepositoryTest {
     @Test
     fun exportAndImportRestoresProvidersConversationsAndMemory() = runBlocking {
         ProviderRepository.ensureBuiltInsMerged()
-        val provider = ProviderRepository.allProviders().first().withApiKey("sk-backup-test")
+        val provider = ProviderRepository.providerById(BuiltinProviders.OPENAI_ID)!!.withApiKey("sk-backup-test")
         ProviderRepository.updateProvider(provider)
         SettingsDataStore.setSelection(provider.id, provider.models.first().id)
         AgentMemoryRepository.replaceAll("# 核心记忆\n喜欢 Kotlin")

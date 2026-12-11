@@ -33,7 +33,7 @@ internal data class CommunityCatalogModel(
     val supportsTemperature: Boolean?,
 )
 
-/** 社区目录仅负责候选项；Eta 的请求协议与认证地址由本地过滤规则决定。 */
+/** 社区目录仅负责候选项；Maple_Code 的请求协议与认证地址由本地过滤规则决定。 */
 internal object CommunityCatalogParser {
     private const val COMPATIBLE_NPM = "@ai-sdk/openai-compatible"
     private val providerIdPattern = Regex("[a-z0-9][a-z0-9_-]{0,79}")

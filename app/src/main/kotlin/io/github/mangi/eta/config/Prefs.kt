@@ -16,7 +16,7 @@ import org.json.JSONArray
  * - Hook 进程（system_server / SystemUI / Google / 识屏与系统记忆等）在模块加载时调用
  *   [attachRemote]，缓存框架提供的只读 [SharedPreferences]；之后所有拦截回调用 [isEnabled]
  *   读取当前进程持有的 remote preferences。
- * - Eta Runtime 自己消费的开关保存在 App 私有配置中，不依赖 Xposed Service。
+ * - Maple_Code Runtime 自己消费的开关保存在 App 私有配置中，不依赖 Xposed Service。
  * - Hook 消费的开关通过 [remotePreferencesForUi] 写入 RemotePreferences；
  *   XposedService 未就绪时不提供本地假 fallback。
  *
@@ -52,6 +52,12 @@ internal object Prefs {
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
 
+        /** 设置页“系统提示词”：对所有服务商生效的全局提示词，只存在 App 本地配置。 */
+        const val AGENT_GLOBAL_SYSTEM_PROMPT = "agent_global_system_prompt"
+
+        /** 禁止 AI 文件工具访问的路径规则（JSON 字符串数组），只存在 App 本地配置，由运行时同步读取。 */
+        const val AGENT_BLOCKED_PATHS_JSON = "agent_blocked_paths_json"
+
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
             POWER_KEY_TAKEOVER to false,
@@ -70,7 +76,7 @@ internal object Prefs {
             AGENT_KEEP_SCREEN_ON_ENABLED to true,
         )
 
-        /** 由 Eta Runtime 最终裁决、不要求 Xposed 框架在线的开关。 */
+        /** 由 Maple_Code Runtime 最终裁决、不要求 Xposed 框架在线的开关。 */
         val LOCAL_AGENT_KEYS: Set<String> = setOf(
             AGENT_TERMINAL_TOOLS,
             AGENT_BROWSER_TOOLS,
@@ -142,6 +148,43 @@ internal object Prefs {
         return if (parsed != null && parsed != ReasoningEffort.OFF) parsed else ReasoningEffort.DEFAULT
     }
 
+    /**
+     * 全局系统提示词。只读 App 本地配置：运行时配置在
+     * `RuntimeConfigRepository.buildRuntimeConfig` 里把它与服务商提示词合并后下发，
+     * Hook 进程读到的是合并结果，不需要单独同步这个键。
+     */
+    fun globalSystemPrompt(preferences: SharedPreferences? = localAgent): String =
+        runCatching {
+            preferences?.getString(Keys.AGENT_GLOBAL_SYSTEM_PROMPT, null)
+        }.getOrNull().orEmpty().trim()
+
+    /**
+     * 记忆自动更新：开启后 Agent 可在一次运行结束前用记忆工具整理长期记忆。默认关闭。
+     * 不进 [Keys.BOOLEAN_DEFAULTS]，单独读写本地配置。
+     */
+    fun memoryAutoUpdateEnabled(preferences: SharedPreferences? = localAgent): Boolean =
+        runCatching { preferences?.getBoolean(KEY_MEMORY_AUTO_UPDATE, false) }.getOrNull() ?: false
+
+    fun setMemoryAutoUpdateEnabled(enabled: Boolean): Boolean {
+        val local = localAgent ?: return false
+        return local.edit().putBoolean(KEY_MEMORY_AUTO_UPDATE, enabled).commit()
+    }
+
+    private const val KEY_MEMORY_AUTO_UPDATE = "maple_memory_auto_update"
+
+    /** 同步写入全局系统提示词，空白内容等同清除；返回是否已落盘。 */
+    fun setGlobalSystemPrompt(value: String): Boolean {
+        val local = localAgent ?: return false
+        val trimmed = value.trim()
+        val editor = local.edit()
+        if (trimmed.isEmpty()) {
+            editor.remove(Keys.AGENT_GLOBAL_SYSTEM_PROMPT)
+        } else {
+            editor.putString(Keys.AGENT_GLOBAL_SYSTEM_PROMPT, trimmed)
+        }
+        return runCatching { editor.commit() }.getOrDefault(false)
+    }
+
     fun powerAssistantTarget(): PowerAssistantTarget = powerAssistantTarget(remote)
 
     fun powerAssistantTarget(preferences: SharedPreferences?): PowerAssistantTarget {
@@ -190,7 +233,7 @@ internal object Prefs {
             }
     }
 
-    /** Eta 设置页与 Runtime 使用的本地 Agent 配置，不依赖 LSPosed。 */
+    /** Maple_Code 设置页与 Runtime 使用的本地 Agent 配置，不依赖 LSPosed。 */
     fun localAgentPreferences(): SharedPreferences? = localAgent
 
     /**

@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 主题商店与外观设置“主题”分组 -->
+    <string name="theme_store_title">主题商店</string>
+    <string name="theme_group_title">主题</string>
+    <string name="appearance_accent_custom">主题色</string>
+
+    <!-- 当前主题与调整 -->
+    <string name="theme_adjust_opacity">界面不透明度</string>
+    <string name="theme_adjust_percent">%1$d%%</string>
+    <string name="theme_adjust_dim">壁纸遮罩</string>
+    <string name="theme_adjust_dim_summary">负值提亮，正值压暗</string>
+    <string name="theme_adjust_dim_darken">压暗 %1$d</string>
+    <string name="theme_adjust_dim_lighten">提亮 %1$d</string>
+    <string name="theme_adjust_dim_none">原图</string>
+    <string name="theme_adjust_blur">壁纸模糊</string>
+    <string name="theme_adjust_blur_value">%1$d dp</string>
+    <string name="theme_adjust_video">动态壁纸</string>
+    <string name="theme_adjust_video_summary">关闭后主页只显示视频首帧</string>
+    <string name="theme_adjust_parts">调整应用的部分</string>
+    <string name="theme_adjust_failed">调整未保存：%1$s</string>
+    <string name="theme_deactivate">停用主题</string>
+    <string name="theme_deactivate_title">停用主题</string>
+    <string name="theme_deactivate_summary">壁纸和字体会被移除。颜色可以恢复到应用主题之前，也可以保留现在的样子。</string>
+    <string name="theme_deactivate_restore">恢复主题前的颜色</string>
+    <string name="theme_deactivate_keep">保留当前颜色</string>
+    <string name="theme_deactivating">正在停用…</string>
+    <string name="theme_deactivate_failed">停用失败：%1$s</string>
+
+    <!-- 商店页 -->
+    <string name="theme_action_import">导入主题包</string>
+    <string name="theme_action_refresh">刷新目录</string>
+    <string name="theme_source_row">来源</string>
+    <string name="theme_section_online">在线</string>
+    <string name="theme_section_downloaded">已下载</string>
+    <string name="theme_search_hint">搜索主题、作者或标签</string>
+    <string name="theme_filter_all">全部</string>
+    <string name="theme_filter_phone">手机</string>
+    <string name="theme_filter_tablet">平板</string>
+    <string name="theme_filter_adaptive">自适应</string>
+    <string name="theme_filter_dynamic">动态</string>
+    <string name="theme_catalog_loading">正在获取主题目录…</string>
+    <string name="theme_catalog_refreshing">正在更新目录…</string>
+    <string name="theme_catalog_failed_title">无法获取主题目录</string>
+    <string name="theme_catalog_cached">显示的是上次获取的目录：%1$s</string>
+    <string name="theme_catalog_empty">这个来源目前没有主题</string>
+    <string name="theme_no_match">没有匹配的主题</string>
+    <string name="theme_no_match_summary">换个关键词或筛选条件</string>
+    <plurals name="theme_catalog_count">
+        <item quantity="other">%1$d 个主题</item>
+    </plurals>
+    <plurals name="theme_installed_count">
+        <item quantity="other">已下载 %1$d 个主题</item>
+    </plurals>
+    <string name="theme_installed_empty">还没有下载主题</string>
+    <string name="theme_installed_empty_summary">在“在线”里下载，或导入 .fpt / .sukisu 主题包</string>
+    <string name="theme_importing">正在导入主题包…</string>
+    <string name="theme_import_failed">导入失败：%1$s</string>
+    <string name="theme_author_unknown">未署名</string>
+
+    <!-- 来源 -->
+    <string name="theme_source_sheet_title">主题来源</string>
+    <string name="theme_source_builtin">内置</string>
+    <string name="theme_source_custom">自定义</string>
+    <string name="theme_source_selected">正在浏览</string>
+    <string name="theme_source_switch_failed">切换失败：%1$s</string>
+    <string name="theme_source_add">添加自定义来源</string>
+    <string name="theme_source_add_summary">填写 HTTPS 目录地址</string>
+    <string name="theme_source_add_confirm">添加</string>
+    <string name="theme_source_name">名称（可不填）</string>
+    <string name="theme_source_url">目录地址</string>
+    <string name="theme_source_url_not_https">地址需以 https:// 开头</string>
+    <string name="theme_source_url_malformed">无法识别这个地址</string>
+    <string name="theme_source_verifying">正在读取目录…</string>
+    <string name="theme_source_add_failed">添加失败：%1$s</string>
+    <string name="theme_source_delete">删除来源</string>
+    <string name="theme_source_delete_title">删除来源</string>
+    <string name="theme_source_delete_summary">删除后不再列出“%1$s”的目录。</string>
+    <string name="theme_source_delete_failed">删除失败：%1$s</string>
+
+    <!-- 卡片与下载状态 -->
+    <string name="theme_state_queued">等待下载</string>
+    <string name="theme_state_downloading">下载中 %1$d%%</string>
+    <string name="theme_state_downloading_indeterminate">下载中</string>
+    <string name="theme_state_verifying">校验中</string>
+    <string name="theme_state_installing">安装中</string>
+    <string name="theme_state_failed">下载失败</string>
+    <string name="theme_state_downloaded">已下载</string>
+    <string name="theme_state_in_use">使用中</string>
+
+    <!-- 详情 -->
+    <string name="theme_detail_version">版本 %1$s</string>
+    <string name="theme_detail_imported">从文件导入</string>
+    <plurals name="theme_detail_download_count">
+        <item quantity="other">%1$d 次下载</item>
+    </plurals>
+    <string name="theme_detail_screenshots">截图</string>
+    <string name="theme_detail_tags">标签</string>
+    <string name="theme_detail_license">许可</string>
+    <string name="theme_detail_updated">更新时间</string>
+    <string name="theme_detail_changelog">更新说明</string>
+    <string name="theme_detail_contents">主题包内容</string>
+    <string name="theme_detail_contains">包含</string>
+    <string name="theme_detail_contains_none">没有可应用的部分</string>
+    <string name="theme_detail_not_applied">未应用：%1$s</string>
+    <string name="theme_action_download">下载</string>
+    <string name="theme_action_cancel_download">取消下载</string>
+    <string name="theme_action_apply">应用…</string>
+    <string name="theme_action_apply_short">应用</string>
+    <string name="theme_action_delete">删除</string>
+    <string name="theme_delete_title">删除主题</string>
+    <string name="theme_delete_summary">删除“%1$s”的安装文件。</string>
+    <string name="theme_delete_summary_active">删除“%1$s”并停用它，当前颜色保留。</string>
+    <string name="theme_delete_failed">删除失败：%1$s</string>
+
+    <!-- 应用面板 -->
+    <string name="theme_apply_title">应用主题</string>
+    <string name="theme_apply_parts_title">要应用的部分</string>
+    <string name="theme_action_apply_confirm">应用</string>
+    <string name="theme_apply_failed">应用失败：%1$s</string>
+    <string name="theme_part_colors">颜色</string>
+    <string name="theme_part_colors_summary">强调色、取色风格与语义色</string>
+    <string name="theme_part_dark_mode">深浅色模式</string>
+    <string name="theme_part_dark_mode_summary">主题指定的深色、浅色或跟随系统</string>
+    <string name="theme_part_wallpaper">壁纸</string>
+    <string name="theme_part_wallpaper_summary">主壁纸及其不透明度、遮罩与模糊</string>
+    <string name="theme_part_page_wallpapers">分页壁纸</string>
+    <string name="theme_part_page_wallpapers_summary">主页、工具、权限、终端、设置各用各的壁纸</string>
+    <string name="theme_part_video">动态壁纸</string>
+    <string name="theme_part_video_summary">在对话主页静音循环播放</string>
+    <string name="theme_part_font">字体</string>
+    <string name="theme_part_font_summary">界面文字的字体，代码字体不变</string>
+
+    <!-- 包里有、但不应用的内容 -->
+    <string name="theme_extra_nav_icons">导航图标</string>
+    <string name="theme_extra_music">背景音乐</string>
+    <string name="theme_extra_sound_effects">音效</string>
+    <string name="theme_extra_home_layout">主页布局</string>
+    <string name="theme_extra_card_artwork">卡片图案</string>
+    <string name="theme_extra_title_image">标题图片</string>
+    <string name="theme_extra_language">界面语言</string>
+    <string name="theme_extra_app_icon">应用图标</string>
+    <string name="theme_list_separator">、</string>
+
+    <!-- 失败原因；服务端或系统给出的原文附在括号里 -->
+    <string name="theme_failure_network">无法连接服务器</string>
+    <string name="theme_failure_timeout">连接超时</string>
+    <string name="theme_failure_http">服务器返回错误</string>
+    <string name="theme_failure_access_denied">设备访问被拒绝</string>
+    <string name="theme_failure_maintenance">来源正在维护</string>
+    <string name="theme_failure_catalog_invalid">目录格式无法识别</string>
+    <string name="theme_failure_unsupported_format">不支持这个主题包的格式版本</string>
+    <string name="theme_failure_package_invalid">主题包已损坏或无法读取</string>
+    <string name="theme_failure_checksum_mismatch">文件校验不一致</string>
+    <string name="theme_failure_too_large">主题包超过大小上限</string>
+    <string name="theme_failure_storage">无法写入本机存储</string>
+    <string name="theme_failure_source_url_invalid">地址必须是有效的 HTTPS 地址</string>
+    <string name="theme_failure_source_duplicate">已有同名或同地址的来源</string>
+    <string name="theme_failure_not_found">这个主题已不存在</string>
+    <string name="theme_failure_unknown">未知错误</string>
+    <string name="theme_failure_with_detail">%1$s（%2$s）</string>
+    <!-- 背景音乐 -->
+    <string name="theme_part_music">背景音乐</string>
+    <string name="theme_part_music_summary">主题自带的音乐，应用在前台时播放</string>
+    <string name="theme_adjust_music">背景音乐</string>
+    <string name="theme_adjust_music_volume">音乐音量</string>
+    <string name="theme_music_state_off">应用在前台时播放主题自带的音乐</string>
+    <string name="theme_music_state_loading">正在打开音乐文件</string>
+    <string name="theme_music_state_playing">正在播放</string>
+    <string name="theme_music_state_playing_loop">正在循环播放</string>
+    <string name="theme_music_state_paused">应用在后台，已暂停</string>
+    <string name="theme_music_state_other_audio">其他应用正在播放音乐，它停下后自动开始</string>
+    <string name="theme_music_state_interrupted">被通话或其他音频打断，已暂停</string>
+    <string name="theme_music_state_speech">语音输入和朗读期间暂停</string>
+    <string name="theme_music_state_unplugged">耳机已断开，已暂停</string>
+    <string name="theme_music_state_finished">已播完</string>
+    <string name="theme_music_state_failed">无法播放</string>
+    <string name="theme_music_resume">继续播放</string>
+    <string name="theme_music_failed">无法播放背景音乐：%1$s</string>
+    <string name="theme_music_failure_missing">音乐文件不在了，重新安装主题后再试</string>
+    <string name="theme_music_failure_io">读取音乐文件失败</string>
+    <string name="theme_music_failure_unsupported">这台设备不支持这个音频格式</string>
+    <string name="theme_music_failure_player">播放器错误（%1$d, %2$d）</string>
+</resources>

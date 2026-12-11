@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_list_separator">", "</string>
+    <string name="maple_unsaved_title">Save changes before leaving?</string>
+    <string name="maple_unsaved_message">Changes on this page haven\'t been saved yet.</string>
+    <string name="maple_unsaved_save">Save and go back</string>
+    <string name="maple_unsaved_discard">Don\'t save</string>
+    <string name="maple_deepseek_companion_title">Use DeepSeek for these too?</string>
+    <string name="maple_deepseek_companion_message">This DeepSeek API key also works for the services below. Checked services switch to DeepSeek and use this key, with nothing else to fill in.</string>
+    <string name="maple_deepseek_companion_search">Web search and page reading</string>
+    <string name="maple_deepseek_companion_search_summary">The web search and page reading tools go through DeepSeek</string>
+    <string name="maple_deepseek_companion_speech">Speech recognition</string>
+    <string name="maple_deepseek_companion_speech_summary">Voice input is transcribed by DeepSeek</string>
+    <string name="maple_deepseek_companion_confirm">Set up</string>
+    <string name="maple_deepseek_companion_skip">Not now</string>
+    <string name="maple_deepseek_companion_done">Switched to DeepSeek: %1$s</string>
+</resources>

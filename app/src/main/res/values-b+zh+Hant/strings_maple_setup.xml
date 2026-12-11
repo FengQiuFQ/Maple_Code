@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_list_separator">、</string>
+    <string name="maple_unsaved_title">儲存修改後返回？</string>
+    <string name="maple_unsaved_message">這一頁的修改還沒有儲存。</string>
+    <string name="maple_unsaved_save">儲存並返回</string>
+    <string name="maple_unsaved_discard">不儲存</string>
+    <string name="maple_deepseek_companion_title">一併改用 DeepSeek？</string>
+    <string name="maple_deepseek_companion_message">這個 DeepSeek API Key 也能用於下面的服務。勾選的服務會改用 DeepSeek 並沿用這個 Key，不用再填寫。</string>
+    <string name="maple_deepseek_companion_search">連網搜尋與網頁讀取</string>
+    <string name="maple_deepseek_companion_search_summary">搜尋網頁、讀取網頁兩個工具改由 DeepSeek 處理</string>
+    <string name="maple_deepseek_companion_speech">語音辨識</string>
+    <string name="maple_deepseek_companion_speech_summary">語音輸入改由 DeepSeek 轉寫</string>
+    <string name="maple_deepseek_companion_confirm">一起設定</string>
+    <string name="maple_deepseek_companion_skip">暫不</string>
+    <string name="maple_deepseek_companion_done">已改用 DeepSeek：%1$s</string>
+</resources>

@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.repository.backup
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.db.ConversationStateEntity
 import io.github.mangi.eta.data.model.ProviderAuthModes
 
@@ -114,14 +115,14 @@ internal object EtaBackupValidation {
     private fun validateHeader(document: EtaBackupDocument) {
         if (document.format != EtaBackupDocument.FORMAT) {
             throw EtaBackupException(
-                AppStrings.get(R.string.backup_err_not_eta_backup, "这不是 Eta 备份文件"),
+                AppStrings.get(R.string.backup_err_not_eta_backup, "这不是 ${MapleBrand.APP_NAME} 备份文件"),
             )
         }
         if (document.schemaVersion !in 1..EtaBackupDocument.SCHEMA_VERSION) {
             throw EtaBackupException(
                 AppStrings.get(
                     R.string.backup_err_unsupported_version,
-                    "不支持的 Eta 备份版本：%1\$d",
+                    "不支持的 ${MapleBrand.APP_NAME} 备份版本：%1\$d",
                     document.schemaVersion,
                 ),
             )
@@ -215,6 +216,15 @@ internal object EtaBackupValidation {
             )
         }
         if (document.memoryMd.toByteArray(Charsets.UTF_8).size > 1024 * 1024) {
+            throw EtaBackupException(
+                AppStrings.get(
+                    R.string.backup_err_memory_too_large,
+                    "MEMORY.md 超过 1 MiB 限制",
+                ),
+            )
+        }
+        // 组内记忆与全局记忆同样受 1 MiB 上限约束。
+        if (document.conversationGroups?.memories?.values.orEmpty().any { it.toByteArray(Charsets.UTF_8).size > 1024 * 1024 }) {
             throw EtaBackupException(
                 AppStrings.get(
                     R.string.backup_err_memory_too_large,

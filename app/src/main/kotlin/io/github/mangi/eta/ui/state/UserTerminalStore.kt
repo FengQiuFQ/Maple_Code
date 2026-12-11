@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import io.github.mangi.eta.ui.app.TerminalSessionLease
 
@@ -115,20 +117,9 @@ internal class UserTerminalStore(
         },
         linuxSharedMountsProvider = { SharedFolderMounts.current() },
     )
-    private val initialLinuxEnvironment =
-        LinuxEnvironmentSettingsRepository.current(appContext).terminalEnvironment
-
-    private val _uiState = MutableStateFlow(
-        UserTerminalUiState(
-            environment = if (isReady(initialLinuxEnvironment)) {
-                initialLinuxEnvironment
-            } else {
-                TerminalEnvironment.ANDROID
-            },
-            linuxEnvironment = initialLinuxEnvironment,
-            linuxReady = isReady(initialLinuxEnvironment),
-        )
-    )
+    private val linuxRefreshMutex = Mutex()
+    private var linuxEnvironmentInitialized = false
+    private val _uiState = MutableStateFlow(UserTerminalUiState())
     val uiState: StateFlow<UserTerminalUiState> = _uiState.asStateFlow()
 
     private var blockId = 0L
@@ -137,16 +128,24 @@ internal class UserTerminalStore(
     private val sessionBlocks = mutableMapOf<String, List<TerminalBlockUi>>()
     private val sessionBuffers = mutableMapOf<String, SessionOutput>()
 
-    fun refreshLinuxReady() {
-        val selected = LinuxEnvironmentSettingsRepository.current(appContext).terminalEnvironment
-        val ready = isReady(selected)
+    /** 首次进入终端前等待真实环境；后续刷新不改变用户已经选择的 Android 环境。 */
+    suspend fun refreshLinuxReady() = linuxRefreshMutex.withLock {
+        val (selected, ready) = withContext(Dispatchers.IO) {
+            val environment = LinuxEnvironmentSettingsRepository.current(appContext).terminalEnvironment
+            environment to isReady(environment)
+        }
         _uiState.update {
             it.copy(
                 linuxEnvironment = selected,
-                environment = if (it.environment.isLinux) selected else it.environment,
+                environment = when {
+                    !linuxEnvironmentInitialized -> if (ready) selected else TerminalEnvironment.ANDROID
+                    it.environment.isLinux -> selected
+                    else -> it.environment
+                },
                 linuxReady = ready,
             )
         }
+        linuxEnvironmentInitialized = true
     }
 
     fun refreshDaemonTasks() {
@@ -304,17 +303,18 @@ internal class UserTerminalStore(
     }
 
     /** 切换环境 tab：只改目标环境；有该环境的存活会话则切过去，否则进入空态待新建。 */
-    fun switchEnvironment(environment: TerminalEnvironment) {
+    suspend fun switchEnvironment(environment: TerminalEnvironment) = linuxRefreshMutex.withLock {
         val state = _uiState.value
-        if (state.environment == environment && state.activeSessionId != null) return
+        if (state.environment == environment && state.activeSessionId != null) return@withLock
         val reusable = state.sessions.lastOrNull { it.environment == environment && it.alive }
         if (reusable != null) {
             switchSession(reusable.id)
         } else {
+            val ready = withContext(Dispatchers.IO) { isReady(environment) }
             _uiState.update {
                 it.copy(
                     environment = environment,
-                    linuxReady = isReady(environment),
+                    linuxReady = ready,
                     activeSessionId = null,
                     blocks = emptyList(),
                     cwd = "",

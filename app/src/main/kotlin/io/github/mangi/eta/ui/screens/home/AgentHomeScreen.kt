@@ -1,14 +1,27 @@
 package io.github.mangi.eta.ui.screens.home
 
+import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.ui.components.chat.BalancePromptAction
+import io.github.mangi.eta.ui.components.chat.LocalBalancePromptAction
+import io.github.mangi.eta.ui.components.chat.LocalSubagentBackgroundAction
+import io.github.mangi.eta.ui.components.chat.LocalSubagentShelfItems
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.components.chat.AgentChatBody
 import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
+import io.github.mangi.eta.ui.components.chat.AgentGoalModeUi
+import io.github.mangi.eta.ui.components.chat.HomeStartContext
+import io.github.mangi.eta.ui.components.chat.LocalHomeStartContext
+import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
@@ -38,6 +51,8 @@ internal fun AgentHomeScreen(
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
+    onOpenPhoneSkills: () -> Unit = {},
+    recentConversations: List<ConversationSummaryUi> = emptyList(),
 ) {
     // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
     key(chatConversationCompositionKey(conversationKey)) {
@@ -52,9 +67,36 @@ internal fun AgentHomeScreen(
             val browser = remember(conversationKey) {
                 BrowserSessionRegistry.get(conversationKey ?: BrowserSessionRegistry.MANUAL_SESSION_KEY)
             }
+            val currentOnAction by rememberUpdatedState(onAction)
+            val homeStart = remember(recentConversations, conversationKey, modelPickerState.pendingKeyProvider) {
+                HomeStartContext(
+                    recentConversations = recentConversations,
+                    currentConversationId = conversationKey,
+                    pendingKeyProvider = modelPickerState.pendingKeyProvider,
+                    onOpenConversation = { id -> currentOnAction(AgentHomeAction.OpenRecentConversation(id)) },
+                    onOpenProvider = { id -> currentOnAction(AgentHomeAction.OpenModelProvider(id)) },
+                )
+            }
+            // 子代理收纳入口与“转到后台”动作：列表只取子代理工具行，结构不变时不让入口重组。
+            val subagentItems = remember(state.messages) {
+                state.messages.filterIsInstance<ToolActivityMessageUi>()
+                    .filter { it.toolName == AgentSubagentToolCatalog.TOOL_NAME }
+            }
+            val moveSubagentToBackground = remember {
+                { messageId: String -> currentOnAction(AgentHomeAction.MoveSubagentToBackground(messageId)) }
+            }
+            // 余额不足卡片的按钮：当前模型就是 Maple_AI 时去充值，否则换用 Maple_AI。
+            val balanceMapleAi = modelPickerState.selectedModel?.providerId == MapleBrand.PROVIDER_ID
+            val balancePromptAction = remember(balanceMapleAi) {
+                BalancePromptAction(mapleAi = balanceMapleAi) { currentOnAction(AgentHomeAction.OpenBalancePrompt) }
+            }
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
+                LocalHomeStartContext provides homeStart,
+                LocalSubagentShelfItems provides subagentItems,
+                LocalSubagentBackgroundAction provides moveSubagentToBackground,
+                LocalBalancePromptAction provides balancePromptAction,
             ) {
                 AgentChatBody(
                     messages = state.messages,
@@ -108,6 +150,23 @@ internal fun AgentHomeScreen(
                     onHistoryViewportChanged = { onAction(AgentHomeAction.HistoryViewportChanged(it)) },
                     isDrawerOpen = isDrawerOpen,
                     modifier = modifier,
+                    ultraMode = state.ultraMode,
+                    onUltraModeChange = { enabled -> onAction(AgentHomeAction.UltraModeChanged(enabled)) },
+                    // 角色会话只开放任务列表，不提供目标模式。
+                    goalMode = AgentGoalModeUi(
+                        conversationId = conversationKey,
+                        available = state.isConversationLoaded && state.roleplay == null,
+                        armed = state.goalModeArmed,
+                        draftMaxContinuations = state.draftGoalMaxContinuations,
+                    ),
+                    onGoalModeArmedChange = { armed -> onAction(AgentHomeAction.GoalModeArmedChanged(armed)) },
+                    onDraftGoalMaxContinuationsChange = { limit -> onAction(AgentHomeAction.DraftGoalMaxContinuationsChanged(limit)) },
+                    // 服务商列表加载完成且没有任何可用模型时才显示接入引导，避免启动瞬间闪现。
+                    showModelSetup = modelPickerState.isLoaded && modelPickerState.providerGroups.isEmpty(),
+                    onOpenMapleAccount = { onAction(AgentHomeAction.OpenMapleAccount) },
+                    onOpenModelProviders = { onAction(AgentHomeAction.OpenModelProviders) },
+                    conversationId = conversationKey,
+                    onOpenPhoneSkills = onOpenPhoneSkills,
                 )
             }
         }

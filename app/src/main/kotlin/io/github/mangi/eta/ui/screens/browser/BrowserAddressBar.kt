@@ -3,7 +3,6 @@ package io.github.mangi.eta.ui.screens.browser
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,6 +51,9 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -88,8 +90,8 @@ internal fun BrowserAddressBar(
     ) {
         AnimatedVisibility(
             visible = !focused,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally(),
+            enter = fadeIn(MapleMotion.standard()) + expandHorizontally(MapleMotion.standard()),
+            exit = fadeOut(MapleMotion.exit()) + shrinkHorizontally(MapleMotion.exit()),
         ) {
             Row {
                 BrowserControlButton(
@@ -153,8 +155,8 @@ internal fun BrowserAddressBar(
         }
         AnimatedVisibility(
             visible = !focused,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally(),
+            enter = fadeIn(MapleMotion.standard()) + expandHorizontally(MapleMotion.standard()),
+            exit = fadeOut(MapleMotion.exit()) + shrinkHorizontally(MapleMotion.exit()),
         ) {
             BrowserRefreshButton(
                 loading = snapshot.isLoading,
@@ -193,18 +195,18 @@ private fun BrowserRefreshButton(
     val description = stringResource(if (loading) R.string.browser_stop_loading else R.string.browser_refresh)
     val tint by animateColorAsState(
         targetValue = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSecondaryVariant,
-        animationSpec = tween(180),
+        animationSpec = MapleMotion.fast(),
         label = "browser_refresh_tint",
     )
     IconButton(
-        onClick = onClick,
+        onClick = rememberHapticClick(onClick),
         enabled = enabled,
         modifier = Modifier.semantics { contentDescription = description },
     ) {
         // 只交叉淡化图标，点击区域和地址框宽度不参与加载状态切换。
         Crossfade(
             targetState = loading,
-            animationSpec = tween(180),
+            animationSpec = MapleMotion.fast(),
             modifier = Modifier.size(20.dp),
             label = "browser_refresh_icon",
         ) { isLoading ->
@@ -228,8 +230,8 @@ private fun BrowserSubmitAction(
     Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
         AnimatedVisibility(
             visible = focused,
-            enter = fadeIn() + slideInHorizontally { it / 2 },
-            exit = fadeOut() + slideOutHorizontally { it / 2 },
+            enter = fadeIn(MapleMotion.standard()) + slideInHorizontally(MapleMotion.standard()) { it / 2 },
+            exit = fadeOut(MapleMotion.exit()) + slideOutHorizontally(MapleMotion.exit()) { it / 2 },
         ) {
             BrowserControlButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowForward,
@@ -247,6 +249,7 @@ private fun BrowserOverflowMenu(items: List<DropdownItem>) {
     var expanded by remember { mutableStateOf(false) }
     val moreAnchor = rememberGlassPopupAnchor()
     val overlayBackdrop = currentGlassOverlayBackdrop()
+    val haptics = rememberMapleHaptics()
     Box {
         BrowserControlButton(
             icon = Icons.Rounded.MoreVert,
@@ -278,6 +281,7 @@ private fun BrowserOverflowMenu(items: List<DropdownItem>) {
                         text = item.text,
                         enabled = item.enabled,
                         onClick = {
+                            haptics.click()
                             expanded = false
                             item.onClick?.invoke()
                         },
@@ -298,7 +302,13 @@ private fun BrowserControlButton(
     modifier: Modifier = Modifier,
     iconModifier: Modifier = Modifier,
 ) {
-    IconButton(onClick = onClick, enabled = enabled, minWidth = size, minHeight = size, modifier = modifier) {
+    IconButton(
+        onClick = rememberHapticClick(onClick),
+        enabled = enabled,
+        minWidth = size,
+        minHeight = size,
+        modifier = modifier,
+    ) {
         Icon(
             imageVector = icon,
             contentDescription = description,

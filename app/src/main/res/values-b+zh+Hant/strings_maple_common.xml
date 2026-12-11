@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_action_retry">重試</string>
+    <string name="maple_action_install">安裝</string>
+    <string name="maple_action_view_log">日誌</string>
+    <string name="maple_action_copy">複製</string>
+    <string name="maple_action_copied">已複製</string>
+    <string name="maple_action_refresh">重新整理</string>
+    <string name="maple_action_sign_in">登入</string>
+    <string name="maple_action_sign_out">登出</string>
+    <string name="maple_action_open">開啟</string>
+    <string name="maple_action_close">關閉</string>
+
+    <string name="maple_state_loading">載入中</string>
+    <string name="maple_state_not_installed">未安裝</string>
+    <string name="maple_state_installing">安裝中</string>
+    <string name="maple_state_installed">已安裝</string>
+    <string name="maple_state_failed">失敗</string>
+    <string name="maple_state_signed_out">未登入</string>
+
+    <string name="maple_settings_group_account_models">帳戶與模型</string>
+    <string name="maple_settings_group_agent">Agent 能力</string>
+    <string name="maple_settings_cat_conversation">對話與上下文</string>
+    <string name="maple_settings_cat_conversation_summary">提示詞、記憶、對話分組、自動壓縮、標題、快捷訊息</string>
+    <string name="maple_settings_cat_roleplay_summary">角色、世界書、正則規則</string>
+    <string name="maple_settings_cat_extensions">擴充與自動化</string>
+    <string name="maple_settings_cat_extensions_summary">技能、MCP 伺服器、子代理、排程任務</string>
+    <string name="maple_settings_cat_tools_summary">工具清單、網頁、AI 生圖、語音、終端機、Linux 環境</string>
+    <string name="maple_settings_cat_phone_system">手機與系統</string>
+    <string name="maple_settings_cat_phone_system_summary">手機操控、系統入口、權限、背景執行</string>
+    <string name="maple_settings_cat_data">資料與同步</string>
+    <string name="maple_settings_cat_data_summary">備份、雲端同步、對話分享</string>
+    <string name="maple_settings_sub_context">上下文</string>
+    <string name="maple_settings_sub_roleplay">角色扮演</string>
+    <string name="maple_settings_sub_extensions">擴充</string>
+    <string name="maple_settings_sub_automation">自動化</string>
+    <string name="maple_settings_sub_tools">工具</string>
+    <string name="maple_settings_sub_runtime">執行環境</string>
+    <string name="maple_settings_sub_phone">手機操控</string>
+    <string name="maple_settings_sub_system">系統</string>
+    <string name="maple_settings_group_tools_runtime">工具與執行環境</string>
+    <string name="maple_settings_group_app">應用程式設定</string>
+
+    <string name="maple_route_account">Maple_AI 帳戶</string>
+    <string name="maple_route_account_usage">用量明細</string>
+    <string name="maple_route_system_entry">系統入口</string>
+    <string name="maple_route_background_run">背景執行</string>
+    <string name="maple_route_about">關於</string>
+    <string name="maple_route_licenses">開源授權</string>
+    <string name="maple_route_install_log">安裝日誌</string>
+</resources>

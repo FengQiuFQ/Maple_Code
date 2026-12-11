@@ -10,6 +10,16 @@ data class AgentSkillsUiState(
     val busySkillId: String? = null,
     val replacement: SkillReplacementUi? = null,
     val notice: SkillNoticeUi? = null,
+    val groups: List<SkillGroupUi> = emptyList(),
+    val importGroupId: String = "ungrouped",
+    val isUpdatingGroups: Boolean = false,
+)
+
+@Immutable
+data class SkillGroupUi(
+    val id: String,
+    val name: String,
+    val skillIds: List<String>,
 )
 
 @Immutable

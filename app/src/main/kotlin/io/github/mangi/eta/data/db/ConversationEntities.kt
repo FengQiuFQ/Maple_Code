@@ -67,6 +67,9 @@ internal data class ConversationIdentity(
 
 internal data class ConversationMessageContent(val id: String, val content: String)
 
+/** 会话引用预览用的最小投影：只有身份、角色和正文，不带图片与统计字段。 */
+internal data class ConversationPreviewRow(val id: String, val type: String, val content: String)
+
 @Serializable
 @Entity(
     tableName = "conversation_context_checkpoints",

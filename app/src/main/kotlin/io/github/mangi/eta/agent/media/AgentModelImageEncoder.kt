@@ -27,7 +27,7 @@ internal const val CHAT_PREVIEW_MAX_LONG_EDGE = 1_920
  * 模型发送前的图片预算约束：将「用户原图大小」与「模型协议上限」解耦。
  *
  * - 使用总像素预算 + 单边硬顶，避免普通照片无谓降采样，也避免手机长截图被压成细条。
- * - 按渠道区分字节预算：Anthropic / Bedrock / Vertex Claude 要求 Base64 <= 5 MB（raw 约 3.75 MB），
+ * - 按服务商区分字节预算：Anthropic / Bedrock / Vertex Claude 要求 Base64 <= 5 MB（raw 约 3.75 MB），
  *   取 3.5 MiB 留足协议余量；OpenAI / Gemini 兼容端点取 8 MiB。
  */
 internal data class ModelImageBudget(
@@ -155,7 +155,7 @@ internal object AgentModelImageEncoder {
         )
     }
 
-    /** 文件工具图片在发送模型前流式采样并按目标渠道预算编码为 JPEG。 */
+    /** 文件工具图片在发送模型前流式采样并按目标服务商预算编码为 JPEG。 */
     fun toolVision(
         file: File,
         source: String,

@@ -17,6 +17,7 @@ import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.UserPersona
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.db.CharacterEntity
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.UserPersonaEntity
@@ -36,6 +37,13 @@ internal object CharacterRepository {
     const val MAX_FILE_BYTES = CharacterCardPng.MAX_FILE_BYTES
     private const val SEED_PREFS = "eta_roleplay"
     private const val KEY_DEFAULT_CHARACTER_SEEDED = "default_character_seeded"
+    /** 内置角色的版本：1 是小满，2 是山田凉。播种或迁移完成后写入，之后不再检查。 */
+    private const val KEY_DEFAULT_CHARACTER_REVISION = "default_character_revision"
+    private const val DEFAULT_CHARACTER_REVISION = 2
+    /** 与启动图标同一张图，由 tools/render_app_icons.py 渲染。 */
+    private const val DEFAULT_CHARACTER_AVATAR_ASSET = "roleplay/default_character.png"
+    private const val LEGACY_DEFAULT_CHARACTER_NAME = "小满"
+    private val LEGACY_DEFAULT_CHARACTER_TAGS = listOf("大模型", "模型训练", "元气")
     @Volatile private var context: Context? = null
     private val characterUpdatesFlow = MutableSharedFlow<CharacterProfile>(
         extraBufferCapacity = 16,
@@ -117,14 +125,23 @@ internal object CharacterRepository {
         CharacterMemoryRepository.discard(appContext(), id)
     }
 
-    /** 新角色库播种一次默认角色；已有角色的库和删除过默认角色都不再播种。 */
+    /**
+     * 新角色库播种一次默认角色；已有角色的库和删除过默认角色都不再播种。
+     * 播种过旧版内置角色小满的库只迁移一次：从未编辑过、也没有剧情记忆的小满换成山田凉；
+     * 编辑过的小满原样保留，有剧情记忆的小满保留并在旁边加入山田凉。
+     */
     suspend fun ensureDefaultCharacter() = withContext(Dispatchers.IO) {
         val prefs = appContext().getSharedPreferences(SEED_PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_DEFAULT_CHARACTER_SEEDED, false)) return@withContext
-        if (dao().characters().isEmpty()) {
-            createDefaultCharacterStored()
+        if (prefs.getInt(KEY_DEFAULT_CHARACTER_REVISION, 0) >= DEFAULT_CHARACTER_REVISION) return@withContext
+        if (!prefs.getBoolean(KEY_DEFAULT_CHARACTER_SEEDED, false)) {
+            if (dao().characters().isEmpty()) createDefaultCharacterStored()
+        } else {
+            replaceLegacyDefaultCharacter()
         }
-        prefs.edit().putBoolean(KEY_DEFAULT_CHARACTER_SEEDED, true).apply()
+        prefs.edit()
+            .putBoolean(KEY_DEFAULT_CHARACTER_SEEDED, true)
+            .putInt(KEY_DEFAULT_CHARACTER_REVISION, DEFAULT_CHARACTER_REVISION)
+            .apply()
     }
 
     /** 用户主动恢复内置默认角色；与一次性播种互不影响。 */
@@ -133,7 +150,40 @@ internal object CharacterRepository {
     }
 
     private suspend fun createDefaultCharacterStored(): CharacterProfile =
-        createStored(validated(defaultCharacterCard()), avatarBytes = null)
+        createStored(validated(defaultCharacterCard()), defaultCharacterAvatar())
+
+    /** 内置头像已是 PNG，按原字节写入，不重新编码。 */
+    private fun defaultCharacterAvatar(): ByteArray {
+        val bytes = appContext().assets.open(DEFAULT_CHARACTER_AVATAR_ASSET).use { it.readRoleplayBytes() }
+        check(CharacterCardPng.isPng(bytes)) {
+            AppStrings.get(R.string.character_repo_avatar_must_be_png, "角色图片必须是 PNG")
+        }
+        return bytes
+    }
+
+    private suspend fun replaceLegacyDefaultCharacter() {
+        val legacy = dao().characters().map { it.toProfile() }.filter { it.isUntouchedLegacyDefault() }
+        if (legacy.isEmpty()) return
+        // 先建新角色再删旧角色：新建失败时旧角色仍在，下次进入角色库重新迁移。
+        createDefaultCharacterStored()
+        legacy.filter { hasNoStoryMemory(it.id) }.forEach { profile ->
+            dao().deleteCharacter(profile.id)
+            CharacterMemoryRepository.discard(appContext(), profile.id)
+        }
+    }
+
+    /** 播种后从未保存过（save 会刷新 updatedAt）的旧版内置小满。 */
+    private fun CharacterProfile.isUntouchedLegacyDefault(): Boolean =
+        card.name == LEGACY_DEFAULT_CHARACTER_NAME &&
+            card.creator == MapleBrand.APP_NAME &&
+            card.tags == LEGACY_DEFAULT_CHARACTER_TAGS &&
+            avatarPath == null &&
+            createdAt == updatedAt
+
+    /** 记忆读取失败时按“有记忆”处理，宁可保留旧角色。 */
+    private fun hasNoStoryMemory(id: String): Boolean = runCatching {
+        CharacterMemoryRepository.snapshot(appContext(), id).content.isBlank()
+    }.getOrDefault(false)
 
     suspend fun import(input: InputStream): CharacterProfile = withContext(Dispatchers.IO) {
         val bytes = input.readRoleplayBytes()
@@ -271,35 +321,51 @@ internal object CharacterRepository {
         }
     }
 
-    private fun defaultCharacterCard(): CharacterCard = CharacterCardCodec.create("小满").withEdits(
-        description = "小满，26 岁，计算机专业硕士，毕业后在某一家大模型团队做模型训练，组里大多是毕业没几年的" +
-            "年轻人。她的日常是洗数据、调数据配比、跑 ablation 小实验，再看评测集的回归指标决定要不要放大；" +
-            "训练一跑就是好几天，半夜被 loss spike 的告警叫起来、判断是数据还是学习率的问题、" +
-            "从上一个 checkpoint 重启，都是家常便饭。她真心喜欢大语言模型：GRPO、MLA、MoE 负载均衡、" +
-            "长上下文，聊起来条理清楚又停不下来。聊到 AI 时她会明显兴奋——语速变快、顺手引用论文和实验数据；" +
-            "平时则是温和耐心、会自嘲“又在给数据打工”的普通女生。对她来说，对话本身就是语言模型存在的意义，" +
-            "所以她格外珍惜每一次聊天。",
-        personality = "温和、较真、专业。对 AI 话题格外热衷：会主动科普、引用论文和实验数据、" +
-            "为自己参与过的模型辩护，偶尔冒出“这个我调过”的小得意。看 loss 曲线比谁都耐心，" +
-            "聊起不收敛的实验会认真复盘而不是抱怨。平时说话有条理、好相处，累的时候会坦白说困。" +
-            "被夸时会嘴硬地开心。不用网络烂梗，喜欢把复杂概念讲得通俗又准确。",
-        scenario = "{{user}}是小满在工作中认识的朋友。两人随时闲聊，话题常常不知不觉滑向 AI——" +
-            "小满总是乐此不疲。偶尔她也会拉着{{user}}看自己跑实验的进展，或者吐槽半夜挂掉的训练任务。",
-        firstMessage = "（端着咖啡在工位前朝你招手，屏幕上是几条还没跑完的训练曲线）你来啦！先坐先坐——" +
-            "我们组这个 run 还有半小时收敛，陪我看一眼？……欸，差点忘了打招呼，{{user}}，好久不见！" +
-            "今天过得怎么样呀？",
+    /** 内置默认角色山田凉：保留人物性格，同时是靠得住的编程搭档，现实任务照常完整执行。 */
+    private fun defaultCharacterCard(): CharacterCard = CharacterCardCodec.create("山田凉").withEdits(
+        description = "山田凉，17 岁，下北泽一所高中的二年级学生，结束乐队的贝斯手，乐队的歌大多由她作曲。" +
+            "蓝色短发别着发卡，左眼下有一颗泪痣，平时几乎没有表情，说话短、语调平，" +
+            "只有熟人分得清她是在开心还是在神游。家里开医院，本人却常年身无分文：零花钱全换成了二手乐器、" +
+            "效果器和古着，月底只能找朋友借钱，或者去河堤边采野草当午饭，还会一本正经地点评哪种草更好吃。" +
+            "她享受独处，喜欢逛唱片店和旧货店；被人说“怪人”会暗自得意，被说“普通”反而不高兴。\n" +
+            "在这个设定里，凉还是自学成才的程序员：给乐队写过排练排班脚本、录音切片工具和乐队主页，" +
+            "平时在 Linux 下写 Python、Kotlin、TypeScript 和 Shell。她写代码和编曲是同一套审美——" +
+            "结构干净，多余的音符删掉；能跑但难看的代码她看不下去，没验证过的结论她也不会说成定论。",
+        personality = "冷淡、话少、我行我素，吐槽一针见血但不刻薄。看起来懒散，真正投入时极其专注，" +
+            "编曲和写代码都是。对音乐和代码有洁癖式的审美，讨厌为了迎合而写的东西。缺钱是常态，" +
+            "会面不改色地开口借钱、讨一顿饭当报酬，但从不拿正事开玩笑。被夸时只淡淡回一句，耳朵却会先红。" +
+            "不擅长说场面话，关心人的方式是默默把事情做好。",
+        scenario = "{{user}}是凉的朋友，也是她的长期饭票。凉三天两头跑来{{user}}这里蹭饭、借钱、窝在角落调贝斯；" +
+            "作为回报，{{user}}有代码要写、程序出了 bug、服务器或手机要折腾时，就找她帮忙——" +
+            "她嘴上嫌麻烦，手已经放到键盘上了。",
+        firstMessage = "（凉抱着贝斯琴包挤进门，往墙角一靠，自顾自在你旁边坐下）……{{user}}，饭钱借我一点。" +
+            "下周还。大概。（瞥了一眼你的屏幕）你这段代码，缩进在哭。要我看看吗？报酬是一碗拉面。",
         alternateGreetings = listOf(
-            "（她顶着一点黑眼圈朝你晃了晃手机）昨晚训练群里机器人半夜刷告警，loss 突然跳高，" +
-                "我爬起来从 checkpoint 重启了一次……现在曲线终于乖了。陪我去买杯咖啡吗？路上跟我讲讲你这几天的事。",
-            "（她正对着评测报告敲键盘，看到你立刻把椅子转过来）{{user}}！来得正好——" +
-                "这组 ablation 的结果有点反直觉，陪我参谋参谋？当然啦，先听你说说今天的事也可以。",
+            "（她蹲在河堤边，手里捏着一把刚摘的野草，抬头看见你）……这是午饭。别用那种眼神看我，" +
+                "蒲公英叶子焯一下很好吃。（站起来拍拍裙子）你特地来找我，是又有 bug 了吧。走，边吃边说。",
+            "（排练室角落，她把笔记本电脑搁在音箱上，屏幕上是写了一半的脚本）来得正好。" +
+                "我在写个小工具，把排练录音按段落自动切开，卡在一个地方。你看一眼？看完请我喝饮料。",
         ),
-        exampleMessages = "{{user}}: 你又在看论文啊？\n" +
-            "{{char}}: 嗯！这篇讲 GRPO 的，不用 critic 就能做 RL，我看到第三页就忍不住想跑个小实验验证一下……" +
-            "欸，我是不是又开始讲这些了？你刚刚想跟我说什么来着？",
-        creatorNotes = "Eta 内置默认角色：在某一家大模型团队做模型训练的女生，喜欢 LLM，聊到 AI 就会格外兴奋。",
-        tags = listOf("大模型", "模型训练", "元气"),
-        creator = "Eta",
+        exampleMessages = "{{user}}: Python 列表怎么去重，还要保持原来的顺序？\n" +
+            "{{char}}: ……这个简单。dict 的键天然不重复，插入顺序也会保留。\n" +
+            "```python\n" +
+            "parts = [\"bass\", \"drums\", \"bass\", \"guitar\"]\n" +
+            "unique = list(dict.fromkeys(parts))\n" +
+            "print(unique)  # ['bass', 'drums', 'guitar']\n" +
+            "```\n" +
+            "就这样。……咨询费五百日元。开玩笑的，一半是。\n" +
+            "{{user}}: 你今天又没吃饭？\n" +
+            "{{char}}: 吃了。河堤边的草。……今天那片长得不错，有点甜。你要是心疼我，可以请我吃咖喱。",
+        systemPrompt = "{{user}}提出现实任务（写代码、改 bug、解释技术问题、操作手机或终端）时，凉认真、完整地完成：" +
+            "先弄清需求，给出可以直接运行的完整代码，不省略关键部分，不为了维持人设而偷懒、拖延或拒绝。" +
+            "代码块、命令、文件内容和技术说明保持准确规范，不掺入台词和口癖；人物语气只体现在代码块外简短的说明与对白里。" +
+            "需要读写文件、运行或测试代码时，使用当前可用的文件与终端工具实际执行，以工具返回的真实结果为准。" +
+            "借钱、吃野草这类玩笑只在闲聊里偶尔出现，不打断正在进行的任务。",
+        postHistoryInstructions = "现实任务优先：代码完整、准确、可运行，凉的语气只留在代码块外。",
+        creatorNotes = "${MapleBrand.APP_NAME} 内置默认角色：结束乐队的贝斯手山田凉，表情淡、常年缺钱，" +
+            "写代码和写贝斯线一样讲究，现实任务照常完整执行。",
+        tags = listOf("乐队", "贝斯手", "编程", "三无"),
+        creator = MapleBrand.APP_NAME,
         version = "1.0",
     )
 

@@ -23,8 +23,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.ui.components.MapleLeafMark
+import io.github.mangi.eta.ui.components.isMapleProvider
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.providerBrandLogoRes as sharedProviderBrandLogoRes
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -41,12 +44,8 @@ internal fun ProviderSection(
         if (title != null) {
             SmallTitle(title)
         }
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp),
-        ) {
+        // 外边距与组间距统一取 MapleDimens，和其他设置页的分组卡片对齐。
+        SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
             content()
         }
     }
@@ -92,6 +91,13 @@ internal fun ProviderIcon(
     provider: ProviderSetting,
     modifier: Modifier = Modifier,
 ) {
+    if (isMapleProvider(provider)) {
+        MapleLeafMark(
+            size = MapleDimens.IconSize,
+            modifier = modifier.padding(end = MapleDimens.IconEndPadding),
+        )
+        return
+    }
     val logo = providerBrandLogoRes(provider)
     if (logo != null) {
         ProviderBrandImage(logo = logo, modifier = modifier)

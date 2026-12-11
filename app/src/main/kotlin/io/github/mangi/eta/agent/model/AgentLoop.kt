@@ -4,6 +4,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.core.AppStrings
@@ -27,6 +28,12 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
+
+/** 没有内容的思考行结束时不足这个时长会被界面移除（按整秒显示，0 秒不显示）。 */
+private const val THINKING_ROW_MIN_VISIBLE_MS = 1_000L
+
+/** 等后台工作时检查插话与停止的间隔；后台结果到达会立即唤醒，不必等满。 */
+private const val BACKGROUND_POLL_MS = 500L
 
 /**
  * 单次 Agent run 的纯编排循环。
@@ -54,7 +61,12 @@ internal class AgentLoop(
     private val onTranscript: (List<AgentModelClient.ConversationMessage>) -> Unit = {},
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
+    private val extensionContext: ContextExtensionsRunContext? = null,
     initialSupplementIndex: Int = 0,
+    /** 目标模式：模型自然结束一轮后决定是否自动续跑；null 表示本次运行没有目标续跑。 */
+    private val goalContinuation: AgentGoalContinuation? = null,
+    /** 转到后台的子代理：结果在轮次边界送回模型；null 表示本次运行没有后台工作。 */
+    private val backgroundWork: AgentBackgroundWork? = null,
 ) {
     data class Result(
         val content: String,
@@ -84,10 +96,19 @@ internal class AgentLoop(
         roleplay = roleplayContext != null,
         mainToolsProvider = { precedingTools ?: tools },
         mainSessionId = sessionId,
-        messageProjector = { source -> roleplayContext?.projectMessages(source) ?: source },
+        messageProjector = ::projectRequestMessages,
         enableCacheReuse = true,
     )
     private var supplementIndex = initialSupplementIndex
+    private var backgroundResultIndex = 0
+    /** 当前目标回合（上一条用户、补充或续跑消息之后）调用过的工具，供续跑判断有没有实质进展。 */
+    private val turnToolNames = mutableListOf<String>()
+
+    /** 角色设定与世界书 / 正则只投影到请求；主请求与压缩摘要请求用同一投影，保持相同前缀。 */
+    private fun projectRequestMessages(source: JSONArray): JSONArray {
+        val roleplayProjected = roleplayContext?.projectMessages(source) ?: source
+        return extensionContext?.project(roleplayProjected) ?: roleplayProjected
+    }
 
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
 
@@ -143,7 +164,10 @@ internal class AgentLoop(
 
         while (true) {
             runController.throwIfCancelled()
-            if (purpose.allowsTools) appendPendingSteeringMessage()
+            if (purpose.allowsTools) {
+                appendPendingSteeringMessage()
+                appendBackgroundResults(round)
+            }
 
             // 带签名的工具链沿用发出调用时的请求前缀，工具链完成后再刷新目录。
             val roundTools = if (SignedToolContext.hasPendingResponse(messages)) {
@@ -160,12 +184,24 @@ internal class AgentLoop(
             publishTranscript()
             if (purpose.allowsTools) context.compact()
             val requestMessages = AssistantScreenContextProjection.project(
-                roleplayContext?.projectMessages(messages) ?: messages,
+                projectRequestMessages(messages),
             )
             var roundInputTokens: Int? = null
             var roundUsage: AgentTokenUsage? = null
             var stepStartedAtMs = monotonicNowMs()
             var firstTokenAtMs: Long? = null
+            // 输出速度按“开始思考 → 输出结束”计：思考块开始的时刻、响应头到达的时刻分别记下。
+            var thinkingStartedAtMs: Long? = null
+            // 按请求参数开出的占位思考块（请求发出时界面就显示“思考中”）的开始、结束时刻与块序号。
+            // 输出速度从界面开始显示思考时算起：部分服务在首个 token 生成前不返回响应头，
+            // 响应头与第一段文字都晚于用户看到的思考开始。
+            var speculativeThinkingAtMs: Long? = null
+            var speculativeThinkingEndedAtMs: Long? = null
+            var speculativeThinkingIndex: Int? = null
+            // 第一段思考文字到达的时刻。思考文字可见的模型（非加密推理）从这里重新计时：
+            // 占位行出现到文字到达之间是排队与预填充，不计入思考用时与输出速度。
+            var reasoningTextAtMs: Long? = null
+            var responseStartedAtMs: Long? = null
             var lastTextBlockIndex: Int? = null
             var lastTextBlockChars = 0
             val reasoningLengthBeforeRound = accumulatedReasoning.length
@@ -181,6 +217,12 @@ internal class AgentLoop(
                             roundUsage = null
                             stepStartedAtMs = monotonicNowMs()
                             firstTokenAtMs = null
+                            thinkingStartedAtMs = null
+                            speculativeThinkingAtMs = null
+                            speculativeThinkingEndedAtMs = null
+                            speculativeThinkingIndex = null
+                            reasoningTextAtMs = null
+                            responseStartedAtMs = null
                             lastTextBlockIndex = null
                             lastTextBlockChars = 0
                         }
@@ -201,12 +243,61 @@ internal class AgentLoop(
                         if (providerEvent is ProviderEvent.RequestStarted) {
                             stepStartedAtMs = monotonicNowMs()
                             firstTokenAtMs = null
+                            thinkingStartedAtMs = null
+                            speculativeThinkingAtMs = null
+                            speculativeThinkingEndedAtMs = null
+                            speculativeThinkingIndex = null
+                            reasoningTextAtMs = null
+                            responseStartedAtMs = null
                         }
+                        if (responseStartedAtMs == null && providerEvent is ProviderEvent.ResponseHeaders) {
+                            responseStartedAtMs = monotonicNowMs()
+                        }
+                        if (speculativeThinkingAtMs == null &&
+                            providerEvent is ProviderEvent.BlockStart &&
+                            providerEvent.kind == AssistantBlockKind.THINKING &&
+                            providerEvent.speculative
+                        ) {
+                            speculativeThinkingAtMs = monotonicNowMs()
+                            speculativeThinkingIndex = providerEvent.index
+                        }
+                        if (providerEvent is ProviderEvent.BlockEnd &&
+                            providerEvent.kind == AssistantBlockKind.THINKING &&
+                            providerEvent.index == speculativeThinkingIndex
+                        ) {
+                            if (providerEvent.discarded) {
+                                speculativeThinkingAtMs = null
+                                speculativeThinkingEndedAtMs = null
+                                speculativeThinkingIndex = null
+                            } else if (speculativeThinkingEndedAtMs == null) {
+                                speculativeThinkingEndedAtMs = monotonicNowMs()
+                            }
+                        }
+                        if (thinkingStartedAtMs == null &&
+                            (providerEvent is ProviderEvent.BlockStart && providerEvent.kind == AssistantBlockKind.THINKING && !providerEvent.speculative ||
+                                providerEvent is ProviderEvent.BlockDelta && providerEvent.kind == AssistantBlockKind.THINKING)
+                        ) {
+                            thinkingStartedAtMs = monotonicNowMs()
+                        }
+                        // 首 Token：第一段非空内容（思考、正文或工具参数）到达的时刻。只开了块、还没有内容不算；
+                        // 不分段流式返回的接口在块结束时才带回内容，以那一刻为准。
                         if (firstTokenAtMs == null &&
-                            providerEvent is ProviderEvent.BlockDelta &&
-                            providerEvent.delta.isNotEmpty()
+                            (providerEvent is ProviderEvent.BlockDelta && providerEvent.delta.isNotEmpty() ||
+                                providerEvent is ProviderEvent.BlockEnd && providerEvent.content.isNotEmpty())
                         ) {
                             firstTokenAtMs = monotonicNowMs()
+                        }
+                        if (reasoningTextAtMs == null &&
+                            providerEvent is ProviderEvent.BlockDelta &&
+                            providerEvent.kind == AssistantBlockKind.THINKING &&
+                            providerEvent.delta.isNotEmpty()
+                        ) {
+                            val now = monotonicNowMs()
+                            reasoningTextAtMs = now
+                            // 占位思考块等到真正的思考文字才开始计时，思考用时从这一刻重新算。
+                            if (providerEvent.index == speculativeThinkingIndex) {
+                                thinkingBlockStartMs[attemptRound to providerEvent.index] = now
+                            }
                         }
                         if (providerEvent is ProviderEvent.Usage) {
                             roundUsage = providerEvent.usage
@@ -253,8 +344,30 @@ internal class AgentLoop(
             }
             val completedAtMs = monotonicNowMs()
             val stepLlmMs = (completedAtMs - stepStartedAtMs).coerceAtLeast(0L)
+            // 首个输出：思考开始或第一段文字，取更早者。
+            val firstOutputAtMs = listOfNotNull(thinkingStartedAtMs, firstTokenAtMs).minOrNull()
+            // 输出速度 = 输出 token ÷（开始输出 → 输出结束）。输出 token 取 completion_tokens，
+            // 其中已含 reasoning_tokens，不再相加。
+            // 思考文字可见（非加密推理）：思考链一出现就重新计时，从第一段输出算起，占位行等待的时间不计入。
+            // 思考全程没有文字、请求开出的“正在思考”行确有思考（用量报告了推理 token）或停留 1 秒以上时，
+            // 从这一行出现时算起；推理全程不可见又没有这一行时（其他接口），从响应开始算起，
+            // 免得隐藏思考的 token 摊进只覆盖正文的时间里。
+            val reportedReasoningTokens = roundUsage?.reasoningTokens ?: 0
+            val shownThinkingAtMs = speculativeThinkingAtMs?.takeIf { startedAt ->
+                reasoningTextAtMs == null && (
+                    reportedReasoningTokens > 0 ||
+                        (speculativeThinkingEndedAtMs ?: completedAtMs) - startedAt >= THINKING_ROW_MIN_VISIBLE_MS
+                    )
+            }
+            val hiddenReasoning = thinkingStartedAtMs == null && reportedReasoningTokens > 0
+            val decodeStartedAtMs = listOfNotNull(
+                shownThinkingAtMs,
+                firstOutputAtMs,
+                (responseStartedAtMs ?: stepStartedAtMs).takeIf { hiddenReasoning },
+            ).minOrNull()
+            // 首 Token 用时只看第一段内容真正到达的时刻，思考块开了但还没有文字的等待计入首 Token。
             val stepTtftMs = firstTokenAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
-            val stepDecodeMs = firstTokenAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
+            val stepDecodeMs = decodeStartedAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
             context.observeInputTokens(roundInputTokens)
             round = completedRound.round
             val providerResponse = completedRound.response
@@ -317,6 +430,7 @@ internal class AgentLoop(
 
             if (toolCalls.isNotEmpty()) {
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
+                toolCalls.mapTo(turnToolNames) { it.name }
                 outcomes.forEach { outcome ->
                     collectLocalWebSources(outcome)
                     appendMessage(AgentConversationCodec.toolResultMessage(outcome.call, outcome.result))
@@ -346,6 +460,29 @@ internal class AgentLoop(
             }
 
             publishTranscript()
+
+            // 后台子代理的结果优先于目标续跑：先送回已结束的结果；仍有后台工作时等它结束再继续，
+            // 等待期间用户插话会先处理插话。
+            if (purpose.allowsTools && backgroundWork != null) {
+                if (appendBackgroundResults(round + 1) || awaitBackgroundWork(round + 1)) {
+                    round += 1
+                    continue
+                }
+            }
+
+            // 目标续跑必须在关闭补充指令入口之前判断：续跑期间用户仍能插话，插话优先于续跑。
+            if (purpose.allowsTools && goalContinuation != null) {
+                if (appendPendingSteeringMessage()) {
+                    round += 1
+                    continue
+                }
+                val step = goalContinuation.next(turnToolNames.toList())
+                if (step != null) {
+                    appendGoalContinuation(round + 1, step)
+                    round += 1
+                    continue
+                }
+            }
 
             // assistant 已自然结束时再检查 steering。这样补充消息不会丢掉刚完成的回答。
             if (purpose.allowsTools && appendPendingSteeringOrSeal()) {
@@ -386,15 +523,17 @@ internal class AgentLoop(
 
     /**
      * 拒答或过滤会在流中途截断回复，半截正文、思考块和工具调用都不能进入上下文：
-     * 带着被截断的签名块继续请求会被上游判定为改动了 thinking 块，同一会话随后每轮都会 400。
+     * 带着被截断的签名块继续请求会被模型服务判定为改动了 thinking 块，同一会话随后每轮都会 400。
      * 因此不写入 history、不执行工具，直接结束本次运行，由用户改写请求或换模型。
      */
     private fun rejectContentFilter(response: ProviderResponse) {
         if (response.stopReason != AssistantStopReason.CONTENT_FILTER) return
-        val explanation = response.assistantMessage.optJSONObject("stop_details")
+        val stopDetails = response.assistantMessage.optJSONObject("stop_details")
+        val explanation = stopDetails
             ?.let { details -> details.optString("explanation").takeUnless { details.isNull("explanation") } }
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
+        if (AgentModelFailure.isCyberCategory(stopDetails)) throw AgentModelFailure.cyberBlocked(explanation)
         throw AgentModelFailure(
             "MODEL_CONTENT_FILTER",
             false,
@@ -443,6 +582,7 @@ internal class AgentLoop(
         val supplement = runController.pollSteeringMessage() ?: return false
         appendMessageBeforePendingObservation(steeringMessage(supplement))
         context.userAppended()
+        turnToolNames.clear()
         turnMetrics.reset()
         fetchedWebSources.clear()
         searchedWebSources.clear()
@@ -453,6 +593,7 @@ internal class AgentLoop(
         val supplement = runController.pollSteeringOrSeal() ?: return false
         appendMessageBeforePendingObservation(steeringMessage(supplement))
         context.userAppended()
+        turnToolNames.clear()
         turnMetrics.reset()
         fetchedWebSources.clear()
         searchedWebSources.clear()
@@ -476,6 +617,55 @@ internal class AgentLoop(
             val url = item.optString("url")
             val title = if (item.isNull("title")) "" else item.optString("title")
             if (url.isNotBlank()) searchedWebSources += CitationSource(url = url, title = title)
+        }
+    }
+
+    /**
+     * 续跑消息与运行内补充指令一样不推进 Anthropic 的当前轮起点（`_eta_steering`），保留此前轮次的思考签名与缓存；
+     * 它不是用户输入，不计入已消费的补充指令。token 用量继续按整次运行累计。
+     */
+    private fun appendGoalContinuation(nextRound: Int, step: AgentGoalContinuationStep) {
+        appendMessageBeforePendingObservation(
+            AgentConversationCodec.userTextMessage(step.prompt)
+                .put("_eta_message_id", AgentGoalContinuationStep.messageId(operationId, step.turn))
+                .put("_eta_steering", true),
+        )
+        turnToolNames.clear()
+        onEvent(AgentEvent.GoalContinued(round = nextRound, turn = step.turn))
+    }
+
+    /**
+     * 已结束的后台结果合并成一条运行内消息。与目标续跑一样标为 `_eta_steering`、不计入补充指令；
+     * 它承接上一轮的工作，不清空本目标回合的工具记录。
+     */
+    private fun appendBackgroundResults(nextRound: Int): Boolean {
+        val work = backgroundWork ?: return false
+        val finished = work.drainFinished()
+        if (finished.isEmpty()) return false
+        appendMessageBeforePendingObservation(
+            AgentConversationCodec.userTextMessage(AgentBackgroundResults.prompt(finished))
+                .put("_eta_message_id", AgentBackgroundResults.messageId(operationId, ++backgroundResultIndex))
+                .put("_eta_steering", true),
+        )
+        onEvent(
+            AgentEvent.BackgroundSubagentsReturned(
+                round = nextRound,
+                index = backgroundResultIndex,
+                count = finished.size,
+            ),
+        )
+        return true
+    }
+
+    /** 模型已自然结束但仍有后台工作：等到结果送达或用户插话；停止与暂停由 [AgentRunController] 处理。 */
+    private fun awaitBackgroundWork(nextRound: Int): Boolean {
+        val work = backgroundWork ?: return false
+        while (true) {
+            runController.throwIfCancelled()
+            if (appendPendingSteeringMessage()) return true
+            if (appendBackgroundResults(nextRound)) return true
+            if (!work.hasPending()) return false
+            work.awaitFinished(BACKGROUND_POLL_MS)
         }
     }
 
@@ -685,7 +875,10 @@ internal class AgentLoop(
                 imageCount = result.images.size,
                 imageBytes = result.images.sumOf { it.bytes },
                 success = traceFormatter.isSuccessResult(result),
-                command = result.command,
+                // 写文件工具把解析后的路径带回界面，供“打开”与每轮文件汇总使用。
+                command = result.command
+                    ?: io.github.mangi.eta.agent.model.format.AgentFileReference
+                        .fromToolResult(toolCall.name, result.content)?.encode(),
             )
         )
     }
@@ -763,8 +956,13 @@ internal class AgentLoop(
                 contentChars = content.length,
                 replacementContent = content.takeIf { replaceContent },
                 elapsedMs = if (kind == AssistantBlockKind.THINKING) {
-                    thinkingBlockStartMs.remove(round to index)
-                        ?.let { startedAt -> (monotonicNowMs() - startedAt).coerceAtLeast(0L) }
+                    val startedAt = thinkingBlockStartMs.remove(round to index)
+                    // 撤下的占位块按 0 秒结束：没有内容又是 0 秒的思考行由投影层移除。
+                    if (discarded) {
+                        0L
+                    } else {
+                        startedAt?.let { (monotonicNowMs() - it).coerceAtLeast(0L) }
+                    }
                 } else {
                     null
                 },

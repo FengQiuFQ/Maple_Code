@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- 餘額不足彈窗：其他服務商 -->
+    <string name="maple_balance_dialog_title_other">目前服務商餘額不足</string>
+    <string name="maple_balance_dialog_summary_other">建議使用 Maple_AI：高穩定、全綠高快取，平民價格，與本 Agent 相容加速，支援雲端同步。</string>
+    <string name="maple_balance_dialog_switch">換用 Maple_AI</string>
+    <string name="maple_balance_dialog_later">稍後</string>
+    <!-- 錯誤卡片上的主按鈕 -->
+    <string name="maple_balance_card_top_up">去儲值</string>
+    <string name="maple_balance_card_switch">換用 Maple_AI</string>
+    <!-- 儲值到帳後的結果 -->
+    <string name="maple_balance_switched">儲值已到帳，已換用 Maple_AI</string>
+    <string name="maple_balance_recharged">儲值已到帳，可以繼續對話了</string>
+    <string name="maple_balance_switch_failed">儲值已到帳，但沒能換用 Maple_AI：%1$s</string>
+    <!-- 錯誤卡片上的失敗原因 -->
+    <string name="maple_balance_err_balance">模型服務餘額不足，儲值後點重試即可繼續。</string>
+    <string name="maple_balance_err_key_quota">目前 API Key 的額度已用完，調高這個 Key 的額度或換一個 Key 後重試。</string>
+</resources>

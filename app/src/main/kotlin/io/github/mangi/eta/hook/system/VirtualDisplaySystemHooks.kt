@@ -14,7 +14,7 @@ import io.github.mangi.eta.core.ModuleLogger
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 在 system_server 为 Eta 自身的后台虚拟屏授予 SYSTEM_UID 所有权、受信任显示标志、
+ * 在 system_server 为 Maple_Code 自身的后台虚拟屏授予 SYSTEM_UID 所有权、受信任显示标志、
  * 隐藏软键盘策略（DISPLAY_IME_POLICY_HIDE）与跨应用 Activity 启动放行。
  *
  * 严格限制调用方包名与虚拟屏名称（EtaAgentVirtualDisplay），不对其他应用开放权限。

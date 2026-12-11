@@ -12,13 +12,21 @@ import io.github.mangi.eta.data.repository.AgentMemorySnapshot
  *
  * 只在进程内保存：进程重启后首轮重新注入一次，代价是一次缓存未命中，不影响正确性；
  * 写入仍以 revision 做乐观并发校验，沿用旧快照不会覆盖他处的修改。
+ *
+ * 组内记忆同理：分组不变且组内记忆只被本会话改过时沿用快照；换了分组、或同组其他对话
+ * 与分组页改动了组内记忆时重新注入。
  */
 internal object ConversationMemoryPins {
     private class Pin(
         val context: AgentMemoryContext,
         val contextWindow: Int?,
         var knownRevision: String,
+        val groupId: String?,
+        var knownGroupRevision: String?,
     )
+
+    /** 运行开始时读到的组内记忆：分组身份、名称与当前快照。 */
+    class GroupSnapshot(val groupId: String, val name: String, val snapshot: AgentMemorySnapshot)
 
     private const val MAX_PINS = 32
 
@@ -27,23 +35,48 @@ internal object ConversationMemoryPins {
     }
 
     @Synchronized
-    fun contextFor(conversationId: String?, snapshot: AgentMemorySnapshot, contextWindow: Int?): AgentMemoryContext {
+    fun contextFor(
+        conversationId: String?,
+        snapshot: AgentMemorySnapshot,
+        contextWindow: Int?,
+        group: GroupSnapshot? = null,
+    ): AgentMemoryContext {
         if (conversationId != null) {
             val pin = pins[conversationId]
-            if (pin != null && pin.knownRevision == snapshot.revision && pin.contextWindow == contextWindow) {
+            if (pin != null && pin.knownRevision == snapshot.revision && pin.contextWindow == contextWindow &&
+                pin.groupId == group?.groupId && pin.knownGroupRevision == group?.snapshot?.revision &&
+                pin.context.group?.name == group?.name
+            ) {
                 return pin.context
             }
         }
-        val context = AgentMemoryContextBuilder.build(snapshot, contextWindow)
-        if (conversationId != null) pins[conversationId] = Pin(context, contextWindow, snapshot.revision)
+        val context = AgentMemoryContextBuilder.build(snapshot, contextWindow).copy(
+            group = group?.let {
+                AgentMemoryContextBuilder.buildGroup(it.groupId, it.name, it.snapshot, contextWindow)
+            },
+        )
+        if (conversationId != null) {
+            pins[conversationId] = Pin(
+                context = context,
+                contextWindow = contextWindow,
+                knownRevision = snapshot.revision,
+                groupId = group?.groupId,
+                knownGroupRevision = group?.snapshot?.revision,
+            )
+        }
         return context
     }
 
-    /** 本会话的 memory_write 成功后调用：这次变化已在历史中，不算外部改动。 */
+    /** 本会话的 memory_write 成功后调用：这次变化已在历史中，不算外部改动。[groupScope] 表示写的是组内记忆。 */
     @Synchronized
-    fun recordOwnWrite(conversationId: String?, revision: String) {
+    fun recordOwnWrite(conversationId: String?, revision: String, groupScope: Boolean = false) {
         if (conversationId == null || revision.isBlank()) return
-        pins[conversationId]?.knownRevision = revision
+        val pin = pins[conversationId] ?: return
+        if (groupScope) {
+            if (pin.groupId != null) pin.knownGroupRevision = revision
+        } else {
+            pin.knownRevision = revision
+        }
     }
 
     @Synchronized

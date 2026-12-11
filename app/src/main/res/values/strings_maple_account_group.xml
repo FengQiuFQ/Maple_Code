@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_model_access_title">Choose models and group</string>
+    <string name="maple_model_access_intro_new">Pick the models you want, then a group. The API key for this device is created and models are synced only after you confirm.</string>
+    <string name="maple_model_access_intro_switch">After switching models or group, models are synced again for the new group.</string>
+    <string name="maple_model_access_family_title">Models you want</string>
+    <string name="maple_model_access_loading">Reading the models each group offers</string>
+    <string name="maple_model_family_anthropic">Anthropic</string>
+    <string name="maple_model_family_openai">OpenAI</string>
+    <string name="maple_model_family_domestic">Chinese models</string>
+    <string name="maple_model_family_other">Others</string>
+    <plurals name="maple_model_access_family_groups">
+        <item quantity="one">%1$d group</item>
+        <item quantity="other">%1$d groups</item>
+    </plurals>
+    <string name="maple_model_access_family_none">No groups</string>
+    <plurals name="maple_model_access_group_models">
+        <item quantity="one">%1$d model available</item>
+        <item quantity="other">%1$d models available</item>
+    </plurals>
+    <string name="maple_model_access_ratio">×%1$s</string>
+    <string name="maple_model_access_smart_routing">Smart routing</string>
+    <string name="maple_model_access_smart_routing_summary">Switches between groups by availability; the rate follows the group actually used</string>
+    <string name="maple_model_access_confirm_new">Create API key and sync models</string>
+    <string name="maple_model_access_confirm_switch">Switch and sync models again</string>
+    <string name="maple_model_access_open">Choose models and group</string>
+    <string name="maple_model_access_state_awaiting">To choose</string>
+    <string name="maple_model_access_card_summary">The API key for this device is created after you choose the models and group you want</string>
+    <string name="maple_model_access_home_body">Signed in to %1$s. Choose the models and group you want to start chatting.</string>
+</resources>

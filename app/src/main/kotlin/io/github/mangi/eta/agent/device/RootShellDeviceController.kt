@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.device
 
+import io.github.mangi.eta.agent.phone.privacy.ScreenTextMasker
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -14,6 +15,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.Display
+import io.github.mangi.eta.core.MapleBrand
 import java.io.IOException
 import java.io.StringReader
 import java.util.concurrent.TimeUnit
@@ -428,7 +430,7 @@ internal class RootShellDeviceController(
             }
             return nodeActionJson("replace_text", result)
         }
-        return errorJson("ACCESSIBILITY_UNAVAILABLE", "replace_text 需要先启用 Eta Agent 无障碍服务")
+        return errorJson("ACCESSIBILITY_UNAVAILABLE", "replace_text 需要先启用 ${MapleBrand.APP_NAME} Agent 无障碍服务")
     }
 
     fun clearText(
@@ -773,15 +775,24 @@ internal class RootShellDeviceController(
         return json.toString()
     }
 
+    /**
+     * 在光标处粘贴文本。[viaClipboard] 为 false 时先按选区直接写入，目标拒绝才回退系统粘贴；
+     * 为 true 时强制写入临时剪贴板、执行 ACTION_PASTE 并还原原剪贴板。
+     */
     fun pasteText(
         text: String,
         displayId: Int = Display.DEFAULT_DISPLAY,
+        viaClipboard: Boolean = false,
     ): String {
         if (text.length > MAX_CLIPBOARD_TEXT_CHARS) {
             return errorJson("TEXT_TOO_LONG", "paste_text 最多支持 $MAX_CLIPBOARD_TEXT_CHARS 个字符")
         }
         AgentAccessibilityService.current()?.let { service ->
-            val result = service.pasteText(text, displayId = displayId)
+            val result = if (viaClipboard) {
+                service.pasteTextViaClipboard(text, displayId = displayId)
+            } else {
+                service.pasteText(text, displayId = displayId)
+            }
             if (result.ok) {
                 waitForUiSettle("input_text")
                 return nodeActionJson("paste_text", result)
@@ -870,7 +881,7 @@ internal class RootShellDeviceController(
             return ScreenCapture.failed(source = "virtual_display", code = "SCREENSHOT_UNAVAILABLE")
         }
         val excludedPackages = screenshotExcludedPackages()
-        // 优先逐窗口截图以排除 Eta 浮层。
+        // 优先逐窗口截图以排除 Maple_Code 浮层。
         val service = AgentAccessibilityService.current()
         if (service != null) {
             val captureStartedAt = SystemClock.elapsedRealtime()
@@ -993,7 +1004,7 @@ internal class RootShellDeviceController(
     private fun dumpUiNodes(maxNodes: Int): List<UiNode> = readUiNodeDump(maxNodes).nodes
 
     private fun readUiNodeDump(maxNodes: Int): UiNodeDump {
-        // 旧 uiautomator 观察的节点验证也会到达这里，服务重连后必须停止该通道。
+        // 旧 uiautomator 观察的节点验证也会到达这里，服务重连后必须停用这条 uiautomator 读取路径。
         if (AgentAccessibilityService.current() != null) {
             logger.debug { "Agent device action=dump_ui outcome=skipped code=ACCESSIBILITY_CONNECTED" }
             return UiNodeDump(emptyList(), ShellActionOutcomePolicy.Outcome.FAILED)
@@ -1047,10 +1058,18 @@ internal class RootShellDeviceController(
                     val focused = parser.attr("focused").toBoolean()
                     val enabled = parser.attr("enabled") != "false"
                     if (text.isNotBlank() || desc.isNotBlank() || clickable || scrollable || focused) {
-                        nodes += UiNode(
-                            index = nodes.size,
+                        // 送往模型前打码：密码框不读内容，卡号、身份证号与验证码替换为圆点。
+                        val (maskedText, maskedDesc, _) = ScreenTextMasker.maskNode(
                             text = text,
                             desc = desc,
+                            hint = "",
+                            viewId = parser.attr("resource-id"),
+                            password = parser.attr("password").toBoolean(),
+                        )
+                        nodes += UiNode(
+                            index = nodes.size,
+                            text = maskedText,
+                            desc = maskedDesc,
                             className = parser.attr("class"),
                             packageName = parser.attr("package"),
                             viewId = parser.attr("resource-id"),
@@ -1438,7 +1457,7 @@ internal class RootShellDeviceController(
 
     private fun accessibilityUnavailable(): String = errorJson(
         "ACCESSIBILITY_UNAVAILABLE",
-        "Eta 无障碍服务未连接；请开启服务后重新观察屏幕",
+        "${MapleBrand.APP_NAME} 无障碍服务未连接；请开启服务后重新观察屏幕",
     )
 
     private fun rootRequired(): String = errorJson("ROOT_REQUIRED", "此操作需要设备 Root 权限")
@@ -1520,11 +1539,13 @@ internal class RootShellDeviceController(
             else -> value.contains(needle, ignoreCase = true)
         }
 
-    private fun AgentAccessibilityService.UiNode.toUiNode(): UiNode =
-        UiNode(
+    private fun AgentAccessibilityService.UiNode.toUiNode(): UiNode {
+        // 动作仍按无障碍快照里的原始节点执行；这里只改写交给模型的文字。
+        val (maskedText, maskedDesc, maskedHint) = ScreenTextMasker.maskNode(text, desc, hint, viewId, password)
+        return UiNode(
             index = index,
-            text = text,
-            desc = desc,
+            text = maskedText,
+            desc = maskedDesc,
             className = className,
             packageName = packageName,
             viewId = viewId,
@@ -1538,8 +1559,9 @@ internal class RootShellDeviceController(
             enabled = enabled,
             checked = checked,
             selected = selected,
-            hint = hint,
+            hint = maskedHint,
         )
+    }
 
     private data class ShellTextResult(val exitCode: Int, val output: String)
     private data class ShellBytesResult(val exitCode: Int, val output: ByteArray, val stderr: String)

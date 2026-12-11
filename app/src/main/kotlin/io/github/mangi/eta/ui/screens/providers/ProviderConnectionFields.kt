@@ -24,6 +24,9 @@ import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.ui.components.GlassSpinnerPreference
 import io.github.mangi.eta.ui.components.SecureTextField
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
@@ -54,6 +57,7 @@ internal fun ProviderConnectionFields(
     val vertexLocationState = rememberDraftTextFieldState(draft.vertexLocation) { onDraftChange(draft.copy(vertexLocation = it)) }
     val anthropicVersionState = rememberDraftTextFieldState(draft.anthropicVersion) { onDraftChange(draft.copy(anthropicVersion = it)) }
     var apiKeyVisible by remember(provider.id) { mutableStateOf(false) }
+    val haptics = rememberMapleHaptics()
     val oauth = ProviderAuthModes.isOAuth(draft.authMode)
     val accountMode = providerAccountAuthMode(provider)
     val isGeminiVertex = provider is GeminiProviderSetting &&
@@ -78,7 +82,7 @@ internal fun ProviderConnectionFields(
         },
     )
 
-    Column(modifier = Modifier.padding(16.dp)) {
+    Column(modifier = Modifier.padding(MapleDimens.CardContentPadding)) {
         TextField(
             state = nameState,
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -130,7 +134,7 @@ internal fun ProviderConnectionFields(
             onCancel = onCancel,
         )
     } else {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(MapleDimens.CardContentPadding)) {
             TextField(
                 state = baseUrlState,
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -145,7 +149,12 @@ internal fun ProviderConnectionFields(
                 enabled = enabled,
                 visible = apiKeyVisible,
                 trailingIcon = {
-                    IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
+                    IconButton(
+                        onClick = {
+                            haptics.click()
+                            apiKeyVisible = !apiKeyVisible
+                        },
+                    ) {
                         Icon(
                             imageVector = if (apiKeyVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                             contentDescription = apiKeyToggleDescription,
@@ -154,23 +163,26 @@ internal fun ProviderConnectionFields(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (isGeminiVertex) {
-                Spacer(modifier = Modifier.height(12.dp))
-                TextField(
-                    state = vertexProjectState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    label = "Project ID / Number",
-                    enabled = enabled,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                TextField(
-                    state = vertexLocationState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    label = "Location",
-                    enabled = enabled,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            // 切换到 Vertex AI 时补充的两项随平台选择展开、收起。
+            MapleExpand(visible = isGeminiVertex) {
+                Column {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextField(
+                        state = vertexProjectState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        label = "Project ID / Number",
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextField(
+                        state = vertexLocationState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        label = "Location",
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             if (provider is AnthropicProviderSetting) {
                 Spacer(modifier = Modifier.height(12.dp))

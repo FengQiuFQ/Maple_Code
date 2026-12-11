@@ -32,6 +32,7 @@ internal object RootAccess {
     private const val PREFERENCES = "eta_root_access"
     private const val AUTOMATIC_REQUEST_ATTEMPTED = "automatic_request_attempted"
     private const val LAST_GRANTED = "last_granted"
+    private const val CUSTOM_SU_PATH = "custom_su_path"
     private const val RETRY_COOLDOWN_MS = 5_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow(RootAccessState())
@@ -39,15 +40,45 @@ internal object RootAccess {
     val isGranted: Boolean get() = mutableState.value.isGranted
     private var preferences: SharedPreferences? = null
     private var probeJob: Job? = null
+    /** 当前进行中的探测是否为用户显式申请；显式申请不能被正在跑的普通刷新吞掉。 */
+    private var probeExplicit = false
     @Volatile
     private var lastAutoRetryAtElapsedMs: Long = 0L
+
+    private val mutableCustomSuPath = MutableStateFlow<String?>(null)
+
+    /** 用户指定的 su 可执行文件绝对路径；为空时按 [SU_SEARCH_DIRS] 与 PATH 查找、以 `su` 执行。 */
+    val customSuPath: StateFlow<String?> = mutableCustomSuPath.asStateFlow()
+
+    /** 所有 Root 进程（执行器、终端、后台任务、虚拟屏桥）统一用它启动 su。 */
+    fun suBinary(): String = mutableCustomSuPath.value ?: "su"
 
     fun initialize(context: Context) {
         synchronized(this) {
             if (preferences != null) return
-            preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            preferences = prefs
+            mutableCustomSuPath.value = normalizeSuPath(prefs.getString(CUSTOM_SU_PATH, null))
         }
         refresh(context)
+    }
+
+    /**
+     * 保存自定义 su 路径（空白表示恢复自动查找），随后按显式申请重新检测一次：
+     * 换了 su 等于换了授权入口，结果以这次实际执行为准。
+     */
+    fun setCustomSuPath(context: Context, path: String?): Job {
+        val normalized = normalizeSuPath(path)
+        val prefs = synchronized(this) {
+            preferences ?: context.applicationContext
+                .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                .also { preferences = it }
+        }
+        prefs.edit().apply {
+            if (normalized == null) remove(CUSTOM_SU_PATH) else putString(CUSTOM_SU_PATH, normalized)
+        }.apply()
+        mutableCustomSuPath.value = normalized
+        return request(context)
     }
 
     /** 首次发现 su 时请求一次；拒绝后只有显式 request 才会再次申请。 */
@@ -96,12 +127,17 @@ internal object RootAccess {
     }
 
     private fun startProbe(context: Context, explicit: Boolean): Job = synchronized(this) {
-        probeJob?.takeIf { it.isActive }?.let { return@synchronized it }
+        val running = probeJob?.takeIf { it.isActive }
+        // 普通刷新可以复用任何进行中的探测；显式申请只复用另一次显式申请，否则排在后面真正执行一次 su。
+        if (running != null && (!explicit || probeExplicit)) return@synchronized running
         val prefs = preferences ?: context.applicationContext
             .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .also { preferences = it }
+        probeExplicit = explicit
         mutableState.value = mutableState.value.copy(isChecking = true)
         scope.launch {
+            running?.join()
+            mutableState.value = mutableState.value.copy(isChecking = true)
             try {
                 val attempted = prefs.getBoolean(AUTOMATIC_REQUEST_ATTEMPTED, false)
                 val wasGranted = prefs.getBoolean(LAST_GRANTED, false)
@@ -156,11 +192,35 @@ internal object RootAccess {
         }.also { probeJob = it }
     }
 
-    private fun suExists(): Boolean = System.getenv("PATH").orEmpty()
-        .split(File.pathSeparatorChar)
-        .filter(String::isNotBlank)
-        .any { path -> File(path, "su").let { it.isFile && it.canExecute() } }
+    /**
+     * 自定义路径优先；其余在 PATH 与常见 Root 方案的 su 位置里找。KernelSU 等方案只对已授权应用显示 su，
+     * 这里找不到不代表没有 Root，显式申请仍会实际执行一次。
+     */
+    private fun suExists(): Boolean {
+        // 用户指定了路径就按它实际执行：应用进程常常看不到 /data/adb 下的文件，不能以“看不到”判定不存在。
+        if (mutableCustomSuPath.value != null) return true
+        val dirs = System.getenv("PATH").orEmpty()
+            .split(File.pathSeparatorChar)
+            .filter(String::isNotBlank) + SU_SEARCH_DIRS
+        return dirs.distinct().any { path -> File(path, "su").let { it.isFile && it.canExecute() } }
+    }
+
+    private val SU_SEARCH_DIRS = listOf(
+        "/system/bin", "/system/xbin", "/system/sbin", "/sbin", "/su/bin",
+        "/vendor/bin", "/product/bin", "/debug_ramdisk",
+        "/data/adb/ksu/bin", "/data/adb/ap/bin", "/data/adb/magisk",
+    )
 }
+
+/** 只接受不含空白与引号的绝对路径；其余（含空白）视为未设置。 */
+internal fun normalizeSuPath(path: String?): String? {
+    val trimmed = path?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    return trimmed.takeIf(::isValidSuPath)
+}
+
+internal fun isValidSuPath(path: String): Boolean =
+    path.startsWith('/') && path.length > 1 && path.none { it.isWhitespace() || it == '\'' || it == '"' || it == '`' || it == '$' }
 
 internal fun shouldRequestRoot(explicit: Boolean, attempted: Boolean, wasGranted: Boolean): Boolean =
     explicit || !attempted || wasGranted

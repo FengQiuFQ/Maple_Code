@@ -16,9 +16,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -72,7 +74,12 @@ internal fun ProviderAccountControls(
     val signOutText = stringResource(R.string.provider_i18n_sign_out)
 
     BasicComponent(title = title, summary = summary)
-    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+    // 登录各阶段的按钮组合不同，高度变化随内容过渡。
+    Column(
+        modifier = Modifier
+            .mapleAnimateContentSize()
+            .padding(start = MapleDimens.CardContentPadding, end = MapleDimens.CardContentPadding, bottom = MapleDimens.CardContentPadding),
+    ) {
         prompt?.userCode?.let { userCode ->
             SelectionContainer {
                 Text(
@@ -85,24 +92,24 @@ internal fun ProviderAccountControls(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.isBusy) {
                 if (prompt != null) {
-                    TextButton(text = openBrowserText, onClick = onOpenBrowser, modifier = Modifier.weight(1f))
+                    MapleSecondaryButton(text = openBrowserText, onClick = onOpenBrowser, modifier = Modifier.weight(1f))
                 }
                 if (state.phase in setOf(ProviderLoginPhase.Saving, ProviderLoginPhase.Authorizing, ProviderLoginPhase.SyncingModels)) {
-                    TextButton(text = cancelText, onClick = onCancel, modifier = Modifier.weight(1f))
+                    MapleSecondaryButton(text = cancelText, onClick = onCancel, modifier = Modifier.weight(1f))
                 }
             } else {
                 if (needsLogin) {
-                    TextButton(
+                    MapleSecondaryButton(
                         text = loginActionText,
                         enabled = enabled,
                         onClick = onLogin,
                         modifier = Modifier.weight(1f),
                     )
                 } else if (authMode == ProviderAuthModes.OPENAI_CHATGPT) {
-                    TextButton(text = manageUsageText, enabled = enabled, onClick = onManageUsage, modifier = Modifier.weight(1f))
+                    MapleSecondaryButton(text = manageUsageText, enabled = enabled, onClick = onManageUsage, modifier = Modifier.weight(1f))
                 }
                 if (loggedIn) {
-                    TextButton(text = signOutText, enabled = enabled, onClick = onDisconnect, modifier = Modifier.weight(1f))
+                    MapleSecondaryButton(text = signOutText, enabled = enabled, onClick = onDisconnect, modifier = Modifier.weight(1f))
                 }
             }
         }

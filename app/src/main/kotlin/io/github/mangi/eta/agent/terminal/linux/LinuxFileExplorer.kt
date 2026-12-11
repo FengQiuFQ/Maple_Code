@@ -4,11 +4,13 @@ import java.io.File
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.eta.agent.terminal.TerminalEnvironment
+import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.terminal.runOneShotShell
 import io.github.mangi.eta.agent.terminal.shellQuote
+import io.github.mangi.eta.agent.terminal.terminalEnvironment
 
 /**
- * 面向用户的 Linux rootfs 只读文件浏览后端。
+ * 面向用户的 Linux rootfs 文件浏览后端：列目录、读文本，以及把编辑后的文本写回。
  *
  * Root 环境沿用宿主 Root Shell；免 Root 环境通过 PRoot 访问 guest 路径，
  * 保留符号链接、工作区和共享目录的 Linux 语义。路径只做词法归一化。
@@ -136,6 +138,77 @@ internal object LinuxFileExplorer {
         // 含 NUL 字节按二进制处理，不把乱码塞进查看器。
         if (payload.contains(0.toByte())) return ReadResult.Binary
         return ReadResult.Text(content = payload.decodeToString(), truncated = truncated)
+    }
+
+    sealed interface WriteResult {
+        data object Saved : WriteResult
+        data object NotInstalled : WriteResult
+        data object NotFile : WriteResult
+        data object ReadOnly : WriteResult
+        data object TooLarge : WriteResult
+
+        /** [message] 是命令自己的 stderr 末尾；为空时界面写本地化的“保存失败”。 */
+        data class Failed(val message: String) : WriteResult
+    }
+
+    const val MAX_WRITE_BYTES = 1024 * 1024
+    private const val EXIT_WRITE_FAILED = 43
+
+    /**
+     * 把 [content] 写回已存在的文本文件。命令在所选 Linux 环境里执行（与终端同一身份），
+     * 符号链接按环境内语义解析到目标；目录可写时先写同目录临时文件再改名，保留原文件权限，
+     * 写入中断不会留下半截文件；目录只读而文件可写时原地覆盖。同步阻塞。
+     */
+    fun writeText(
+        supervisor: ShellProcessSupervisor,
+        environment: LinuxFileInspector.Environment,
+        linuxPath: String,
+        content: String,
+    ): WriteResult {
+        val rootfsPath = environment.rootfs.absolutePath
+        if (!LinuxEnvironmentPaths.rootfsReady(rootfsPath)) return WriteResult.NotInstalled
+        val path = LinuxFileInspector.normalizePath(linuxPath) ?: return WriteResult.NotFile
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_WRITE_BYTES) return WriteResult.TooLarge
+        val terminalEnvironment = environment.distribution.terminalEnvironment
+        val result = runOneShotShell(
+            processSupervisor = supervisor,
+            identity = TerminalRuntime.defaultIdentity(terminalEnvironment, rootfsPath),
+            command = writeScript(path),
+            timeoutSeconds = 30,
+            stdin = bytes,
+            environment = terminalEnvironment,
+            linuxRootfsPath = rootfsPath,
+            linuxSharedMounts = SharedFolderMounts.current(),
+            maxOutputBytes = 16 * 1024,
+        )
+        return when (result.exitCode) {
+            0 -> WriteResult.Saved
+            EXIT_NOT_DIRECTORY -> WriteResult.NotFile
+            EXIT_UNREADABLE -> WriteResult.ReadOnly
+            else -> WriteResult.Failed(
+                if (result.exitCode < 0) "" else result.stderr.decodeToString().trim().takeLast(2_000),
+            )
+        }
+    }
+
+    internal fun writeScript(path: String): String {
+        val quoted = shellQuote(path)
+        return """
+            maple_target=$quoted
+            if [ -L "${'$'}maple_target" ]; then maple_target=${'$'}(readlink -f "${'$'}maple_target") || exit $EXIT_NOT_DIRECTORY; fi
+            if [ ! -f "${'$'}maple_target" ]; then exit $EXIT_NOT_DIRECTORY; fi
+            if [ ! -w "${'$'}maple_target" ]; then exit $EXIT_UNREADABLE; fi
+            maple_dir=${'$'}(dirname "${'$'}maple_target")
+            if [ -w "${'$'}maple_dir" ]; then
+              maple_tmp="${'$'}maple_target.maple-save.${'$'}${'$'}"
+              cp -p "${'$'}maple_target" "${'$'}maple_tmp" 2>/dev/null || : > "${'$'}maple_tmp" || exit $EXIT_WRITE_FAILED
+              if ! cat > "${'$'}maple_tmp"; then rm -f "${'$'}maple_tmp"; exit $EXIT_WRITE_FAILED; fi
+              mv -f "${'$'}maple_tmp" "${'$'}maple_target" || { rm -f "${'$'}maple_tmp"; exit $EXIT_WRITE_FAILED; }
+            else
+              cat > "${'$'}maple_target" || exit $EXIT_WRITE_FAILED
+            fi
+        """.trimIndent()
     }
 
     /**

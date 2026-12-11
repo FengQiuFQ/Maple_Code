@@ -19,6 +19,7 @@ import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -33,12 +34,22 @@ internal fun SpeechSynthesisScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val store = remember { SpeechSettingsStore(context, scope) }
     SpeechLifecycle { store.stop() }
+    SpeechResultHaptics(store)
     val settings = store.settings
     val ttsLabels = TtsProvider.entries.map { it.label() }
 
     ScaffoldPage(
         title = stringResource(R.string.speech_synthesis_title),
-        onBack = onBack,
+        onBack = rememberSpeechGuardedBack(store, onBack) {
+            if (store.settings.tts != TtsProvider.NONE) {
+                validateSpeechSettings(
+                    store.settings,
+                    store.credentials,
+                    synthesis = true,
+                    hasProviderDeepSeekKey = store.hasProviderDeepSeekKey,
+                )
+            }
+        },
         modifier = Modifier.imePadding(),
     ) {
         if (!store.loaded) {
@@ -129,7 +140,7 @@ private fun SpeechPreviewSection(store: SpeechSettingsStore) {
                     BasicComponentDefaults.summaryColor()
                 },
                 enabled = !store.saving && text.isNotBlank(),
-                onClick = onPreviewClick,
+                onClick = rememberHapticClick(onPreviewClick),
             )
         }
         SpeechNote(stringResource(R.string.speech_preview_note))

@@ -55,6 +55,25 @@ class AgentRuntimeWireTest {
     }
 
     @Test
+    fun ultraModeCrossesIpcAndDefaultsOffForOlderBundles() {
+        val request = AgentRuntimeWire.RunRequest(
+            runId = "ultra-wire", prompt = "测试", images = emptyList(),
+            config = AgentModelClient.ModelConfig(
+                baseUrl = "https://example.com/v1", apiKey = "fixture",
+                model = "fixture", systemPrompt = "",
+                subagentTools = true, ultraMode = true,
+            ),
+        )
+        val bundle = AgentRuntimeWire.toLegacyBundle(request)
+        val restored = AgentRuntimeWire.runRequestFromBundle(bundle)
+        assertTrue(restored.config.ultraMode)
+        assertTrue(restored.config.subagentTools)
+
+        bundle.remove("ultra_mode")
+        assertFalse(AgentRuntimeWire.runRequestFromBundle(bundle).config.ultraMode)
+    }
+
+    @Test
     fun oauthWireCarriesOnlyAuthenticationModeAndDropsLegacySecrets() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "oauth-wire", prompt = "测试", images = emptyList(),
@@ -274,6 +293,24 @@ class AgentRuntimeWireTest {
         val event = AgentEvent.ModelRetryScheduled(7, 2, 3, 4_000, "MODEL_TIMEOUT")
         assertEquals(event, AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)))
         assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+    }
+
+    @Test
+    fun goalContinuationEventSurvivesIpcAndArchiveJson() {
+        val event = AgentEvent.GoalContinued(round = 5, turn = 2)
+        assertEquals(event, AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)))
+        assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+    }
+
+    @Test
+    fun backgroundSubagentEventsAndCommandSurviveIpc() {
+        val event = AgentEvent.BackgroundSubagentsReturned(round = 4, index = 2, count = 3)
+        assertEquals(event, AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)))
+        assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+
+        val command = AgentRuntimeWire.backgroundSubagentBundle("run-1", "call-7")
+        assertEquals("run-1", AgentRuntimeWire.runIdFromBundle(command))
+        assertEquals("call-7", AgentRuntimeWire.toolCallIdFromBundle(command))
     }
 
     @Test

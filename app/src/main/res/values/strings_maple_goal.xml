@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat marker -->
+    <string name="goal_notice_continued">Goal continued</string>
+    <string name="goal_notice_continued_turn">Goal not finished · continuing (round %1$d)</string>
+
+    <!-- Input bar -->
+    <string name="goal_button">Goal mode: %1$s</string>
+    <string name="goal_button_state_armed">next message becomes the goal</string>
+    <string name="goal_button_state_off">off</string>
+    <string name="goal_strip_active">Goal in progress</string>
+    <string name="goal_strip_paused">Goal paused</string>
+    <string name="goal_strip_blocked">Goal blocked</string>
+    <string name="goal_strip_complete">Goal complete</string>
+    <string name="goal_strip_plan">Task list</string>
+    <string name="goal_continuations">Auto-continued: %1$d</string>
+    <string name="goal_progress_short">%1$d/%2$d</string>
+
+    <!-- Sheet -->
+    <string name="goal_sheet_title">Goal and tasks</string>
+    <string name="goal_section_goal">Conversation goal</string>
+    <string name="goal_section_plan">Task list</string>
+    <string name="goal_status_active">In progress</string>
+    <string name="goal_status_paused">Paused</string>
+    <string name="goal_status_blocked">Blocked</string>
+    <string name="goal_status_complete">Complete</string>
+    <string name="goal_summary_no_continuation">No automatic continuation yet</string>
+    <string name="goal_note_title">Agent note</string>
+    <string name="goal_action_pause">Pause goal</string>
+    <string name="goal_action_pause_summary">The agent stops continuing on its own after the current round</string>
+    <string name="goal_action_resume">Resume goal</string>
+    <string name="goal_action_resume_summary_idle">Resumes and sends “Continue working toward the goal.” right away</string>
+    <string name="goal_action_resume_summary_running">Resumes; the current run or your next message picks it up</string>
+    <string name="goal_resume_prompt">Continue working toward the goal.</string>
+    <string name="goal_action_edit">Edit goal</string>
+    <string name="goal_action_edit_summary_complete">Changing a completed goal puts it back in progress</string>
+    <string name="goal_action_clear">Clear goal</string>
+    <string name="goal_action_failed">Goal update failed: %1$s</string>
+    <string name="goal_edit_title">Edit goal</string>
+    <string name="goal_edit_summary">The agent works from the new goal starting with its next round.</string>
+    <string name="goal_edit_label">Goal</string>
+    <string name="goal_edit_save">Save</string>
+    <string name="goal_clear_title">Clear this goal?</string>
+    <string name="goal_clear_summary">The goal and its status are removed. The conversation and task list stay.</string>
+    <string name="goal_clear_confirm">Clear</string>
+    <string name="goal_plan_progress">%1$d of %2$d done</string>
+    <string name="goal_plan_finished">All done</string>
+    <string name="goal_plan_clear">Clear task list</string>
+    <string name="goal_plan_step_description">Step %1$d: %2$s, %3$s</string>
+    <string name="goal_plan_step_pending">pending</string>
+    <string name="goal_plan_step_in_progress">in progress</string>
+    <string name="goal_plan_step_completed">done</string>
+    <string name="goal_mode_switch">Goal mode</string>
+    <string name="goal_mode_switch_summary">The next message you send becomes this conversation\'s goal</string>
+    <string name="goal_mode_switch_summary_replace">The next message you send replaces the current goal</string>
+    <string name="goal_rounds_title">Automatic continuation limit</string>
+    <string name="goal_rounds_summary">Up to %1$d automatic rounds per run, excluding your first message. Changes apply to the next run.</string>
+    <string name="goal_rounds_label">Number of rounds</string>
+    <string name="goal_rounds_value">%1$d rounds</string>
+    <string name="goal_rounds_range">Enter a whole number from %1$d to %2$d</string>
+    <string name="goal_sheet_footnote">While the goal is unfinished, the agent continues for up to %1$d automatic rounds per run, excluding your first message. It stops when every requirement is checked, a blocker is reported, or you pause it. A run also stops after three rounds in a row without real work; the goal stays in progress.</string>
+    <string name="goal_start_failed">Goal could not be saved: %1$s</string>
+
+    <!-- Run trace -->
+    <string name="trace_arg_update_plan">Update task list</string>
+    <string name="trace_arg_get_goal">Read conversation goal</string>
+    <string name="trace_arg_create_goal">Set conversation goal</string>
+    <string name="trace_arg_goal_complete">Mark goal complete</string>
+    <string name="trace_arg_goal_blocked">Mark goal blocked</string>
+    <string name="trace_arg_goal_paused">Pause goal</string>
+    <string name="trace_arg_goal_update">Update goal status</string>
+    <string name="trace_res_plan_cleared">Task list cleared</string>
+    <string name="trace_res_plan_updated">Task list %1$d/%2$d</string>
+    <string name="trace_res_goal_none">No goal set</string>
+    <string name="trace_res_goal_read">Goal read</string>
+    <string name="trace_res_goal_created">Goal set</string>
+    <string name="trace_res_goal_complete">Goal complete</string>
+    <string name="trace_res_goal_blocked">Goal marked blocked</string>
+    <string name="trace_res_goal_paused">Goal paused</string>
+</resources>

@@ -22,16 +22,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -52,8 +57,11 @@ import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.GlassRigidMotionEffect
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
+import io.github.mangi.eta.ui.components.pageContainerColor
+import io.github.mangi.eta.ui.components.maple.LocalMapleBannerActive
 import androidx.compose.runtime.getValue
 
 private object ConversationPaneMetrics {
@@ -79,6 +87,7 @@ fun ConversationSidePaneScaffold(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationBranch: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModelProviders: () -> Unit,
@@ -90,6 +99,7 @@ fun ConversationSidePaneScaffold(
     modifier: Modifier = Modifier,
     activeModelLabel: String? = null,
     hasPermissionAttention: Boolean = false,
+    onOpenConversationGroups: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     // 直接观察当前场景生命周期状态本身，需在进入 CREATED/STOPPED 时仍能收到变更，故不使用 collectAsStateWithLifecycle。
@@ -99,8 +109,19 @@ fun ConversationSidePaneScaffold(
     val fallbackTopLayer = if (existingTopLayer == null) remember { TopLayerState() } else null
     val activeTopLayer = existingTopLayer ?: fallbackTopLayer!!
 
-    CompositionLocalProvider(LocalTopLayer provides activeTopLayer) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    // 侧栏会话拖进聊天区插入引用：状态在这里持有，侧栏行写入，输入框读取插入请求。
+    val dragState = remember { ConversationDragState() }
+    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    CompositionLocalProvider(
+        LocalTopLayer provides activeTopLayer,
+        LocalConversationDragState provides dragState,
+    ) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { overlayOrigin = it.positionInWindow() },
+    ) {
         val density = LocalDensity.current
         val paneWidth = minOf(maxWidth * ConversationPaneMetrics.PaneWidthFraction, ConversationPaneMetrics.PaneMaxWidth)
         val paneWidthPx = with(density) { paneWidth.toPx() }
@@ -141,6 +162,17 @@ fun ConversationSidePaneScaffold(
                 !offset.isNaN() && offset > 0.5f
             }
         }
+        // 聊天页是否被侧栏占用：只在侧栏打开或正朝打开方向运动时拦截点按与焦点。收起动画一开始
+        // （目标已是 Closed）聊天页就恢复可点，不必等回弹落定才能点开输入框。
+        val chatBlocked by remember(paneDragState) {
+            derivedStateOf { isRevealed && paneDragState.targetValue == ConversationPaneAnchor.Open }
+        }
+        // 侧栏按延迟读取的方式拿到展开状态：开合起点不重组整个侧栏，只有用到它的底栏重组。
+        val isRevealedProvider = remember(paneDragState) { { isRevealed } }
+        // 侧栏展开时聊天页被遮住，页内品牌 Banner 的扫光停下。
+        val chatBannerActive = remember(paneDragState) { { !isRevealed } }
+        // 拖动或回弹期间侧栏与聊天页整体平移，玻璃不随位置逐帧重画。
+        GlassRigidMotionEffect { isDragging || paneDragState.isAnimationRunning }
         val panelListState = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
@@ -204,7 +236,7 @@ fun ConversationSidePaneScaffold(
         Box(
             modifier = Modifier.fillMaxSize()
                 .clipToBounds()
-                .background(conversationPaneContainerColor())
+                .background(pageContainerColor(conversationPaneContainerColor()))
                 // 手势由共同容器拥有，侧栏和聊天舞台均可拖动；子级先处理滚动与选择。
                 .anchoredDraggable(
                     state = paneDragState,
@@ -221,52 +253,70 @@ fun ConversationSidePaneScaffold(
             Layout(
                 modifier = Modifier.fillMaxSize(),
                 content = {
-                    ConversationPanePanel(
-                        state = state,
-                        width = paneWidth,
-                        listState = panelListState,
-                        isRevealed = isRevealed,
-                        activeModelLabel = activeModelLabel,
-                        hasPermissionAttention = hasPermissionAttention,
-                        onSearchChange = onSearchChange,
-                        onNewConversation = onNewConversation,
-                        onConversationSelected = onConversationSelected,
-                        onConversationTogglePin = onConversationTogglePin,
-                        onConversationRename = onConversationRename,
-                        onConversationExport = onConversationExport,
-                        onConversationDelete = onConversationDelete,
-                        onOpenSettings = onOpenSettings,
-                        onOpenModelProviders = onOpenModelProviders,
-                        onOpenTools = onOpenTools,
-                        onOpenSkills = onOpenSkills,
-                        onOpenScheduledTasks = onOpenScheduledTasks,
-                        onOpenCharacters = onOpenCharacters,
-                        onOpenPermissions = onOpenPermissions,
+                    // 语义与焦点的开关放在外层容器上：开合时只改这一层，侧栏本身的参数不变、跳过重组。
+                    Box(
                         modifier = Modifier
                             .focusProperties { onEnter = { if (!isRevealed) cancelFocusChange() } }
                             .focusGroup()
                             .then(if (!isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
-                    )
+                    ) {
+                        ConversationPanePanel(
+                            state = state,
+                            width = paneWidth,
+                            listState = panelListState,
+                            isRevealed = isRevealedProvider,
+                            activeModelLabel = activeModelLabel,
+                            hasPermissionAttention = hasPermissionAttention,
+                            onSearchChange = onSearchChange,
+                            onNewConversation = onNewConversation,
+                            onConversationSelected = onConversationSelected,
+                            onConversationTogglePin = onConversationTogglePin,
+                            onConversationRename = onConversationRename,
+                            onConversationExport = onConversationExport,
+                            onConversationBranch = onConversationBranch,
+                            onConversationDelete = onConversationDelete,
+                            onOpenSettings = onOpenSettings,
+                            onOpenModelProviders = onOpenModelProviders,
+                            onOpenTools = onOpenTools,
+                            onOpenSkills = onOpenSkills,
+                            onOpenScheduledTasks = onOpenScheduledTasks,
+                            onOpenCharacters = onOpenCharacters,
+                            onOpenPermissions = onOpenPermissions,
+                            onConversationReference = { conversation ->
+                                closePane()
+                                dragState.insert(conversation.id)
+                            },
+                            onConversationDragStart = closePane,
+                            onOpenConversationGroups = onOpenConversationGroups,
+                        )
+                    }
                     Box(
                         modifier = Modifier.fillMaxSize()
-                            .drawWithContent {
-                                drawContent()
-                                val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
-                                drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
-                            }
-                            .background(MiuixTheme.colorScheme.background),
+                            .background(MiuixTheme.colorScheme.background)
+                            .onGloballyPositioned { dragState.targetBounds = it.windowBoundsOrZero() },
                     ) {
                         Box(
                             modifier = Modifier
                                 .focusProperties {
-                                    onEnter = { if (isRevealed) cancelFocusChange() }
+                                    onEnter = { if (chatBlocked) cancelFocusChange() }
                                 }
                                 .focusGroup()
-                                .then(if (isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
+                                .then(if (chatBlocked) Modifier.clearAndSetSemantics {} else Modifier),
                         ) {
-                            content()
+                            CompositionLocalProvider(LocalMapleBannerActive provides chatBannerActive) {
+                                content()
+                            }
                         }
-                        if (isRevealed) {
+                        // 遮罩单独一层，只改图层透明度：开合时不重录聊天页的绘制内容。
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
+                                }
+                                .background(Color.Black.copy(alpha = ConversationPaneMetrics.ChatScrimAlpha)),
+                        )
+                        if (chatBlocked) {
                             Box(
                                 modifier = Modifier.fillMaxSize().clickable(
                                     interactionSource = null,
@@ -294,6 +344,7 @@ fun ConversationSidePaneScaffold(
                 }
             }
         }
+        ConversationDragOverlay(state = dragState, origin = { overlayOrigin })
         if (fallbackTopLayer != null) {
             TopLayerHost(fallbackTopLayer)
         }

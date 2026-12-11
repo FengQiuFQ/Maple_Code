@@ -348,6 +348,51 @@ class AgentLocalToolsPermissionTest {
     }
 
     @Test
+    fun pasteTextRejectsUnknownMethodsAndNeverTouchesClipboardWithoutAccessibility() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", "existing text"))
+        tools().use { tools ->
+            val invalid = JSONObject(
+                tools.execute(
+                    AgentModelClient.ToolCall("paste-invalid", "paste_text", """{"text":"hi","method":"keyboard"}"""),
+                ).content,
+            )
+            assertEquals(invalid.toString(), "INVALID_ARGUMENT", invalid.getString("code"))
+            listOf("auto", "clipboard", "").forEach { method ->
+                val result = JSONObject(
+                    tools.execute(
+                        AgentModelClient.ToolCall("paste-$method", "paste_text", """{"text":"hi","method":"$method"}"""),
+                    ).content,
+                )
+                assertEquals(result.toString(), "ACCESSIBILITY_UNAVAILABLE", result.getString("code"))
+                assertFalse(result.optBoolean("clipboard_written"))
+            }
+            assertEquals("existing text", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        }
+    }
+
+    @Test
+    fun dedicatedTextToolsWithoutAccessibilityFailClosed() {
+        tools().use { tools ->
+            listOf(
+                "input_text" to """{"text":"hello"}""",
+                "replace_text" to """{"text":"hello"}""",
+                "clear_text" to "{}",
+            ).forEach { (name, arguments) ->
+                val result = JSONObject(tools.execute(AgentModelClient.ToolCall("call-$name", name, arguments)).content)
+                assertEquals(result.toString(), "ACCESSIBILITY_UNAVAILABLE", result.getString("code"))
+            }
+            val tooLong = JSONObject(
+                tools.execute(
+                    AgentModelClient.ToolCall("long", "input_text", JSONObject().put("text", "a".repeat(1_001)).toString()),
+                ).content,
+            )
+            assertEquals("TEXT_TOO_LONG", tooLong.getString("code"))
+        }
+    }
+
+    @Test
     fun textInputWithoutAccessibilityDoesNotSendBlindShellKeys() {
         val tools = tools()
 

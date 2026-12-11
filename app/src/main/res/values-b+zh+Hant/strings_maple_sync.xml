@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_sync_payload_too_large">壓縮後的同步項目超過 4 MiB 上限</string>
+    <string name="data_sync_invalid_parameters">同步參數格式有誤，請重新整理後再試</string>
+    <string name="data_sync_account_mismatch">目前帳戶與同步空間不符，請重新登入</string>
+    <string name="data_sync_setup_required">雲端密語已清除，請重新設定同步密語</string>
+    <string name="data_sync_quota_exceeded">雲端同步空間已滿，請減少同步內容後再試</string>
+    <string name="data_sync_conflict">雲端資料已更新，請重新整理後再試</string>
+    <string name="data_sync_cursor_expired">同步進度已重設，請重新同步</string>
+    <string name="data_sync_service_error">Maple_AI 尚未完成同步，請再試一次</string>
+    <string name="data_sync_key_check_invalid">雲端密語校驗區塊格式有誤，請重新整理後再試</string>
+    <string name="data_sync_not_ready">同步狀態尚未就緒，請重新整理後再試</string>
+    <string name="data_sync_key_changed">雲端同步密語已變更，請重新輸入密語</string>
+    <string name="data_sync_decoded_too_large">同步項目解壓後超過 16 MiB 上限</string>
+    <string name="data_sync_payload_invalid">同步資料不完整，請重新同步</string>
+</resources>

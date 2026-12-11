@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 主题商店与外观设置“主题”分组 -->
+    <string name="theme_store_title">Theme store</string>
+    <string name="theme_group_title">Theme</string>
+    <string name="appearance_accent_custom">Theme color</string>
+
+    <!-- 当前主题与调整 -->
+    <string name="theme_adjust_opacity">Interface opacity</string>
+    <string name="theme_adjust_percent">%1$d%%</string>
+    <string name="theme_adjust_dim">Wallpaper scrim</string>
+    <string name="theme_adjust_dim_summary">Negative lightens, positive darkens</string>
+    <string name="theme_adjust_dim_darken">Darken %1$d</string>
+    <string name="theme_adjust_dim_lighten">Lighten %1$d</string>
+    <string name="theme_adjust_dim_none">Original</string>
+    <string name="theme_adjust_blur">Wallpaper blur</string>
+    <string name="theme_adjust_blur_value">%1$d dp</string>
+    <string name="theme_adjust_video">Live wallpaper</string>
+    <string name="theme_adjust_video_summary">When off, the home page shows only the first frame of the video</string>
+    <string name="theme_adjust_parts">Change applied parts</string>
+    <string name="theme_adjust_failed">Adjustment not saved: %1$s</string>
+    <string name="theme_deactivate">Turn off theme</string>
+    <string name="theme_deactivate_title">Turn off theme</string>
+    <string name="theme_deactivate_summary">The wallpaper and font will be removed. Colors can go back to how they were before the theme, or stay as they are now.</string>
+    <string name="theme_deactivate_restore">Restore previous colors</string>
+    <string name="theme_deactivate_keep">Keep current colors</string>
+    <string name="theme_deactivating">Turning off…</string>
+    <string name="theme_deactivate_failed">Couldn\'t turn off the theme: %1$s</string>
+
+    <!-- 商店页 -->
+    <string name="theme_action_import">Import theme package</string>
+    <string name="theme_action_refresh">Refresh catalog</string>
+    <string name="theme_source_row">Source</string>
+    <string name="theme_section_online">Online</string>
+    <string name="theme_section_downloaded">Downloaded</string>
+    <string name="theme_search_hint">Search themes, authors or tags</string>
+    <string name="theme_filter_all">All</string>
+    <string name="theme_filter_phone">Phone</string>
+    <string name="theme_filter_tablet">Tablet</string>
+    <string name="theme_filter_adaptive">Adaptive</string>
+    <string name="theme_filter_dynamic">Live</string>
+    <string name="theme_catalog_loading">Loading the theme catalog…</string>
+    <string name="theme_catalog_refreshing">Updating the catalog…</string>
+    <string name="theme_catalog_failed_title">Couldn\'t load the theme catalog</string>
+    <string name="theme_catalog_cached">Showing the last loaded catalog: %1$s</string>
+    <string name="theme_catalog_empty">This source has no themes right now</string>
+    <string name="theme_no_match">No matching themes</string>
+    <string name="theme_no_match_summary">Try another keyword or filter</string>
+    <plurals name="theme_catalog_count">
+        <item quantity="one">%1$d theme</item>
+        <item quantity="other">%1$d themes</item>
+    </plurals>
+    <plurals name="theme_installed_count">
+        <item quantity="one">%1$d theme downloaded</item>
+        <item quantity="other">%1$d themes downloaded</item>
+    </plurals>
+    <string name="theme_installed_empty">No themes downloaded yet</string>
+    <string name="theme_installed_empty_summary">Download one from Online, or import a .fpt / .sukisu theme package</string>
+    <string name="theme_importing">Importing theme package…</string>
+    <string name="theme_import_failed">Import failed: %1$s</string>
+    <string name="theme_author_unknown">Unknown author</string>
+
+    <!-- 来源 -->
+    <string name="theme_source_sheet_title">Theme sources</string>
+    <string name="theme_source_builtin">Built-in</string>
+    <string name="theme_source_custom">Custom</string>
+    <string name="theme_source_selected">Browsing</string>
+    <string name="theme_source_switch_failed">Couldn\'t switch: %1$s</string>
+    <string name="theme_source_add">Add custom source</string>
+    <string name="theme_source_add_summary">Enter an HTTPS catalog address</string>
+    <string name="theme_source_add_confirm">Add</string>
+    <string name="theme_source_name">Name (optional)</string>
+    <string name="theme_source_url">Catalog address</string>
+    <string name="theme_source_url_not_https">The address must start with https://</string>
+    <string name="theme_source_url_malformed">This address isn\'t valid</string>
+    <string name="theme_source_verifying">Reading the catalog…</string>
+    <string name="theme_source_add_failed">Couldn\'t add the source: %1$s</string>
+    <string name="theme_source_delete">Remove source</string>
+    <string name="theme_source_delete_title">Remove source</string>
+    <string name="theme_source_delete_summary">The catalog of “%1$s” will no longer be listed.</string>
+    <string name="theme_source_delete_failed">Couldn\'t remove: %1$s</string>
+
+    <!-- 卡片与下载状态 -->
+    <string name="theme_state_queued">Waiting</string>
+    <string name="theme_state_downloading">Downloading %1$d%%</string>
+    <string name="theme_state_downloading_indeterminate">Downloading</string>
+    <string name="theme_state_verifying">Verifying</string>
+    <string name="theme_state_installing">Installing</string>
+    <string name="theme_state_failed">Download failed</string>
+    <string name="theme_state_downloaded">Downloaded</string>
+    <string name="theme_state_in_use">In use</string>
+
+    <!-- 详情 -->
+    <string name="theme_detail_version">Version %1$s</string>
+    <string name="theme_detail_imported">Imported from file</string>
+    <plurals name="theme_detail_download_count">
+        <item quantity="one">%1$d download</item>
+        <item quantity="other">%1$d downloads</item>
+    </plurals>
+    <string name="theme_detail_screenshots">Screenshots</string>
+    <string name="theme_detail_tags">Tags</string>
+    <string name="theme_detail_license">License</string>
+    <string name="theme_detail_updated">Updated</string>
+    <string name="theme_detail_changelog">What\'s new</string>
+    <string name="theme_detail_contents">Package contents</string>
+    <string name="theme_detail_contains">Includes</string>
+    <string name="theme_detail_contains_none">Nothing that can be applied</string>
+    <string name="theme_detail_not_applied">Not applied: %1$s</string>
+    <string name="theme_action_download">Download</string>
+    <string name="theme_action_cancel_download">Cancel download</string>
+    <string name="theme_action_apply">Apply…</string>
+    <string name="theme_action_apply_short">Apply</string>
+    <string name="theme_action_delete">Delete</string>
+    <string name="theme_delete_title">Delete theme</string>
+    <string name="theme_delete_summary">Deletes the installed files of “%1$s”.</string>
+    <string name="theme_delete_summary_active">Deletes “%1$s” and turns it off. Current colors stay.</string>
+    <string name="theme_delete_failed">Couldn\'t delete: %1$s</string>
+
+    <!-- 应用面板 -->
+    <string name="theme_apply_title">Apply theme</string>
+    <string name="theme_apply_parts_title">Parts to apply</string>
+    <string name="theme_action_apply_confirm">Apply</string>
+    <string name="theme_apply_failed">Couldn\'t apply: %1$s</string>
+    <string name="theme_part_colors">Colors</string>
+    <string name="theme_part_colors_summary">Accent, color style and semantic colors</string>
+    <string name="theme_part_dark_mode">Light and dark mode</string>
+    <string name="theme_part_dark_mode_summary">The theme\'s light, dark or follow-system setting</string>
+    <string name="theme_part_wallpaper">Wallpaper</string>
+    <string name="theme_part_wallpaper_summary">Main wallpaper with its opacity, scrim and blur</string>
+    <string name="theme_part_page_wallpapers">Per-page wallpapers</string>
+    <string name="theme_part_page_wallpapers_summary">Separate wallpapers for Home, Tools, Permissions, Terminal and Settings</string>
+    <string name="theme_part_video">Live wallpaper</string>
+    <string name="theme_part_video_summary">Plays muted on a loop on the chat home page</string>
+    <string name="theme_part_font">Font</string>
+    <string name="theme_part_font_summary">Interface text font; the code font stays the same</string>
+
+    <!-- 包里有、但不应用的内容 -->
+    <string name="theme_extra_nav_icons">navigation icons</string>
+    <string name="theme_extra_music">background music</string>
+    <string name="theme_extra_sound_effects">sound effects</string>
+    <string name="theme_extra_home_layout">home layout</string>
+    <string name="theme_extra_card_artwork">card artwork</string>
+    <string name="theme_extra_title_image">title image</string>
+    <string name="theme_extra_language">interface language</string>
+    <string name="theme_extra_app_icon">app icon</string>
+    <string name="theme_list_separator">", "</string>
+
+    <!-- 失败原因；服务端或系统给出的原文附在括号里 -->
+    <string name="theme_failure_network">Couldn\'t reach the server</string>
+    <string name="theme_failure_timeout">The connection timed out</string>
+    <string name="theme_failure_http">The server returned an error</string>
+    <string name="theme_failure_access_denied">Device access was denied</string>
+    <string name="theme_failure_maintenance">The source is under maintenance</string>
+    <string name="theme_failure_catalog_invalid">The catalog format isn\'t recognized</string>
+    <string name="theme_failure_unsupported_format">This theme package version isn\'t supported</string>
+    <string name="theme_failure_package_invalid">The theme package is damaged or unreadable</string>
+    <string name="theme_failure_checksum_mismatch">The file checksum doesn\'t match</string>
+    <string name="theme_failure_too_large">The theme package exceeds the size limit</string>
+    <string name="theme_failure_storage">Couldn\'t write to local storage</string>
+    <string name="theme_failure_source_url_invalid">The address must be a valid HTTPS URL</string>
+    <string name="theme_failure_source_duplicate">A source with the same name or address already exists</string>
+    <string name="theme_failure_not_found">This theme no longer exists</string>
+    <string name="theme_failure_unknown">Unknown error</string>
+    <string name="theme_failure_with_detail">%1$s (%2$s)</string>
+    <!-- Background music -->
+    <string name="theme_part_music">Background music</string>
+    <string name="theme_part_music_summary">The theme\'s own music, played while the app is open</string>
+    <string name="theme_adjust_music">Background music</string>
+    <string name="theme_adjust_music_volume">Music volume</string>
+    <string name="theme_music_state_off">Plays the theme\'s music while the app is open</string>
+    <string name="theme_music_state_loading">Opening the music file</string>
+    <string name="theme_music_state_playing">Playing</string>
+    <string name="theme_music_state_playing_loop">Playing on loop</string>
+    <string name="theme_music_state_paused">Paused while the app is in the background</string>
+    <string name="theme_music_state_other_audio">Another app is playing music. The theme music starts once it stops</string>
+    <string name="theme_music_state_interrupted">Paused by a call or other audio</string>
+    <string name="theme_music_state_speech">Paused during voice input and read-aloud</string>
+    <string name="theme_music_state_unplugged">Paused because the headphones disconnected</string>
+    <string name="theme_music_state_finished">Finished playing</string>
+    <string name="theme_music_state_failed">Could not play</string>
+    <string name="theme_music_resume">Resume playback</string>
+    <string name="theme_music_failed">Could not play the background music: %1$s</string>
+    <string name="theme_music_failure_missing">the music file is missing; reinstall the theme</string>
+    <string name="theme_music_failure_io">the music file could not be read</string>
+    <string name="theme_music_failure_unsupported">this device does not support the audio format</string>
+    <string name="theme_music_failure_player">player error (%1$d, %2$d)</string>
+</resources>

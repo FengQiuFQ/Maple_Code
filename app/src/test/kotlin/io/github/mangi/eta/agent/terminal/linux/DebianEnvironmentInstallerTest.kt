@@ -23,8 +23,9 @@ class DebianEnvironmentInstallerTest {
         assertEquals("13", artifact.version)
         assertEquals("debian-trixie-aarch64-pd-v4.29.0.tar.xz", artifact.fileName)
         assertTrue(artifact.url.contains("termux/proot-distro/releases/download/v4.29.0"))
-        assertEquals(1, artifact.preferredUrls.size)
-        assertTrue(artifact.preferredUrls.single().startsWith("https://gh-proxy.com/"))
+        assertEquals(GithubReleaseMirrors.PREFIXES.size, artifact.preferredUrls.size)
+        assertEquals(GithubReleaseMirrors.candidates(artifact.url), artifact.preferredUrls)
+        assertTrue(artifact.preferredUrls.first().startsWith("https://gh-proxy.com/"))
         assertTrue(artifact.preferredUrls.all { it.contains(artifact.fileName) })
         assertEquals(64, artifact.sha256.length)
         assertEquals(35_409_704L, artifact.sizeBytes)
@@ -43,6 +44,19 @@ class DebianEnvironmentInstallerTest {
         assertFalse(LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath))
         marker.writeText("version=13\n")
         assertTrue(LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath))
+    }
+
+    @Test
+    fun oldToolsetIsRefreshedWithoutReplacingRootfs() {
+        val rootfs = temporaryFolder.newFolder("old-toolset")
+        File(rootfs, LinuxEnvironmentPaths.READY_MARKER).writeText("version=13\n")
+        val marker = File(rootfs, ".eta-common-tools-ready")
+        marker.writeText("toolset=1\n")
+
+        assertTrue(DebianEnvironmentInstaller.baseRootfsReady(rootfs))
+        assertFalse(DebianEnvironmentInstaller.commonToolsReadyAt(rootfs))
+        marker.writeText("toolset=2\n")
+        assertTrue(DebianEnvironmentInstaller.commonToolsReadyAt(rootfs))
     }
 
     @Test

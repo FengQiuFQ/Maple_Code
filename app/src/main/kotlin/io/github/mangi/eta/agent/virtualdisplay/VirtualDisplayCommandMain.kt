@@ -19,7 +19,7 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 /**
  * 进程内 Surface 临时登记表。
  *
- * 当设备仅具 Root 而未挂载 system_server Hook 时，Eta 主进程将 ImageReader.surface
+ * 当设备仅具 Root 而未挂载 system_server Hook 时，Maple_Code 主进程将 ImageReader.surface
  * 以一次性随机 token 放入此表；特权子进程（UID 0 / 1000）通过受保护的 ContentProvider
  * 取出 Parcelable Surface 并在系统权限下创建受信任 VirtualDisplay。
  */
@@ -60,7 +60,7 @@ internal object VirtualDisplaySurfaceRegistry {
  * Root 特权虚拟屏桥接入口（由 app_process 启动）。
  *
  * 支持两种模式：
- * 1. action="hold_display"：通过 ContentProvider 取得 Eta 进程的 Surface，以系统身份创建
+ * 1. action="hold_display"：通过 ContentProvider 取得 Maple_Code 进程的 Surface，以系统身份创建
  *    TRUSTED VirtualDisplay，输出 ETA_VD_READY:<displayId> 后保持存活；stdin 断开即自动释放。
  * 2. action="move_to_main"：查找指定 displayId 或 packageName 的 RootTask 并调用
  *    IActivityTaskManager.moveRootTaskToDisplay 迁移至物理主屏（DEFAULT_DISPLAY）。

@@ -12,6 +12,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
+import io.github.mangi.eta.core.MapleBrand
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -92,7 +93,7 @@ internal class RootPhoneProviderAccess(private val userId: Int) : PhoneProviderA
                     authority,
                     userId,
                     token,
-                    "Eta",
+                    MapleBrand.APP_NAME,
                 ) ?: PhoneOperation.error("PHONE_PROVIDER_UNAVAILABLE", "系统未提供该应用接口")
             provider =
                 holder.javaClass.getField("provider").get(holder)

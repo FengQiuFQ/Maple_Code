@@ -52,19 +52,24 @@ import io.github.mangi.eta.ui.components.OptionalModelPickerContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.TopBarActionButton
+import io.github.mangi.eta.ui.components.UnsavedChangesDialog
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
+import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.settingsGroup
+import io.github.mangi.eta.ui.screens.settings.rememberSettingsModelProjection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
@@ -88,6 +93,14 @@ private class CustomSubagentDraft(
     val whenToUse = TextFieldState(whenToUse)
     val toolsText = TextFieldState(toolsText)
     val prompt = TextFieldState(prompt)
+
+    // 构造参数在初始化器里优先于同名属性，这里记下的是打开编辑器时的原文。
+    private val initialTexts = listOf(name, description, whenToUse, toolsText, prompt)
+
+    /** 任一字段与打开时不同即视为有未保存修改；读取 TextFieldState，输入时自动重组。 */
+    val isDirty: Boolean
+        get() = listOf(this.name, this.description, this.whenToUse, this.toolsText, this.prompt)
+            .map { it.text.toString() } != initialTexts
 }
 
 @Composable
@@ -96,10 +109,19 @@ internal fun SubagentSettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
+    val haptics = rememberMapleHaptics()
     val agentPrefs = remember { Prefs.localAgentPreferences() }
     val defaultEnabled = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED)
+    val preferenceWrites = remember { Mutex() }
     var subagentEnabled by remember(agentPrefs) {
-        mutableStateOf(agentPrefs?.getBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, defaultEnabled) ?: defaultEnabled)
+        mutableStateOf<Boolean?>(null)
+    }
+    LaunchedEffect(agentPrefs) {
+        preferenceWrites.withLock {
+            subagentEnabled = withContext(Dispatchers.IO) {
+                agentPrefs?.getBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, defaultEnabled) ?: defaultEnabled
+            }
+        }
     }
 
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -120,14 +142,9 @@ internal fun SubagentSettingsScreen(
         reloadCustomProfiles()
     }
 
-    val pickerState = remember(providers, primaryProviderId, primaryModelId) {
-        AgentModelPickerProjector.project(providers, primaryProviderId, primaryModelId)
-    }
-    val resolvedSecondary = remember(providers, subagentSettings.modelId) {
-        subagentSettings.modelId?.takeIf { it.isNotBlank() }?.let { id ->
-            providers.enabledModel(id)
-        }
-    }
+    val modelProjection by rememberSettingsModelProjection(providers, primaryProviderId, primaryModelId, subagentSettings.modelId)
+    val pickerState = modelProjection.picker
+    val resolvedSecondary = modelProjection.customModel
     val primaryModelName = pickerState.selectedModel?.displayName
     val secondarySummary = when {
         resolvedSecondary != null -> {
@@ -141,12 +158,7 @@ internal fun SubagentSettingsScreen(
         else -> stringResource(R.string.subagent_settings_follow_primary)
     }
 
-    val effectiveCapabilities = remember(providers, resolvedSecondary, primaryProviderId, primaryModelId) {
-        val target = resolvedSecondary ?: providers.enabledModel(primaryModelId)
-        target?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)
-        }
-    }
+    val effectiveCapabilities = modelProjection.capabilities
     val effortOptions = remember(effectiveCapabilities) {
         val efforts = effectiveCapabilities?.selectableEfforts.orEmpty()
         listOf<ReasoningEffort?>(null) + efforts
@@ -175,17 +187,31 @@ internal fun SubagentSettingsScreen(
     var retainedDraft by remember { mutableStateOf<CustomSubagentDraft?>(null) }
     if (editorDraft != null) retainedDraft = editorDraft
     var editorError by remember { mutableStateOf<String?>(null) }
+    var confirmDiscardDraft by remember { mutableStateOf(false) }
+    // 编辑器有改动时，点弹窗外、返回或取消都先问是否保存。
+    val requestCloseEditor: () -> Unit = {
+        if (editorDraft?.isDirty == true) confirmDiscardDraft = true else editorDraft = null
+    }
     var deleteTargetProfile by remember { mutableStateOf<SubagentProfile?>(null) }
     var retainedDeleteTarget by remember { mutableStateOf<SubagentProfile?>(null) }
     if (deleteTargetProfile != null) retainedDeleteTarget = deleteTargetProfile
 
     val onToggleSubagent: (Boolean) -> Unit = { checked ->
         val targetPrefs = agentPrefs
-        if (targetPrefs != null && targetPrefs.edit().putBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked).commit()) {
-            subagentEnabled = checked
-            Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+        if (targetPrefs != null) {
             scope.launch {
-                RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                preferenceWrites.withLock {
+                    val committed = withContext(Dispatchers.IO) {
+                        targetPrefs.edit().putBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked).commit()
+                    }
+                    if (committed) {
+                        subagentEnabled = checked
+                        withContext(Dispatchers.IO) {
+                            Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+                            RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                        }
+                    }
+                }
             }
         }
     }
@@ -289,11 +315,13 @@ internal fun SubagentSettingsScreen(
             }
             result.fold(
                 onSuccess = {
+                    haptics.confirm()
                     editorDraft = null
                     editorError = null
                     reloadCustomProfiles()
                 },
                 onFailure = { error ->
+                    haptics.reject()
                     editorError = error.message ?: resources.getString(R.string.subagent_settings_save_failed)
                 },
             )
@@ -375,7 +403,7 @@ internal fun SubagentSettingsScreen(
                         R.string.subagent_settings_create
                     },
                 ),
-                onDismissRequest = { editorDraft = null },
+                onDismissRequest = requestCloseEditor,
                 onDismissFinished = { if (editorDraft == null) retainedDraft = null },
             ) {
                 if (activeDraft != null) {
@@ -417,9 +445,9 @@ internal fun SubagentSettingsScreen(
                                 label = stringResource(R.string.subagent_settings_field_prompt),
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            editorError?.let { err ->
+                            MapleExpand(visible = editorError != null) {
                                 Text(
-                                    text = err,
+                                    text = editorError.orEmpty(),
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = StatusError,
                                 )
@@ -428,12 +456,24 @@ internal fun SubagentSettingsScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         DialogActions(
                             confirmText = stringResource(R.string.action_save),
-                            onCancel = { editorDraft = null },
+                            onCancel = requestCloseEditor,
                             onConfirm = { editorDraft?.let(onSaveDraft) },
                         )
                     }
                 }
             }
+            UnsavedChangesDialog(
+                show = confirmDiscardDraft && editorDraft != null,
+                onStay = { confirmDiscardDraft = false },
+                onDiscard = {
+                    confirmDiscardDraft = false
+                    editorDraft = null
+                },
+                onSave = {
+                    confirmDiscardDraft = false
+                    editorDraft?.let(onSaveDraft)
+                },
+            )
 
             val pendingDelete = deleteTargetProfile ?: retainedDeleteTarget
             GlassDialog(
@@ -465,62 +505,50 @@ internal fun SubagentSettingsScreen(
             }
         },
     ) {
-        item(key = "config_group") {
-            SmallTitle(stringResource(R.string.subagent_settings_group_general))
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                SwitchPreference(
-                    title = stringResource(R.string.subagent_settings_enable),
-                    checked = subagentEnabled,
-                    enabled = agentPrefs != null,
-                    onCheckedChange = onToggleSubagent,
+        settingsGroup(key = "config_group", titleRes = R.string.subagent_settings_group_general) {
+            SwitchPreference(
+                title = stringResource(R.string.subagent_settings_enable),
+                checked = subagentEnabled == true,
+                enabled = agentPrefs != null && subagentEnabled != null,
+                onCheckedChange = onToggleSubagent,
+            )
+            ArrowPreference(
+                title = stringResource(R.string.subagent_settings_model),
+                summary = secondarySummary,
+                enabled = subagentEnabled == true && pickerState.isLoaded,
+                onClick = {
+                    haptics.click()
+                    showModelSheet = true
+                },
+            )
+            if (effortOptions.size > 1) {
+                // 思考强度是有序的少量档位，用拉条逐档选择；跨档触感由 MIUIX Slider 给出。
+                SteppedSliderPreference(
+                    title = stringResource(R.string.subagent_settings_reasoning),
+                    labels = effortLabels,
+                    selectedIndex = selectedEffortIndex,
+                    onSelectedIndexChange = onEffortChange,
+                    enabled = subagentEnabled == true,
                 )
+            }
+        }
+
+        settingsGroup(key = "builtin_group", titleRes = R.string.subagent_settings_group_builtin) {
+            SubagentProfile.BUILTIN_PROFILES.forEach { profile ->
                 ArrowPreference(
-                    title = stringResource(R.string.subagent_settings_model),
-                    summary = secondarySummary,
-                    enabled = subagentEnabled,
-                    onClick = { showModelSheet = true },
+                    title = profile.name,
+                    summary = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
+                    onClick = {
+                        haptics.click()
+                        inspectedProfile = profile
+                    },
                 )
-                if (effortOptions.size > 1) {
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.subagent_settings_reasoning),
-                        items = effortLabels,
-                        selectedIndex = selectedEffortIndex,
-                        backdrop = currentGlassOverlayBackdrop(),
-                        enabled = subagentEnabled,
-                        onSelectedIndexChange = onEffortChange,
-                    )
-                }
             }
         }
 
-        item(key = "builtin_group") {
-            SmallTitle(stringResource(R.string.subagent_settings_group_builtin))
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                SubagentProfile.BUILTIN_PROFILES.forEach { profile ->
-                    ArrowPreference(
-                        title = profile.name,
-                        summary = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
-                        onClick = { inspectedProfile = profile },
-                    )
-                }
-            }
-        }
-
-        item(key = "custom_group") {
-            SmallTitle(stringResource(R.string.subagent_settings_group_custom))
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
+        settingsGroup(key = "custom_group", titleRes = R.string.subagent_settings_group_custom) {
+            // 自定义列表在卡片内增删，卡片高度随之过渡而不是跳变。
+            Column(modifier = Modifier.mapleAnimateContentSize()) {
                 if (customProfiles.isEmpty()) {
                     ListEmptyState(
                         title = stringResource(R.string.subagent_settings_empty_title),
@@ -530,6 +558,7 @@ internal fun SubagentSettingsScreen(
                             TextButton(
                                 text = stringResource(R.string.subagent_settings_create),
                                 onClick = {
+                                    haptics.click()
                                     editorError = null
                                     editorDraft = CustomSubagentDraft()
                                 },
@@ -541,7 +570,10 @@ internal fun SubagentSettingsScreen(
                         ArrowPreference(
                             title = profile.name,
                             summary = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
-                            onClick = { inspectedProfile = profile },
+                            onClick = {
+                                haptics.click()
+                                inspectedProfile = profile
+                            },
                         )
                     }
                 }
@@ -558,6 +590,7 @@ private fun SubagentProfileDetailContent(
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
+    val haptics = rememberMapleHaptics()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -614,7 +647,10 @@ private fun SubagentProfileDetailContent(
                 if (onDelete != null) {
                     TextButton(
                         text = stringResource(R.string.action_delete),
-                        onClick = onDelete,
+                        onClick = {
+                            haptics.click()
+                            onDelete()
+                        },
                         colors = ButtonDefaults.textButtonColors(
                             textColor = StatusError,
                         ),
@@ -624,7 +660,10 @@ private fun SubagentProfileDetailContent(
                 if (onEdit != null) {
                     TextButton(
                         text = stringResource(R.string.action_edit),
-                        onClick = onEdit,
+                        onClick = {
+                            haptics.click()
+                            onEdit()
+                        },
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.weight(1f),
                     )

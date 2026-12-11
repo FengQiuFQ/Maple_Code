@@ -188,6 +188,17 @@ internal object VirtualDisplayController {
         }
     }
 
+    /**
+     * `am start` 在部分系统上找不到组件或被拒绝时仍以 0 退出，只在输出里写 “Error:”；
+     * 这种情况按失败处理，交给应用内 startActivity 兜底，而不是误报已在虚拟屏打开。
+     */
+    private fun amStartSucceeded(result: BoundedRootCommandExecutor.Result): Boolean =
+        result.ok && AM_START_FAILURE.none { marker ->
+            result.stdout.contains(marker) || result.stderr.contains(marker)
+        }
+
+    private val AM_START_FAILURE = listOf("Error:", "Error type", "Exception", "Security exception")
+
     private fun isDisplayUsable(manager: DisplayManager, displayId: Int): Boolean = try {
         val display = manager.getDisplay(displayId)
         display != null && display.isValid && CanvasRoutingPolicy.hasRequiredDisplayFlags(display.flags)
@@ -223,7 +234,7 @@ internal object VirtualDisplayController {
                 val cmd = "am start --user $userId --display $displayId -n ${DeviceToolContract.quote(component)}"
                 val exec = BoundedRootCommandExecutor(AndroidAgentLogger, rootAvailable = rootAvailable)
                 try {
-                    launchedByRoot = exec.execute(cmd, timeoutMillis = 6_000L).exitCode == 0
+                    launchedByRoot = amStartSucceeded(exec.execute(cmd, timeoutMillis = 6_000L))
                 } finally {
                     exec.close()
                 }
@@ -288,10 +299,12 @@ internal object VirtualDisplayController {
             val userId = DeviceToolContract.appUserId(appContext)
             val exec = BoundedRootCommandExecutor(AndroidAgentLogger, rootAvailable = rootAvailable)
             val ok = try {
-                exec.execute(
-                    "am start --user $userId --display $displayId -a android.intent.action.VIEW -d ${DeviceToolContract.quote(uriString)}",
-                    timeoutMillis = 6_000L,
-                ).exitCode == 0
+                amStartSucceeded(
+                    exec.execute(
+                        "am start --user $userId --display $displayId -a android.intent.action.VIEW -d ${DeviceToolContract.quote(uriString)}",
+                        timeoutMillis = 6_000L,
+                    ),
+                )
             } finally {
                 exec.close()
             }

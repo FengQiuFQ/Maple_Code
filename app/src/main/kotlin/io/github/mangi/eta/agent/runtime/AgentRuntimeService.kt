@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.runtime
 
+import io.github.mangi.eta.core.MapleBrand
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import android.annotation.SuppressLint
@@ -59,6 +60,7 @@ import io.github.mangi.eta.agent.runtime.archive.AgentRuntimeResultStore
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeImageTransfer
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
+import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentWireText
 
@@ -237,6 +239,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     steerRun(msg.data, msg.replyTo)
                 }
 
+                AgentRuntimeWire.MSG_BACKGROUND_SUBAGENT -> {
+                    val data = msg.data ?: return
+                    SubagentBackgroundRegistry.moveToBackground(
+                        runId = AgentRuntimeWire.runIdFromBundle(data),
+                        toolCallId = AgentRuntimeWire.toolCallIdFromBundle(data),
+                    )
+                }
+
                 AgentRuntimeWire.MSG_ACK_RESULT -> {
                     val runId = AgentRuntimeWire.runIdFromBundle(msg.data ?: return)
                     dispatchResultIo { AgentRuntimeResultStore.remove(this@AgentRuntimeService, runId) }
@@ -343,7 +353,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                                 is RuntimeConfigUnavailableException ->
                                     AppStrings.get(
                                         R.string.runtime_err_no_model_configured,
-                                        "请先在 Eta 中配置可用的模型",
+                                        "请先在 ${MapleBrand.APP_NAME} 中配置可用的模型",
                                     )
                                 else -> AppStrings.get(
                                     R.string.runtime_err_prepare_failed,
@@ -461,7 +471,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     run,
                     AppStrings.get(
                         R.string.runtime_err_fgs_start_failed,
-                        "无法启动后台执行服务，请返回 Eta 后重试",
+                        "无法启动后台执行服务，请返回 ${MapleBrand.APP_NAME} 后重试",
                     ),
                 )
                 return null
@@ -1251,7 +1261,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         }
 
         private const val ACTION_KEEP_ALIVE = "io.github.mangi.eta.agent.runtime.KEEP_ALIVE"
-        private const val WAKE_LOCK_TAG = "Eta:AgentRun"
+        private const val WAKE_LOCK_TAG = "MapleCode:AgentRun"
         private const val LEGACY_STOPPED_ERROR = "已停止"
         private const val SYNTHETIC_STOPPED_ERROR = "eta_status:stopped"
         private const val HIDE_DELAY_MS = 2_500L

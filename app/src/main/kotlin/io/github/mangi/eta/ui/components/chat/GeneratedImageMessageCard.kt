@@ -46,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -166,7 +167,8 @@ private fun GeneratingPlaceholderCard(
         }
     }
     val transition = rememberInfiniteTransition(label = "gen_img_shimmer")
-    val pulse by transition.animateFloat(
+    // 呼吸只在绘制阶段读取（背景渐变与图标透明度），生成期间卡片不随帧重组。
+    val pulse = transition.animateFloat(
         initialValue = 0.36f,
         targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
@@ -194,15 +196,18 @@ private fun GeneratingPlaceholderCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.08f * pulse),
-                            accent.copy(alpha = 0.18f * pulse),
-                            accent.copy(alpha = 0.06f * pulse),
+                .drawBehind {
+                    val strength = pulse.value
+                    drawRect(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                accent.copy(alpha = 0.08f * strength),
+                                accent.copy(alpha = 0.18f * strength),
+                                accent.copy(alpha = 0.06f * strength),
+                            ),
                         ),
-                    ),
-                ),
+                    )
+                },
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -220,8 +225,10 @@ private fun GeneratingPlaceholderCard(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = accent.copy(alpha = pulse),
-                        modifier = Modifier.size(22.dp),
+                        tint = accent,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer { alpha = pulse.value },
                     )
                 }
                 val requestedCount = payload?.requestedCount ?: 1

@@ -799,7 +799,7 @@ class AgentModelClientLoopTest {
 
     @Test
     fun refusalEndsRunWithoutReplayingPartialAssistantOrExecutingTools() {
-        listOf("content_filter", "refusal").forEach { finishReason ->
+        listOf("content_filter" to "cyber", "refusal" to "violence").forEach { (finishReason, category) ->
             val provider = ScriptedProvider(
                 assistant(
                     content = "半截回复",
@@ -808,7 +808,7 @@ class AgentModelClientLoopTest {
                     toolCalls = listOf(toolCall("call-1", "tap", "{\"x\":1,\"y\":2}")),
                 ).put(
                     "stop_details",
-                    JSONObject().put("type", "refusal").put("category", "cyber").put("explanation", "服务商说明文本"),
+                    JSONObject().put("type", "refusal").put("category", category).put("explanation", "服务商说明文本"),
                 ),
                 assistant(content = "不应再请求", finishReason = "stop"),
             )
@@ -829,7 +829,12 @@ class AgentModelClientLoopTest {
             assertFalse(executed)
             assertEquals(1, provider.requests.size)
             val cause = failure.cause as AgentModelFailure
-            assertEquals("MODEL_CONTENT_FILTER", cause.code)
+            if (category == "cyber") {
+                assertEquals(AgentModelFailure.CYBER_BLOCKED, cause.code)
+                assertTrue(cause.message.orEmpty().contains("提示词触发服务商 Cyber，当前对话或已被封禁"))
+            } else {
+                assertEquals("MODEL_CONTENT_FILTER", cause.code)
+            }
             assertFalse(cause.retryable)
             assertTrue(cause.message.orEmpty().contains("服务商说明文本"))
             assertTrue(failure.transcript.none { it.role == "assistant" })
@@ -989,6 +994,218 @@ class AgentModelClientLoopTest {
         assertEquals(listOf(1, 2, 3), events.filterIsInstance<AgentEvent.RoundStarted>().map { it.round })
         assertEquals(2, events.filterIsInstance<AgentEvent.ModelRetryScheduled>().single().round)
         assertEquals(1, events.filterIsInstance<AgentEvent.ToolStarted>().size)
+    }
+
+    /** 按脚本给出续跑：前 [steps] 次返回续跑消息，之后停下；记录每次判断时本轮用过的工具。 */
+    /** 每次等待放出下一批后台结果。 */
+    private class ScriptedBackgroundWork(batches: List<List<AgentBackgroundResult>>) : AgentBackgroundWork {
+        private val queued = ArrayDeque(batches)
+        private val ready = mutableListOf<AgentBackgroundResult>()
+        private var pending = batches.sumOf { it.size }
+        var waits = 0
+
+        override fun drainFinished(): List<AgentBackgroundResult> {
+            val drained = ready.toList()
+            ready.clear()
+            pending -= drained.size
+            return drained
+        }
+
+        override fun hasPending(): Boolean = pending > 0
+
+        override fun awaitFinished(timeoutMs: Long) {
+            waits += 1
+            queued.removeFirstOrNull()?.let(ready::addAll)
+        }
+    }
+
+    @Test
+    fun runWaitsForBackgroundSubagentsAndDeliversTheirResults() {
+        val provider = ScriptedProvider(
+            assistant(content = "先给出初步结论", finishReason = "stop"),
+            assistant(content = "合并后台结果", finishReason = "stop"),
+        )
+        val background = ScriptedBackgroundWork(
+            listOf(listOf(AgentBackgroundResult("sub_1", "查日志", """{"ok":true,"summary":"找到 3 条错误"}"""))),
+        )
+        val events = mutableListOf<AgentEvent>()
+
+        val result = AgentModelClient.complete(
+            config = modelConfig(),
+            prompt = "开始",
+            operationId = "run-bg",
+            backgroundWork = background,
+            toolExecutor = AgentModelClient.ToolExecutor {
+                AgentModelClient.ToolResult(JSONObject().put("ok", true).toString())
+            },
+            provider = provider,
+            onEvent = events::add,
+        )
+
+        assertEquals("合并后台结果", result.content)
+        assertEquals(2, provider.requests.size)
+        assertEquals(1, background.waits)
+        val delivered = provider.requests[1].getJSONObjectFromEnd(1)
+        assertEquals("user", delivered.getString("role"))
+        assertTrue(delivered.getString("content").contains("subagent_id=sub_1"))
+        assertTrue(delivered.getString("content").contains("找到 3 条错误"))
+        assertTrue(delivered.optBoolean("_eta_steering"))
+        assertEquals(
+            listOf(AgentEvent.BackgroundSubagentsReturned(round = 2, index = 1, count = 1)),
+            events.filterIsInstance<AgentEvent.BackgroundSubagentsReturned>(),
+        )
+        val message = result.transcript.single { it.role == "user" }
+        assertEquals("user-run-bg-background-1", message.messageId)
+        assertTrue(AgentBackgroundResults.isMessageId(message.messageId))
+        assertFalse(AgentGoalContinuationStep.isMessageId(message.messageId))
+    }
+
+    @Test
+    fun finishedBackgroundResultsJoinTheNextToolRound() {
+        val provider = ScriptedProvider(
+            assistant(
+                finishReason = "tool_calls",
+                toolCalls = listOf(toolCall("call-1", "get_current_context", "{}")),
+            ),
+            assistant(content = "完成", finishReason = "stop"),
+        )
+        val background = ScriptedBackgroundWork(emptyList())
+        val early = AgentBackgroundResult("sub_2", "并行检索", """{"ok":true,"summary":"已完成"}""")
+        var delivered = false
+        val work = object : AgentBackgroundWork by background {
+            override fun drainFinished(): List<AgentBackgroundResult> =
+                if (!delivered && provider.requests.size == 1) {
+                    delivered = true
+                    listOf(early)
+                } else {
+                    emptyList()
+                }
+        }
+
+        AgentModelClient.complete(
+            config = modelConfig(),
+            prompt = "开始",
+            operationId = "run-bg2",
+            backgroundWork = work,
+            toolExecutor = AgentModelClient.ToolExecutor {
+                AgentModelClient.ToolResult(JSONObject().put("ok", true).toString())
+            },
+            provider = provider,
+        )
+
+        // 工具结果之后、下一次请求之前送回已结束的后台结果，不必等到模型自然结束。
+        val second = provider.requests[1]
+        val last = second.getJSONObjectFromEnd(1)
+        assertEquals("user", last.getString("role"))
+        assertTrue(last.getString("content").contains("subagent_id=sub_2"))
+        assertEquals("tool", second.getJSONObjectFromEnd(2).getString("role"))
+    }
+
+    private class ScriptedGoalContinuation(private val steps: Int) : AgentGoalContinuation {
+        val seen = mutableListOf<List<String>>()
+
+        override fun next(turnToolNames: List<String>): AgentGoalContinuationStep? {
+            seen += turnToolNames
+            return if (seen.size <= steps) {
+                AgentGoalContinuationStep(turn = seen.size, prompt = "继续推进目标 #${seen.size}")
+            } else {
+                null
+            }
+        }
+    }
+
+    @Test
+    fun goalContinuationKeepsTheRunGoingUntilTheControllerStops() {
+        val provider = ScriptedProvider(
+            assistant(
+                finishReason = "tool_calls",
+                toolCalls = listOf(toolCall("call-1", "get_current_context", "{}")),
+            ),
+            assistant(content = "第一轮完成", finishReason = "stop"),
+            assistant(content = "第二轮完成", finishReason = "stop"),
+        )
+        val goal = ScriptedGoalContinuation(steps = 1)
+        val events = mutableListOf<AgentEvent>()
+
+        val result = AgentModelClient.complete(
+            config = modelConfig(),
+            prompt = "开始",
+            operationId = "run-goal",
+            goalContinuation = goal,
+            toolExecutor = AgentModelClient.ToolExecutor {
+                AgentModelClient.ToolResult(JSONObject().put("ok", true).toString())
+            },
+            provider = provider,
+            onEvent = events::add,
+        )
+
+        assertEquals("第二轮完成", result.content)
+        assertEquals(3, provider.requests.size)
+        // 第一次判断看到本轮实际调用的工具；续跑消息之后重新计数。
+        assertEquals(listOf(listOf("get_current_context"), emptyList<String>()), goal.seen)
+        val continuation = provider.requests[2].getJSONObjectFromEnd(1)
+        assertEquals("user", continuation.getString("role"))
+        assertTrue(continuation.getString("content").contains("继续推进目标 #1"))
+        assertTrue(continuation.optBoolean("_eta_steering"))
+        val projected = OpenAiRequestMessages.forChatCompletions(provider.requests[2])
+        assertFalse(projected.toString().contains("_eta_steering"))
+        assertFalse(projected.toString().contains("_eta_message_id"))
+        assertEquals(
+            listOf(AgentEvent.GoalContinued(round = 3, turn = 1)),
+            events.filterIsInstance<AgentEvent.GoalContinued>(),
+        )
+        val goalMessage = result.transcript.single { it.role == "user" }
+        assertEquals("user-run-goal-goal-1", goalMessage.messageId)
+        assertTrue(AgentGoalContinuationStep.isMessageId(goalMessage.messageId))
+    }
+
+    @Test
+    fun queuedUserSupplementRunsBeforeGoalContinuation() {
+        val controller = AgentRunController()
+        val provider = ScriptedProvider(
+            responses = listOf(
+                { _, _ ->
+                    controller.steer("先看日志")
+                    assistant(content = "第一段", finishReason = "stop")
+                },
+                { _, _ -> assistant(content = "看完日志", finishReason = "stop") },
+                { _, _ -> assistant(content = "目标推进完成", finishReason = "stop") },
+            ),
+        )
+        val goal = ScriptedGoalContinuation(steps = 1)
+
+        val result = AgentModelClient.complete(
+            config = modelConfig(),
+            prompt = "开始",
+            goalContinuation = goal,
+            toolExecutor = AgentModelClient.ToolExecutor { error("不应调用工具") },
+            provider = provider,
+            runController = controller,
+        )
+
+        assertEquals("目标推进完成", result.content)
+        assertTrue(provider.requests[1].getJSONObjectFromEnd(1).getString("content").contains("先看日志"))
+        assertTrue(provider.requests[2].getJSONObjectFromEnd(1).getString("content").contains("继续推进目标 #1"))
+        // 补充指令那一轮不调用续跑判断；之后两次自然结束各判断一次。
+        assertEquals(2, goal.seen.size)
+    }
+
+    @Test
+    fun compactionAndRewriteRunsIgnoreGoalContinuation() {
+        val provider = ScriptedProvider(assistant(content = "改写结果", finishReason = "stop"))
+        val goal = ScriptedGoalContinuation(steps = 5)
+
+        val result = AgentModelClient.complete(
+            config = modelConfig(),
+            prompt = "改写",
+            rewriteReply = true,
+            goalContinuation = goal,
+            toolExecutor = AgentModelClient.ToolExecutor { error("不应调用工具") },
+            provider = provider,
+        )
+
+        assertEquals("改写结果", result.content)
+        assertTrue(goal.seen.isEmpty())
     }
 
     private class ScriptedProvider(

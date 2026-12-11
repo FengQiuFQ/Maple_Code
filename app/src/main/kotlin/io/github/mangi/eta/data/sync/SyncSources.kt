@@ -1,0 +1,123 @@
+package io.github.mangi.eta.data.sync
+
+import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.model.withApiKey
+import io.github.mangi.eta.data.provider.BuiltinProviders
+import io.github.mangi.eta.data.repository.AgentMemoryRepository
+import io.github.mangi.eta.data.repository.ProviderKeyRingRepository
+import io.github.mangi.eta.data.repository.ProviderRepository
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** 某一种同步数据在本机的读写入口：列出当前明文（id → payload），写入云端来的版本。 */
+interface SyncSource {
+    val kind: String
+    suspend fun snapshot(): Map<String, String>
+    suspend fun apply(id: String, payload: String)
+    suspend fun delete(id: String)
+}
+
+private val syncJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+@Serializable
+private data class SyncedProvider(
+    val provider: ProviderSetting,
+    val backupKeys: List<String> = emptyList(),
+    // null 兼容旧记录：旧版只有非空密钥能表明包含了密钥。
+    val keysIncluded: Boolean? = null,
+)
+
+internal interface ProviderSyncStore {
+    suspend fun allProviders(): List<ProviderSetting>
+    suspend fun providerById(id: String): ProviderSetting?
+    suspend fun saveProvider(provider: ProviderSetting, isNew: Boolean)
+    suspend fun deleteProvider(id: String)
+    fun backupKeys(id: String): List<String>
+    suspend fun replaceBackupKeys(id: String, keys: List<String>)
+}
+
+private object RepositoryProviderSyncStore : ProviderSyncStore {
+    override suspend fun allProviders(): List<ProviderSetting> = ProviderRepository.allProviders()
+    override suspend fun providerById(id: String): ProviderSetting? = ProviderRepository.providerById(id)
+    override suspend fun saveProvider(provider: ProviderSetting, isNew: Boolean) {
+        if (isNew) ProviderRepository.addProvider(provider) else ProviderRepository.updateProvider(provider)
+    }
+    override suspend fun deleteProvider(id: String) = ProviderRepository.deleteProvider(id)
+    override fun backupKeys(id: String): List<String> = ProviderKeyRingRepository.extraKeys(id).map { it.key }
+    override suspend fun replaceBackupKeys(id: String, keys: List<String>) = ProviderKeyRingRepository.replaceKeys(id, keys)
+}
+
+/**
+ * 模型服务商。Maple_AI 由账户管理，不同步；API Key 只有 [includeKeys] 为 true 时才写入（含备用密钥），
+ * 否则云端版本不带密钥，写回本机时保留本机已有的密钥。
+ */
+class ProviderSyncSource internal constructor(
+    private val includeKeys: () -> Boolean,
+    private val store: ProviderSyncStore,
+) : SyncSource {
+    constructor(includeKeys: () -> Boolean) : this(includeKeys, RepositoryProviderSyncStore)
+
+    override val kind: String = SyncKinds.PROVIDER
+
+    override suspend fun snapshot(): Map<String, String> {
+        val withKeys = includeKeys()
+        return store.allProviders()
+            .filter { it.id != BuiltinProviders.MAPLE_AI_ID }
+            .associate { provider ->
+                val keep = withKeys && provider.authMode == ProviderAuthModes.API_KEY
+                provider.id to syncJson.encodeToString(
+                    SyncedProvider.serializer(),
+                    SyncedProvider(
+                        provider = if (keep) provider else provider.withApiKey(""),
+                        backupKeys = if (keep) store.backupKeys(provider.id) else emptyList(),
+                        keysIncluded = keep,
+                    ),
+                )
+            }
+    }
+
+    override suspend fun apply(id: String, payload: String) {
+        if (id == BuiltinProviders.MAPLE_AI_ID) return
+        val incoming = syncJson.decodeFromString(SyncedProvider.serializer(), payload)
+        require(incoming.provider.id == id) { "provider id mismatch: $id" }
+        val existing = store.providerById(id)
+        val keysIncluded = incoming.keysIncluded
+            ?: (incoming.provider.apiKey.isNotBlank() || incoming.backupKeys.isNotEmpty())
+        val provider = if (keysIncluded) incoming.provider
+            else incoming.provider.withApiKey(existing?.apiKey.orEmpty())
+        store.saveProvider(provider, isNew = existing == null)
+        if (keysIncluded) store.replaceBackupKeys(id, incoming.backupKeys)
+    }
+
+    override suspend fun delete(id: String) {
+        if (id != BuiltinProviders.MAPLE_AI_ID) store.deleteProvider(id)
+    }
+}
+
+/** 长期记忆：整份记忆是一条记录。 */
+class MemorySyncSource internal constructor(
+    private val read: () -> String,
+    private val write: (String) -> Unit,
+) : SyncSource {
+    constructor() : this({ AgentMemoryRepository.snapshot().content }, { AgentMemoryRepository.replaceAll(it) })
+
+    override val kind: String = SyncKinds.MEMORY
+
+    override suspend fun snapshot(): Map<String, String> {
+        val content = read()
+        return if (content.isEmpty()) emptyMap() else mapOf(MEMORY_ID to content)
+    }
+
+    override suspend fun apply(id: String, payload: String) {
+        if (id == MEMORY_ID) write(payload)
+    }
+
+    override suspend fun delete(id: String) {
+        if (id == MEMORY_ID) write("")
+    }
+
+    private companion object {
+        const val MEMORY_ID = "global"
+    }
+}

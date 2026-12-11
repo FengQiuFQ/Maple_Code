@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.repository.catalog
 
 import android.content.Context
+import android.util.AtomicFile
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.CustomProviderSetting
@@ -11,9 +12,13 @@ import io.github.mangi.eta.data.provider.CommunityCatalogProvider
 import io.github.mangi.eta.data.provider.CommunityCatalogSource
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -71,6 +76,49 @@ class CommunityCatalogRepositoryTest {
 
         assertEquals(CommunityCatalogSource.CACHE, catalog.source)
         assertEquals(listOf("cached"), catalog.providers.map { it.id })
+    }
+
+    @Test
+    fun concurrentLocalLoadsShareOneParsedCatalog() = runBlocking {
+        writeCache("concurrent")
+
+        val catalogs = List(8) { async(Dispatchers.Default) { CommunityCatalogRepository.loadLocal(context) } }.awaitAll()
+
+        assertEquals(listOf("concurrent"), catalogs.first().providers.map { it.id })
+        catalogs.forEach { assertSame(catalogs.first(), it) }
+    }
+
+    @Test
+    fun cacheReplacementCorruptionAndRemovalInvalidateParsedResults() = runBlocking {
+        val cache = writeCache("first")
+        assertEquals(listOf("first"), CommunityCatalogRepository.loadLocal(context).providers.map { it.id })
+
+        writeCache("replacement")
+        assertEquals(listOf("replacement"), CommunityCatalogRepository.loadLocal(context).providers.map { it.id })
+
+        cache.writeText("{invalid")
+        assertEquals(CommunityCatalogSource.SNAPSHOT, CommunityCatalogRepository.loadLocal(context).source)
+
+        writeCache("repaired")
+        assertEquals(listOf("repaired"), CommunityCatalogRepository.loadLocal(context).providers.map { it.id })
+
+        assertTrue(cache.delete())
+        assertEquals(CommunityCatalogSource.SNAPSHOT, CommunityCatalogRepository.loadLocal(context).source)
+    }
+
+    @Test
+    fun interruptedAtomicWriteRecoversBackupWithoutReusingParsedCatalog() = runBlocking {
+        val cache = writeCache("current")
+        CommunityCatalogRepository.loadLocal(context)
+        File("${cache.path}.bak").writeText(catalogJson("restored"))
+        // 模拟旧式原子写入在备份后中断、主文件尚未重建；也避免 Windows renameTo 覆盖差异。
+        assertTrue(cache.delete())
+
+        val recovered = CommunityCatalogRepository.loadLocal(context)
+
+        assertEquals(listOf("restored"), recovered.providers.map { it.id })
+        assertEquals(CommunityCatalogSource.CACHE, recovered.source)
+        assertEquals(catalogJson("restored"), AtomicFile(cache).openRead().use { it.readBytes().toString(Charsets.UTF_8) })
     }
 
     @Test
@@ -171,4 +219,12 @@ class CommunityCatalogRepositoryTest {
         structuredOutput = true,
         supportsTemperature = false,
     )
+
+    private fun writeCache(id: String): File = File(context.filesDir, "catalog/models-dev-api.json").also {
+        it.parentFile?.mkdirs()
+        it.writeText(catalogJson(id))
+    }
+
+    private fun catalogJson(id: String): String =
+        """{"$id":{"name":"Cached Provider","npm":"@ai-sdk/openai-compatible","api":"https://cached.example.com/v1","models":{"chat":{"name":"Chat","tool_call":true,"limit":{"context":128000},"modalities":{"input":["text"],"output":["text"]}}}}}"""
 }

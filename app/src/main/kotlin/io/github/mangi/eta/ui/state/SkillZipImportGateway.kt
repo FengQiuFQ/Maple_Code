@@ -23,7 +23,8 @@ internal fun interface SkillZipImportGateway {
 internal class CoreSkillZipImportGateway(
     context: Context,
 ) : SkillZipImportGateway {
-    private val installer = SkillRuntime.createPackageInstaller(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val installer by lazy { SkillRuntime.createPackageInstaller(appContext) }
 
     override suspend fun installLocalZip(
         openStream: () -> InputStream,

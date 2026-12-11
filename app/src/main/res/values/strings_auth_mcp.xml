@@ -21,8 +21,8 @@
     <string name="auth_err_codex_account_missing">Codex credentials are missing workspace info. Please sign in again.</string>
     <string name="auth_err_key_unavailable">Credential encryption key is unavailable. Sign out and sign in again.</string>
     <string name="auth_err_storage_failed">Could not read or write sign-in credentials. Sign out and sign in again.</string>
-    <string name="auth_callback_success_html">Authorization received. Return to Eta to finish signing in.</string>
-    <string name="auth_callback_failed_html">Authorization incomplete. Return to Eta and retry.</string>
+    <string name="auth_callback_success_html">Authorization received. Return to Maple Code to finish signing in.</string>
+    <string name="auth_callback_failed_html">Authorization incomplete. Return to Maple Code and retry.</string>
     <string name="auth_err_login_timeout">Sign-in timed out. Please retry.</string>
     <string name="auth_err_callback_unavailable">Could not receive sign-in callback. Please retry.</string>
     <string name="auth_err_callback_invalid">Invalid sign-in callback.</string>
@@ -44,7 +44,5 @@
     <string name="mcp_err_id_mismatch">MCP response ID mismatch.</string>
     <string name="mcp_err_missing_result">MCP response is missing result.</string>
     <string name="mcp_err_response_too_large">MCP response exceeds size limit.</string>
-    <string name="mcp_err_http_status">MCP request failed: HTTP %1$d %2$s</string>
-    <string name="mcp_err_protocol_code">MCP protocol error: code=%1$d %2$s</string>
     <string name="mcp_err_invalid_url">Invalid MCP URL.</string>
 </resources>

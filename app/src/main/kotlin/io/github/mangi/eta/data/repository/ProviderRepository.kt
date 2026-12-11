@@ -5,6 +5,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
+import io.github.mangi.eta.data.db.ProviderWithModels
 import io.github.mangi.eta.data.db.ProviderWithModelsSeed
 import io.github.mangi.eta.data.db.toDomain
 import io.github.mangi.eta.data.db.toEntity
@@ -31,6 +32,8 @@ import io.github.mangi.eta.data.model.ProviderSourceTypes
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +41,8 @@ import kotlinx.coroutines.withContext
 import io.github.mangi.eta.data.repository.catalog.normalizedModelId
 
 internal object ProviderRepository {
+    private const val MAX_CACHED_PROVIDERS = 64
+
     /** 配置与模型共用修改锁，避免旧连接的目录在认证方式切换后落库。 */
     internal val mutationMutex = Mutex()
 
@@ -47,20 +52,28 @@ internal object ProviderRepository {
     @Volatile
     private var cachedProviders: List<ProviderSetting> = emptyList()
 
+    private data class ParsedProvider(val source: ProviderWithModels, val value: ProviderSetting)
+
+    private val parsedProviders = object : LinkedHashMap<String, ParsedProvider>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ParsedProvider>): Boolean =
+            size > MAX_CACHED_PROVIDERS
+    }
+
     fun init(context: Context) {
         applicationContext = context.applicationContext
+        synchronized(parsedProviders) { parsedProviders.clear() }
+        cachedProviders = emptyList()
         ProviderCredentialRepository.init(context)
+        ProviderKeyRingRepository.init(context)
     }
 
     fun cachedProviders(): List<ProviderSetting> = cachedProviders
 
     fun providersFlow(): Flow<List<ProviderSetting>> =
-        dao().providersFlow().map { providers ->
-            providers
-                .map { it.toDomain() }
-                .sortedBy(ProviderSetting::sortOrder)
-                .also { cachedProviders = it }
-        }
+        dao().providersFlow()
+            .distinctUntilChanged()
+            .map(::parseProviders)
+            .flowOn(Dispatchers.Default)
 
     fun settingsFlow(): Flow<Settings> =
         SettingsDataStore.settingsFlow()
@@ -68,17 +81,40 @@ internal object ProviderRepository {
     suspend fun settings(): Settings =
         SettingsDataStore.settings()
 
-    suspend fun allProviders(): List<ProviderSetting> =
-        dao().providers()
-            .map { it.toDomain() }
+    suspend fun allProviders(): List<ProviderSetting> = withContext(Dispatchers.Default) {
+        parseProviders(dao().providers())
+    }
+
+    suspend fun providerById(id: String): ProviderSetting? = withContext(Dispatchers.Default) {
+        dao().providerById(id)?.let(::parseProvider)
+    }
+
+    suspend fun providerByModelId(modelId: String): ProviderSetting? = withContext(Dispatchers.Default) {
+        dao().providerByModelId(modelId)?.let(::parseProvider)
+    }
+
+    private fun parseProviders(providers: List<ProviderWithModels>): List<ProviderSetting> =
+        providers.map(::parseProvider)
             .sortedBy(ProviderSetting::sortOrder)
             .also { cachedProviders = it }
 
-    suspend fun providerById(id: String): ProviderSetting? =
-        dao().providerById(id)?.toDomain()
-
-    suspend fun providerByModelId(modelId: String): ProviderSetting? =
-        dao().providerByModelId(modelId)?.toDomain()
+    /** 每次先读 Room 的最新行，只复用内容相同的解析结果，不缓存数据库查询。 */
+    private fun parseProvider(source: ProviderWithModels): ProviderSetting = synchronized(parsedProviders) {
+        val previous = parsedProviders[source.provider.id]
+        if (previous != null && previous.source == source) return@synchronized previous.value
+        val previousRows = previous?.source?.models?.associateBy { it.id }
+        val previousModels = previous?.value?.models?.associateBy { it.id }
+        val models = source.models.sortedBy { it.sortOrder }.map { row ->
+            previousModels?.get(row.id)?.takeIf { previousRows?.get(row.id) == row } ?: row.toDomain()
+        }
+        val parsed = if (previous != null && previous.source.provider == source.provider) {
+            previous.value.withModels(models)
+        } else {
+            source.toDomain(models)
+        }
+        parsedProviders[source.provider.id] = ParsedProvider(source, parsed)
+        parsed
+    }
 
     suspend fun addProvider(provider: ProviderSetting): ProviderSetting {
         val added = mutationMutex.withLock {
@@ -119,6 +155,7 @@ internal object ProviderRepository {
             val provider = providerById(id) ?: return@withLock false
             if (provider.isBuiltIn) return@withLock false
             forgetCredentials(id)
+            ProviderKeyRingRepository.forget(id)
             dao().deleteProvider(id)
             true
         }
@@ -164,13 +201,13 @@ internal object ProviderRepository {
         repairSelection()
     }
 
-    suspend fun ensureBuiltInsMerged() {
-        mutationMutex.withLock {
+    suspend fun ensureBuiltInsMerged(): List<ProviderSetting> {
+        val providers = mutationMutex.withLock {
             val current = allProviders()
             if (current.isEmpty()) {
                 insertProviders(BuiltinProviders.PROVIDERS.map(::seedOfficialModelsIfEmpty))
                 SettingsDataStore.setOfficialModelCatalogRevision(OfficialModelCatalog.CURRENT_REVISION)
-                return@withLock
+                return@withLock allProviders()
             }
 
             val existingIds = current.mapTo(mutableSetOf()) { it.id }
@@ -208,8 +245,14 @@ internal object ProviderRepository {
                 }
                 SettingsDataStore.setOfficialModelCatalogRevision(OfficialModelCatalog.CURRENT_REVISION)
             }
+            if (missing.isNotEmpty() || appliedRevision < OfficialModelCatalog.CURRENT_REVISION) {
+                allProviders()
+            } else {
+                current
+            }
         }
-        repairSelection()
+        repairSelection(providers)
+        return providers
     }
 
     private suspend fun refreshOpenAiPresets(provider: ProviderSetting, revision: Int) {
@@ -240,8 +283,9 @@ internal object ProviderRepository {
         if (updated != provider.models) replaceModels(provider.id, updated)
     }
 
-    suspend fun repairSelection(): Settings {
-        val providers = allProviders()
+    suspend fun repairSelection(): Settings = repairSelection(allProviders())
+
+    private suspend fun repairSelection(providers: List<ProviderSetting>): Settings {
         val settings = SettingsDataStore.settings()
         val selectedProvider = providers.firstOrNull { it.id == settings.selectedProviderId && it.isEnabled }
             ?: providers.firstOrNull { it.isEnabled }
