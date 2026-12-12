@@ -46,4 +46,23 @@ class AgentFileWriteArgumentScannerTest {
         val progress = scanner.consume("""{"meta":{"content":"a\nb\nc"},"path":"/x","content":"one"}""")
         assertEquals(AgentFileWriteProgress("/x", 1, 0), progress)
     }
+
+    @Test
+    fun wrappedWriterStreamsTheSameProgressWithoutCountingEnvelopeOrNestedContent() {
+        val scanner = AgentFileWriteArgumentScanner(wrapped = true)
+        val args = """{"name":"edit_file","arguments":{"metadata":{"content":"ignore\nthis"},"path":"/a.html","old_text":"old","new_text":"one\ntwo\n"}}"""
+        var progress: AgentFileWriteProgress? = null
+        args.forEach { scanner.consume(it.toString())?.let { found -> progress = found } }
+        assertEquals("edit_file", scanner.toolName)
+        assertEquals(AgentFileWriteProgress("/a.html", 2, 1), progress)
+    }
+
+    @Test
+    fun wrappedArgumentsMayPrecedeTheNameAndNonWritersNeverReportFileProgress() {
+        val scanner = AgentFileWriteArgumentScanner(wrapped = true)
+        assertNull(scanner.consume("""{"arguments":{"path":"/x","content":"a\nb"},"""))
+        assertEquals(AgentFileWriteProgress("/x", 2, 0), scanner.consume(""""name":"write_file"}"""))
+        assertNull(AgentFileWriteArgumentScanner(wrapped = true).consume(
+            """{"name":"create_note","arguments":{"path":"/x","content":"a\nb"}}"""))
+    }
 }

@@ -35,15 +35,16 @@ internal object AgentPromptBuilder {
         extraSystemContext: String = "",
         rewriteReply: Boolean = false,
         autoUpdateMemory: Boolean = false,
+        dynamicTools: Boolean = false,
     ): JSONArray {
         val messages = JSONArray()
         if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
             messages.put(systemMessage(config.systemPrompt))
         }
         val guidance = AgentWorkGuidance.build(
-            config, toolNames, rootAvailable, roleplayContext != null, rewriteReply, executionContext,
+            config, toolNames, rootAvailable, roleplayContext != null, rewriteReply, executionContext, dynamicTools,
         )
-        val skills = if (!rewriteReply && "skills_read" in toolNames) buildSkillIndex(skillContext, toolNames) else null
+        val skills = if (!rewriteReply && "skills_read" in toolNames) buildSkillIndex(skillContext, toolNames, dynamicTools) else null
         messages.put(systemMessage(if (skills == null) guidance else "$guidance\n\n$skills"))
         roleplayContext?.personaMessage()?.let(messages::put)
         buildMemorySystemMessage(
@@ -116,10 +117,21 @@ internal object AgentPromptBuilder {
     private const val SKILL_INDEX_CHARS = 8_192
     private val whitespace = Regex("\\s+")
 
-    private fun buildSkillIndex(skillContext: SkillContext, tools: Set<String>): String? {
+    private fun buildSkillIndex(skillContext: SkillContext, tools: Set<String>, compact: Boolean): String? {
         val installed = skillContext.installedSkills
         if (installed.isEmpty()) return null
         val searchable = "skills_list" in tools
+        if (compact && searchable) return buildString {
+            appendLine("已启用 ${installed.size} 个 Skills，索引和正文均按需读取。")
+            val enabledIds = installed.mapTo(hashSetOf()) { it.id }
+            val groups = skillContext.groups.mapNotNull { group ->
+                val count = group.skillIds.count { it in enabledIds }
+                if (count == 0) null else "${group.name.ifBlank { group.id }}[${group.id}]:$count"
+            }
+            if (groups.isNotEmpty()) appendLine("分类：${groups.take(12).joinToString("；")}。")
+            if (groups.size > 12) appendLine("其余分类随 skills_list 查询结果返回。")
+            append("已知技能名称或 ID 时直接 skills_read，不额外查询索引。需要定位专业工作流时，用 skills_list 按关键词或 group 查询，先选对象最匹配的一项，再读正文；通用流程和工具适配仅在缺少相关步骤时补充，不把相近技能全部加载。分类用于定位，不代表正文重复；无需为日常聊天加载技能。")
+        }
         return buildString {
             appendLine("已启用 Skills 索引（仅元信息，正文按需加载）：")
             for (skill in installed) {

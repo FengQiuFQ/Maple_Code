@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.skill
 
+import io.github.mangi.eta.R
 import io.github.mangi.eta.data.db.EtaDatabase
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -64,6 +65,24 @@ class SkillGroupsTest {
         assertEquals(BuiltinSkillGroup.UNGROUPED.id, groupFor(snapshot, collisionId))
         assertEquals(BuiltinSkillGroup.UNGROUPED.id, groupFor(snapshot, "user-skill"))
         assertEquals(USER_SKILL_SOURCE, snapshot.skills.single { it.id == collisionId }.source)
+    }
+
+    @Test
+    fun runSnapshotReadsDefaultGroupsWithoutSeedingAndUsesLocalizedNamesForSearch() {
+        val root = temporaryFolder.newFolder("read-only-groups")
+        writeSkill(root, "user-alpha")
+        val index = SkillIndexService(context, root)
+        val initial = index.contextForRun()
+        assertTrue(runBlocking(Dispatchers.IO) { EtaDatabase.get(context).skillDao().groups().isEmpty() })
+        val mobile = context.getString(R.string.maple_skills_group_mobile)
+        assertEquals(mobile, initial.groups.single { it.id == BuiltinSkillGroup.MOBILE.id }.name)
+
+        index.moveSkillToGroup("user-alpha", BuiltinSkillGroup.MOBILE.id)
+        val moved = index.contextForRun()
+        val result = SkillDiscovery.search(moved.installedSkills, moved.groups, "user-alpha", mobile, 0, 50)
+        assertEquals("user-alpha", result.entries.single().id)
+        assertEquals(mobile, result.groupsBySkill.getValue("user-alpha").name)
+        assertTrue(runBlocking(Dispatchers.IO) { EtaDatabase.get(context).skillDao().groups().all { it.name.isEmpty() } })
     }
 
     @Test

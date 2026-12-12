@@ -22,6 +22,7 @@ import io.github.mangi.eta.agent.runtime.AgentAppContext
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
+import io.github.mangi.eta.agent.skill.SkillGroup
 import io.github.mangi.eta.agent.skill.SkillIndexService
 import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillPackageInstaller
@@ -97,6 +98,7 @@ internal class AgentLocalTools(
     githubSkillSource: PublicGitHubSkillSource? = null,
     skillPackageInstaller: SkillPackageInstaller? = null,
     runAvailableSkillIds: Set<String> = emptySet(),
+    runSkillGroups: List<SkillGroup> = emptyList(),
     pendingSkillConflict: PendingSkillConflictCapability? = null,
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
     private val virtualDisplayEnabled: () -> Boolean = {
@@ -183,6 +185,7 @@ internal class AgentLocalTools(
         githubSkillSource = githubSkillSource,
         skillPackageInstaller = skillPackageInstaller,
         runAvailableSkillIds = runAvailableSkillIds,
+        runSkillGroups = runSkillGroups,
         pendingSkillConflict = pendingSkillConflict,
         isClosed = closed::get,
     )

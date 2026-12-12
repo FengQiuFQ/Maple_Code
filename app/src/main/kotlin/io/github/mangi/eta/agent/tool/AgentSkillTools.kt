@@ -6,6 +6,8 @@ import io.github.mangi.eta.agent.skill.GitHubSkillRepositoryParser
 import io.github.mangi.eta.agent.skill.GitHubSkillSourceException
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.skill.SkillCompatibilityChecker
+import io.github.mangi.eta.agent.skill.SkillDiscovery
+import io.github.mangi.eta.agent.skill.SkillGroup
 import io.github.mangi.eta.agent.skill.SkillIndexService
 import io.github.mangi.eta.agent.skill.SkillInstallErrorCode
 import io.github.mangi.eta.agent.skill.SkillInstallResult
@@ -31,6 +33,7 @@ internal class AgentSkillTools(
     private val githubSkillSource: PublicGitHubSkillSource?,
     private val skillPackageInstaller: SkillPackageInstaller?,
     runAvailableSkillIds: Set<String>,
+    private val runSkillGroups: List<SkillGroup>,
     pendingSkillConflict: PendingSkillConflictCapability?,
     private val isClosed: () -> Boolean,
 ) : AutoCloseable {
@@ -51,17 +54,15 @@ internal class AgentSkillTools(
         if (skillTreeMutationUncertain.get()) return nextTurnRequired("Skill 树")
         val indexService = skillIndexService
             ?: return errorResult("SKILLS_UNAVAILABLE", "技能服务未初始化")
-        val query = args.optString("query").trim().lowercase()
+        val query = args.optString("query").trim()
         val limit = args.optInt("limit", 50).coerceIn(1, 200)
-        val entries = indexService.listInstalledSkills()
+        val offset = args.optInt("offset", 0).coerceAtLeast(0)
+        val group = args.optString("group").trim()
+        val available = indexService.listInstalledSkills()
             .filter { entry -> SkillCompatibilityChecker.evaluate(entry).available }
             .filter { entry -> isVisibleInCurrentRun(entry.id) }
-            .filter { entry ->
-                if (query.isBlank()) true
-                else listOf(entry.id, entry.name, entry.description, entry.skillFilePath, entry.rootPath)
-                    .any { it.lowercase().contains(query) }
-            }
-            .take(limit)
+        val page = SkillDiscovery.search(available, runSkillGroups, query, group, offset, limit)
+        val entries = page.entries
         val items = JSONArray()
         entries.forEach { entry ->
             val capabilities = JSONArray()
@@ -78,13 +79,19 @@ internal class AgentSkillTools(
                     .put("source", entry.source)
                     .put("rootPath", entry.rootPath)
                     .put("skillFilePath", entry.skillFilePath)
+                    .put("group", page.groupsBySkill[entry.id]?.id.orEmpty())
+                    .put("group_name", page.groupsBySkill[entry.id]?.name.orEmpty())
                     .put("capabilities", capabilities),
             )
         }
         return JSONObject()
             .put("ok", true)
             .put("query", query)
+            .put("group", group)
             .put("count", entries.size)
+            .put("total", page.total)
+            .put("has_more", page.nextOffset != null)
+            .apply { page.nextOffset?.let { put("next_offset", it) } }
             .put("items", items)
             .toString()
     }

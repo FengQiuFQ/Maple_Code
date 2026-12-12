@@ -52,6 +52,8 @@ internal class AgentLoop(
     private val traceFormatter: AgentTraceFormatter,
     private val onEvent: (AgentEvent) -> Unit,
     private val toolsForRound: (() -> JSONArray)? = null,
+    private val executionToolNames: (() -> Set<String>)? = null,
+    private val resolveToolCall: ((AgentModelClient.ToolCall) -> AgentModelClient.ToolCall)? = null,
     private val modelRetry: AgentModelRetry = AgentModelRetry(),
     private val sessionId: String = java.util.UUID.randomUUID().toString(),
     private val transcript: JSONArray = JSONArray(),
@@ -86,6 +88,7 @@ internal class AgentLoop(
     /** 写文件工具参数块的行数扫描（按轮次与块序号）；只留计数与路径，块结束即丢弃。 */
     private val fileWriteScanners =
         mutableMapOf<Pair<Int, Int>, io.github.mangi.eta.agent.model.format.AgentFileWriteArgumentScanner>()
+    private val streamedInvocationNames = mutableMapOf<Pair<Int, Int>, String>()
 
     /** 思考块的显示分段（按轮次与块序号）：停顿后再传回的思考另起一行；块结束即丢弃，不影响模型上下文。 */
     private val thinkingSplitters =
@@ -186,7 +189,7 @@ internal class AgentLoop(
                 JSONArray()
             }
             precedingTools = roundTools
-            availableToolNames = (0 until roundTools.length()).mapNotNullTo(mutableSetOf()) { index ->
+            availableToolNames = executionToolNames?.invoke() ?: (0 until roundTools.length()).mapNotNullTo(mutableSetOf()) { index ->
                 roundTools.optJSONObject(index)?.optJSONObject("function")?.optString("name")
             }
             publishTranscript()
@@ -339,13 +342,15 @@ internal class AgentLoop(
                         }
                         if (providerEvent is ProviderEvent.RequestStarted) {
                             fileWriteScanners.clear()
+                            streamedInvocationNames.clear()
                             thinkingSplitters.clear()
-                        }
-                        if (providerEvent is ProviderEvent.BlockEnd && providerEvent.kind == AssistantBlockKind.TOOL_CALL) {
-                            fileWriteScanners.remove(attemptRound to providerEvent.index)
                         }
                         if (providerEvent !is ProviderEvent.Usage) {
                             providerEvent.toAgentEvent(attemptRound)?.let(onEvent)
+                        }
+                        if (providerEvent is ProviderEvent.BlockEnd && providerEvent.kind == AssistantBlockKind.TOOL_CALL) {
+                            fileWriteScanners.remove(attemptRound to providerEvent.index)
+                            streamedInvocationNames.remove(attemptRound to providerEvent.index)
                         }
                     },
                     discardAttemptReasoning = { accumulatedReasoning.setLength(reasoningLengthBeforeRound) },
@@ -445,7 +450,9 @@ internal class AgentLoop(
 
             if (toolCalls.isNotEmpty()) {
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
-                toolCalls.mapTo(turnToolNames) { it.name }
+                outcomes.map { it.call.name }
+                    .filterNot { it == AgentToolDiscovery.SEARCH || it == AgentToolDiscovery.INVOKE }
+                    .let(turnToolNames::addAll)
                 outcomes.forEach { outcome ->
                     collectLocalWebSources(outcome)
                     appendMessage(AgentConversationCodec.toolResultMessage(outcome.call, outcome.result))
@@ -713,17 +720,22 @@ internal class AgentLoop(
         }
 
         val outcomes = mutableListOf<ToolOutcome>()
+        val resolvedCalls = toolCalls.map { call -> runCatching { resolveToolCall?.invoke(call) ?: call } }
         var index = 0
         while (index < toolCalls.size) {
-            val current = toolCalls[index]
+            val current = resolvedCalls[index].getOrElse { error ->
+                outcomes += rejectedToolOutcome(round, toolCalls[index], "INVALID_TOOL_ARGUMENTS", error.message ?: "Invalid tool invocation")
+                index += 1
+                return@getOrElse null
+            } ?: continue
             if (current.name == AgentSubagentToolCatalog.TOOL_NAME && current.name in availableToolNames) {
                 val parallelBatch = mutableListOf<AgentModelClient.ToolCall>()
                 while (
                     index < toolCalls.size &&
-                    toolCalls[index].name == AgentSubagentToolCatalog.TOOL_NAME &&
-                    toolCalls[index].name in availableToolNames
+                    resolvedCalls[index].getOrNull()?.name == AgentSubagentToolCatalog.TOOL_NAME &&
+                    resolvedCalls[index].getOrNull()?.name in availableToolNames
                 ) {
-                    parallelBatch += toolCalls[index].copy(round = round)
+                    parallelBatch += resolvedCalls[index].getOrThrow().copy(round = round)
                     index += 1
                 }
                 if (parallelBatch.size == 1) {
@@ -950,14 +962,15 @@ internal class AgentLoop(
             is ProviderEvent.ResponseHeaders -> AgentEvent.ProviderResponseStarted(round, httpCode)
             is ProviderEvent.BlockStart -> {
                 // 同一轮重试会重新开块：写文件工具（或还不知道名字的工具块）从零开始数行。
-                if (kind == AssistantBlockKind.TOOL_CALL && (name.isNullOrBlank() ||
+                if (kind == AssistantBlockKind.TOOL_CALL && (name.isNullOrBlank() || name == AgentToolDiscovery.INVOKE ||
                         name in io.github.mangi.eta.agent.model.format.AgentFileReference.WRITING_TOOLS)
                 ) {
                     fileWriteScanners[round to index] =
-                        io.github.mangi.eta.agent.model.format.AgentFileWriteArgumentScanner()
+                        io.github.mangi.eta.agent.model.format.AgentFileWriteArgumentScanner(wrapped = name == AgentToolDiscovery.INVOKE)
                 } else {
                     fileWriteScanners.remove(round to index)
                 }
+                streamedInvocationNames.remove(round to index)
                 if (kind == AssistantBlockKind.THINKING) thinkingSplitters.remove(round to index)
                 AgentEvent.AssistantBlockStart(
                     round = round,
@@ -969,6 +982,12 @@ internal class AgentLoop(
                 )
             }
             is ProviderEvent.BlockDelta -> {
+                val scanner = if (kind == AssistantBlockKind.TOOL_CALL) fileWriteScanners[round to index] else null
+                val writeProgress = scanner?.consume(delta)
+                scanner?.toolName?.takeIf { it in availableToolNames && streamedInvocationNames[round to index] != it }?.let { actualName ->
+                    streamedInvocationNames[round to index] = actualName
+                    onEvent(AgentEvent.AssistantBlockStart(round, kind.toRuntimeKind(), index, name = actualName))
+                }
                 // 思考按到达停顿分条显示（见 AgentThinkingPauseSplitter）；模型上下文仍用原始增量。
                 val shown = if (kind == AssistantBlockKind.THINKING) {
                     thinkingSplitters
@@ -983,11 +1002,7 @@ internal class AgentLoop(
                     index = index,
                     deltaChars = shown.length,
                     delta = shown,
-                    writeProgress = if (kind == AssistantBlockKind.TOOL_CALL) {
-                        fileWriteScanners[round to index]?.consume(delta)
-                    } else {
-                        null
-                    },
+                    writeProgress = writeProgress,
                 )
             }
             is ProviderEvent.BlockEnd -> AgentEvent.AssistantBlockEnd(
@@ -995,7 +1010,7 @@ internal class AgentLoop(
                 kind = kind.toRuntimeKind(),
                 index = index,
                 blockId = blockId,
-                name = name,
+                name = streamedInvocationNames[round to index] ?: name,
                 contentChars = content.length,
                 replacementContent = content.takeIf { replaceContent },
                 elapsedMs = if (kind == AssistantBlockKind.THINKING) {

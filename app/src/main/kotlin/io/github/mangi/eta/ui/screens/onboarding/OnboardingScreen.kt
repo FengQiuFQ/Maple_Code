@@ -165,7 +165,7 @@ internal fun OnboardingScreen(
             val result = if (appIcon != currentAppIcon) MapleAppIcons.switchTo(context, appIcon) else AppIconSwitch.Applied
             if (result is AppIconSwitch.Failed) {
                 switchingIcon = false
-                appIconError = context.getString(R.string.maple_app_icon_failed, result.reason)
+                appIconError = result.reason
                 haptics.reject()
             } else {
                 onFinish()
@@ -257,7 +257,7 @@ internal fun OnboardingScreen(
                         switchingIcon = switchingIcon,
                         appIcon = appIcon,
                         currentAppIcon = currentAppIcon,
-                        appIconError = appIconError,
+                        appIconError = appIconError?.let { stringResource(R.string.maple_app_icon_failed, it) },
                         onSelectAppIcon = { icon ->
                             if (switchingIcon) return@FinishStepBody
                             appIconName = icon.name

@@ -37,6 +37,8 @@ import io.github.mangi.eta.agent.model.AgentGoalContinuation
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
+import io.github.mangi.eta.agent.model.AgentToolDiscovery
+import io.github.mangi.eta.agent.model.AgentWorkGuidance
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
@@ -181,14 +183,20 @@ internal object AgentModelClient {
         }
         val initialCapabilities = capabilitiesProvider()
         val tools = toolsFor(initialCapabilities)
+        val discovery = AgentToolDiscovery(tools, history, prompt) { selected ->
+            AgentWorkGuidance.forDiscoveredTools(config, selected, capabilitiesProvider().rootAvailable, executionContext)
+        }
+        val initialVisibleTools = discovery.update(tools)
         val autoUpdateMemory = memoryContext.enabled && roleplayContext == null && !compactOnly && !rewriteReply &&
             Prefs.memoryAutoUpdateEnabled()
         fun systemMessages(rootAvailable: Boolean, names: Set<String>) = AgentPromptBuilder.buildSystemMessages(
             config, skillContext, memoryContext, rootAvailable, names, roleplayContext, executionContext,
             extraSystemContext, rewriteReply = rewriteReply, autoUpdateMemory = autoUpdateMemory,
+            dynamicTools = true,
         )
         var publishedNames = toolNames(tools)
-        val messages = systemMessages(initialCapabilities.rootAvailable, publishedNames)
+        var activeNames = publishedNames
+        val messages = systemMessages(initialCapabilities.rootAvailable, toolNames(initialVisibleTools))
         // 旧 history 中的无效消息可能被跳过，追加前直接记录边界，不再重复构建系统提示。
         val systemCount = messages.length()
         AgentPromptBuilder.appendConversation(messages, prompt, images, history)
@@ -211,7 +219,7 @@ internal object AgentModelClient {
             AgentEvent.RunStarted(
                 initialImages = images.size,
                 initialImageBytes = images.sumOf { it.bytes },
-                toolCount = tools.length(),
+                toolCount = initialVisibleTools.length(),
                 terminalTools = config.terminalTools
             )
         )
@@ -223,21 +231,23 @@ internal object AgentModelClient {
         fun toolsForRound(): JSONArray {
             val capabilities = capabilitiesProvider()
             val fresh = toolsFor(capabilities)
-            if (toolFilter == null && fresh === comparedTools) return publishedTools
+            if (toolFilter == null && fresh === comparedTools) return discovery.update(publishedTools)
             comparedTools = fresh
+            activeNames = toolNames(fresh)
             publishedTools = if (capabilities.rootAvailable != promptRootAvailable) {
                 fresh
             } else {
                 val added = (0 until fresh.length()).map(fresh::getJSONObject).filter { toolName(it) !in publishedNames }
-                if (added.isEmpty()) return publishedTools
+                if (added.isEmpty()) return discovery.update(publishedTools)
                 JSONArray(publishedTools.toString()).also { merged -> added.forEach(merged::put) }
             }
             promptRootAvailable = capabilities.rootAvailable
             publishedNames = toolNames(publishedTools)
-            val prefix = systemMessages(promptRootAvailable, publishedNames)
+            val visible = discovery.update(publishedTools)
+            val prefix = systemMessages(promptRootAvailable, toolNames(visible))
             check(prefix.length() == systemCount)
             for (index in 0 until systemCount) messages.put(index, prefix.getJSONObject(index))
-            return publishedTools
+            return visible
         }
         val loop = AgentLoop(
             transcript = transcript,
@@ -248,14 +258,29 @@ internal object AgentModelClient {
             sessionId = sessionId,
             config = config,
             messages = messages,
-            tools = tools,
+            tools = initialVisibleTools,
             provider = provider,
             // 目录在运行内只增不减，可见不再等于可用：执行前用同一规则复核，
             // 中途失去的能力返回与目录过滤一致的错误码，而不是让底层接口给出含糊的失败。
             toolExecutor = AgentModelClient.ToolExecutor { call ->
+                val disabled = Prefs.disabledTools()
+                if (call.name == AgentToolDiscovery.SEARCH) {
+                    val current = capabilitiesProvider()
+                    return@ToolExecutor discovery.search(call.argumentsJson) { name ->
+                        name in activeNames && Prefs.isToolEnabledInSet(name, disabled) &&
+                            (AgentToolRequirements.find(name) == null || current.unavailableCode(name) == null)
+                    }
+                }
+                if (!Prefs.isToolEnabledInSet(call.name, disabled)) {
+                    return@ToolExecutor ToolResult(JSONObject().put("ok", false).put("code", "TOOL_DISABLED")
+                        .put("message", "该工具已关闭，本次未执行").toString())
+                }
                 val unavailable = AgentToolRequirements.find(call.name)
                     ?.let { capabilitiesProvider().unavailableCode(call.name) }
-                if (unavailable == null) {
+                if (unavailable == null && call.name !in activeNames) {
+                    ToolResult(JSONObject().put("ok", false).put("code", "TOOL_NOT_AVAILABLE")
+                        .put("message", "该工具当前不可用，本次未执行").toString())
+                } else if (unavailable == null) {
                     toolExecutor.execute(call)
                 } else {
                     ToolResult(
@@ -272,6 +297,8 @@ internal object AgentModelClient {
             extensionContext = extensionContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
+            executionToolNames = discovery::executionNames,
+            resolveToolCall = discovery::resolve,
             goalContinuation = goalContinuation.takeUnless { rewriteReply || compactOnly },
             backgroundWork = backgroundWork.takeUnless { rewriteReply || compactOnly },
         )

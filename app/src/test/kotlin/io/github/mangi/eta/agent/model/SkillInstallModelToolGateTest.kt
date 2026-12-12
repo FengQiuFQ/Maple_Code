@@ -15,7 +15,7 @@ import io.github.mangi.eta.agent.model.provider.ProviderResponse
 
 class SkillInstallModelToolGateTest {
     @Test
-    fun `model always sees GitHub skill tools without prompt keyword gating`() {
+    fun `GitHub skill tools remain discoverable without prompt keyword gating`() {
         listOf(
             "总结这个仓库",
             "列出可安装的 Skills",
@@ -25,9 +25,10 @@ class SkillInstallModelToolGateTest {
         ).forEach { prompt ->
             val provider = CapturingProvider()
             complete(prompt, provider)
-            assertTrue(prompt, "skills_list_curated" in provider.toolNames)
-            assertTrue(prompt, "skills_inspect_github" in provider.toolNames)
-            assertTrue(prompt, "skills_install_from_github" in provider.toolNames)
+            assertTrue(prompt, "tool_search" in provider.toolNames)
+            assertTrue(prompt, "skills_list_curated" in provider.discoveredNames)
+            assertTrue(prompt, "skills_inspect_github" in provider.discoveredNames)
+            assertTrue(prompt, "skills_install_from_github" in provider.discoveredNames)
         }
     }
 
@@ -61,13 +62,24 @@ class SkillInstallModelToolGateTest {
             parallelToolCalls = false,
         )
         var toolNames: Set<String> = emptySet()
+        var discoveredNames: Set<String> = emptySet()
 
         override fun complete(
             request: ProviderRequest,
             runController: AgentRunController,
             onEvent: (ProviderEvent) -> Unit,
         ): ProviderResponse {
-            toolNames = request.tools.toolNames()
+            if (toolNames.isEmpty()) {
+                toolNames = request.tools.toolNames()
+                return ProviderResponse(JSONObject().put("role", "assistant").put("finish_reason", "tool_calls")
+                    .put("tool_calls", JSONArray().put(JSONObject().put("id", "find-skills").put("type", "function")
+                        .put("function", JSONObject().put("name", "tool_search").put("arguments",
+                            """{"names":["skills_list_curated","skills_inspect_github","skills_install_from_github"]}""")))))
+            }
+            val result = (0 until request.messages.length()).map(request.messages::getJSONObject)
+                .first { it.optString("tool_call_id") == "find-skills" }
+            val found = JSONObject(result.getString("content")).getJSONArray("tools")
+            discoveredNames = (0 until found.length()).mapTo(mutableSetOf()) { found.getJSONObject(it).getString("name") }
             return ProviderResponse(
                 JSONObject()
                     .put("role", "assistant")

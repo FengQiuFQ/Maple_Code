@@ -13,7 +13,7 @@ internal object AgentSkillToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "skills_list",
-                    description = "List installed skills with their id, name, description, and capabilities. Use when the user asks what skills are available or whether a certain type of skill is installed.",
+                    description = "Search enabled skills by task, exact id/name, or group. Returns metadata and group membership, not skill bodies. Choose the most relevant skill before skills_read; paginate with next_offset. Do not load skills for unrelated chat.",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -23,7 +23,15 @@ internal object AgentSkillToolCatalog {
                                     "query",
                                     JSONObject()
                                         .put("type", "string")
-                                        .put("description", "Optional keyword to filter by skill id, name, or description.")
+                                        .put("description", "Optional keywords matching skill id, name, description, or metadata; exact names rank first.")
+                                )
+                                .put(
+                                    "group",
+                                    JSONObject().put("type", "string").put("description", "Optional exact group id or group name from the skill index."),
+                                )
+                                .put(
+                                    "offset",
+                                    JSONObject().put("type", "integer").put("minimum", 0).put("description", "Start at next_offset from the preceding page; default 0."),
                                 )
                                 .put(
                                     "limit",

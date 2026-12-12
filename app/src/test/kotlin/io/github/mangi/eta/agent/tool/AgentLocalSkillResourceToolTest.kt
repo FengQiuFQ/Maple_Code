@@ -55,6 +55,21 @@ class AgentLocalSkillResourceToolTest {
     }
 
     @Test
+    fun skillListSharesRunGroupsButRechecksEnabledState() {
+        val fixture = fixture()
+        fixture.tools.use { tools ->
+            val call = AgentModelClient.ToolCall("list", "skills_list", """{"group":"ungrouped"}""")
+            fixture.index.moveSkillToGroup("resource-demo", "mobile")
+            val item = JSONObject(tools.execute(call).content).getJSONArray("items").getJSONObject(0)
+            assertEquals("resource-demo", item.getString("id"))
+            assertEquals("ungrouped", item.getString("group"))
+            assertTrue(item.getString("group_name").isNotBlank())
+            fixture.index.setSkillEnabled("resource-demo", false)
+            assertEquals(0, JSONObject(tools.execute(call).content).getInt("total"))
+        }
+    }
+
+    @Test
     fun traversalIsRejectedByCoreResourceReader() {
         val fixture = fixture()
 
@@ -82,6 +97,7 @@ class AgentLocalSkillResourceToolTest {
         indexService.listSkillsForManagement(forceRefresh = true)
         return Fixture(
             skillRoot = skillRoot,
+            index = indexService,
             tools = AgentLocalTools(
                 context = context,
                 logger = NoOpLogger,
@@ -89,6 +105,7 @@ class AgentLocalSkillResourceToolTest {
                 skillIndexService = indexService,
                 skillResourceReader = SkillResourceReader(skillsRoot),
                 runAvailableSkillIds = setOf("resource-demo"),
+                runSkillGroups = indexService.contextForRun().groups,
             ),
         )
     }
@@ -111,6 +128,7 @@ class AgentLocalSkillResourceToolTest {
 
     private data class Fixture(
         val skillRoot: File,
+        val index: SkillIndexService,
         val tools: AgentLocalTools,
     )
 

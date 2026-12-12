@@ -208,7 +208,7 @@ internal fun AppIconSettingsContent() {
                                 haptics.confirm()
                             }
                             is AppIconSwitch.Failed -> {
-                                error = context.getString(R.string.maple_app_icon_failed, result.reason)
+                                error = result.reason
                                 haptics.reject()
                             }
                         }
@@ -219,7 +219,7 @@ internal fun AppIconSettingsContent() {
             )
         }
     }
-    MapleInlineError(message = error)
+    MapleInlineError(message = error?.let { stringResource(R.string.maple_app_icon_failed, it) })
 }
 
 /**

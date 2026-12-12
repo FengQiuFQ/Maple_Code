@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.skill
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.room.withTransaction
+import io.github.mangi.eta.R
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.SkillGroupEntity
 import io.github.mangi.eta.data.db.SkillGroupMembershipEntity
@@ -26,7 +27,22 @@ data class SkillGroup(
     val id: String,
     val name: String,
     val skillIds: List<String>,
-)
+) {
+    fun displayName(context: Context): String = name.ifBlank {
+        context.getString(
+            when (id) {
+                BuiltinSkillGroup.WORKFLOW.id -> R.string.maple_skills_group_workflow
+                BuiltinSkillGroup.DOCUMENTS.id -> R.string.maple_skills_group_documents
+                BuiltinSkillGroup.RESEARCH.id -> R.string.maple_skills_group_research
+                BuiltinSkillGroup.MOBILE.id -> R.string.maple_skills_group_mobile
+                BuiltinSkillGroup.SOFTWARE.id -> R.string.maple_skills_group_software
+                BuiltinSkillGroup.WEB.id -> R.string.maple_skills_group_web
+                BuiltinSkillGroup.GRAPHICS.id -> R.string.maple_skills_group_graphics
+                else -> R.string.maple_skills_group_ungrouped
+            },
+        )
+    }
+}
 
 @Immutable
 data class SkillManagementSnapshot(
@@ -55,29 +71,28 @@ internal class SkillGroupStore(context: Context) {
         skills: List<SkillIndexEntry>,
         builtinGroups: Map<String, String>,
     ): SkillManagementSnapshot = runBlocking(Dispatchers.IO) {
-        val database = EtaDatabase.get(appContext)
-        database.withTransaction {
-            val dao = database.skillDao()
-            dao.insertMissingGroups(defaultGroups)
-            val groups = dao.groups()
-            val groupIds = groups.mapTo(mutableSetOf()) { it.id }
-            val memberships = dao.groupMemberships().associate { it.skillId to it.groupId }
-            val groupedSkills = skills.groupBy { skill ->
-                memberships[skill.id]?.takeIf { it in groupIds }
-                    ?: builtinGroups[skill.id]?.takeIf { skill.source == BUILTIN_SKILL_SOURCE && it in groupIds }
-                    ?: BuiltinSkillGroup.UNGROUPED.id
-            }
-            SkillManagementSnapshot(
-                skills = skills,
-                groups = groups.map { group ->
-                    SkillGroup(
-                        id = group.id,
-                        name = group.name,
-                        skillIds = groupedSkills[group.id].orEmpty().map { it.id },
-                    )
-                },
-            )
+        // 调用方已持有跨进程 SkillMutationLock；首次真正修改分组时再落库。
+        val dao = EtaDatabase.get(appContext).skillDao()
+        val stored = dao.groups()
+        val groupIds = stored.mapTo(mutableSetOf()) { it.id }
+        val missing = defaultGroups.filter { groupIds.add(it.id) }
+        val groups = if (missing.isEmpty()) stored else (stored + missing).sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        val memberships = if (stored.isEmpty()) emptyMap() else dao.groupMemberships().associate { it.skillId to it.groupId }
+        val groupedSkills = skills.groupBy { skill ->
+            memberships[skill.id]?.takeIf { it in groupIds }
+                ?: builtinGroups[skill.id]?.takeIf { skill.source == BUILTIN_SKILL_SOURCE && it in groupIds }
+                ?: BuiltinSkillGroup.UNGROUPED.id
         }
+        SkillManagementSnapshot(
+            skills = skills,
+            groups = groups.map { group ->
+                SkillGroup(
+                    id = group.id,
+                    name = group.name,
+                    skillIds = groupedSkills[group.id].orEmpty().map { it.id },
+                )
+            },
+        )
     }
 
     fun create(name: String): String = runBlocking(Dispatchers.IO) {

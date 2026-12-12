@@ -16,8 +16,8 @@ data class AgentFileWriteProgress(
  * 并记下 path。只保留计数与不超过 [MAX_PATH_CHARS] 的路径，不缓存正文；
  * 每个工具参数块一个实例，由 Runtime 在块开始时创建、块结束时丢弃。
  */
-internal class AgentFileWriteArgumentScanner {
-    private enum class Target { Added, Removed, Path }
+internal class AgentFileWriteArgumentScanner(private val wrapped: Boolean = false) {
+    private enum class Target { Added, Removed, Path, Name }
 
     private class LineCount {
         var completed = 0
@@ -38,6 +38,7 @@ internal class AgentFileWriteArgumentScanner {
     }
 
     private var depth = 0
+    private var argumentsDepth: Int? = null
     private var inString = false
     private var escape = false
     private var unicodeDigits = -1
@@ -48,6 +49,9 @@ internal class AgentFileWriteArgumentScanner {
     private var valueKey: String? = null
     private var target: Target? = null
     private val pathBuilder = StringBuilder()
+    private val nameBuilder = StringBuilder()
+    var toolName: String? = null
+        private set
     private var path: String? = null
     private var sawBody = false
     private val added = LineCount()
@@ -60,7 +64,12 @@ internal class AgentFileWriteArgumentScanner {
     }
 
     fun progress(): AgentFileWriteProgress? =
-        if (path == null && !sawBody) null else AgentFileWriteProgress(path, added.lines, removed.lines)
+        if (wrapped && toolName !in AgentFileReference.WRITING_TOOLS || path == null && !sawBody) null
+        else AgentFileWriteProgress(path, added.lines, removed.lines)
+
+    private fun atArgumentDepth(): Boolean = depth == if (wrapped) argumentsDepth else 1
+
+    private fun atKeyDepth(): Boolean = atArgumentDepth() || wrapped && depth == 1
 
     private fun step(char: Char) {
         if (inString) {
@@ -69,13 +78,17 @@ internal class AgentFileWriteArgumentScanner {
         }
         when (char) {
             '{' -> {
+                if (wrapped && depth == 1 && valueKey == "arguments" && !expectKey) argumentsDepth = 2
                 depth++
-                if (depth == 1) expectKey = true
+                if (atKeyDepth()) expectKey = true
             }
             '[' -> depth++
-            '}', ']' -> depth = (depth - 1).coerceAtLeast(0)
-            ',' -> if (depth == 1) expectKey = true
-            ':' -> if (depth == 1) expectKey = false
+            '}', ']' -> {
+                if (wrapped && depth == argumentsDepth) argumentsDepth = null
+                depth = (depth - 1).coerceAtLeast(0)
+            }
+            ',' -> if (atKeyDepth()) expectKey = true
+            ':' -> if (atKeyDepth()) expectKey = false
             '"' -> startString()
             else -> Unit
         }
@@ -85,15 +98,20 @@ internal class AgentFileWriteArgumentScanner {
         inString = true
         escape = false
         unicodeDigits = -1
-        if (depth == 1 && expectKey) {
+        if (atKeyDepth() && expectKey) {
             stringIsKey = true
             key.setLength(0)
             target = null
         } else {
             stringIsKey = false
-            target = if (depth == 1) targetFor(valueKey) else null
+            target = when {
+                wrapped && depth == 1 && valueKey == "name" -> Target.Name
+                atArgumentDepth() -> targetFor(valueKey)
+                else -> null
+            }
             when (target) {
                 Target.Path -> pathBuilder.setLength(0)
+                Target.Name -> nameBuilder.setLength(0)
                 Target.Added, Target.Removed -> sawBody = true
                 null -> Unit
             }
@@ -141,6 +159,7 @@ internal class AgentFileWriteArgumentScanner {
             Target.Added -> added.feed(char)
             Target.Removed -> removed.feed(char)
             Target.Path -> if (pathBuilder.length < MAX_PATH_CHARS) pathBuilder.append(char)
+            Target.Name -> if (nameBuilder.length < MAX_NAME_CHARS) nameBuilder.append(char)
             null -> Unit
         }
     }
@@ -151,6 +170,8 @@ internal class AgentFileWriteArgumentScanner {
             valueKey = key.toString()
         } else if (target == Target.Path) {
             path = pathBuilder.toString().trim().takeIf(String::isNotEmpty)
+        } else if (target == Target.Name) {
+            toolName = nameBuilder.toString().takeIf(String::isNotEmpty)
         }
         stringIsKey = false
         target = null
@@ -165,6 +186,7 @@ internal class AgentFileWriteArgumentScanner {
 
     private companion object {
         const val MAX_KEY_CHARS = 32
+        const val MAX_NAME_CHARS = 128
         const val MAX_PATH_CHARS = 512
     }
 }

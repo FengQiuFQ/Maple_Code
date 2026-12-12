@@ -17,6 +17,7 @@ import io.github.mangi.eta.agent.model.provider.openai.ResponsesEphemeralState
 internal object AgentConversationCodec {
 
     private const val IMAGE_OMITTED_TEXT = "[图片观察已在当前回合使用，未写入持久会话]"
+    private const val REDACTED_ARGS = """{"redacted":true}"""
     private const val SENSITIVE_TOOL_OMITTED_TEXT =
         "[敏感工具参数与原始结果仅供当前回合使用，未写入持久会话]"
     private val json = Json {
@@ -24,8 +25,10 @@ internal object AgentConversationCodec {
         encodeDefaults = false
     }
 
-    fun encodeTranscriptForStorage(messages: List<AgentModelClient.ConversationMessage>): String =
-        json.encodeToString(messages.map(::sanitizeMessage))
+    fun encodeTranscriptForStorage(messages: List<AgentModelClient.ConversationMessage>): String {
+        val redactedIds = mutableSetOf<String>()
+        return json.encodeToString(messages.map { sanitizeMessage(it, redactedIds) })
+    }
 
     fun encodeConversationCheckpoint(messages: List<AgentModelClient.ConversationMessage>): String =
         encodeTranscriptForStorage(messages)
@@ -218,34 +221,11 @@ internal object AgentConversationCodec {
         return buildList {
             for (index in startIndex until messages.length()) {
                 messages.optJSONObject(index)
-                    ?.let { redactSensitiveToolData(it, redactedIds) }
                     ?.let(::fromJsonObject)
-                    ?.let(::sanitizeMessage)
+                    ?.let { sanitizeMessage(it, redactedIds) }
                     ?.let(::add)
             }
         }
-    }
-
-    private fun redactSensitiveToolData(
-        source: JSONObject,
-        sensitiveToolCallIds: Set<String>,
-    ): JSONObject {
-        if (sensitiveToolCallIds.isEmpty()) return source
-        val copy = JSONObject(source.toString())
-        if (
-            copy.optString("role") == "tool" &&
-            copy.optString("tool_call_id") in sensitiveToolCallIds
-        ) {
-            copy.put("content", SENSITIVE_TOOL_OMITTED_TEXT)
-        }
-        val calls = copy.optJSONArray("tool_calls") ?: return copy
-        for (index in 0 until calls.length()) {
-            val call = calls.optJSONObject(index) ?: continue
-            if (call.optString("id") !in sensitiveToolCallIds) continue
-            call.optJSONObject("function")
-                ?.put("arguments", JSONObject().put("redacted", true).toString())
-        }
-        return copy
     }
 
     fun durableMessage(message: JSONObject): AgentModelClient.ConversationMessage =
@@ -256,27 +236,40 @@ internal object AgentConversationCodec {
 
     private fun sanitizeMessage(
         message: AgentModelClient.ConversationMessage,
-    ): AgentModelClient.ConversationMessage =
-        message.copy(
-            role = message.role,
-            content = message.content,
-            contentJson = sanitizeContentJson(message.contentJson),
-            toolCallId = message.toolCallId,
-            reasoningContent = message.reasoningContent,
-            toolCallsJson = sanitizeToolCallsJson(message.toolCallsJson),
+        redactedIds: MutableSet<String> = mutableSetOf(),
+    ): AgentModelClient.ConversationMessage {
+        val hideResult = message.role == "tool" && message.toolCallId in redactedIds
+        return message.copy(
+            content = if (hideResult) SENSITIVE_TOOL_OMITTED_TEXT else message.content,
+            contentJson = if (hideResult) "" else sanitizeContentJson(message.contentJson),
+            toolCallsJson = sanitizeToolCallsJson(message.toolCallsJson, redactedIds),
         )
+    }
 
-    /** 防止生图工具调用误传内联 data URL 或原始本地文件路径落入持久 transcript。 */
-    private fun sanitizeToolCallsJson(raw: String): String {
-        if (raw.isBlank() || !raw.contains("generate_image")) return raw
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return raw
+    /** 中断或截断时，通用调用可能尚未进入执行器。仅修改持久副本，保留本轮原始协议消息。 */
+    private fun sanitizeToolCallsJson(raw: String, redactedIds: MutableSet<String>): String {
+        if (raw.isBlank() || (redactedIds.isEmpty() && AgentToolDiscovery.INVOKE !in raw && "generate_image" !in raw)) return raw
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return ""
         var modified = false
         for (index in 0 until array.length()) {
             val call = array.optJSONObject(index) ?: continue
             val fn = call.optJSONObject("function") ?: continue
-            if (fn.optString("name") != "generate_image") continue
-            val argsRaw = fn.optString("arguments")
-            val args = runCatching { JSONObject(argsRaw) }.getOrNull() ?: continue
+            val id = call.optString("id")
+            val name = fn.optString("name")
+            val wrapped = name == AgentToolDiscovery.INVOKE
+            if (id !in redactedIds && !wrapped && name != "generate_image") continue
+            val rawArgs = fn.optString("arguments")
+            if (rawArgs == REDACTED_ARGS) continue
+            val envelope = if (id in redactedIds) null else runCatching { JSONObject(rawArgs) }.getOrNull()
+            val target = if (wrapped) (envelope?.opt("name") as? String).orEmpty().trim() else name
+            val args = if (wrapped) envelope?.optJSONObject("arguments") else envelope
+            if (args == null || target.isEmpty() || target == AgentToolDiscovery.INVOKE || AgentSensitiveToolPolicy.isSensitive(target)) {
+                redactedIds += id
+                fn.put("arguments", REDACTED_ARGS)
+                modified = true
+                continue
+            }
+            if (target != "generate_image") continue
             val refs = args.optJSONArray("reference_images") ?: continue
             val sanitizedRefs = JSONArray()
             var refsChanged = false
@@ -297,7 +290,7 @@ internal object AgentConversationCodec {
             }
             if (refsChanged) {
                 args.put("reference_images", sanitizedRefs)
-                fn.put("arguments", args.toString())
+                fn.put("arguments", envelope.toString())
                 modified = true
             }
         }

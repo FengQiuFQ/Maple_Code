@@ -50,6 +50,7 @@ data class SkillCompatibilityResult(
 @Immutable
 data class SkillContext(
     val installedSkills: List<SkillIndexEntry> = emptyList(),
+    val groups: List<SkillGroup> = emptyList(),
 ) {
     companion object {
         val EMPTY = SkillContext()

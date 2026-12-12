@@ -191,8 +191,8 @@ class AgentModelClientLoopTest {
             { request, _ ->
                 record(request)
                 assertTrue(request.messages.toString().contains("Root 授权已确认"))
-                assertTrue(request.tools.toString().contains("set_setting"))
-                assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("root-command", "terminal", """{"command":"id -u","identity":"root"}""")))
+                assertFalse(request.tools.toString().contains("set_setting"))
+                assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("root-command", "tool_invoke", """{"name":"set_setting","arguments":{"namespace":"system","key":"fixture","value":"1"}}""")))
             },
             { _, _ -> assistant(content = "已验证 Root", finishReason = "stop") },
         ))
@@ -248,11 +248,11 @@ class AgentModelClientLoopTest {
         val results = mutableListOf<String>()
         val provider = ScriptedProvider(listOf(
             { request, _ ->
-                assertTrue(request.tools.toString().contains("recent_notifications"))
+                assertFalse(request.tools.toString().contains("recent_notifications"))
                 assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("ctx", "get_current_context", "{}")))
             },
             { request, _ ->
-                assertTrue(request.tools.toString().contains("recent_notifications"))
+                assertFalse(request.tools.toString().contains("recent_notifications"))
                 assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("notes", "recent_notifications", "{}")))
             },
             { request, _ ->
@@ -330,7 +330,7 @@ class AgentModelClientLoopTest {
         val executed = mutableListOf<String>()
         val provider = ScriptedProvider(listOf(
             { request, _ ->
-                assertTrue(request.tools.toString().contains("set_setting"))
+                assertFalse(request.tools.toString().contains("set_setting"))
                 assertTrue(request.messages.toString().contains("相关应用私有文件与数据库"))
                 assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("first", "get_current_context", "{}")))
             },
@@ -382,12 +382,12 @@ class AgentModelClientLoopTest {
         }
         val provider = ScriptedProvider(listOf(
             { request, _ ->
-                assertTrue(request.tools.toString().contains("set_setting"))
+                assertFalse(request.tools.toString().contains("set_setting"))
                 assertTrue(request.messages.toString().contains("相关应用私有文件与数据库"))
                 firstAssistant
             },
             { request, _ ->
-                assertTrue(request.tools.toString().contains("set_setting"))
+                assertFalse(request.tools.toString().contains("set_setting"))
                 assertTrue(request.messages.toString().contains("相关应用私有文件与数据库"))
                 assistant(content = "完成", finishReason = "stop")
             },
