@@ -331,7 +331,8 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
-            MarkdownText(block, style.code, scope, softWrap = false)
+            // 横滑和复制按钮反馈只移动或重画外层，不重新录制整段代码。
+            MarkdownText(block, style.code, scope, modifier = Modifier.graphicsLayer(), softWrap = false)
         }
     }
 }

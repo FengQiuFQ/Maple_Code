@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_inference_invalid_key">目前的 API Key 無效，請重新同步金鑰或檢查手動填寫的金鑰。</string>
+    <string name="maple_inference_missing_key">請求缺少 API Key，請先同步或填寫金鑰。</string>
+    <string name="maple_inference_key_disabled">目前的 API Key 已停用，請在控制台啟用或改用其他金鑰。</string>
+    <string name="maple_inference_key_expired">目前的 API Key 已過期，請更新有效期限或改用其他金鑰。</string>
+    <string name="maple_inference_access_denied">請求遭拒，請檢查帳戶、金鑰和模型的存取權限。</string>
+    <string name="maple_inference_model_unavailable">目前的模型暫時無法使用，請稍後重試或切換模型。</string>
+    <string name="maple_inference_invalid_request">模型請求無效，請檢查輸入和模型參數。</string>
+    <string name="maple_inference_aborted">請求與目前狀態衝突，請重新提交。</string>
+    <string name="maple_inference_unsupported">模型服務不支援這項操作。</string>
+    <string name="maple_inference_request_too_large">請求內容過大，請縮短輸入或減少附件。</string>
+    <string name="maple_inference_content_blocked">請求遭內容政策攔截。</string>
+    <string name="maple_inference_response_rejected">模型回覆遭伺服器攔截。</string>
+    <string name="maple_inference_plugin_failed">伺服器處理請求時外掛程式發生錯誤。</string>
+    <string name="maple_inference_rate_limited">請求已達頻率限制，請稍後重試。</string>
+    <string name="maple_inference_unavailable">模型服務暫時無法使用，請稍後重試。</string>
+    <string name="maple_inference_upstream_error">模型服務傳回錯誤，請稍後重試。</string>
+    <string name="maple_inference_timeout">模型服務回應逾時，請稍後重試。</string>
+    <string name="maple_inference_internal">模型服務發生內部錯誤，請稍後重試。</string>
+    <string name="maple_inference_request_id">請求 ID：%1$s</string>
+</resources>

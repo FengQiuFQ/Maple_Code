@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import org.json.JSONObject
 import java.io.EOFException
 import java.io.IOException
@@ -24,7 +25,7 @@ import javax.net.ssl.SSLProtocolException
 /**
  * Provider 边界只分类失败；重试预算与上下文由 Loop 持有。
  *
- * 失败文案只使用本地文案与白名单内的错误码，不回显服务端自由文本（其中可能带有提示词内容）。
+ * 本地摘要用于分类；[displayMessage] 另外提供错误码与服务端诊断，供重试及最终错误卡片显示。
  */
 internal class AgentModelFailure(
     val code: String,
@@ -37,7 +38,55 @@ internal class AgentModelFailure(
     val balanceExhausted: Boolean = false,
     /** API Key 自身的额度用完：充值不一定解除这个 Key 的限额，界面只给出原因，不提示充值。 */
     val keyQuotaExhausted: Boolean = false,
+    val details: String = "",
+    val showErrorCode: Boolean = true,
 ) : IllegalStateException(message, cause) {
+    val displayMessage: String
+        get() = listOfNotNull(
+            redactDetails(message.orEmpty()),
+            if (showErrorCode) AppStrings.get(R.string.model_error_code, "错误码：%1\$s", code) else null,
+            details,
+        ).filter { it.isNotBlank() }.joinToString("\n\n")
+
+    /** 请求凭据只用于去除错误回显中的对应值，不进入事件或消息。 */
+    fun withoutSecrets(config: AgentModelClient.ModelConfig): AgentModelFailure = withoutSecrets(
+        listOf(config.apiKey) + config.customHeaders.filter { header ->
+            val name = header.name.lowercase(Locale.ROOT)
+            name == "authorization" || name == "cookie" || "key" in name || "token" in name || "secret" in name
+        }.map { it.value },
+    )
+
+    fun withoutSecrets(secrets: Collection<String>): AgentModelFailure {
+        fun redact(text: String): String = secrets.filter { it.isNotBlank() }.distinct()
+            .sortedByDescending { it.length }.fold(text) { value, secret -> value.replace(secret, "[redacted]") }
+        val summary = redact(message.orEmpty())
+        val diagnostic = redact(details)
+        return if (summary == message && diagnostic == details) this else copy(summary, diagnostic)
+    }
+
+    private fun withResponse(
+        providerId: String,
+        status: Int?,
+        error: JSONObject?,
+        response: JSONObject? = null,
+        body: String = "",
+    ): AgentModelFailure {
+        if (providerId != MapleBrand.PROVIDER_ID) {
+            return copy(message.orEmpty(), responseDetails(status, error, response, body))
+        }
+        // 先完成协议分类，再替换展示内容；重试、切换密钥及充值入口都沿用原判断。
+        val presentation = MapleInferenceErrors.describe(this, status, error, response, body)
+        return copy(presentation.summary, redactDetails(presentation.details), showErrorCode = false)
+    }
+
+    private fun copy(
+        summary: String,
+        diagnostic: String,
+        showErrorCode: Boolean = this.showErrorCode,
+    ): AgentModelFailure = AgentModelFailure(
+        code, retryable, summary, cause, retryAfterMs, balanceExhausted, keyQuotaExhausted, diagnostic, showErrorCode,
+    )
+
     companion object {
         private val transientStatus = setOf(408, 429, 500, 502, 503, 504, 524, 529)
         private val permanentCodes = setOf(
@@ -78,12 +127,27 @@ internal class AgentModelFailure(
             body: String,
             includeParameterDetails: Boolean = false,
             retryAfter: String? = null,
+            providerId: String = "",
         ): AgentModelFailure {
-            val error = try {
-                JSONObject(body).optJSONObject("error")
+            val response = try {
+                JSONObject(body)
             } catch (_: org.json.JSONException) {
                 null
             }
+            val error = response?.optJSONObject("error") ?: response?.takeIf {
+                listOf("code", "message", "status", "details").any(it::has)
+            }
+            return classifyHttp(status, body, error, includeParameterDetails, retryAfter)
+                .withResponse(providerId, status, error, response, body)
+        }
+
+        private fun classifyHttp(
+            status: Int,
+            body: String,
+            error: JSONObject?,
+            includeParameterDetails: Boolean,
+            retryAfter: String?,
+        ): AgentModelFailure {
             if (isCyberBlock(error)) return cyberBlocked(null)
             // 保留 HTTP_<状态码>：多 Key 轮换按它判断。
             quotaKind(status, error)?.let { return quotaFailure(it, "HTTP_$status") }
@@ -209,7 +273,7 @@ internal class AgentModelFailure(
 
         /**
          * OpenAI 兼容服务（Maple_AI 等）用 `error.code` 标出失败性质。只认固定白名单里的错误码，
-         * 换成本地文案；错误码与服务端原文都不进入文案。
+         * 换成本地摘要；原始错误码与服务端说明由独立诊断字段保留。
          */
         private fun serviceFailure(status: Int, error: JSONObject?, waitMs: Long?): AgentModelFailure? {
             val code = error?.optString("code").orEmpty()
@@ -298,7 +362,10 @@ internal class AgentModelFailure(
             return waitMs.takeIf { it > 0 }?.coerceAtMost(MAX_RETRY_AFTER_MS)
         }
 
-        fun stream(error: JSONObject, message: String): AgentModelFailure {
+        fun stream(error: JSONObject, message: String, providerId: String = ""): AgentModelFailure =
+            classifyStream(error, message).withResponse(providerId, null, error)
+
+        private fun classifyStream(error: JSONObject, message: String): AgentModelFailure {
             if (isCyberBlock(error)) return cyberBlocked(null)
             quotaKind(null, error)?.let { return quotaFailure(it, "PROVIDER_STREAM_ERROR") }
             authenticationFailure(error)?.let { return it }
@@ -335,6 +402,7 @@ internal class AgentModelFailure(
                     AgentHttpClient.MODEL_READ_TIMEOUT_MS / 60_000,
                 ),
                 failure,
+                details = transportDetails(failure),
             )
             // 证书与握手协商失败重试无用；握手或读写途中被断开属于网络抖动，可以重试。
             is SSLHandshakeException, is SSLPeerUnverifiedException, is SSLProtocolException ->
@@ -362,6 +430,57 @@ internal class AgentModelFailure(
                 causeLabel(failure),
             ),
             failure,
+            details = transportDetails(failure),
+        )
+
+        private fun responseDetails(
+            status: Int?,
+            error: JSONObject?,
+            response: JSONObject? = null,
+            body: String = "",
+        ): String {
+            // 只展示错误对象，不把同一响应中无关的消息、请求或模型内容带入卡片。
+            val returned = if (error != null) {
+                JSONObject(error.toString()).apply {
+                    for (key in listOf("request_id", "requestId")) {
+                        if (!has(key) && response?.isNull(key) == false) put(key, response.opt(key))
+                    }
+                }.toString(2)
+            } else {
+                response?.opt("error")?.takeUnless { it == JSONObject.NULL }?.toString() ?: body
+            }
+            return listOfNotNull(
+                status?.let { "HTTP $it" },
+                returned.trim().takeIf { it.isNotEmpty() }?.let {
+                    AppStrings.get(R.string.model_error_response, "返回信息：\n%1\$s", redactDetails(it))
+                },
+            ).joinToString("\n\n")
+        }
+
+        private fun transportDetails(failure: Throwable): String = AppStrings.get(
+            R.string.model_error_cause,
+            "异常详情：\n%1\$s",
+            redactDetails(causes(failure).map {
+                "${it.javaClass.simpleName}: ${it.message.orEmpty()}".trimEnd(' ', ':')
+            }.distinct().joinToString("\n")),
+        )
+
+        private fun redactDetails(value: String): String {
+            val masked = credentialValue.replace(bearerValue.replace(apiKeyValue.replace(value, "[redacted]")) {
+                "${it.groupValues[1]} [redacted]"
+            }) {
+                val quote = it.value.drop(it.groupValues[1].length).firstOrNull()
+                    ?.takeIf { char -> char == '"' || char == '\'' }?.toString().orEmpty()
+                "${it.groupValues[1]}$quote[redacted]$quote"
+            }
+            return if (masked.length > MAX_DETAIL_CHARS) masked.take(MAX_DETAIL_CHARS) + "…" else masked
+        }
+
+        private const val MAX_DETAIL_CHARS = 16_384
+        private val apiKeyValue = Regex("""\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{20,})\b""")
+        private val bearerValue = Regex("""(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+""")
+        private val credentialValue = Regex(
+            """(?i)((?:["']?(?:api[_-]?key|x-api-key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)["']?)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\]"']+)""",
         )
 
         /** 只给出异常类别，不带异常原文（原文可能含请求地址以外的内容）。 */

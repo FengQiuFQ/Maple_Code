@@ -32,14 +32,16 @@ internal fun StaticMarkdown(
     parsed: MarkdownDocument? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
+    val thinking = tone == MarkdownTone.Thinking
     val reusable = parsed?.takeIf { it.inlineStyle == style.inline }
     val document = reusable ?: produceState(
-        initialValue = staticMarkdownDocumentCache.get(content, style.inline),
+        initialValue = staticMarkdownDocumentCache.get(content, style.inline, thinking),
         content,
         style.inline,
+        thinking,
     ) {
-        value = staticMarkdownDocumentCache.get(content, style.inline)
-            ?: withContext(Dispatchers.Default) { staticMarkdownDocumentCache.parse(content, style.inline) }
+        value = staticMarkdownDocumentCache.get(content, style.inline, thinking)
+            ?: withContext(Dispatchers.Default) { staticMarkdownDocumentCache.parse(content, style.inline, thinking) }
     }.value
     if (document == null) {
         // 解析完成前以同字号原文占位，高度与最终排版接近，避免列表越界绘制。
@@ -64,13 +66,15 @@ internal fun LazyStaticMarkdown(
     overscrollEffect: OverscrollEffect? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
+    val thinking = tone == MarkdownTone.Thinking
     val document = produceState(
-        initialValue = staticMarkdownDocumentCache.get(content, style.inline),
+        initialValue = staticMarkdownDocumentCache.get(content, style.inline, thinking),
         content,
         style.inline,
+        thinking,
     ) {
-        value = staticMarkdownDocumentCache.get(content, style.inline)
-            ?: withContext(Dispatchers.Default) { staticMarkdownDocumentCache.parse(content, style.inline) }
+        value = staticMarkdownDocumentCache.get(content, style.inline, thinking)
+            ?: withContext(Dispatchers.Default) { staticMarkdownDocumentCache.parse(content, style.inline, thinking) }
     }.value ?: return
     LazyMarkdownContent(
         document = document,
@@ -99,6 +103,7 @@ internal fun StreamingMarkdown(
 ) {
     val style = rememberMarkdownStyle(tone)
     // 思考紧跟已收到的增量，避免高速思考先排版占位、再受正文逐字速度限制而积压。
+    val thinking = tone == MarkdownTone.Thinking
     val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
     val snapshot = state.snapshot
     val currentContent by rememberUpdatedState(content)
@@ -120,8 +125,8 @@ internal fun StreamingMarkdown(
     LaunchedEffect(state) {
         state.parseUpdates()
     }
-    LaunchedEffect(content, isStreaming, style.inline) {
-        state.parseTargets.trySend(StreamingMarkdownTarget(content, isStreaming, style.inline))
+    LaunchedEffect(content, isStreaming, style.inline, thinking) {
+        state.parseTargets.trySend(StreamingMarkdownTarget(content, isStreaming, style.inline, thinking))
         if (isStreaming) currentCallback(false)
     }
     LaunchedEffect(content, isStreaming, snapshot, reveal) {

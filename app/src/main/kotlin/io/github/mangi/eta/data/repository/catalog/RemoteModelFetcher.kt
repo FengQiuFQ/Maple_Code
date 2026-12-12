@@ -285,7 +285,7 @@ internal object RemoteModelFetcher {
         accessToken = credentials::accessToken,
     ) { response ->
         if (!response.isSuccessful) {
-            throw AgentModelFailure.http(response.code, response.peekBody(16_384).string())
+            throw AgentModelFailure.http(response.code, response.peekBody(16_384).string(), providerId = provider.id)
         }
         val body = response.peekBody(maxBytes + 1).bytes()
         require(body.size <= maxBytes) {

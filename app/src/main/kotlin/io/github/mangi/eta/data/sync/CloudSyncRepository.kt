@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.sync
 import android.content.Context
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleSessionIdentity
+import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.share.MapleAppApi
 import io.github.mangi.eta.data.share.MapleAppResult
 import kotlinx.coroutines.CancellationException
@@ -46,12 +47,15 @@ sealed interface CloudSyncState {
         val syncing: Boolean = false,
         val progress: String? = null,
         val lastSyncAt: Long = 0,
-        val lastResult: String? = null,
+        val lastResult: CloudSyncSummary? = null,
         val lastError: String? = null,
     ) : CloudSyncState
 }
 
-data class CloudSyncSummary(val pushed: Int, val pulled: Int, val conflicts: Int)
+data class CloudSyncSummary(
+    val pushed: Int, val pulled: Int, val conflicts: Int,
+    val conversationsAdded: Int = 0, val conversationsUpdated: Int = 0, val conversationsDeleted: Int = 0,
+)
 
 /** 云同步入口；会话留在账户层，口令派生密钥绑定本次登录且只在内存中保存。 */
 object CloudSyncRepository {
@@ -71,11 +75,7 @@ object CloudSyncRepository {
             if (identity != null) scope.launch { refresh() }
         }
     }
-    private val sources: List<SyncSource> by lazy {
-        listOf(ProviderSyncSource { includeApiKeys() }, MemorySyncSource())
-    }
-
-    val syncedKinds: List<String> get() = sources.map { it.kind }
+    val syncedKinds = listOf(SyncKinds.PROVIDER, SyncKinds.MEMORY, SyncKinds.CONVERSATION, SyncKinds.SETTINGS)
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -111,7 +111,7 @@ object CloudSyncRepository {
                     server = result.value,
                     unlocked = session.keyFor(identity) != null,
                     firstSetup = result.value.keyCheck.isNullOrBlank(),
-                    lastSyncAt = store().load(identity.accountId).lastSyncAt,
+                    lastSyncAt = withContext(Dispatchers.IO) { store().load(identity.accountId).lastSyncAt },
                 )
                 MapleAppResult.SignedOut -> CloudSyncState.SignedOut
                 is MapleAppResult.Unavailable -> CloudSyncState.Unavailable(result.reason)
@@ -123,9 +123,9 @@ object CloudSyncRepository {
     /** 首次开启上传口令校验块；新设备用已有校验块验证口令。 */
     suspend fun unlock(passphrase: CharArray): String? = try {
         mutex.withLock {
-            val identity = session.identity ?: return@withLock "signed_out"
+            val identity = session.identity ?: return@withLock SyncErrors.signedOut()
             val ready = mutableState.value as? CloudSyncState.Ready ?: return@withLock SyncErrors.notReady()
-            if (readyIdentity != identity) return@withLock "signed_out"
+            if (readyIdentity != identity) return@withLock SyncErrors.signedOut()
             session.run(identity) {
                 try {
                     if (ready.firstSetup) {
@@ -138,8 +138,8 @@ object CloudSyncRepository {
                         }) {
                             is MapleAppResult.Success -> put.value
                             is MapleAppResult.Failure -> return@run SyncErrors.failure(put)
-                            MapleAppResult.SignedOut -> return@run "signed_out"
-                            is MapleAppResult.Unavailable -> return@run put.reason ?: "unavailable"
+                            MapleAppResult.SignedOut -> return@run SyncErrors.signedOut()
+                            is MapleAppResult.Unavailable -> return@run put.reason ?: SyncErrors.unavailable()
                         }
                         session.setKey(identity, derived)
                         mutableState.value = ready.copy(
@@ -173,13 +173,13 @@ object CloudSyncRepository {
     }
 
     /** 拉取、合并与上传；所有请求和本地应用都核对当前登录身份。 */
-    suspend fun syncNow(): CloudSyncSummary? = mutex.withLock {
+    internal suspend fun syncNow(access: ConversationSyncAccess): CloudSyncSummary? = mutex.withLock {
         val identity = session.identity ?: return@withLock null
         val currentKey = session.keyFor(identity) ?: return@withLock null
         val ready = mutableState.value as? CloudSyncState.Ready ?: return@withLock null
         if (readyIdentity != identity) return@withLock null
         session.run(identity) {
-            mutableState.value = ready.copy(syncing = true, lastError = null, progress = null)
+            mutableState.value = ready.copy(syncing = true, lastResult = null, lastError = null, progress = null)
             try {
                 val latest = when (val result = call(identity, "GET", "/api/app/sync/state") { data ->
                     MapleAppApi.json.decodeFromJsonElement(SyncServerState.serializer(), requireNotNull(data) { "data=null" })
@@ -199,22 +199,27 @@ object CloudSyncRepository {
                 }
                 val quota = SyncQuota(latest)
                 val store = store()
-                val engine = CloudSyncEngine(
-                    sources = sources,
-                    api = SyncApi { method, path, body -> MapleAppApi.call(method, path, body, expectedIdentity = identity) { it } },
-                    store = store,
-                    currentIdentity = { session.identity },
-                    progress = { kind -> mutableState.update { (it as? CloudSyncState.Ready)?.copy(progress = kind) ?: it } },
-                    quota = quota,
-                )
-                val summary = withContext(Dispatchers.IO) { engine.run(identity, currentKey) }
+                val summary = withContext(Dispatchers.IO) {
+                    val context = requireNotNull(appContext)
+                    val keys = includeApiKeys()
+                    val sources = listOf(ProviderSyncSource { keys }, MemorySyncSource(),
+                        ConversationSyncSource(EtaDatabase.get(context), access), SettingsSyncSource(context))
+                    CloudSyncEngine(
+                        sources = sources,
+                        api = SyncApi { method, path, body -> MapleAppApi.call(method, path, body, expectedIdentity = identity) { it } },
+                        store = store,
+                        currentIdentity = { session.identity },
+                        progress = { kind -> mutableState.update { (it as? CloudSyncState.Ready)?.copy(progress = kind) ?: it } },
+                        quota = quota,
+                    ).run(identity, currentKey)
+                }
                 session.check(identity)
                 mutableState.update {
                     (it as? CloudSyncState.Ready)?.copy(
                         syncing = false,
                         progress = null,
-                        lastSyncAt = store.load(identity.accountId).lastSyncAt,
-                        lastResult = "${summary.pushed}/${summary.pulled}/${summary.conflicts}",
+                        lastSyncAt = System.currentTimeMillis(),
+                        lastResult = summary,
                         server = latest.copy(usedBytes = quota.usedBytes),
                     ) ?: it
                 }
@@ -236,9 +241,9 @@ object CloudSyncRepository {
         }
     }
 
-    /** 清空当前账户的云端数据，本机模型服务商与记忆保留。 */
+    /** 仅清空当前账户的云端数据和同步基线。 */
     suspend fun deleteCloudData(): String? = mutex.withLock {
-        val identity = session.identity ?: return@withLock "signed_out"
+        val identity = session.identity ?: return@withLock SyncErrors.signedOut()
         session.run(identity) {
             when (val result = call(identity, "DELETE", "/api/app/sync") { }) {
                 is MapleAppResult.Success -> {
@@ -253,8 +258,8 @@ object CloudSyncRepository {
                     null
                 }
                 is MapleAppResult.Failure -> SyncErrors.failure(result)
-                MapleAppResult.SignedOut -> "signed_out"
-                is MapleAppResult.Unavailable -> result.reason ?: "unavailable"
+                MapleAppResult.SignedOut -> SyncErrors.signedOut()
+                is MapleAppResult.Unavailable -> result.reason ?: SyncErrors.unavailable()
             }
         }
     }

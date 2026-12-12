@@ -485,7 +485,7 @@ internal fun ChatShareSheet(
                             MapleAppResult.SignedOut ->
                                 resources.getString(R.string.data_share_link_signed_out) to MapleTone.Warning
                             is MapleAppResult.Unavailable ->
-                                resources.getString(R.string.data_share_link_unavailable) to MapleTone.Warning
+                                (result.reason ?: resources.getString(R.string.data_share_link_unavailable)) to MapleTone.Warning
                             is MapleAppResult.Failure ->
                                 resources.getString(R.string.data_share_failed, result.message) to MapleTone.Danger
                         }

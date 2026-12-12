@@ -128,8 +128,8 @@ class MapleAccountTopUpTest {
         val quote = controller.topUpQuote(EPAY, 5)
         val pay = controller.createTopUpPayment(STRIPE, 5)
 
-        assertEquals(MapleResult.Failure(MapleFailureKind.Rejected, "Top-up amount cannot be less than 10"), quote)
-        assertEquals(MapleResult.Failure(MapleFailureKind.Rejected, "Stripe is not configured"), pay)
+        assertEquals(MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.amountBelowMinimum(10)), quote)
+        assertEquals(MapleResult.Failure(MapleFailureKind.Rejected, "该支付方式配置有误或不完整，请选择其他方式"), pay)
     }
 
     @Test

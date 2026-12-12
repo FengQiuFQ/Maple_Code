@@ -19,11 +19,13 @@ stays the leaf: status-bar icons must be one-colour silhouettes). The layout mat
 * ``drawable/ic_launcher_background.xml`` -- the solid background colour.
 * ``assets/roleplay/default_character.png`` -- avatar of the built-in character card: the
   same picture, 512px, edge to edge. `CharacterRepository` writes it when seeding the card.
-* ``mipmap-anydpi-v26/ic_launcher*.xml`` -- point the adaptive icon at the picture. The
-  monochrome layer is dropped so themed-icon launchers show the picture, not the old leaf.
+* ``mipmap-anydpi-v26/ic_launcher*.xml`` -- use the picture and its monochrome mask.
 * ``work/maple-dev/icon_preview.png`` -- circle and rounded-square previews (git-ignored).
 
 Picture mode needs Pillow.
+
+The launcher icon written here is the "初始" option of the in-app icon picker. After changing it, rerun
+``tools/render_app_icon_options.py`` so the picker preview (``app_icon_preview_initial``) matches.
 """
 
 from __future__ import annotations
@@ -128,6 +130,7 @@ ADAPTIVE_PICTURE_ICON = (
     '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
     '    <background android:drawable="@drawable/ic_launcher_background" />\n'
     '    <foreground android:drawable="@mipmap/ic_launcher_picture" />\n'
+    '    <monochrome android:drawable="@mipmap/ic_launcher_initial_monochrome" />\n'
     '</adaptive-icon>\n'
 )
 
@@ -143,6 +146,23 @@ ADAPTIVE_LEAF_ICON = (
 
 def solid_background(color: str) -> str:
     return vector(108, 108, f'    <path\n        android:fillColor="{color}"\n        android:pathData="M0,0h108v108h-108z" />\n')
+
+
+def render_picture_mask() -> None:
+    from PIL import Image, ImageChops
+
+    # The initial artwork is pale line art against a dark landscape. Use the light areas
+    # as opacity, with a little room around the silhouette for launcher masks.
+    directory = RES_ROOT / "mipmap-xxxhdpi"
+    picture = Image.open(directory / "ic_launcher_picture.png").convert("RGBA")
+    red, green, blue, _ = picture.split()
+    light = ImageChops.darker(ImageChops.darker(red, green), blue).point(lambda v: max(0, min(255, (v - 208) * 7)))
+    mask = ImageChops.multiply(light, picture.getchannel("A"))
+    mark = mask.crop(mask.getbbox())
+    mark.thumbnail((236, 236), Image.Resampling.LANCZOS)
+    result = Image.new("RGBA", picture.size, (255, 255, 255, 0))
+    result.paste((255, 255, 255, 255), ((picture.width - mark.width) // 2, (picture.height - mark.height) // 2), mark)
+    result.save(directory / "ic_launcher_initial_monochrome.webp", lossless=True, method=6)
 
 
 def render_picture(source_path: Path, inset_dp: float, background_color: str) -> None:
@@ -175,6 +195,7 @@ def render_picture(source_path: Path, inset_dp: float, background_color: str) ->
         foreground(edge).save(out, optimize=True)
         print("wrote", out)
 
+    render_picture_mask()
     CHARACTER_AVATAR.parent.mkdir(parents=True, exist_ok=True)
     resized(source, CHARACTER_AVATAR_SIZE).save(CHARACTER_AVATAR, optimize=True)
     print("wrote", CHARACTER_AVATAR)

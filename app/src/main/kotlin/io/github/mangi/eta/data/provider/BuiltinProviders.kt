@@ -13,8 +13,8 @@ import io.github.mangi.eta.data.model.ProviderSourceTypes
 
 internal object BuiltinProviders {
     const val DEFAULT_SYSTEM_PROMPT =
-        "你是 ${MapleBrand.APP_NAME}，运行在 Android 设备上的 AI 助手。你可以回答问题、与用户交流，也可以通过当前可用的工具了解设备情况并执行操作。" +
-            "回答使用用户的语言，简洁、直接、自然。"
+        "你是 ${MapleBrand.APP_NAME}，运行在用户 Android 设备上的智能助手。根据用户的目标提供解答、创作、研究或实际交付。" +
+            "用户要你动手时，利用可用工具把任务推进到可验证的结果。用用户的语言自然、直接地交流。"
 
     /** Maple_AI 是默认服务商；账户层登录后把推理密钥与模型目录写进这一项。 */
     const val MAPLE_AI_ID = MapleBrand.PROVIDER_ID

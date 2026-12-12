@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -31,6 +32,24 @@ import org.robolectric.annotation.Config
 class ThemeDownloadQueueTest {
     @get:Rule
     val temporary = TemporaryFolder()
+
+    @Test
+    fun cloudRestoreFindsANewVersionByRepositoryIdAndReusesIt() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var requests = 0
+        try {
+            val repo = service(scope, responseCode = { requests++; 200 }, catalog = """
+                [{"id":"leaf","name":"Leaf","version":"2","download_url":"https://example.test/leaf.fpt"}]
+            """.trimIndent())
+            val installed = repo.ensureInstalled(ThemeSource.FINASU_ID, "old-key", "leaf")
+            assertEquals("leaf", installed.manifest.storeEntryId)
+            assertEquals(2, requests)
+            assertEquals(installed, repo.ensureInstalled(ThemeSource.FINASU_ID, installed.id, "leaf"))
+            assertEquals(2, requests)
+        } finally {
+            scope.cancel()
+        }
+    }
 
     @Test
     fun completedDownloadReleasesWorker() {
@@ -112,6 +131,7 @@ class ThemeDownloadQueueTest {
         scope: CoroutineScope,
         media: ThemeMediaProbe = FakeThemeMedia(),
         responseCode: () -> Int = { 200 },
+        catalog: String? = null,
     ): DefaultThemeStoreService {
         val app = RuntimeEnvironment.getApplication() as Context
         val files = temporary.newFolder("f")
@@ -134,7 +154,9 @@ class ThemeDownloadQueueTest {
                 .protocol(Protocol.HTTP_1_1)
                 .code(responseCode())
                 .message("test")
-                .body(bytes.toResponseBody())
+                .body(if (catalog != null && chain.request().url.toString() == ThemeSources.FINASU_CATALOG) {
+                    catalog.toResponseBody()
+                } else bytes.toResponseBody())
                 .build()
         }.build()
         return DefaultThemeStoreService(context, scope, media, networkClient = client)

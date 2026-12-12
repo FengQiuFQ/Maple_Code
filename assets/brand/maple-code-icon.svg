@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024" role="img">
+  <title>Maple Code</title>
+  <defs>
+    <linearGradient id="bracket-left" gradientUnits="userSpaceOnUse" x1="29" y1="34" x2="14" y2="73">
+      <stop offset="0.000" stop-color="#FF9D18" />
+      <stop offset="0.460" stop-color="#FF7216" />
+      <stop offset="1.000" stop-color="#FF431F" />
+    </linearGradient>
+    <linearGradient id="point-left" gradientUnits="userSpaceOnUse" x1="17" y1="26" x2="22" y2="41">
+      <stop offset="0.000" stop-color="#FF7518" />
+      <stop offset="0.600" stop-color="#F4421A" />
+      <stop offset="1.000" stop-color="#DF241B" />
+    </linearGradient>
+    <linearGradient id="heel-left" gradientUnits="userSpaceOnUse" x1="23" y1="65" x2="16" y2="77">
+      <stop offset="0.000" stop-color="#D91430" />
+      <stop offset="1.000" stop-color="#FF4F26" />
+    </linearGradient>
+    <linearGradient id="bracket-right" gradientUnits="userSpaceOnUse" x1="72" y1="35" x2="77" y2="74">
+      <stop offset="0.000" stop-color="#FF6016" />
+      <stop offset="0.540" stop-color="#FE3428" />
+      <stop offset="1.000" stop-color="#E80E3B" />
+    </linearGradient>
+    <linearGradient id="point-right" gradientUnits="userSpaceOnUse" x1="87" y1="25" x2="81" y2="41">
+      <stop offset="0.000" stop-color="#FF4F26" />
+      <stop offset="0.500" stop-color="#CE1231" />
+      <stop offset="1.000" stop-color="#BA0C36" />
+    </linearGradient>
+    <linearGradient id="heel-right" gradientUnits="userSpaceOnUse" x1="77" y1="63" x2="83" y2="77">
+      <stop offset="0.000" stop-color="#AD0732" />
+      <stop offset="0.600" stop-color="#D9113B" />
+      <stop offset="1.000" stop-color="#F92741" />
+    </linearGradient>
+    <linearGradient id="stem" gradientUnits="userSpaceOnUse" x1="55" y1="10" x2="43" y2="89">
+      <stop offset="0.000" stop-color="#FFAA1C" />
+      <stop offset="0.400" stop-color="#FF7118" />
+      <stop offset="0.720" stop-color="#FF4020" />
+      <stop offset="1.000" stop-color="#F0143C" />
+    </linearGradient>
+    <linearGradient id="crown-left" gradientUnits="userSpaceOnUse" x1="35" y1="21" x2="41" y2="38">
+      <stop offset="0.000" stop-color="#FF8013" />
+      <stop offset="1.000" stop-color="#EB241C" />
+    </linearGradient>
+    <linearGradient id="crown-right" gradientUnits="userSpaceOnUse" x1="75" y1="19" x2="62" y2="38">
+      <stop offset="0.000" stop-color="#FF8A11" />
+      <stop offset="1.000" stop-color="#F5381F" />
+    </linearGradient>
+  </defs>
+  <g id="maple-code" transform="translate(-0.21 1.65)">
+    <g id="left">
+      <path d="M15.64 39.35 L14.17 27.18 Q13.77 23.81 16.53 25.79 L26.68 33.06 L36.83 40.33 Q39.17 42 36.92 43.8 L25.45 52.98 Q24.13 54.05 25.41 55.19 L34.38 63.08 Q36.14 64.64 34.75 66.53 L29.63 73.55 Q28.21 75.5 25.79 75.69 L15.03 76.55 Q12.39 76.76 13.31 74.28 L15.65 67.98 Q16.39 65.96 14.81 64.53 L4.14 54.91 Q1.1 52.15 4.41 49.73 L14.26 42.51 Q15.87 41.34 15.64 39.35 Z" fill="url(#bracket-left)" />
+      <path d="M14.26 42.51 Q15.87 41.34 15.64 39.35 L14.17 27.18 Q13.77 23.81 16.53 25.79 L26.68 33.06 Z" fill="url(#point-left)" />
+      <path d="M14.81 64.53 Q16.39 65.96 15.65 67.98 L13.31 74.28 Q12.39 76.76 15.03 76.55 L25.79 75.69 Z" fill="url(#heel-left)" />
+    </g>
+    <g id="right">
+      <path d="M86.95 43.18 Q85.25 41.9 85.57 39.8 L87.52 27.44 Q88.06 23.87 85.15 25.97 L75.185 33.13 L65.22 40.29 Q62.84 42 65.13 43.84 L76.49 52.95 Q77.88 54.06 76.46 55.11 L59.96 67.12 Q57.96 68.58 59.65 70.36 L63.02 73.92 Q64.42 75.39 66.52 75.52 L85.34 76.71 Q87.94 76.86 87.07 74.41 L84.81 67.97 Q84.09 65.97 85.66 64.54 L96.05 55.05 Q99.09 52.3 95.8 49.85 Z" fill="url(#bracket-right)" />
+      <path d="M86.95 43.18 Q85.25 41.9 85.57 39.8 L87.52 27.44 Q88.06 23.87 85.15 25.97 L75.185 33.13 Z" fill="url(#point-right)" />
+      <path d="M66.52 75.52 L85.34 76.71 Q87.94 76.86 87.07 74.41 L84.81 67.97 Q84.09 65.97 85.66 64.54 Z" fill="url(#heel-right)" />
+    </g>
+    <g id="slash">
+      <path d="M54.85 6.3 Q56.94 3.6 58.03 6.84 L63.23 22.12 Q64.11 24.71 66.38 23.19 L72.43 19.11 Q75.33 17.16 74.64 20.59 L73.12 27.73 Q72.67 29.91 70.87 31.19 L60.96 38.32 Q59.11 39.65 58.55 41.86 L48.5 87.27 Q47.87 90.1 44.96 90.1 H38.21 Q34.69 90.1 35.47 86.69 L45.27 42.1 Q45.84 39.92 44.01 38.61 L33.29 30.91 Q31.06 29.31 30.67 26.59 L29.66 19.91 Q29.2 16.87 31.71 18.66 L38.49 23.47 Q40.43 24.85 41.9 22.95 Z" fill="url(#stem)" />
+      <path d="M44.01 38.61 L33.29 30.91 Q31.06 29.31 30.67 26.59 L29.66 19.91 Q29.2 16.87 31.71 18.66 Z" fill="url(#crown-left)" />
+      <path d="M60.96 38.32 L72.43 19.11 Q75.33 17.16 74.64 20.59 L73.12 27.73 Q72.67 29.91 70.87 31.19 Z" fill="url(#crown-right)" />
+    </g>
+  </g>
+</svg>

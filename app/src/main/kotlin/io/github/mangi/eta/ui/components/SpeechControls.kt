@@ -86,7 +86,7 @@ import io.github.mangi.eta.agent.voice.asr.SpeechInputController
 import io.github.mangi.eta.agent.voice.tts.SpeechPlaybackController
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode

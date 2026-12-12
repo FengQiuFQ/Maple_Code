@@ -73,6 +73,7 @@ import io.github.mangi.eta.ui.components.StatusRunning
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import androidx.compose.runtime.getValue
@@ -117,6 +118,43 @@ internal fun ToolActivityRow(
     modifier: Modifier = Modifier,
     showTitle: Boolean = true,
 ) {
+    // 参数准备占位接替为具体工具行时交叉淡化；同一种行内的更新原地进行，退场的旧行保留它自己的数据。
+    if (message.preparation != null || message.slotId != null) {
+        MapleCrossfade(
+            state = message,
+            modifier = modifier,
+            contentKey = { it.rowKind() },
+        ) { shown ->
+            ToolActivityRowContent(shown, onOpenBrowser, showBrowserShortcut, Modifier, showTitle)
+        }
+    } else {
+        ToolActivityRowContent(message, onOpenBrowser, showBrowserShortcut, modifier, showTitle)
+    }
+}
+
+private fun ToolActivityMessageUi.rowKind(): Int = when {
+    usesFileWriteRow() -> 1
+    preparation != null -> 2
+    else -> 0
+}
+
+@Composable
+private fun ToolActivityRowContent(
+    message: ToolActivityMessageUi,
+    onOpenBrowser: () -> Unit,
+    showBrowserShortcut: Boolean,
+    modifier: Modifier,
+    showTitle: Boolean,
+) {
+    // 写入、编辑文件从生成参数到写完都用专用行：文件名 + 逐位翻动的增删行数。
+    if (message.usesFileWriteRow()) {
+        FileWriteToolRow(message = message, modifier = modifier)
+        return
+    }
+    if (message.preparation != null) {
+        ToolPreparationRow(message, modifier)
+        return
+    }
     val running = message.status == ToolActivityStatusUi.Running
     val elapsedSeconds = rememberRunningSeconds(message.id, running)
     if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
@@ -413,7 +451,7 @@ private fun ToolActivityDetail(
  * 展开状态按条目身份保存，滚出视口或重建后保持；展开前先解除跟底，列表不会被拽走。
  */
 @Composable
-private fun ToolResultText(
+internal fun ToolResultText(
     id: String,
     result: String,
     monospace: Boolean,
@@ -479,17 +517,53 @@ private fun ToolResultText(
  * 滚出视口再回来时继续计时；它是界面侧的近似值，不写入归档。
  */
 @Composable
-private fun rememberRunningSeconds(id: String, running: Boolean): Int? {
+private fun rememberRunningSeconds(id: String, running: Boolean, startedAtElapsedMs: Long? = null): Int? {
     if (!running) return null
-    val startedAt = rememberSaveable(id) { SystemClock.elapsedRealtime() }
-    var seconds by remember(id) { mutableIntStateOf(0) }
-    LaunchedEffect(id, startedAt) {
-        while (true) {
-            seconds = ((SystemClock.elapsedRealtime() - startedAt) / 1_000).toInt()
-            delay(1_000)
+    val fallbackStart = rememberSaveable(id) { SystemClock.elapsedRealtime() }
+    val startedAt = startedAtElapsedMs ?: fallbackStart
+    var seconds by remember(id, startedAt) {
+        mutableIntStateOf(((SystemClock.elapsedRealtime() - startedAt) / 1_000).toInt().coerceAtLeast(0))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(id, startedAt, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                seconds = ((SystemClock.elapsedRealtime() - startedAt) / 1_000).toInt().coerceAtLeast(0)
+                delay(1_000)
+            }
         }
     }
     return seconds
+}
+
+@Composable
+internal fun toolPreparationTitle(message: ToolActivityMessageUi): String {
+    val preparation = requireNotNull(message.preparation)
+    val seconds = rememberRunningSeconds(message.id, true, preparation.startedAtElapsedMs) ?: 0
+    val title = stringResource(if (message.toolName in setOf("write_file", "edit_file")) {
+        R.string.maple_chat_writing_file
+    } else R.string.maple_chat_preparing)
+    return stringResource(R.string.maple_chat_preparation_seconds, title, seconds)
+}
+
+@Composable
+private fun ToolPreparationRow(message: ToolActivityMessageUi, modifier: Modifier) {
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        ShimmerText(
+            text = toolPreparationTitle(message),
+            active = true,
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        val received = message.preparation?.receivedChars ?: 0
+        if (received > 0) {
+            Text(
+                text = stringResource(R.string.maple_chat_arguments_received, received),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
 }
 
 private fun ToolActivityMessageUi.isTerminalTool(): Boolean =

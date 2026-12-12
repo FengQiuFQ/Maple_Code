@@ -949,8 +949,11 @@ internal fun MapleGroupSwitcher(
                                     when (result) {
                                         is MapleResult.Success -> haptics.confirm()
                                         is MapleResult.Failure -> {
-                                            failure = result.message
-                                            haptics.reject()
+                                            val active = MapleAccountRepository.state.value as? MapleAccountState.SignedIn
+                                            if (active?.inferenceVerification == null) {
+                                                failure = result.message
+                                                haptics.reject()
+                                            }
                                         }
                                     }
                                 }

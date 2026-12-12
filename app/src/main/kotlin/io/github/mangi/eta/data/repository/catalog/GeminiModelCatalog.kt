@@ -216,7 +216,7 @@ internal object GeminiModelCatalog {
                 controller.throwIfCancelled()
                 val body = response.peekBody(16_384).string()
                 if (!response.isSuccessful) {
-                    throw AgentModelFailure.http(response.code, body, includeParameterDetails = true)
+                    throw AgentModelFailure.http(response.code, body, includeParameterDetails = true, providerId = provider.id)
                 }
                 val valid = runCatching { JSONObject(body).opt("totalTokens") is Number }.getOrDefault(false)
                 if (!valid) {

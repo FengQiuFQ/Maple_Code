@@ -163,6 +163,7 @@ internal data class ThemeInstallRequest(
     /** 主题包与 [name] 都没有名称时使用（本地导入的文件名）。 */
     val fallbackName: String? = null,
     val storePreview: File? = null,
+    val storeEntryId: String? = null,
 )
 
 /**
@@ -201,6 +202,7 @@ internal class ThemeInstaller(
                 description = request.description?.takeIf { it.isNotBlank() } ?: finished.description,
                 sourceId = request.sourceId,
                 storeKey = request.storeKey,
+                storeEntryId = request.storeEntryId,
                 installedAt = clock(),
             )
             storageStep {

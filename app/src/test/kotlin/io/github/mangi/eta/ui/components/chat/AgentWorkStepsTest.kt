@@ -3,12 +3,26 @@ package io.github.mangi.eta.ui.components.chat
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import io.github.mangi.eta.ui.model.ToolPreparationUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentWorkStepsTest {
+
+    @Test
+    fun preparingCallStaysSeparateAndDoesNotCountAsExecuted() {
+        val messages = listOf(
+            tool("t1", "write_file"),
+            tool("pending", "write_file", ToolActivityStatusUi.Running).copy(
+                preparation = ToolPreparationUi(1, "call-2", 350, 1_000),
+            ),
+        )
+        assertEquals(2, messages.toWorkSteps().size)
+        assertTrue(messages.toWorkSteps().all { it is AgentWorkStep.Single })
+        assertEquals(1, messages.workSummary().toolCount)
+    }
 
     @Test
     fun consecutiveSameToolCallsFormOneGroup() {
@@ -34,6 +48,18 @@ class AgentWorkStepsTest {
         ).toWorkSteps()
 
         assertEquals(listOf("t1", "k1", "t2"), steps.map { it.key })
+    }
+
+    @Test
+    fun fileWritesStayIndividual() {
+        val steps = listOf(
+            tool("w1", "write_file"),
+            tool("e1", "edit_file"),
+            tool("e2", "edit_file"),
+        ).toWorkSteps()
+
+        assertEquals(listOf("w1", "e1", "e2"), steps.map { it.key })
+        assertTrue(steps.all { it is AgentWorkStep.Single })
     }
 
     @Test

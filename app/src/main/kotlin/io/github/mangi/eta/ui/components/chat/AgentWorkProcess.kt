@@ -158,6 +158,7 @@ private fun AgentWorkHeader(
     }
     val summary = remember(messages) { messages.workSummary() }
     val text = when {
+        runningTool?.preparation != null -> toolPreparationTitle(runningTool)
         runningTool != null -> pluralStringResource(
             R.plurals.work_processing_step,
             summary.toolCount,
@@ -191,13 +192,37 @@ private fun AgentWorkHeader(
             )
         }
         Spacer(modifier = Modifier.width(WorkGutterGap))
-        ShimmerText(
-            text = text,
-            active = working,
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-            color = mutedInk,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            ShimmerText(
+                text = text,
+                active = working,
+                style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
+                color = mutedInk,
+            )
+            val receivedChars = runningTool?.preparation?.receivedChars ?: 0
+            // 折叠时写文件的行数也在标题下持续翻动；其他工具仍显示已接收的参数量。
+            val writeProgress = runningTool
+                ?.takeIf { it.toolName in io.github.mangi.eta.agent.model.format.AgentFileReference.WRITING_TOOLS }
+                ?.let { tool -> tool.writeProgress?.let { it to (tool.toolName == "edit_file") } }
+            // 收起时保留最后一次的数值和类型，淡出过程中不跳回 0。
+            val shownWrite = io.github.mangi.eta.ui.screens.account.rememberRetained(writeProgress)
+            io.github.mangi.eta.ui.components.maple.MapleExpand(visible = !expanded && writeProgress != null) {
+                shownWrite?.let { (progress, edit) ->
+                    FileChangeCounts(
+                        added = progress.added,
+                        removed = progress.removed,
+                        edit = edit,
+                    )
+                }
+            }
+            if (!expanded && writeProgress == null && receivedChars > 0) {
+                Text(
+                    text = stringResource(R.string.maple_chat_arguments_received, receivedChars),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colors.onSurfaceVariantSummary,
+                )
+            }
+        }
         ExpandChevron(
             expanded = expanded,
             contentDescription = stringResource(
@@ -361,6 +386,17 @@ internal fun WorkTimelineNode(
 
 @Composable
 private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean) {
+    // 运行 → 完成 / 失败时光晕与图标交叉淡化，不硬切。
+    io.github.mangi.eta.ui.components.maple.MapleCrossfade(
+        state = tone,
+        contentAlignment = Alignment.Center,
+    ) { shownTone ->
+        WorkNodeBadgeContent(icon = icon, tone = shownTone, isDark = isDark)
+    }
+}
+
+@Composable
+private fun WorkNodeBadgeContent(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean) {
     val colors = MiuixTheme.colorScheme
     val pulse = rememberDrawPhasePulse(active = tone == WorkNodeTone.Running)
     when (tone) {

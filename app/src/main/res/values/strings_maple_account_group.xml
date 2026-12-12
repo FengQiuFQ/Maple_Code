@@ -14,10 +14,6 @@
         <item quantity="other">%1$d groups</item>
     </plurals>
     <string name="maple_model_access_family_none">No groups</string>
-    <plurals name="maple_model_access_group_models">
-        <item quantity="one">%1$d model available</item>
-        <item quantity="other">%1$d models available</item>
-    </plurals>
     <string name="maple_model_access_ratio">×%1$s</string>
     <string name="maple_model_access_smart_routing">Smart routing</string>
     <string name="maple_model_access_smart_routing_summary">Switches between groups by availability; the rate follows the group actually used</string>

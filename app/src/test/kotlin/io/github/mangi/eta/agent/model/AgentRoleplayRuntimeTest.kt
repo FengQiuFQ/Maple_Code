@@ -31,6 +31,8 @@ class AgentRoleplayRuntimeTest {
                 .filter { it.optString("role") == "user" }
             assertEquals(listOf("user-next-supplement-7", "user-next-supplement-8"),
                 users.map { it.getString("_eta_message_id") })
+            val supplement = users.last().getString("content")
+            assertTrue("后一条补充" in supplement && "停止不再适用的工作" in supplement)
             reply("完成补充")
         }
         val result = AgentModelClient.complete(
@@ -80,11 +82,16 @@ class AgentRoleplayRuntimeTest {
             assertFalse(request.effectiveConfig.hostedWebSearchEnabled)
             assertEquals("", request.effectiveConfig.extraBodyJson)
             assertTrue(request.messages.toString().contains("原来的实际结果"))
+            val system = OpenAiRequestMessages.responsesInstructions(request.messages)
+            assertTrue("林舟" in system && "只改写指定回复" in system)
+            assertFalse("## 实际任务" in system || "observe_screen" in system || "browser_use" in system)
+            assertFalse("交互任务指引" in system || "character_memory_write" in system)
             reply("改写后的结果")
         }
         val result = AgentModelClient.complete(
             config = config().copy(hostedWebSearchEnabled = true, extraBodyJson = "{\"tools\":[{}]}"),
             prompt = "原来的实际结果", roleplayContext = roleplay(), rewriteReply = true,
+            extraSystemContext = "交互任务指引",
             provider = provider, toolExecutor = { error("改写不能执行任何工具") },
             onContextSnapshot = { snapshots++ },
         )

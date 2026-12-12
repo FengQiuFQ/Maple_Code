@@ -1,4 +1,4 @@
-package io.github.mangi.eta.ui
+package io.github.mangi.eta.ui.app
 
 import android.app.UiModeManager
 import android.content.Intent
@@ -25,14 +25,14 @@ import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
-import io.github.mangi.eta.ui.app.AgentAppRoot
-import io.github.mangi.eta.ui.app.AgentAppTheme
-import io.github.mangi.eta.ui.app.PredictiveBackController
-import io.github.mangi.eta.ui.app.installStartupSplash
+import io.github.mangi.eta.ui.MainActivityLaunchRequests
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlinx.coroutines.launch
 
+/**
+ * 由 [LauncherActivity] 打开，通知和分享也直接使用这个稳定的任务根。
+ */
 class MainActivity : ComponentActivity() {
     private var launchRequests by mutableStateOf(MainActivityLaunchRequests())
     private var appliedPredictiveBackEnabled = true

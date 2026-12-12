@@ -63,7 +63,7 @@ internal object AgentSituationPrompt {
         val date = facts.now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd EEEE", Locale.SIMPLIFIED_CHINESE))
         val offset = facts.now.offset.id.let { if (it == "Z") "+00:00" else it }
         appendLine(
-            "- 现实日期：$date，时区 ${facts.now.zone.id}（UTC$offset）。这是本次对话开始时的日期；需要精确到时分或计算相对时间时调用 get_current_context。",
+            "- 现实日期：$date，时区 ${facts.now.zone.id}（UTC$offset）。这是本次运行开始的日期，不代表精确时刻。",
         )
         if (!roleplay) {
             val language = facts.locale.getDisplayName(Locale.SIMPLIFIED_CHINESE).ifBlank { facts.locale.toLanguageTag() }
@@ -73,10 +73,10 @@ internal object AgentSituationPrompt {
         }
         appendLine(
             if (facts.fullAccess) {
-                "- 访问权限：完全访问。文件修改、终端命令、MCP 工具与手机操作调用后直接执行，不再逐项请求用户确认；" +
+                "- 访问权限：完全访问。当前可用的工具不再逐项请求用户确认；" +
                     "当前仍保留的保护项与应用规则由 Runtime 处理，以工具返回的执行或交还结果为准。"
             } else {
-                "- 访问权限：默认。文件修改、终端命令、MCP 工具与手机操作由 Runtime 按当前确认设置和本轮已有同意，" +
+                "- 访问权限：默认。工具由 Runtime 按当前确认设置和本轮已有同意，" +
                     "决定直接执行、显示确认或交还用户；已确认的步骤直接继续，不额外请求相同授权。"
             },
         )
@@ -86,14 +86,14 @@ internal object AgentSituationPrompt {
             appendLine("## 文件")
             appendLine(
                 "- 用户消息开头的“# Files mentioned by the user:”列出用户在输入框引用的文件或文件夹，每项是“## 名称: 绝对路径”，" +
-                    "路径都在 Android 宿主上。需要内容时用 environment=android 的文件工具直接读取，不要让用户再粘贴；文件夹先 list_directory。",
+                    "路径都在 Android 宿主上。需要内容时优先用当前可用的工具按 environment=android 读取，文件夹先核对目录。",
             )
             appendLine(
                 "- 回答里提到具体文件时写成可点开的 Markdown 链接：Android 路径写 [名称](file:///绝对路径)，Linux 环境内的路径写 [名称](linux:///绝对路径)，" +
                     "路径里的空格写成 %20。只给路径时用行内代码包住完整的绝对路径，同样可以点开。不要只写相对路径或省略目录。",
             )
             appendLine(
-                "- 本轮用 write_file / edit_file 写入或修改的文件会自动汇总在你的回答下方，并附带打开入口；结尾不必逐个罗列，挑关键文件说明改了什么。",
+                "- 专用文件工具写入或修改的文件会自动汇总在回答下方并附带打开入口；结尾不必逐个罗列，挑关键文件说明改了什么。",
             )
         }
     }.trimEnd()

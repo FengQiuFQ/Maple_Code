@@ -5,6 +5,8 @@ import android.util.JsonReader
 import android.util.JsonToken
 import androidx.room.withTransaction
 import io.github.mangi.eta.agent.model.AgentConversationCodec
+import io.github.mangi.eta.agent.model.format.AgentFileChange
+import io.github.mangi.eta.agent.model.format.AgentFileReference
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
@@ -42,6 +44,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 internal object AgentConversationStore {
     private val json = Json {
@@ -314,9 +318,92 @@ internal object AgentConversationStore {
         }
 
     private suspend fun loadMessagePage(dao: ConversationDao, conversationId: String, before: Int): MessagePage {
-        val rows = dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE)
+        val rows = backfillFileChanges(dao, conversationId, dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE))
         val startIndex = rows.firstOrNull()?.sortIndex ?: 0
         return MessagePage(rows.mapNotNull { it.toMessageOrNull() }, startIndex, dao.hasMessagesBefore(conversationId, startIndex))
+    }
+
+    /** 本进程里已经补过、或在历史里找不到原调用的写文件记录，不再为它们重复解码会话历史。 */
+    private val fileChangeBackfillTried: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * 早于改动摘要的写文件记录只有文件这一行，工具行因此没有增删行数与预览。按工具调用 id 从会话的
+     * 上下文日志与模型历史里取回当时的参数和结果，补出摘要并写回；之后各条加载路径读到的都是完整记录。
+     * 历史里已经没有这次调用（例如被压缩掉）的保持原样；补记出错只记日志，不影响加载。
+     */
+    private suspend fun backfillFileChanges(
+        dao: ConversationDao,
+        conversationId: String,
+        rows: List<ConversationMessageEntity>,
+    ): List<ConversationMessageEntity> {
+        val pending = rows.mapNotNull { row ->
+            val callId = row.legacyFileWriteCallId() ?: return@mapNotNull null
+            if (fileChangeBackfillTried.add(row.id)) row.id to callId else null
+        }.toMap()
+        if (pending.isEmpty()) return rows
+        return try {
+            val calls = fileWriteCalls(dao, conversationId, pending.values.toSet())
+            if (calls.isEmpty()) {
+                rows
+            } else {
+                rows.map { row ->
+                    val call = pending[row.id]?.let(calls::get) ?: return@map row
+                    val content = AgentFileChange.backfill(row.content, row.toolName.orEmpty(), call.first, call.second)
+                        ?: return@map row
+                    if (dao.updateMessageContent(conversationId, row.id, content)) row.copy(content = content) else row
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            fileChangeBackfillTried.removeAll(pending.keys)
+            throw cancelled
+        } catch (failure: Throwable) {
+            AndroidAgentLogger.warn("Agent file change backfill skipped: type=${failure.safeLogType()}")
+            rows
+        }
+    }
+
+    /** 写文件工具行的 id 是 “运行-tool-轮次-调用 id”；已带改动摘要或不是写文件记录时返回 null。 */
+    private fun ConversationMessageEntity.legacyFileWriteCallId(): String? {
+        if (type != TYPE_TOOL || toolName?.let { it in AgentFileReference.WRITING_TOOLS } != true) return null
+        if (!content.startsWith(AgentFileReference.PREFIX) || '\n' in content) return null
+        return TOOL_MESSAGE_CALL_ID.find(id)?.groupValues?.get(1)?.takeIf { it != "unknown" }
+    }
+
+    /** 按调用 id 取回写文件调用的参数 JSON 与结果正文（编辑时结果给出替换处数）；先查上下文日志，缺的再查模型历史。 */
+    private suspend fun fileWriteCalls(
+        dao: ConversationDao,
+        conversationId: String,
+        callIds: Set<String>,
+    ): Map<String, Pair<String, String?>> {
+        val checkpoint = dao.contextCheckpointRow(conversationId) ?: return emptyMap()
+        val arguments = HashMap<String, String>()
+        val results = HashMap<String, String>()
+        fun collect(messages: List<AgentModelClient.ConversationMessage>) {
+            for (message in messages) {
+                if (message.role == "tool") {
+                    if (message.toolCallId in callIds) results.putIfAbsent(message.toolCallId, message.content)
+                    continue
+                }
+                if (message.role != "assistant" || message.toolCallsJson.isBlank()) continue
+                val calls = runCatching { JSONArray(message.toolCallsJson) }.getOrNull() ?: continue
+                for (index in 0 until calls.length()) {
+                    val call = calls.optJSONObject(index) ?: continue
+                    val id = call.optString("id")
+                    if (id !in callIds) continue
+                    when (val raw = call.optJSONObject("function")?.opt("arguments")) {
+                        is String -> arguments.putIfAbsent(id, raw)
+                        is JSONObject -> arguments.putIfAbsent(id, raw.toString())
+                    }
+                }
+            }
+        }
+        collect(decodeCheckpoint(dao, conversationId, "journal", checkpoint.journalJson))
+        val historyIsJournal = checkpoint.historyJson == checkpoint.journalJson &&
+            !checkpoint.historyJson.startsWith(io.github.mangi.eta.data.db.ChunkedTextDao.REFERENCE_PREFIX)
+        if (!arguments.keys.containsAll(callIds) && !historyIsJournal) {
+            collect(decodeCheckpoint(dao, conversationId, "history", checkpoint.historyJson))
+        }
+        return arguments.mapValues { (id, json) -> json to results[id] }
     }
 
     suspend fun loadAllMessages(context: Context, conversationId: String): List<AgentChatMessageUi> =
@@ -522,7 +609,7 @@ internal object AgentConversationStore {
                 elapsedSeconds = elapsedSeconds,
             )
 
-            is ToolActivityMessageUi -> ConversationMessageEntity(
+            is ToolActivityMessageUi -> if (preparation != null) null else ConversationMessageEntity(
                 id = id,
                 conversationId = conversationId,
                 sortIndex = sortIndex,
@@ -719,4 +806,5 @@ internal object AgentConversationStore {
     private const val TYPE_TOOL_SUMMARY = "tool_summary"
     private const val MESSAGE_LOAD_PAGE_SIZE = 128
     private const val LEGACY_UNNAMED_TITLE = "新对话"
+    private val TOOL_MESSAGE_CALL_ID = Regex("-tool-\\d+-(.+)$")
 }

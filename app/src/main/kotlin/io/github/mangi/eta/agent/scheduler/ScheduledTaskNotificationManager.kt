@@ -12,7 +12,7 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.model.ScheduledTask
 import io.github.mangi.eta.data.model.ScheduledTaskRun
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 
 /**
  * 定时任务结果与告警通知管理。

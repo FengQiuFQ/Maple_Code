@@ -17,9 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
@@ -41,22 +43,24 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 页面级玻璃取样层。当前页面画着主题壁纸时（[LocalThemePageWallpaper]），取样底图换成与页面对齐的壁纸
  * 加遮罩，顶栏等玻璃模糊的是真实壁纸；否则垫一块 [containerColor]。根场景不在任何页面里，仍是纯色。
  *
- * [alignToPageStart]：取样层所在的容器会横向滑动，静止展开时左缘贴着页面左缘（会话侧栏）。壁纸横向按这个
- * 静止位置对齐，与取样层在什么时候重录无关；否则收起或滑动途中录下的取样会把壁纸错开一段，玻璃里只剩底色。
  * [wallpaperVeil]：容器自己铺在壁纸上的半透明底色，一并垫进取样底图，玻璃模糊出的颜色与旁边露出的背景一致。
+ * 取样层所在容器在静止的壁纸上平移时（会话侧栏、被侧栏推开的聊天页，见 [LocalGlassSourceShift]），
+ * 按平移量逐帧重录，壁纸始终按当前位置对齐。
  */
 @Composable
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
-    alignToPageStart: Boolean = false,
     wallpaperVeil: Color = Color.Transparent,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
     val pageWallpaper = LocalThemePageWallpaper.current
+    val sourceShift = LocalGlassSourceShift.current
     val self = remember { arrayOfNulls<LayerBackdrop>(1) }
     val backdrop = rememberLayerBackdrop {
         if (pageWallpaper != null) {
-            pageWallpaper.drawBackdropBase(this, self[0]?.backdropCoordinates, alignToPageStart)
+            // 读取平移量只为订阅：录制时读到它，容器每移动一帧取样层就重录一次。
+            sourceShift?.invoke()
+            pageWallpaper.drawBackdropBase(this, self[0]?.backdropCoordinates)
             if (wallpaperVeil.alpha > 0f) drawRect(wallpaperVeil)
         } else {
             drawRect(containerColor)
@@ -67,8 +71,19 @@ internal fun rememberGlassBackdrop(
     return backdrop
 }
 
+// MIUIX 分别为屏幕和采样层调用 drawContent。两次引用同一个显示列表，避免嵌套采样时重复遍历正文。
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
-    if (backdrop == null) this else layerBackdrop(backdrop)
+    if (backdrop == null) this else layerBackdrop(backdrop).graphicsLayer()
+
+/**
+ * 取样层所在容器相对壁纸的平移量读数，由“在静止壁纸上平移内容”的容器提供（会话侧栏与被它推开的聊天页）。
+ *
+ * 壁纸画在页面层，不随这类容器移动；取样底图里的壁纸位置是录制那一刻算出来的。容器只是整体平移时
+ * 取样层不会重录，玻璃里的壁纸就跟着容器走、与旁边露出的壁纸错开，直到下一次内容变化才纠正。
+ * [rememberGlassBackdrop] 录制时读取这个值，平移每走一帧就按新位置重录：玻璃组件引用取样层，
+ * 跟着更新，自身仍不必逐帧重画（[GlassRigidMotion]）。纯色底与位置无关，不读取、不重录。
+ */
+internal val LocalGlassSourceShift = staticCompositionLocalOf<(() -> Float)?> { null }
 
 /**
  * 整页平移（侧栏滑动、页面转场）期间的玻璃重画闸门。
@@ -77,6 +92,7 @@ internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
  * 相对位置不变、模糊结果也不变，但每块玻璃（顶栏、输入框、侧栏底栏、会话行）每帧都会重算一次，
  * 侧栏开合与转场因此掉帧、耗电。平移期间只对 [RigidMotionBackdrop] 暂停按位置重画；平移结束时让它们
  * 统一重画一次，补上期间可能出现的相对位移。只在主线程调用。
+ * 壁纸不随容器移动的场景（侧栏推开聊天页）由取样层自己按平移量重录，见 [LocalGlassSourceShift]。
  */
 internal object GlassRigidMotion {
     private var activeMotions = 0

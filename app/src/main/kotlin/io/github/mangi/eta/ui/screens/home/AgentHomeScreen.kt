@@ -74,7 +74,6 @@ internal fun AgentHomeScreen(
                     currentConversationId = conversationKey,
                     pendingKeyProvider = modelPickerState.pendingKeyProvider,
                     onOpenConversation = { id -> currentOnAction(AgentHomeAction.OpenRecentConversation(id)) },
-                    onOpenProvider = { id -> currentOnAction(AgentHomeAction.OpenModelProvider(id)) },
                 )
             }
             // 子代理收纳入口与“转到后台”动作：列表只取子代理工具行，结构不变时不让入口重组。

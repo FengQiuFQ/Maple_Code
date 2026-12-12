@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.approval.AgentApprovalGate
+import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.goal.AgentGoalContinuationController
 import io.github.mangi.eta.agent.goal.AgentTaskPrompts
 import io.github.mangi.eta.agent.goal.AgentTaskToolCatalog
@@ -281,7 +282,7 @@ internal class AgentRuntimeRunExecutor(
                 },
                 beforeToolExecution = { toolName ->
                     val requiresAccessibility =
-                        AgentToolRequirements.requiresAccessibility(toolName)
+                        AgentToolRequirements.requiresAccessibility(toolName, rootAvailable = RootAccess.isGranted)
                     if (
                         !requiresAccessibility &&
                         !AgentOverlayVisibilityPolicy.requiresEntrySurfaceDismissal(toolName)

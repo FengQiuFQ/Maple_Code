@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** 有界的服务端参数诊断，不承载失败分类或重试策略。 */
 internal object ProviderParameterDiagnostics {
     /** 只投影协议枚举和已知字段位置，服务端 message/description 可能回显请求内容。 */
-    fun describe(error: JSONObject?): String? {
+    fun describe(error: JSONObject?, includeCode: Boolean = true): String? {
         if (error == null) return null
         val codes = listOf("status", "code", "type").map(error::optString)
             .filter { it in parameterErrorCodes }.distinct()
@@ -24,7 +24,7 @@ internal object ProviderParameterDiagnostics {
             if (fields.size >= 3) break
         }
         val separator = AppStrings.get(R.string.provider_param_separator, "；")
-        return (codes.take(1) + fields.take(3).map {
+        return (codes.take(if (includeCode) 1 else 0) + fields.take(3).map {
             AppStrings.get(R.string.provider_param_field, "字段 %1\$s", it)
         }).joinToString(separator).ifEmpty { null }
     }

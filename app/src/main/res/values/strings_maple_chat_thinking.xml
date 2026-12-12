@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="maple_chat_preparing">Agent is preparing…</string>
+    <string name="maple_chat_writing_file">Writing file…</string>
+    <string name="maple_chat_preparation_seconds">%1$s · %2$d s</string>
+    <string name="maple_chat_arguments_received">Received %1$d characters</string>
     <plurals name="maple_chat_thinking_seconds">
         <item quantity="one">Thinking · %1$d s</item>
         <item quantity="other">Thinking · %1$d s</item>

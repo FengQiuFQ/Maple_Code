@@ -123,6 +123,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -136,7 +137,6 @@ import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.rememberRigidMotionBackdrop
-import io.github.mangi.eta.ui.components.rememberPageGlassBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -522,7 +522,7 @@ private fun AgentChatScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .captureGlassBackdrop(chatBackdrop),
+                .captureGlassBackdrop(if (hasMessages) null else chatBackdrop),
         ) {
             if (!hasMessages) {
                 EmptyChatState(
@@ -538,6 +538,7 @@ private fun AgentChatScaffold(
             } else {
                 AgentConversationMessages(
                     visibleMessages = visibleMessages,
+                    messagesBackdrop = chatBackdrop,
                     scrollState = scrollState,
                     isStreaming = isStreaming,
                     topInset = topInset,
@@ -580,6 +581,7 @@ internal fun AgentConversationMessages(
     keepBottomAnchored: Boolean,
     onBottomAnchorChanged: (Boolean) -> Unit,
     assistantOverlay: Boolean = false,
+    messagesBackdrop: LayerBackdrop? = null,
     topInset: Dp = 0.dp,
     onSuggestionClick: (String) -> Unit = {},
     onRunTraceClick: () -> Unit = {},
@@ -622,11 +624,10 @@ internal fun AgentConversationMessages(
     val turnFileReferences = metadata.turnFileReferences
     val branchMessageIds = metadata.branchMessageIds
     // 本轮以失败、中断、停止或空结果收尾时，在这条状态消息下给出重新生成入口；
-    // 角色对话的重写只针对角色回复，状态消息不提供。
-    val isRoleplayChat = LocalRoleplayChat.current != null
-    val retryNoticeId = remember(visibleMessages, isStreaming, isRoleplayChat) {
+    // 角色对话也一样，从这一轮的用户消息起重新发送。
+    val retryNoticeId = remember(visibleMessages, isStreaming) {
         (visibleMessages.lastOrNull() as? SystemNoticeMessageUi)
-            ?.takeIf { !isStreaming && !isRoleplayChat && it.code in RetryableNoticeCodes }
+            ?.takeIf { !isStreaming && it.code in RetryableNoticeCodes }
             ?.id
     }
     // 首个片段到达前空白回答会被过滤，列表尾部仍是用户消息：此时显示真实的等待状态。
@@ -785,12 +786,13 @@ internal fun AgentConversationMessages(
     // 列表高度，但那是用户主动查看内容，不能被误判成尾部文字增长。
     LaunchedEffect(scrollState) {
         snapshotFlow {
+            if (!shouldFollowBottom) return@snapshotFlow BottomFollowDecision()
             val layoutInfo = scrollState.layoutInfo
             val sentinel = layoutInfo.visibleItemsInfo.firstOrNull { item ->
                 item.key == ChatBottomSentinelKey
             }
-            BottomFollowLayout(
-                enabled = shouldFollowBottom,
+            resolveBottomFollowDecision(
+                enabled = true,
                 bottomItemIndex = currentBottomItemIndex,
                 sentinelBottom = sentinel?.let { it.offset + it.size },
                 // 输入器高度属于滚动内容的 bottom inset，而不是滚动容器高度。
@@ -800,16 +802,7 @@ internal fun AgentConversationMessages(
             )
         }
             .distinctUntilChanged()
-            .collect { layout ->
-                val decision = resolveBottomFollowDecision(
-                    enabled = layout.enabled,
-                    bottomItemIndex = layout.bottomItemIndex,
-                    sentinelBottom = layout.sentinelBottom,
-                    viewportEnd = layout.viewportEnd,
-                    lastVisibleIndex = layout.lastVisibleIndex,
-                )
-                bottomFollowDecisions.trySend(decision)
-            }
+            .collect { decision -> bottomFollowDecisions.trySend(decision) }
     }
 
     // 一个持续存在的帧时钟从当前屏幕位置追向最新目标。新字符继续到达时只更新目标，
@@ -889,10 +882,8 @@ internal fun AgentConversationMessages(
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
     val showScrollToBottom = !keepBottomAnchored && !isAtBottom
-    val messagesCapture = rememberPageGlassBackdrop(
-        captureRequired = !assistantOverlay && showScrollToBottom,
-        containerColor = MiuixTheme.colorScheme.surface,
-    )
+    // 两个浮层只采样消息列表，按钮自身不进入录制层。
+    val messagesGlass = rememberRigidMotionBackdrop(messagesBackdrop)
     val displayRegex = rememberDisplayRegexEngine()
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem, LocalDisplayRegex provides displayRegex) {
         Box(modifier = modifier.clipToBounds()) {
@@ -901,7 +892,7 @@ internal fun AgentConversationMessages(
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
                     .fillMaxSize()
-                    .captureGlassBackdrop(if (messagesCapture.captureActive) messagesCapture.source else null)
+                    .captureGlassBackdrop(messagesBackdrop)
                     .scrollEndHaptic()
                     .nestedScroll(historyPaging.scrollConnection)
                     .overScrollVertical(),
@@ -1030,7 +1021,7 @@ internal fun AgentConversationMessages(
                 }
                 GlassIconButton(
                     onClick = scrollToBottom,
-                    backdrop = if (assistantOverlay) null else messagesCapture.overlay,
+                    backdrop = if (assistantOverlay) null else messagesGlass,
                     size = 40.dp,
                 ) {
                     Icon(
@@ -1073,14 +1064,6 @@ private fun AwaitingFirstOutputRow() {
         )
     }
 }
-
-private data class BottomFollowLayout(
-    val enabled: Boolean,
-    val bottomItemIndex: Int,
-    val sentinelBottom: Int?,
-    val viewportEnd: Int,
-    val lastVisibleIndex: Int?,
-)
 
 internal data class BottomFollowDecision(
     val scrollByPx: Int = 0,
@@ -1177,9 +1160,14 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
         fun flushWorkProcess() {
             if (workMessages.isEmpty()) return
             // 历史页可能从同一工作过程的中间开始；前插补齐后保留已显示分组的身份和滚动锚点。
-            val messageIds = workMessages.mapTo(HashSet()) { it.id }
-            val previousEntry = workMessages.firstNotNullOfOrNull { previousWorkByMessageId[it.id] }
-                ?.takeIf { entry -> entry.messages.all { it.id in messageIds } }
+            // 工具活动接替参数准备占位后 id 会变；连同 slotId 一起比对，分组不因此换身份重建。
+            val messageIds = workMessages.flatMapTo(HashSet()) { message ->
+                listOfNotNull(message.id, (message as? ToolActivityMessageUi)?.slotId)
+            }
+            val previousEntry = workMessages.firstNotNullOfOrNull { message ->
+                previousWorkByMessageId[message.id]
+                    ?: (message as? ToolActivityMessageUi)?.slotId?.let(previousWorkByMessageId::get)
+            }?.takeIf { entry -> entry.messages.all { it.id in messageIds } }
             val key = previousEntry?.key ?: "work-${workMessages.first().id}"
             val reusable = previousEntry?.takeIf { entry ->
                 entry.messages.size == workMessages.size &&

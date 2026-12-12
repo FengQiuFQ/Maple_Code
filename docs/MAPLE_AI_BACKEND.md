@@ -221,7 +221,8 @@ Content-Type: application/json
 ```
 
 - 绑定键为可信站点租户、用户、`device_id` 摘要与分组；仅管理该接口创建的应用绑定。相同绑定返回同一实际 key，`created=false`；改名后返回当前真实名称。
-- 停用、过期、额度耗尽或删除返回 HTTP 409，保留原 ID/状态，代码为 `token_disabled/token_expired/insufficient_quota`；分组或凭据版本变化为 `token_credential_changed`。失败响应中的 `key` 省略。
+- 停用、过期、额度耗尽和数量上限分别为 `token_disabled/token_expired/insufficient_quota/token_limit_reached`，均不重建。失败响应省略 `key`。
+- 仅用户主动同步或切组收到 HTTP 409、`token_deleted` 或 `token_credential_changed` 且 `data.recovery_id` 为 64 位小写十六进制字符串，才对原 `device_id/name/group` 追加顶层 `recovery_id`。新请求体由 `prepare-create` 和带 proof 的 `ensure` 逐字节复用。现有验证页说明重建用途，用户完成验证即确认。取消、切组、退出、`token_recovery_stale` 后丢弃内存中的恢复请求，不自动重复创建。缺少恢复标识的旧响应只提示原因。
 - key 保证以 `sk-` 开头。首次签发与后续获取均遵守当前发钥验证偏好。
 - 缺少精确 proof 时为 `SECURITY_PROOF_REQUIRED`，响应头 `X-Security-Prepare: /api/token/prepare-create`。客户端保存这一次 ensure 的完整序列化字符串，准备与重试复用相同字节。
 

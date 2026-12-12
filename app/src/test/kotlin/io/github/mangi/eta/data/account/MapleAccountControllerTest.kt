@@ -227,6 +227,17 @@ class MapleAccountControllerTest {
     }
 
     @Test
+    fun invalidRegistrationIsRejectedBeforeTransport() = runBlocking {
+        val request = MapleRegisterRequest("maple", "1234567", "", "")
+        assertEquals(MapleResult.Failure(MapleFailureKind.Rejected, "密码至少需要 8 个字符"), controller.register(request))
+        assertEquals(
+            MapleResult.Failure(MapleFailureKind.Rejected, "用户名最多 20 个字符"),
+            controller.register(request.copy(username = "x".repeat(21), password = "12345678")),
+        )
+        assertTrue(server.seen("POST", "/api/user/register").isEmpty())
+    }
+
+    @Test
     fun codeAndRegistrationProofPreserveExistingInputNormalization() = runBlocking {
         server.ok("GET", "/api/verification", "null")
         server.ok("POST", "/api/user/register", "null")
@@ -844,6 +855,202 @@ class MapleAccountControllerTest {
         assertEquals(body, server.seen("POST", "/api/token/prepare-create").single().body)
         assertEquals(body, server.seen("POST", "/api/app/token/ensure").last().body)
         assertTrue(server.seen("POST", "/api/token/42/key").isEmpty())
+    }
+
+    @Test
+    fun deletedOrMovedBindingReusesOneProofAndKeepsOtherGroupsUntilSuccess() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val old = (state.value as MapleAccountState.SignedIn).connection
+        val originalKey = link.apiKey
+        val recoveryId = "af".repeat(32)
+        installRecoveryRoutes()
+        server.on("POST", "/api/app/token/ensure") {
+            if (it.securityProof == "proof-1") success("""{"id":53,"name":"$TOKEN_NAME","group":"default","status":1,"key":"sk-new-binding"}""")
+            else Reply(409, """{"success":false,"code":"token_credential_changed","data":{"recovery_id":"$recoveryId"}}""")
+        }
+        assertTrue(controller.selectGroup("default") is MapleResult.Failure)
+        val pending = state.value as MapleAccountState.SignedIn
+        assertEquals(listOf("password"), pending.inferenceVerification?.methods)
+        assertEquals(old, pending.connection)
+        assertEquals("auto", pending.selectedGroup)
+        assertEquals(originalKey, link.apiKey)
+        assertFalse(pending.toString().contains(recoveryId))
+        assertTrue(server.seen("POST", "/api/verify").isEmpty())
+        controller.selectGroup("default")
+        val prepared = server.seen("POST", "/api/token/prepare-create").single().body
+        val body = Json.parseToJsonElement(prepared).jsonObject
+        assertEquals(recoveryId, body["recovery_id"]!!.jsonPrimitive.content)
+        assertEquals(Json.parseToJsonElement(server.seen("POST", "/api/app/token/ensure").last().body).jsonObject.toMap(), body - "recovery_id")
+        assertTrue(controller.submitInferenceVerification("password", "secret") is MapleResult.Success)
+        assertEquals(prepared, server.seen("POST", "/api/app/token/ensure").last().body)
+        assertEquals("sk-new-binding", link.apiKey)
+        assertEquals("default", (state.value as MapleAccountState.SignedIn).selectedGroup)
+        assertNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+    }
+
+    @Test
+    fun deletedBindingCanBeCancelledAndNeverPersistsItsRecoveryRequest() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        installRecoveryRoutes()
+        server.on("POST", "/api/app/token/ensure") {
+            Reply(409, """{"success":false,"code":"token_deleted","data":{"recovery_id":"${"0".repeat(64)}"}}""")
+        }
+        controller.syncModelConnection()
+        assertNotNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+        controller.cancelInferenceVerification()
+        withTimeout(3_000) { state.first { (it as? MapleAccountState.SignedIn)?.inferenceVerification == null } }
+        assertTrue(controller.submitInferenceVerification("password", "secret") is MapleResult.Failure)
+        assertTrue(server.seen("POST", "/api/verify").isEmpty())
+        assertTrue(server.seen("POST", "/api/app/token/ensure").none { "recovery_id" in it.body })
+        assertNull(store.stored?.connection)
+    }
+
+    @Test
+    fun retryAfterCatalogFailureRechecksBindingBeforeWritingKey() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val previous = link.apiKey
+        server.ok("POST", "/api/app/token/ensure", """{"id":43,"name":"$TOKEN_NAME","group":"default","key":"sk-no-longer-valid"}""")
+        server.on("GET", "/api/app/models") { rejected("offline") }
+        assertTrue(controller.selectGroup("default") is MapleResult.Failure)
+
+        installRecoveryRoutes()
+        server.ok("GET", "/api/app/models", """[{"id":"house-model"}]""")
+        server.on("POST", "/api/app/token/ensure") {
+            Reply(409, """{"success":false,"code":"token_deleted","data":{"recovery_id":"${"a".repeat(64)}"}}""")
+        }
+        assertTrue(controller.selectGroup("default") is MapleResult.Failure)
+        assertNotNull((state.value as MapleAccountState.SignedIn).inferenceVerification?.recoveryReason)
+        assertEquals(previous, link.apiKey)
+        assertEquals("auto", store.stored?.connection?.group)
+    }
+
+    @Test
+    fun cancelledVerificationDropsLateProofBeforeRecovery() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        installRecoveryRoutes()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.on("POST", "/api/app/token/ensure") {
+            Reply(409, """{"success":false,"code":"token_deleted","data":{"recovery_id":"${"c".repeat(64)}"}}""")
+        }
+        server.on("POST", "/api/verify") {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            success("""{"proof_token":"proof-late"}""")
+        }
+        controller.selectGroup("default")
+        val submitted = async(start = CoroutineStart.UNDISPATCHED) { controller.submitInferenceVerification("password", "secret") }
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            controller.cancelInferenceVerification()
+        } finally {
+            release.countDown()
+        }
+        assertTrue(withTimeout(5_000) { submitted.await() } is MapleResult.Failure)
+        withTimeout(5_000) { state.first { (it as? MapleAccountState.SignedIn)?.inferenceVerification == null } }
+        assertTrue(server.seen("POST", "/api/app/token/ensure").none { it.securityProof != null })
+        assertEquals("auto", store.stored?.connection?.group)
+    }
+
+    @Test
+    fun protectedOrMalformedBindingConflictsNeverStartRecovery() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val original = (state.value as MapleAccountState.SignedIn).connection
+        val valid = "0".repeat(64)
+        for ((status, code, id) in listOf(
+            Triple(409, "token_disabled", valid), Triple(409, "token_expired", valid),
+            Triple(409, "insufficient_quota", valid), Triple(409, "token_limit_reached", valid),
+            Triple(409, "token_credential_changed", ""), Triple(409, "token_deleted", "A".repeat(64)),
+            Triple(409, "token_deleted", valid.drop(1)), Triple(400, "token_deleted", valid),
+        )) {
+            server.on("POST", "/api/app/token/ensure") {
+                Reply(status, """{"success":false,"code":"$code","message":"old server error","data":{"recovery_id":"$id"}}""")
+            }
+            val failure = controller.selectGroup("default") as MapleResult.Failure
+            assertFalse(failure.message.contains("old server error"))
+            val signed = state.value as MapleAccountState.SignedIn
+            assertNull(signed.inferenceVerification)
+            assertEquals(original, signed.connection)
+        }
+        assertTrue(server.seen("POST", "/api/token/prepare-create").isEmpty())
+    }
+
+    @Test
+    fun restoredConnectionWaitsForManualSyncBeforePreparingRecovery() = runBlocking {
+        store.stored = savedSession("at-1").copy(connection = null)
+        installRecoveryRoutes()
+        server.on("POST", "/api/app/token/ensure") {
+            Reply(409, """{"success":false,"code":"token_deleted","data":{"recovery_id":"${"2".repeat(64)}"}}""")
+        }
+        controller.start().join()
+        assertNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+        assertTrue(server.seen("POST", "/api/token/prepare-create").isEmpty())
+        controller.syncModelConnection()
+        assertNotNull((state.value as MapleAccountState.SignedIn).inferenceVerification?.recoveryReason)
+        assertEquals(1, server.seen("POST", "/api/token/prepare-create").size)
+        assertTrue(server.seen("POST", "/api/app/token/ensure").none { "recovery_id" in it.body })
+    }
+
+    @Test
+    fun firstModelChoiceRecoversInTheRequestedGroupAndChecksStaleBindingOnlyOnce() = runBlocking {
+        val choosing = choosingController()
+        choosing.start().join()
+        choosing.signIn("maple", "secret")
+        installRecoveryRoutes()
+        val calls = AtomicInteger()
+        server.on("POST", "/api/app/token/ensure") {
+            when (calls.incrementAndGet()) {
+                1 -> Reply(409, """{"success":false,"code":"token_deleted","data":{"recovery_id":"${"b".repeat(64)}"}}""")
+                2 -> Reply(409, """{"success":false,"code":"token_recovery_stale"}""")
+                else -> success("""{"id":53,"name":"$TOKEN_NAME","group":"default","status":1,"key":"sk-new-binding"}""")
+            }
+        }
+        choosing.confirmModelChoice("default", MapleModelFamily.ANTHROPIC)
+        assertTrue((state.value as MapleAccountState.SignedIn).awaitingChoice)
+        assertTrue(choosing.submitInferenceVerification("password", "secret") is MapleResult.Success)
+        val requests = server.seen("POST", "/api/app/token/ensure")
+        assertEquals(3, requests.size)
+        assertEquals(requests.first().body, requests.last().body)
+        assertNull(requests.last().securityProof)
+        assertEquals("proof-1", requests[1].securityProof)
+        assertTrue("recovery_id" in requests[1].body)
+        assertEquals("default", store.stored!!.connection!!.group)
+        assertFalse(store.stored!!.awaitingChoice)
+    }
+
+    @Test
+    fun staleRecoveryDiscardsTheChallengeWithoutCreatingAgain() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        installRecoveryRoutes()
+        server.on("POST", "/api/app/token/ensure") {
+            if (it.securityProof != null) Reply(409, """{"success":false,"code":"token_recovery_stale"}""")
+            else Reply(409, """{"success":false,"code":"token_deleted","data":{"recovery_id":"${"1".repeat(64)}"}}""")
+        }
+        controller.selectGroup("default")
+        assertNotNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+        assertTrue(controller.submitInferenceVerification("password", "secret") is MapleResult.Failure)
+        assertNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+        assertEquals(1, server.seen("POST", "/api/app/token/ensure").count { "recovery_id" in it.body })
+        assertEquals(1, server.seen("POST", "/api/token/prepare-create").size)
+        assertEquals("auto", (state.value as MapleAccountState.SignedIn).selectedGroup)
+    }
+
+    private fun installRecoveryRoutes() {
+        server.ok("POST", "/api/token/prepare-create", """{"operation":{"scope":"token.create","context":{"digest":"digest-r"}}}""")
+        server.ok("GET", "/api/verify/methods", """{"methods":[{"method":"password","available":true}]}""")
+        server.ok("POST", "/api/verify", """{"proof_token":"proof-1","scope":"token.create"}""")
     }
 
     @Test

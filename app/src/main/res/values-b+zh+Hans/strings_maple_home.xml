@@ -4,9 +4,8 @@
     <string name="maple_home_section_recent">最近对话</string>
     <string name="maple_home_workspace_default">应用工作区</string>
     <string name="maple_home_workspace_label">工作区 · %1$s</string>
-    <string name="maple_chat_setup_missing_key">%1$s 还没有填写 API Key，填写后即可使用 %2$s。</string>
-    <string name="maple_chat_setup_missing_key_no_model">%1$s 还没有填写 API Key，填写后即可使用它的模型。</string>
-    <string name="maple_chat_setup_fill_key">填写 API Key</string>
+    <string name="maple_chat_setup_configure_body">配置模型或登录 %1$s 后即可开始对话。</string>
+    <string name="maple_chat_setup_configure">配置模型</string>
     <string name="maple_model_key_missing_row">%1$s 还没有填写 API Key · 点按去填写</string>
     <string name="maple_model_key_missing_summary">%1$s · %2$s 还没有填写 API Key</string>
     <string name="maple_provider_key_missing">未填写 API Key</string>

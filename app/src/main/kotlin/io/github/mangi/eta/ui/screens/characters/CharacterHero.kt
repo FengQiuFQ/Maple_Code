@@ -38,10 +38,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -92,58 +96,44 @@ internal fun CharacterHero(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clipToBounds()
-            .then(
-                if (image == null) {
-                    Modifier.drawBehind {
-                        val centerY = 12.dp.toPx() + HeroAvatarHeight.toPx() * 0.5f
-                        val radius = minOf(size.width * 0.52f, (size.height - centerY).coerceAtLeast(1f))
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                0f to glowColor.copy(alpha = if (isDark) 0.20f else 0.13f),
-                                0.55f to glowColor.copy(alpha = if (isDark) 0.06f else 0.04f),
-                                1f to Color.Transparent,
-                                center = Offset(size.width * 0.5f, centerY),
-                                radius = radius,
-                            ),
-                        )
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to colors.surface,
-                                0.22f to Color.Transparent,
-                            ),
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            ),
+            .clipToBounds(),
     ) {
-        if (image != null) {
-            CharacterAvatar(
-                name = card.name,
-                avatarPath = profile.avatarPath,
-                size = HeroAvatarHeight,
-                shape = RectangleShape,
-                image = image,
-                modifier = Modifier
-                    .matchParentSize()
-                    .blur(56.dp)
-                    .alpha(0.36f),
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        // 上下两端都融回页面底色：顶部不在顶栏下切出硬边，底部自然接到下方分组。
-                        Brush.verticalGradient(
-                            0f to colors.surface,
-                            0.20f to colors.surface.copy(alpha = 0f),
-                            0.68f to colors.surface.copy(alpha = 0.25f),
-                            1f to colors.surface,
-                        ),
-                    ),
-            )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .heroFade(),
+        ) {
+            if (image != null) {
+                CharacterAvatar(
+                    name = card.name,
+                    avatarPath = profile.avatarPath,
+                    size = HeroAvatarHeight,
+                    shape = RectangleShape,
+                    image = image,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .blur(56.dp)
+                        .alpha(0.36f),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawBehind {
+                            val centerY = 12.dp.toPx() + HeroAvatarHeight.toPx() * 0.5f
+                            val radius = minOf(size.width * 0.52f, (size.height - centerY).coerceAtLeast(1f))
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    0f to glowColor.copy(alpha = if (isDark) 0.20f else 0.13f),
+                                    0.55f to glowColor.copy(alpha = if (isDark) 0.06f else 0.04f),
+                                    1f to Color.Transparent,
+                                    center = Offset(size.width * 0.5f, centerY),
+                                    radius = radius,
+                                ),
+                            )
+                        },
+                )
+            }
         }
         Column(
             modifier = Modifier
@@ -408,3 +398,22 @@ private fun PagerDots(count: Int, current: Int) {
 
 private val GreetingCardHeight = 200.dp
 private const val MaxDots = 9
+
+/**
+ * 氛围底色上下渐隐成透明。不能用页面底色去盖：套了主题壁纸时页面底下是壁纸，
+ * 盖上去的底色会在主视觉区切出一块带上下硬边的矩形。用透明度遮罩，底下是什么都能自然融进去。
+ */
+private fun Modifier.heroFade(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(brush = HeroFadeMask, blendMode = BlendMode.DstIn)
+    }
+
+/** 顶部在顶栏下淡入，中段略收，底部淡出到下方分组。 */
+private val HeroFadeMask = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.20f to Color.Black,
+    0.68f to Color.Black.copy(alpha = 0.75f),
+    1f to Color.Transparent,
+)

@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,17 +51,24 @@ class AuthorizedProviderHttpTest {
     @Test
     fun aSecondUnauthorizedResponseEndsRecovery() {
         val attempts = AtomicInteger()
+        val token = CodexOAuthFixture.accessToken()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             attempts.incrementAndGet()
-            response(chain.request(), 401)
+            response(chain.request(), 401).newBuilder().body(
+                """{"error":{"code":"session_expired","message":"expired credential $token"}}""".toResponseBody(),
+            ).build()
         }.build()
         val failure = runCatching {
             AuthorizedProviderHttp.execute(
                 client, "account", ProviderAuthModes.OPENAI_CHATGPT, request(), AgentRunController(),
-                accessToken = { _, _, _, _ -> CodexOAuthFixture.accessToken() },
+                accessToken = { _, _, _, _ -> token },
             ) { error("未授权响应不应进入模型解析") }
         }.exceptionOrNull()
         assertEquals("OAUTH_UNAUTHORIZED", (failure as AgentModelFailure).code)
+        assertTrue(failure.displayMessage.contains("HTTP 401"))
+        assertTrue(failure.displayMessage.contains("session_expired"))
+        assertTrue(failure.displayMessage.contains("expired credential [redacted]"))
+        assertFalse(failure.displayMessage.contains(token))
         assertEquals(2, attempts.get())
     }
 

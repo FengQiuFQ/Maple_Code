@@ -14,7 +14,8 @@ internal sealed interface AgentWorkStep {
     val key: String
 
     data class Single(val message: AgentChatMessageUi) : AgentWorkStep {
-        override val key: String = message.id
+        // 工具活动沿用它接替的参数准备占位的身份：准备 → 执行 → 结束是同一个节点，原位过渡。
+        override val key: String = (message as? ToolActivityMessageUi)?.slotId ?: message.id
     }
 
     data class ToolGroup(
@@ -29,7 +30,8 @@ internal sealed interface AgentWorkStep {
 
 /**
  * Agent 常连续读取多个文件或多次观察屏幕；同名工具连续出现时合并为一个节点，
- * 时间线只保留“做了什么”的层级，细节按需展开。浏览器条目携带实时预览，保持独立。
+ * 时间线只保留“做了什么”的层级，细节按需展开。浏览器条目携带实时预览、写文件条目
+ * 带着各自的文件与增删行数，保持独立。
  */
 internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = buildList {
     val run = mutableListOf<ToolActivityMessageUi>()
@@ -44,7 +46,7 @@ internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = build
     }
 
     this@toWorkSteps.forEach { message ->
-        if (message is ToolActivityMessageUi && message.toolName !in UNGROUPED_TOOLS) {
+        if (message is ToolActivityMessageUi && message.preparation == null && message.toolName !in UNGROUPED_TOOLS) {
             if (run.isNotEmpty() && run.first().toolName != message.toolName) flushRun()
             run += message
         } else {
@@ -55,7 +57,8 @@ internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = build
     flushRun()
 }
 
-private val UNGROUPED_TOOLS = setOf("browser_use", "subagent")
+// 写入、编辑文件各占一行：每行就是一个文件和它的增删行数，合并后反而看不出改了哪些文件。
+private val UNGROUPED_TOOLS = setOf("browser_use", "subagent", "write_file", "edit_file")
 
 /** 折叠后的工作过程摘要所需计数。 */
 internal data class AgentWorkSummary(
@@ -66,7 +69,7 @@ internal data class AgentWorkSummary(
 
 internal fun List<AgentChatMessageUi>.workSummary(): AgentWorkSummary = AgentWorkSummary(
     thinkingCount = count { it is ThinkingMessageUi },
-    toolCount = count { it is ToolActivityMessageUi },
+    toolCount = count { it is ToolActivityMessageUi && it.preparation == null },
     failedCount = count { it is ToolActivityMessageUi && it.status == ToolActivityStatusUi.Failed },
 )
 

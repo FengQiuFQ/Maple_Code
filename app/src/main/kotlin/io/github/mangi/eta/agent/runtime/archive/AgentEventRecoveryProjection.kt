@@ -2,10 +2,10 @@ package io.github.mangi.eta.agent.runtime.archive
 
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 
-/** 工具参数增量不用于展示，不进入回放与恢复投影。 */
+/** 参数正文不进入归档；只保留接收量，让重连后的界面继续显示真实进度。 */
 internal fun AgentEvent.replayProjection(): AgentEvent? = when (this) {
     is AgentEvent.AssistantBlockDelta ->
-        takeUnless { kind == AgentEvent.AssistantBlockKind.TOOL_CALL }
+        if (kind == AgentEvent.AssistantBlockKind.TOOL_CALL) copy(delta = "") else this
     else -> this
 }
 

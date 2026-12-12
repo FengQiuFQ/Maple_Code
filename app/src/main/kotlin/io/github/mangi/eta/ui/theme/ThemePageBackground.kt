@@ -80,14 +80,12 @@ internal class ThemePageWallpaper(initialScrim: Float) {
 
     /**
      * 作为玻璃取样层的底图：纯色底 → 壁纸（含颜色效果）→ 遮罩。模糊不在这里做，玻璃自己会模糊。
-     * [layerCoordinates] 为取样层自身坐标，可用时壁纸与页面上显示的位置对齐。
-     * [alignToPageStart] 为 true 时横向不取录制那一刻的位置，按“左缘贴页面左缘”对齐：取样层在会横向滑动的
-     * 容器里（会话侧栏），滑动不触发重录，录制时的位置可能是收起或半开，不能拿来对齐静止时看到的壁纸。
+     * [layerCoordinates] 为取样层自身坐标，可用时壁纸与页面上显示的位置对齐。位置按录制那一刻算：
+     * 取样层所在容器在静止的壁纸上平移时，由容器提供平移量让取样层逐帧重录（见 `LocalGlassSourceShift`）。
      */
     fun drawBackdropBase(
         scope: DrawScope,
         layerCoordinates: LayoutCoordinates?,
-        alignToPageStart: Boolean = false,
     ) = with(scope) {
         if (baseColor.isSpecified) drawRect(baseColor)
         image?.let { current ->
@@ -95,11 +93,10 @@ internal class ThemePageWallpaper(initialScrim: Float) {
             val layer = layerCoordinates?.takeIf { it.isAttached }
             if (page != null && layer != null) {
                 val origin = page.localPositionOf(layer, Offset.Zero)
-                val originX = if (alignToPageStart) 0f else origin.x
                 val pageSize = page.size
                 drawWallpaperCrop(
                     image = current,
-                    dstOffset = Offset(-originX, -origin.y),
+                    dstOffset = Offset(-origin.x, -origin.y),
                     dstSize = Size(pageSize.width.toFloat(), pageSize.height.toFloat()),
                     colorFilter = colorFilter,
                 )

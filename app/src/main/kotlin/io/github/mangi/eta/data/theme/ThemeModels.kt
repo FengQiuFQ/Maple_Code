@@ -211,6 +211,8 @@ data class ThemeManifest(
     val parts: Set<ThemePart> = emptySet(),
     val extras: Set<ThemeExtra> = emptySet(),
     val installedAt: Long = 0L,
+    /** 商店条目跨版本不变的 id，旧安装仍可按 storeKey 精确匹配。 */
+    val storeEntryId: String? = null,
 ) {
     val isAdaptive: Boolean get() = light != null || dark != null
 
@@ -452,6 +454,9 @@ interface ThemeStoreService {
 
     /** 该商店条目对应的已安装主题（同一 key）；未安装为 null。 */
     fun installedFor(theme: StoreTheme): InstalledTheme?
+
+    /** 仅按本机已配置的来源查找，不更换当前浏览的目录。 */
+    suspend fun ensureInstalled(sourceId: String, storeKey: String, entryId: String?): InstalledTheme
 
     /** 从文件导入 `.fpt` / `.sukisu`，安装后返回（不自动应用）。 */
     suspend fun importPackage(uri: Uri): InstalledTheme

@@ -7,7 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import io.github.mangi.eta.R
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 
 internal object BackgroundCommandNotification {
     private const val CHANNEL = "eta_background_commands"

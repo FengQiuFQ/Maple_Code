@@ -485,7 +485,7 @@ internal class MapleAccountApi(
 
     /**
      * HTTP 401 视为会话失效；429 与其余 4xx 是服务端明确拒绝；5xx 为服务端故障。
-     * 2xx 但 success=false 也是拒绝，原因取服务端 message 原文。
+     * 2xx 但 success=false 也是拒绝，由响应解析层转成当前语言的提示。
      * 支付类接口（[payment]）的外壳不同：成功是 message=success，失败原因在 data。
      */
     private fun interpret(status: Int, text: String, payment: Boolean = false): JsonObject {
@@ -497,9 +497,7 @@ internal class MapleAccountApi(
                 status in 400..499 -> MapleFailureKind.Rejected
                 else -> MapleFailureKind.Server
             }
-            val message = serverMessage
-                ?: if (status == HTTP_TOO_MANY_REQUESTS) MapleAccountMessages.rateLimited() else MapleAccountMessages.http(status)
-            throw MapleApiException(kind, message, status)
+            throw MapleApiException(kind, serverMessage ?: MapleAccountMessages.http(status), status)
         }
         root ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.invalidResponse(status), status)
         if (payment) {
@@ -526,7 +524,7 @@ internal class MapleAccountApi(
     private fun networkFailure(failure: IOException): MapleApiException =
         MapleApiException(
             MapleFailureKind.Network,
-            MapleAccountMessages.network(failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName),
+            MapleAccountMessages.network(MapleServiceErrors.network(failure)),
         )
 
     private fun JsonObject.data(): JsonElement? = this["data"]
@@ -547,7 +545,6 @@ internal class MapleAccountApi(
         const val HTTP_UNAUTHORIZED = 401
         const val HTTP_NOT_FOUND = 404
         const val HTTP_METHOD_NOT_ALLOWED = 405
-        const val HTTP_TOO_MANY_REQUESTS = 429
         const val OAUTH_INTENT_LOGIN = "login"
         const val PAYMENT_METHOD_CREEM = "creem"
         const val READ_RETRY_DELAY_MILLIS = 1_000L

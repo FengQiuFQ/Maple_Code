@@ -4,7 +4,6 @@ import io.github.mangi.eta.core.AgentLogger
 import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.model.Model
-import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.share.MapleAppHttpResponse
 import java.time.Instant
 import java.time.YearMonth
@@ -54,7 +53,10 @@ internal class MapleAccountController(
     private val running = mutableSetOf<Deferred<*>>()
     private var generation = 0L
     private val tokenClient = MapleAppTokenClient(api)
-    private var pendingTokenVerification: Pair<MapleSessionIdentity, MapleTokenChallenge>? = null
+    private class PendingVerification(val identity: MapleSessionIdentity, val challenge: MapleTokenChallenge, val group: String) {
+        @Volatile var cancelled = false
+    }
+    @Volatile private var pendingTokenVerification: PendingVerification? = null
     private val proofFlow by lazy {
         MapleTokenProofFlow(
             scope = scope,
@@ -75,8 +77,8 @@ internal class MapleAccountController(
                 mutex.withLock {
                     currentCoroutineContext().ensureActive()
                     if (matchesPendingVerification(pending)) {
-                        finishInferenceVerification(pending.identity, pending.challenge, proof)
-                        connectLocked()
+                        val verified = finishInferenceVerification(pending.identity, pending.challenge, proof)
+                        connectLocked(verified)
                     }
                 }
             },
@@ -114,10 +116,7 @@ internal class MapleAccountController(
      */
     private var preferredFamily: MapleModelFamily? = null
 
-    /**
-     * 推理接入停在半路时已完成的步骤（密钥记录、明文密钥、写入后的服务商），只在内存里，锁内读写。
-     * 用户点重试时从失败的那一步继续：已建好的密钥不会再建一把，已取到的密钥不会再取一次。
-     */
+    /** 保留接入目标和选择意图。验证结果仅供本次接入消费，重试时重新核实设备绑定。 */
     private var connectProgress: ConnectProgress? = null
 
     /** 读取本机会话：有会话时先用本机快照进入已登录，再到服务端核对；没有会话直接进入未登录。 */
@@ -161,7 +160,7 @@ internal class MapleAccountController(
         // 还在等用户选择模型与分组的会话不自动接入：密钥只在用户确认后创建。
         val pending = session
         if (refreshed is MapleResult.Success && pending != null && pending.connection == null && !pending.awaitingChoice) {
-            syncModelConnection()
+            syncModelConnection(interactive = false)
         }
     }
 
@@ -314,6 +313,9 @@ internal class MapleAccountController(
 
     suspend fun register(request: MapleRegisterRequest, humanVerification: MapleHumanVerificationTokens? = null): MapleResult<Unit> =
         attempt("register") {
+            MapleRegistrationIssue.check(request.username, request.password)?.let {
+                throw MapleApiException(MapleFailureKind.Rejected, it.message())
+            }
             api.register(
                 request.copy(
                     username = request.username.trim(),
@@ -359,33 +361,47 @@ internal class MapleAccountController(
         return pending.await()
     }
 
-    suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> =
-        exclusive(onCancelled = { notSignedInFailure() }) {
+    suspend fun selectGroup(group: String): MapleResult<MapleModelConnection> {
+        cancelOtherTarget(group.trim())
+        return exclusive(onCancelled = { notSignedInFailure() }) {
             val current = session ?: return@exclusive notSignedInFailure()
             val name = group.trim()
             if (name.isEmpty() || (current.groups.isNotEmpty() && current.groups.none { it.name == name })) {
                 return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.groupUnknown(name))
             }
+            pendingVerificationFor(name)?.let { return@exclusive it }
             clearInferenceVerificationLocked()
             preferredFamily = null
             connectLocked(current.copy(selectedGroup = name, awaitingChoice = false))
         }
+    }
 
     /**
      * 用户确认想用的模型家族与分组：这时才创建这台设备的推理密钥、同步模型，
      * 并在同步到的模型里优先选中 [family] 家族的模型（没有时按原规则挑默认模型）。
      */
-    suspend fun confirmModelChoice(group: String, family: MapleModelFamily?): MapleResult<MapleModelConnection> =
-        exclusive(onCancelled = { notSignedInFailure() }) {
+    suspend fun confirmModelChoice(group: String, family: MapleModelFamily?): MapleResult<MapleModelConnection> {
+        cancelOtherTarget(group.trim())
+        return exclusive(onCancelled = { notSignedInFailure() }) {
             val current = session ?: return@exclusive notSignedInFailure()
             val name = group.trim()
             if (name.isEmpty() || (current.groups.isNotEmpty() && current.groups.none { it.name == name })) {
                 return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.groupUnknown(name))
             }
+            pendingVerificationFor(name)?.let { return@exclusive it }
             clearInferenceVerificationLocked()
             preferredFamily = family
             connectLocked(current.copy(selectedGroup = name, awaitingChoice = false))
         }
+    }
+
+    private fun cancelOtherTarget(group: String) {
+        val pending = pendingTokenVerification ?: return
+        val current = session ?: return
+        if (pending.group != group && group.isNotEmpty() && (current.groups.isEmpty() || current.groups.any { it.name == group })) {
+            pending.cancelled = true
+        }
+    }
 
     /** 某个分组可用的模型 ID：只读，不创建密钥，供选择模型与分组时归类。 */
     suspend fun groupModels(group: String): MapleResult<List<String>> =
@@ -393,15 +409,23 @@ internal class MapleAccountController(
             MapleModelCatalog.prepare(withSession(lockHeld = false) { api.appModels(it, group) }).map { it.modelId }
         }
 
-    suspend fun syncModelConnection(): MapleResult<MapleModelConnection> =
+    suspend fun syncModelConnection(interactive: Boolean = true): MapleResult<MapleModelConnection> =
         exclusive(onCancelled = { notSignedInFailure() }) {
             // 还没选择模型与分组时不替用户决定：由界面先让用户选。
             if (session?.awaitingChoice == true) {
                 return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.choiceRequired())
             }
+            pendingVerificationFor(session?.selectedGroup)?.let { return@exclusive it }
             clearInferenceVerificationLocked()
-            connectLocked()
+            connectLocked(interactive = interactive)
         }
+
+    private fun pendingVerificationFor(group: String?): MapleResult.Failure? {
+        val current = signedInState()?.inferenceVerification ?: return null
+        val pending = pendingTokenVerification ?: return null
+        if (pending.cancelled || !current.interactive || pending.group != group) return null
+        return MapleResult.Failure(MapleFailureKind.Rejected, current.recoveryReason ?: MapleAccountMessages.verifyForModels())
+    }
 
     internal suspend fun completeDeviceSignIn(credentials: MapleCredentials, cookies: List<String>): MapleSignInResult =
         mutex.withLock {
@@ -415,31 +439,38 @@ internal class MapleAccountController(
             }
         }
 
-    suspend fun submitInferenceVerification(method: String, value: String): MapleResult<MapleModelConnection> =
-        exclusive(onCancelled = { notSignedInFailure() }) {
-            val pending = pendingTokenVerification ?: return@exclusive notSignedInFailure()
-            if (identity.value != pending.first) return@exclusive notSignedInFailure()
+    suspend fun submitInferenceVerification(method: String, value: String): MapleResult<MapleModelConnection> {
+        val pending = pendingTokenVerification ?: return notSignedInFailure()
+        val initial = signedInState()?.inferenceVerification ?: return notSignedInFailure()
+        return exclusive(onCancelled = { notSignedInFailure() }) {
+            if (pendingTokenVerification !== pending || pending.cancelled || identity.value != pending.identity) return@exclusive notSignedInFailure()
             val verification = signedInState()?.inferenceVerification ?: return@exclusive notSignedInFailure()
-            if (method !in verification.methods || verification.browser != MapleTokenBrowserState.Idle) return@exclusive notSignedInFailure()
+            if (initial !== verification || verification.submitting || method !in verification.methods || verification.browser != MapleTokenBrowserState.Idle) return@exclusive notSignedInFailure()
             state.value = requireNotNull(signedInState()).copy(inferenceVerification = verification.copy(submitting = true, error = null))
             val result = attempt("inference verification") {
-                val proof = withSession(lockHeld = true) { tokenClient.verify(it, pending.second, method, value) }
-                finishInferenceVerification(pending.first, pending.second, proof)
+                val proof = withSession(lockHeld = true) { tokenClient.verify(it, pending.challenge, method, value) }
+                finishInferenceVerification(pending.identity, pending.challenge, proof)
             }
-            if (result is MapleResult.Failure) {
-                signedInState()?.let { state.value = it.copy(inferenceVerification = verification.copy(submitting = false, error = result.message)) }
-                return@exclusive result
+            when (result) {
+                is MapleResult.Failure -> {
+                    if (pendingTokenVerification === pending && !pending.cancelled) {
+                        signedInState()?.let { state.value = it.copy(inferenceVerification = verification.copy(submitting = false, error = result.message)) }
+                    }
+                    result
+                }
+                is MapleResult.Success -> connectLocked(result.value)
             }
-            connectLocked()
         }
+    }
 
     fun startBrowserInferenceVerification() {
+        val pending = pendingTokenVerification ?: return
         scope.launch {
             mutex.withLock {
-                val pending = pendingTokenVerification ?: return@withLock
+                if (pendingTokenVerification !== pending || pending.cancelled) return@withLock
                 val verification = signedInState()?.inferenceVerification ?: return@withLock
-                if (identity.value != pending.first || verification.submitting || verification.browser == MapleTokenBrowserState.Completing) return@withLock
-                proofFlow.start(pending.first, pending.second)
+                if (identity.value != pending.identity || verification.submitting || verification.browser == MapleTokenBrowserState.Completing) return@withLock
+                proofFlow.start(pending.identity, pending.challenge)
             }
         }
     }
@@ -447,8 +478,10 @@ internal class MapleAccountController(
     fun takeInferenceVerificationBrowserUrl(): String? = proofFlow.takeBrowserUrl(identity.value)
 
     fun cancelInferenceVerification() {
+        val pending = pendingTokenVerification ?: return
+        // 网络验证持有账户锁；先撤销当前轮次，避免迟到的 proof 越过取消继续发钥。
+        pending.cancelled = true
         proofFlow.cancel()
-        val pending = pendingTokenVerification
         scope.launch {
             mutex.withLock {
                 if (pendingTokenVerification === pending) {
@@ -460,23 +493,40 @@ internal class MapleAccountController(
 
     private fun matchesPendingVerification(pending: MapleTokenProofAttempt): Boolean =
         pending.isCurrent() && identity.value == pending.identity &&
-            pendingTokenVerification?.first == pending.identity && pendingTokenVerification?.second === pending.challenge
+            pendingTokenVerification?.let { !it.cancelled && it.identity == pending.identity && it.challenge === pending.challenge } == true
 
     private fun clearInferenceVerificationLocked() {
         proofFlow.cancel()
+        if (pendingTokenVerification != null) {
+            connectProgress = null
+            preferredFamily = null
+        }
         pendingTokenVerification = null
         signedInState()?.let { state.value = it.copy(inferenceVerification = null) }
     }
 
     /** 密码、两步验证与浏览器领取的 proof 最终都消费原始 ensure 请求体。锁内调用。 */
-    private suspend fun finishInferenceVerification(expected: MapleSessionIdentity, challenge: MapleTokenChallenge, proof: String) {
-        val ensured = withSession(lockHeld = true, expectedIdentity = expected) { tokenClient.ensure(it, challenge.requestBody, proof) }
-        val token = (ensured as? MapleTokenEnsureResult.Ready)?.token
-            ?: throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.verificationUnsupported())
+    private suspend fun finishInferenceVerification(expected: MapleSessionIdentity, challenge: MapleTokenChallenge, proof: String): MapleStoredSession {
+        val pending = pendingTokenVerification?.takeIf { !it.cancelled && it.challenge === challenge } ?: throw notSignedIn()
         val step = connectProgress ?: throw notSignedIn()
-        connectProgress = step.copy(token = token, key = requireNotNull(token.plainKey))
+        val token = try {
+            withSession(lockHeld = true, expectedIdentity = expected, retryUnauthorized = challenge.originalBody == null) { credentials ->
+                tokenClient.complete(credentials, challenge, proof)
+            }
+        } catch (failure: MapleApiException) {
+            if (challenge.originalBody != null && pendingTokenVerification === pending && !pending.cancelled) {
+                pendingTokenVerification = null
+                connectProgress = null
+                preferredFamily = null
+                signedInState()?.let { state.value = it.copy(inferenceVerification = null, connectionError = failure.message) }
+            }
+            throw failure
+        }
+        if (pending.cancelled) throw notSignedIn()
+        connectProgress = step.copy(token = token)
         pendingTokenVerification = null
         signedInState()?.let { state.value = it.copy(inferenceVerification = null) }
+        return (session ?: throw notSignedIn()).copy(selectedGroup = step.group, awaitingChoice = false)
     }
 
     suspend fun redeem(code: String): MapleResult<Long> {
@@ -607,7 +657,7 @@ internal class MapleAccountController(
             inferenceVerification = null,
         )
         logger.info("Maple_AI signed in")
-        connectJob = if (awaitChoiceAfterSignIn) null else scope.launch { syncModelConnection() }
+        connectJob = if (awaitChoiceAfterSignIn) null else scope.launch { syncModelConnection(interactive = false) }
     }
 
     private suspend fun refreshLocked(): MapleResult<Unit> {
@@ -635,10 +685,10 @@ internal class MapleAccountController(
         return result
     }
 
-    private suspend fun connectLocked(current: MapleStoredSession? = session): MapleResult<MapleModelConnection> {
+    private suspend fun connectLocked(current: MapleStoredSession? = session, interactive: Boolean = true): MapleResult<MapleModelConnection> {
         current ?: return notSignedInFailure()
         publish(session ?: return notSignedInFailure(), refreshing = true)
-        val result = attempt("model connection") { connect(current) }
+        val result = attempt("model connection") { connect(current, interactive) }
         val latest = session
         if (latest != null) {
             when (result) {
@@ -655,7 +705,7 @@ internal class MapleAccountController(
                 )
                 is MapleResult.Failure -> {
                     // 需要验证时保存这次选择供 proof 完成后继续；其他失败保留原连接与分组。
-                    val retained = if (pendingTokenVerification != null) {
+                    val retained = if (pendingTokenVerification != null && latest.connection == null && pendingTokenVerification?.challenge?.originalBody == null) {
                         commit(latest.copy(selectedGroup = current.selectedGroup, awaitingChoice = current.awaitingChoice))
                     } else {
                         latest
@@ -671,7 +721,7 @@ internal class MapleAccountController(
      * 推理接入：取得这台设备的推理密钥，写入内置 Maple_AI 服务商，按密钥实际可用的模型同步目录。
      * 用户当前没有可用的模型选择时，顺带选中 Maple_AI 的默认模型；已有可用选择时不改动。
      */
-    private suspend fun connect(start: MapleStoredSession): MapleModelConnection {
+    private suspend fun connect(start: MapleStoredSession, interactive: Boolean): MapleModelConnection {
         val group = start.selectedGroup.ifBlank {
             chooseGroup(
                 start.groups.map { it.toModel() },
@@ -680,32 +730,23 @@ internal class MapleAccountController(
             )
         }
         val tokenName = tokenName()
-        // 同一账户、同一分组、同一密钥名的上次接入停在半路时，从失败的那一步接着做；否则从头开始。
-        var step = connectProgress?.takeIf { it.matches(start.userId, group, tokenName) }
+        val step = connectProgress?.takeIf { it.matches(start.userId, group, tokenName) }
             // 必须在写入密钥之前判断，否则写入后的 Maple_AI 会让“当前没有可用选择”被误判为已有。
             ?: ConnectProgress(start.userId, group, tokenName, needsSelection = !providerStep { provider.hasUsableSelection() })
-        connectProgress = step
-        if (step.key == null) {
-            val token = step.token ?: withSession(lockHeld = true) { inferenceToken(it, tokenName, group) }
-            step = step.copy(token = token)
-            connectProgress = step
-            val key = token.plainKey ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.keyUnusable())
-            step = step.copy(key = key)
-            connectProgress = step
-        }
-        if (step.token?.group != group) {
+        connectProgress = step.copy(token = null)
+        val token = step.token ?: withSession(lockHeld = true) { inferenceToken(it, tokenName, group, interactive) }
+        if (token.group != group) {
             connectProgress = null
             throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.tokenGroupMismatch())
         }
-        val key = requireNotNull(step.key)
+        val key = token.plainKey ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.keyUnusable())
         val models = MapleModelCatalog.prepare(catalogFor(group))
         if (models.isEmpty()) {
             throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.noModels(group))
         }
         // 新分组的密钥与目录都取到后再替换，读取失败时继续使用原来的模型连接。
-        val written = step.written ?: providerStep { provider.writeKey(key) }
-        step = step.copy(written = written)
-        connectProgress = step
+        currentCoroutineContext().ensureActive()
+        val written = providerStep { provider.writeKey(key) }
         val count = providerStep { provider.applyModels(written, models) }
         // 用户刚挑了模型家族时，优先选中这个家族里的模型；没有这个家族的模型时按原规则处理。
         val family = preferredFamily
@@ -718,7 +759,7 @@ internal class MapleAccountController(
         return MapleModelConnection(
             providerId = MapleBrand.PROVIDER_ID,
             group = group,
-            tokenName = step.token?.name ?: tokenName,
+            tokenName = token.name,
             maskedKey = mask(key),
             modelCount = count,
             syncedAtMillis = clock(),
@@ -726,22 +767,40 @@ internal class MapleAccountController(
     }
 
     /** 由服务端按账户、设备与分组复用应用密钥；需要验证时保留同一份请求体等待用户完成。 */
-    private suspend fun inferenceToken(credentials: MapleCredentials, name: String, group: String): MapleRemoteToken {
+    private suspend fun inferenceToken(credentials: MapleCredentials, name: String, group: String, interactive: Boolean): MapleRemoteToken {
         val body = buildJsonObject {
             put("device_id", deviceId())
             put("name", name)
             put("group", group)
         }.toString()
-        return when (val result = tokenClient.ensure(credentials, body)) {
-            is MapleTokenEnsureResult.Ready -> result.token
-            MapleTokenEnsureResult.ProofRequired -> {
-                val prepared = tokenClient.prepare(credentials, body)
-                proofFlow.cancel()
-                pendingTokenVerification = requireNotNull(identity.value) to prepared
-                signedInState()?.let { state.value = it.copy(inferenceVerification = MapleInferenceVerification(prepared.methods)) }
-                throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.verificationUnsupported())
+        val result = try {
+            tokenClient.ensure(credentials, body)
+        } catch (failure: MapleApiException) {
+            if (failure.httpStatus == 409 && failure.bindingError in INVALID_BINDING_CODES) {
+                forgetInvalidBinding(group)
             }
+            throw failure
         }
+        if (result is MapleTokenEnsureResult.Ready) return result.token
+        val recovery = result as? MapleTokenEnsureResult.Recoverable
+        if (recovery != null) {
+            forgetInvalidBinding(group)
+            if (!interactive) throw MapleApiException(MapleFailureKind.Rejected, recovery.reason, 409)
+        }
+        val prepared = tokenClient.prepare(credentials, recovery?.requestBody ?: body, body.takeIf { recovery != null })
+        proofFlow.cancel()
+        pendingTokenVerification = PendingVerification(requireNotNull(identity.value), prepared, group)
+        signedInState()?.let { state.value = it.copy(inferenceVerification = MapleInferenceVerification(
+            prepared.methods, recoveryReason = recovery?.reason, interactive = interactive,
+        )) }
+        throw MapleApiException(MapleFailureKind.Rejected, recovery?.reason ?: MapleAccountMessages.verifyForModels())
+    }
+
+    private suspend fun forgetInvalidBinding(group: String) {
+        val current = session ?: return
+        val connection = current.connection?.takeIf { it.group == group } ?: return
+        providerStep { provider.clearBoundKey(connection.maskedKey) }
+        commit(current.copy(connection = null))
     }
 
     /** 账户目录按真实分组过滤；省略的能力保持未知，不套用其他厂商的同名模型预设。 */
@@ -757,7 +816,12 @@ internal class MapleAccountController(
      * 带会话调用账户接口。HTTP 401 时用续期接口换新会话后重试一次；
      * [lockHeld] 表示调用方已持有 [mutex]（锁不可重入，续期时不能再次加锁）。
      */
-    private suspend fun <T> withSession(lockHeld: Boolean, expectedIdentity: MapleSessionIdentity? = null, call: suspend (MapleCredentials) -> T): T {
+    private suspend fun <T> withSession(
+        lockHeld: Boolean,
+        expectedIdentity: MapleSessionIdentity? = null,
+        retryUnauthorized: Boolean = true,
+        call: suspend (MapleCredentials) -> T,
+    ): T {
         val expected = expectedIdentity ?: identity.value ?: throw notSignedIn()
         val current = session ?: throw notSignedIn()
         val cookieEpoch = sessionCookieEpoch
@@ -765,7 +829,7 @@ internal class MapleAccountController(
         val result = try {
             call(current.credentials().copy(cookieEpoch = cookieEpoch))
         } catch (failure: MapleApiException) {
-            if (failure.kind != MapleFailureKind.Unauthorized) throw failure
+            if (failure.kind != MapleFailureKind.Unauthorized || !retryUnauthorized) throw failure
             // 未持锁的调用可能来自主线程；续期要加密落盘，放到应用级作用域里执行。
             val renewed = if (lockHeld) renew(current, expected) else scope.async { mutex.withLock { renew(current, expected) } }.await()
             val renewedCookieEpoch = sessionCookieEpoch
@@ -988,15 +1052,13 @@ internal class MapleAccountController(
 
     private fun Exception.kindForLog(): String = (this as? MapleApiException)?.kind?.name ?: safeLogType()
 
-    /** 推理接入的半路进度；[key] 是明文密钥，不进日志。 */
+    /** [token] 仅用于验证成功后立即续接目录同步，不进日志。 */
     private data class ConnectProgress(
         val userId: Long,
         val group: String,
         val tokenName: String,
         val needsSelection: Boolean,
         val token: MapleRemoteToken? = null,
-        val key: String? = null,
-        val written: ProviderSetting? = null,
     ) {
         fun matches(userId: Long, group: String, tokenName: String): Boolean =
             this.userId == userId && this.group == group && this.tokenName == tokenName
@@ -1005,6 +1067,7 @@ internal class MapleAccountController(
     }
 
     internal companion object {
+        private val INVALID_BINDING_CODES = setOf("token_deleted", "token_credential_changed", "token_disabled", "token_expired", "insufficient_quota")
         const val DEFAULT_GROUP = "default"
         const val DEFAULT_DEVICE_NAME = "Android"
 

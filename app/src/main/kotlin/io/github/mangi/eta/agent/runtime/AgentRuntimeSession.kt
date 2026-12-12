@@ -140,6 +140,7 @@ internal class AgentRuntimeSession(
             replayEvents[replayEvents.lastIndex] = previous.copy(
                 deltaChars = previous.deltaChars + projected.deltaChars,
                 delta = previous.delta + projected.delta,
+                writeProgress = projected.writeProgress ?: previous.writeProgress,
             )
         } else {
             replayEvents += projected

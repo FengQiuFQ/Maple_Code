@@ -31,8 +31,10 @@ internal data class AgentFileReference(
         /** 会写文件的工具；只有它们成功后才生成记录。 */
         val WRITING_TOOLS: Set<String> = setOf("write_file", "edit_file")
 
+        /** 只读第一行；写文件工具的记录在下一行附带改动摘要，见 [AgentFileChange]。 */
         fun decode(raw: String?): AgentFileReference? {
-            val value = raw?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX) ?: return null
+            val value = raw?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.substringBefore('\n')
+                ?: return null
             val parts = value.split(':', limit = 3)
             if (parts.size != 3) return null
             val (environment, action, path) = parts

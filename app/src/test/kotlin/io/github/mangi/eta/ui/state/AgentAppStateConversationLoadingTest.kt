@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -52,6 +53,30 @@ class AgentAppStateConversationLoadingTest {
         } finally {
             EtaDatabase.closeForTests()
         }
+    }
+
+    @Test
+    fun cloudRestoreRefreshesSidebarAndSurvivesTheNextLocalSave() {
+        seed("local" to conversation("local"))
+        val state = AgentAppState(context, scope)
+        val sync = scope.async {
+            state.applyConversations(setOf("cloud")) {
+                val dao = EtaDatabase.get(context).conversationDao()
+                dao.insertConversations(listOf(io.github.mangi.eta.data.db.ConversationEntity(
+                    "cloud", "from cloud", false, createdAt = 5, updatedAt = 10)))
+                dao.insertMessages(listOf(ConversationMessageEntity("message", "cloud", 0, "user", "received")))
+            }
+            assertEquals(setOf("cloud", "local"), state.conversationPaneState.conversations.map { it.id }.toSet())
+            assertEquals("local", state.conversationPaneState.selectedConversationId)
+            state.renameConversation("local", "was edited")
+            state.flushConversations()
+        }
+        awaitCondition { sync.isCompleted }
+        runBlocking { sync.await() }
+        state.selectConversation("cloud")
+        awaitLoaded(state, "cloud")
+        assertEquals("received", (state.homeState.messages.single() as UserMessageUi).content)
+        assertEquals("from cloud", AgentConversationStore.load(context).titles["cloud"])
     }
 
     @Test

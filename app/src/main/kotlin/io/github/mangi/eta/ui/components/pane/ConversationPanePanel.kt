@@ -194,14 +194,14 @@ internal fun ConversationPanePanel(
     var movingConversationId by remember { mutableStateOf<String?>(null) }
     val containerColor = conversationPaneContainerColor()
     // 侧栏根节点与列表容器各铺一层 containerColor；主题壁纸下它们半透明，取样底图也叠上这两层，
-    // 顶栏、底栏和按钮玻璃模糊出的颜色才与侧栏露出的背景一致。壁纸按侧栏展开时的位置对齐。
+    // 顶栏、底栏和按钮玻璃模糊出的颜色才与侧栏露出的背景一致。侧栏在静止的壁纸上滑动，
+    // 取样层按侧栏提供的平移量逐帧重录（LocalGlassSourceShift），壁纸始终按当前位置对齐。
     val paneVeil = remember(containerColor) { containerColor.compositeOver(containerColor) }
     val paneBackdrop = rememberGlassBackdrop(
         containerColor = containerColor,
-        alignToPageStart = true,
         wallpaperVeil = paneVeil,
     )
-    // 侧栏里的玻璃与取样内容一起随侧栏移动，开合过程中不逐帧重画模糊。
+    // 侧栏里的玻璃与取样内容一起随侧栏移动，开合过程中玻璃自身不逐帧重画，跟着重录的取样层更新。
     val paneGlass = rememberRigidMotionBackdrop(paneBackdrop)
     val barInsets = remember { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current

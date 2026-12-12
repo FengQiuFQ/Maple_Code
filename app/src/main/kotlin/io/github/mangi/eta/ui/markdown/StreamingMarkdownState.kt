@@ -34,12 +34,13 @@ internal class StreamingMarkdownState {
         parse = { target ->
             val retained = snapshot
             if (retained != null && retained.originalSource == target.content &&
-                retained.isComplete == !target.isStreaming && retained.document.inlineStyle == target.style
+                retained.isComplete == !target.isStreaming && retained.document.inlineStyle == target.style &&
+                retained.thinking == target.thinking
             ) {
                 retained
             } else {
                 withContext(Dispatchers.Default) {
-                    parserSession.parse(target.content, isComplete = !target.isStreaming, style = target.style)
+                    parserSession.parse(target.content, isComplete = !target.isStreaming, style = target.style, thinking = target.thinking)
                 }
             }
         },
@@ -51,6 +52,7 @@ internal data class StreamingMarkdownTarget(
     val content: String,
     val isStreaming: Boolean,
     val style: MarkdownInlineStyle = MarkdownInlineStyle.Default,
+    val thinking: Boolean = false,
 )
 
 internal suspend fun consumeStreamingMarkdownTargets(

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_app_icon_title">App icon</string>
+    <string name="maple_app_icon_initial">Original</string>
+    <string name="maple_app_icon_code">Code</string>
+    <string name="maple_app_icon_glass">Glass</string>
+    <string name="maple_app_icon_source">Source</string>
+    <string name="maple_app_icon_dawn">Dawn</string>
+    <string name="maple_app_icon_prompt">Prompt</string>
+    <string name="maple_app_icon_paper">Paper</string>
+    <string name="maple_app_icon_ink">Ink</string>
+    <string name="maple_app_icon_apply">Switch to %1$s</string>
+    <string name="maple_app_icon_onboarding_pending">Tapping “%2$s” changes the home screen icon to %1$s.</string>
+    <string name="maple_app_icon_failed">Couldn\'t change the icon: %1$s</string>
+</resources>

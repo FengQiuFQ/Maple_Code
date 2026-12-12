@@ -21,7 +21,7 @@ import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
 import io.github.mangi.eta.agent.tool.device.AndroidShellTool
 import io.github.mangi.eta.agent.tool.device.PhoneObservationRegistry
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -115,13 +115,6 @@ internal class AgentApprovalGate(
         args: JSONObject,
         kind: PhoneActionKind,
     ): AgentModelClient.ToolResult {
-        val phone = PhoneControlSettingsStore.current(appContext)
-        if (!phone.enabled) {
-            return failure(
-                "PHONE_CONTROL_OFF",
-                "手机操控已关闭。用户可以在 设置 › 工具与运行环境 › 手机操控 中打开；本次未执行，请告诉用户这一点",
-            )
-        }
         PhoneTaskMonitor.ensureStarted(appContext, runId, controller)
         usedPhoneSkill?.let { PhoneTaskMonitor.noteSkillUsed(runId, it) }
         val onVirtualDisplay = VirtualDisplayController.snapshots.value.active

@@ -23,6 +23,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -128,17 +129,15 @@ internal class DefaultThemeStoreService(
     private var currentKey: String? = null
     private var currentJob: Job? = null
 
-    init {
-        scope.launch {
-            installLock.withLock {
-                // 暂存目录只在持锁安装时存在；导入临时文件只清理明显过期的。
-                runCatching { installer.cleanLeftovers() }
-                runCatching {
-                    importRoot.listFiles()?.filter { clock() - it.lastModified() > STALE_IMPORT_MILLIS }?.forEach { it.delete() }
-                }
-                runCatching { downloader.pruneStale(STALE_DOWNLOAD_MILLIS, clock()) }
-                reloadInstalled()
+    private val initialLoad = scope.launch {
+        installLock.withLock {
+            // 暂存目录只在持锁安装时存在；导入临时文件只清理明显过期的。
+            runCatching { installer.cleanLeftovers() }
+            runCatching {
+                importRoot.listFiles()?.filter { clock() - it.lastModified() > STALE_IMPORT_MILLIS }?.forEach { it.delete() }
             }
+            runCatching { downloader.pruneStale(STALE_DOWNLOAD_MILLIS, clock()) }
+            reloadInstalled()
         }
     }
 
@@ -454,6 +453,7 @@ internal class DefaultThemeStoreService(
                         id = key,
                         sourceId = theme.sourceId,
                         storeKey = key,
+                        storeEntryId = theme.id,
                         name = theme.name,
                         author = theme.author,
                         version = theme.version,
@@ -494,6 +494,24 @@ internal class DefaultThemeStoreService(
 
     override fun installedFor(theme: StoreTheme): InstalledTheme? =
         _installed.value.firstOrNull { it.manifest.storeKey == theme.key }
+
+    override suspend fun ensureInstalled(sourceId: String, storeKey: String, entryId: String?): InstalledTheme =
+        withContext(Dispatchers.IO) {
+            initialLoad.join()
+            _installed.value.firstOrNull { it.manifest.sourceId == sourceId && it.manifest.storeKey == storeKey }
+                ?.let { return@withContext it }
+            val source = _sources.value.firstOrNull { it.id == sourceId }
+                ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, sourceId)
+            val themes = fetchCatalog(source)
+            val match = themes.firstOrNull { it.key == storeKey }
+                ?: themes.singleOrNull { !entryId.isNullOrBlank() && it.id == entryId }
+                ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, storeKey)
+            installedFor(match)?.let { return@withContext it }
+            download(match)
+            val final = downloads.first { it[match.key] == null || it[match.key] is ThemeDownloadState.Failed }
+            (final[match.key] as? ThemeDownloadState.Failed)?.let { throw it.failure }
+            installedFor(match) ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, match.key)
+        }
 
     // ---- 导入 ----
 

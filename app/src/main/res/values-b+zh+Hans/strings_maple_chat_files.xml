@@ -19,4 +19,12 @@
     <string name="maple_chat_files_no_app">没有可以打开这类文件的应用</string>
     <string name="maple_chat_files_failed">无法打开文件：%1$s</string>
     <string name="maple_chat_files_linux_only">%1$s 在 Linux 环境内，当前为 chroot 模式，请在终端中查看</string>
+    <string name="maple_chat_file_change_write">写入文件</string>
+    <string name="maple_chat_file_change_edit">编辑文件</string>
+    <string name="maple_chat_file_change_mark_added">+</string>
+    <string name="maple_chat_file_change_mark_removed">−</string>
+    <string name="maple_chat_file_change_summary">新增 %1$d 行，删除 %2$d 行</string>
+    <plurals name="maple_chat_file_change_hidden">
+        <item quantity="other">还有 %1$d 行改动未显示</item>
+    </plurals>
 </resources>

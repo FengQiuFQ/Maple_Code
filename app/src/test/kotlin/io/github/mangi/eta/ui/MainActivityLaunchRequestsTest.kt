@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Parcel
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
+import io.github.mangi.eta.ui.app.MainActivity
 import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.components.ACTION_SPEECH_SETTINGS
 import org.junit.Assert.assertEquals
@@ -47,6 +48,15 @@ class MainActivityLaunchRequestsTest {
         )
 
         assertEquals(pending, restored)
+    }
+
+    @Test
+    fun `桌面入口不覆盖待处理跳转`() {
+        val launcher = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+        val pending = MainActivityLaunchRequests(conversationId = "existing")
+        assertEquals(pending, pending.accept(launcher))
+        assertEquals(pending, MainActivityLaunchRequests.restore(savedState(pending), launcher))
     }
 
     @Test

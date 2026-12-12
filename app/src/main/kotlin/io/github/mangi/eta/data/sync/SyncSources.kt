@@ -10,12 +10,36 @@ import io.github.mangi.eta.data.repository.ProviderRepository
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** 某一种同步数据在本机的读写入口：列出当前明文（id → payload），写入云端来的版本。 */
-interface SyncSource {
+/** 对话只列出索引，逐个读取正文；设置等小对象可以直接使用内存快照。 */
+internal class SyncIndex(
+    val ids: Set<String>,
+    val modifiedAt: Map<String, Long> = emptyMap(),
+    val read: suspend (String) -> String?,
+) {
+    constructor(items: Map<String, String>) : this(items.keys, read = { items[it] })
+}
+
+internal interface SyncSource {
     val kind: String
+    fun accepts(id: String): Boolean = true
+    suspend fun index(): SyncIndex
+    /** 延后批量提交的来源只保留密文读取器，不常驻整批明文。 */
+    suspend fun adopt(record: SyncRecord, reload: () -> SyncRecord): SyncRecord
+    suspend fun commit() = Unit
+}
+
+internal interface SnapshotSyncSource : SyncSource {
     suspend fun snapshot(): Map<String, String>
     suspend fun apply(id: String, payload: String)
     suspend fun delete(id: String)
+    override suspend fun index() = SyncIndex(snapshot())
+
+    override suspend fun adopt(record: SyncRecord, reload: () -> SyncRecord): SyncRecord {
+        if (record.deleted) delete(record.id) else apply(record.id, record.payload)
+        // 本机 Key 与仓库排序可能规范化 payload，采用实际写入结果作为基线。
+        val payload = snapshot()[record.id]
+        return record.copy(deleted = payload == null, payload = payload.orEmpty())
+    }
 }
 
 private val syncJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -41,7 +65,7 @@ private object RepositoryProviderSyncStore : ProviderSyncStore {
     override suspend fun allProviders(): List<ProviderSetting> = ProviderRepository.allProviders()
     override suspend fun providerById(id: String): ProviderSetting? = ProviderRepository.providerById(id)
     override suspend fun saveProvider(provider: ProviderSetting, isNew: Boolean) {
-        if (isNew) ProviderRepository.addProvider(provider) else ProviderRepository.updateProvider(provider)
+        if (isNew) ProviderRepository.addProvider(provider) else ProviderRepository.updateProvider(provider, includeModels = true)
     }
     override suspend fun deleteProvider(id: String) = ProviderRepository.deleteProvider(id)
     override fun backupKeys(id: String): List<String> = ProviderKeyRingRepository.extraKeys(id).map { it.key }
@@ -52,13 +76,14 @@ private object RepositoryProviderSyncStore : ProviderSyncStore {
  * 模型服务商。Maple_AI 由账户管理，不同步；API Key 只有 [includeKeys] 为 true 时才写入（含备用密钥），
  * 否则云端版本不带密钥，写回本机时保留本机已有的密钥。
  */
-class ProviderSyncSource internal constructor(
+internal class ProviderSyncSource(
     private val includeKeys: () -> Boolean,
     private val store: ProviderSyncStore,
-) : SyncSource {
+) : SnapshotSyncSource {
     constructor(includeKeys: () -> Boolean) : this(includeKeys, RepositoryProviderSyncStore)
 
     override val kind: String = SyncKinds.PROVIDER
+    override fun accepts(id: String) = id != BuiltinProviders.MAPLE_AI_ID
 
     override suspend fun snapshot(): Map<String, String> {
         val withKeys = includeKeys()
@@ -96,13 +121,14 @@ class ProviderSyncSource internal constructor(
 }
 
 /** 长期记忆：整份记忆是一条记录。 */
-class MemorySyncSource internal constructor(
+internal class MemorySyncSource(
     private val read: () -> String,
     private val write: (String) -> Unit,
-) : SyncSource {
+) : SnapshotSyncSource {
     constructor() : this({ AgentMemoryRepository.snapshot().content }, { AgentMemoryRepository.replaceAll(it) })
 
     override val kind: String = SyncKinds.MEMORY
+    override fun accepts(id: String) = id == MEMORY_ID
 
     override suspend fun snapshot(): Map<String, String> {
         val content = read()

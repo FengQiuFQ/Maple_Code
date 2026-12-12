@@ -24,6 +24,24 @@ class CloudSyncEngineTest {
     private val identity = MapleSessionIdentity(7, 1)
 
     @Test
+    fun syncNowIncludesConversationsAndSettings() {
+        assertTrue(CloudSyncRepository.syncedKinds.containsAll(listOf(SyncKinds.CONVERSATION, SyncKinds.SETTINGS)))
+    }
+
+    @Test
+    fun elevenUnchangedRecordsAreNotElevenDownloads() = runBlocking {
+        val records = (1..11).map { SyncRecord("memory", "test-$it", 50, payload = "same-$it") }
+        val fixture = Fixture(FakeSource(records.associate { it.id to it.payload }.toMutableMap()))
+        fixture.api.reply = {
+            success(syncWireJson.encodeToJsonElement(SyncItemPage.serializer(), SyncItemPage(records.map { item(it) })))
+        }
+
+        assertEquals(0, fixture.run().pulled)
+        assertEquals(0, fixture.run().pulled)
+        assertEquals(11, fixture.store.value.items.size)
+    }
+
+    @Test
     fun firstSyncRestoresRemoteInsteadOfUploadingAnEmptyLocalMemory() = runBlocking {
         val fixture = Fixture(FakeSource(mutableMapOf("global" to "")))
         val remote = record("cloud memory", 100)
@@ -66,7 +84,8 @@ class CloudSyncEngineTest {
     fun applyingARemoteTombstoneDoesNotUploadItAgainOnTheNextSync() = runBlocking {
         val fixture = Fixture(FakeSource(mutableMapOf("global" to "memory")))
         fixture.store.value = baseline(record("memory", 50))
-        fixture.api.reply = { success(page(record("", 200, deleted = true))) }
+        val tombstone = item(record("", 200, deleted = true), rev = 2)
+        fixture.api.reply = { success(syncWireJson.encodeToJsonElement(SyncItemPage.serializer(), SyncItemPage(listOf(tombstone)))) }
 
         fixture.run()
         fixture.api.reply = { success(emptyPage()) }
@@ -307,7 +326,7 @@ class CloudSyncEngineTest {
         suspend fun run() = engine.run(identity, key)
     }
 
-    private class FakeSource(val items: MutableMap<String, String> = mutableMapOf()) : SyncSource {
+    private class FakeSource(val items: MutableMap<String, String> = mutableMapOf()) : SnapshotSyncSource {
         override val kind = "memory"
         var beforeSnapshot: () -> Unit = {}
         var normalize: (String) -> String = { it }

@@ -97,6 +97,8 @@ private fun NoticeBoxCard(
     val tone = if (failed) MapleTone.Danger else MapleTone.Warning
     val accent = tone.color()
     val detail = message.detail?.trim().orEmpty()
+    val showCountdown = !failed && message.running && message.retryAttempt > 0 && message.retryAtElapsedMs > 0L
+    val visibleDetail = if (showCountdown) message.retryErrorDetail else detail
     val balanceAction = LocalBalancePromptAction.current?.takeIf { failed && message.balanceExhausted }
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -136,14 +138,15 @@ private fun NoticeBoxCard(
                     fontWeight = FontWeight.SemiBold,
                     color = accent,
                 )
-                if (!failed && message.running && message.retryAttempt > 0 && message.retryAtElapsedMs > 0L) {
+                if (showCountdown) {
                     Spacer(modifier = Modifier.height(4.dp))
                     RetryCountdownText(message)
-                } else if (detail.isNotEmpty()) {
+                }
+                if (visibleDetail.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     SelectionContainer {
                         Text(
-                            text = detail,
+                            text = visibleDetail,
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.86f),
                         )

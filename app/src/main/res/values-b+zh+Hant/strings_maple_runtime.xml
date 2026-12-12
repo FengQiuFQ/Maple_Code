@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="model_error_code">錯誤碼：%1$s</string>
+    <string name="model_error_response">回傳資訊：\n%1$s</string>
+    <string name="model_error_cause">例外詳情：\n%1$s</string>
     <!-- 模型請求失敗原因與重試 -->
     <string name="model_err_with_cause">%1$s（%2$s）</string>
     <string name="model_err_retries_exhausted">%1$s 已重試 %2$d 次仍未恢復，已保留此前完成的工具結果。</string>

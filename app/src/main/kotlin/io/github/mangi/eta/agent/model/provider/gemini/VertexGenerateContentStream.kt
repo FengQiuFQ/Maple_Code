@@ -18,6 +18,7 @@ import io.github.mangi.eta.agent.model.provider.readProviderSse
 /** 解析 Vertex AI `streamGenerateContent?alt=sse` 响应，完整保留同轮回放所需的 `thoughtSignature`。 */
 internal class VertexGenerateContentStream(
     private val onEvent: (ProviderEvent) -> Unit,
+    private val providerId: String = "",
 ) {
     private data class RecordedCall(
         val id: String,
@@ -64,6 +65,7 @@ internal class VertexGenerateContentStream(
             throw AgentModelFailure.stream(
                 error,
                 AppStrings.get(R.string.provider_err_vertex_stream_failed, "Vertex AI Gemini 流式响应失败。"),
+                providerId,
             )
         }
         chunk.optJSONObject("usageMetadata")?.let(::mergeUsage)

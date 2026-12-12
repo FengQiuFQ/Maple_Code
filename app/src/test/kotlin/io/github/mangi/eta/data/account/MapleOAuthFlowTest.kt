@@ -80,10 +80,11 @@ class MapleOAuthFlowTest {
 
     @Test
     fun rawServerErrorCodesAreNotShown() {
-        assertEquals(MapleAccountMessages.requestFailed(), MapleAccountWire.readable("get_group_failed"))
-        assertEquals(MapleAccountMessages.requestFailed(), MapleAccountWire.readable("user.not_found"))
+        assertEquals("分组列表加载失败，请重试", MapleAccountWire.readable("get_group_failed"))
+        assertEquals("未找到账户", MapleAccountWire.readable("user.not_found"))
+        assertEquals(MapleAccountMessages.requestFailed(), MapleAccountWire.readable("UNRECOGNIZED_SERVER_CODE"))
         assertEquals("用户名或密码错误", MapleAccountWire.readable("用户名或密码错误"))
-        assertEquals("Top-up amount cannot be less than 10", MapleAccountWire.readable("Top-up amount cannot be less than 10"))
+        assertEquals(MapleAccountMessages.amountBelowMinimum(10), MapleAccountWire.readable("Top-up amount cannot be less than 10"))
     }
 
     @Test

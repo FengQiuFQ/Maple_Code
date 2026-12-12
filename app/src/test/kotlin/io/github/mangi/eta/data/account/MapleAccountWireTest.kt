@@ -326,6 +326,19 @@ class MapleAccountWireTest {
     }
 
     @Test
+    fun usagePageTranslatesOnlyErrorRecords() {
+        val page = MapleAccountWire.usagePage(
+            element("""[{"type":5,"content":"UPSTREAM_TIMEOUT"},{"type":5,"content":"token_deleted"},
+                {"type":4,"content":"UPSTREAM_TIMEOUT"},{"type":2,"content":"token_deleted"}]"""),
+            page = 1, pageSize = 10,
+        )
+        assertTrue(page.items[0].content.contains("超时"))
+        assertEquals(MapleAccountMessages.bindingError("token_deleted"), page.items[1].content)
+        assertEquals("UPSTREAM_TIMEOUT", page.items[2].content)
+        assertEquals("token_deleted", page.items[3].content)
+    }
+
+    @Test
     fun legacyUsageArrayEstimatesWhetherAnotherPageExists() {
         val full = MapleAccountWire.usagePage(element("""[{"id":1},{"id":2}]"""), page = 1, pageSize = 2)
         assertTrue(full.hasMore)

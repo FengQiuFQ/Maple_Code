@@ -39,8 +39,13 @@ import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleAccountState
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
+import io.github.mangi.eta.ui.app.AppIconSwitch
+import io.github.mangi.eta.ui.app.MapleAppIcon
+import io.github.mangi.eta.ui.app.MapleAppIcons
 import io.github.mangi.eta.ui.app.rememberExecutionNotificationRequest
+import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
@@ -54,6 +59,7 @@ import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
+import io.github.mangi.eta.ui.components.maple.mapleDialogFadeIn
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.PermissionHealthItemUi
 import io.github.mangi.eta.ui.model.PermissionHealthUiState
@@ -67,8 +73,10 @@ import io.github.mangi.eta.ui.screens.account.MapleTwoFactorDialog
 import io.github.mangi.eta.ui.screens.account.openMapleLink
 import io.github.mangi.eta.ui.screens.account.rememberMapleAuthFields
 import io.github.mangi.eta.ui.screens.account.rememberMapleAuthStore
+import io.github.mangi.eta.ui.screens.account.rememberRetained
 import io.github.mangi.eta.ui.screens.permissions.PermissionAttentionIds
 import io.github.mangi.eta.ui.screens.permissions.tone
+import io.github.mangi.eta.ui.screens.settings.OnboardingAppIconGroup
 import io.github.mangi.eta.ui.screens.terminal.DependencyInstallRow
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentConfigurationRows
 import io.github.mangi.eta.ui.state.DependencyInstallState
@@ -79,12 +87,14 @@ import io.github.mangi.eta.ui.state.isPending
 import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.state.titleRes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
@@ -129,6 +139,7 @@ internal fun OnboardingScreen(
     val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.lastIndex)]
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    var confirmSkipAccount by rememberSaveable { mutableStateOf(false) }
     val goTo: (OnboardingStep) -> Unit = { target ->
         if (target != step) {
             stepIndex = target.ordinal
@@ -138,6 +149,29 @@ internal fun OnboardingScreen(
 
     val account = rememberAccountStep()
     val linux = rememberLinuxStep()
+
+    // 完成步只记下选择，点「开始使用」时提交。
+    val context = LocalContext.current
+    var switchingIcon by remember { mutableStateOf(false) }
+    val currentAppIcon = remember { MapleAppIcons.current(context) }
+    var appIconName by rememberSaveable { mutableStateOf(currentAppIcon.name) }
+    val appIcon = MapleAppIcon.entries.firstOrNull { it.name == appIconName } ?: currentAppIcon
+    var appIconError by remember { mutableStateOf<String?>(null) }
+    val finish: () -> Unit = finish@{
+        if (switchingIcon) return@finish
+        switchingIcon = true
+        appIconError = null
+        coroutineScope.launch {
+            val result = if (appIcon != currentAppIcon) MapleAppIcons.switchTo(context, appIcon) else AppIconSwitch.Applied
+            if (result is AppIconSwitch.Failed) {
+                switchingIcon = false
+                appIconError = context.getString(R.string.maple_app_icon_failed, result.reason)
+                haptics.reject()
+            } else {
+                onFinish()
+            }
+        }
+    }
     val permissionItems = permissionState.items.filter { it.id in PermissionAttentionIds }
     val permissionsDone = permissionItems.isNotEmpty() &&
         permissionItems.all { it.status == PermissionStatusUi.Available }
@@ -177,9 +211,17 @@ internal fun OnboardingScreen(
         },
         overlay = {
             MapleTwoFactorDialog(
-                show = account.authStore.twoFactorVisible && account.state == MapleAccountState.SignedOut,
+                show = account.authStore.twoFactorVisible && account.state !is MapleAccountState.SignedIn,
                 store = account.authStore,
                 code = account.fields.twoFactorCode,
+            )
+            SkipAccountDialog(
+                show = confirmSkipAccount,
+                onDismiss = { confirmSkipAccount = false },
+                onConfirm = {
+                    confirmSkipAccount = false
+                    goTo(OnboardingStep.Permissions)
+                },
             )
         },
     ) {
@@ -208,7 +250,20 @@ internal fun OnboardingScreen(
                         onNavigate = onNavigate,
                     )
                     OnboardingStep.Linux -> LinuxStepBody(linux = linux, onNavigate = onNavigate)
-                    OnboardingStep.Finish -> FinishStepBody(done = done, onOpenStep = goTo, onFinish = onFinish)
+                    OnboardingStep.Finish -> FinishStepBody(
+                        done = done,
+                        onOpenStep = goTo,
+                        onFinish = finish,
+                        switchingIcon = switchingIcon,
+                        appIcon = appIcon,
+                        currentAppIcon = currentAppIcon,
+                        appIconError = appIconError,
+                        onSelectAppIcon = { icon ->
+                            if (switchingIcon) return@FinishStepBody
+                            appIconName = icon.name
+                            appIconError = null
+                        },
+                    )
                 }
             }
         }
@@ -234,7 +289,10 @@ internal fun OnboardingScreen(
                     } else {
                         MapleSecondaryButton(
                             text = stringResource(R.string.maple_onboarding_skip),
-                            onClick = { goTo(next) },
+                            // 账户这一步跳过后没有可用的模型，先确认；其余步骤直接往后走。
+                            onClick = {
+                                if (step == OnboardingStep.Account) confirmSkipAccount = true else goTo(next)
+                            },
                         )
                     }
                 }
@@ -270,6 +328,51 @@ private fun StepStatus(done: Boolean) {
         tone = if (done) MapleTone.Positive else MapleTone.Neutral,
     )
 }
+
+/**
+ * 跳过账户这一步前的确认。倒计时结束前“仍要跳过”不可点，避免连点“跳过这一步”时直接越过；
+ * 每次打开都重新计时。
+ */
+@Composable
+private fun SkipAccountDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    var remaining by remember { mutableIntStateOf(SKIP_ACCOUNT_CONFIRM_SECONDS) }
+    LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
+        remaining = SKIP_ACCOUNT_CONFIRM_SECONDS
+        while (remaining > 0) {
+            delay(1_000L)
+            remaining--
+        }
+    }
+    GlassDialog(
+        show = show,
+        backdrop = currentGlassOverlayBackdrop(),
+        modifier = Modifier.mapleDialogFadeIn(show),
+        largeScreen = true,
+        title = stringResource(R.string.maple_onboarding_skip_account_title),
+        summary = stringResource(R.string.maple_onboarding_skip_account_message),
+        onDismissRequest = onDismiss,
+        onDismissFinished = { remaining = SKIP_ACCOUNT_CONFIRM_SECONDS },
+    ) {
+        DialogActions(
+            confirmText = if (remaining > 0) {
+                stringResource(R.string.maple_onboarding_skip_account_wait, remaining)
+            } else {
+                stringResource(R.string.maple_onboarding_skip_account_confirm)
+            },
+            onCancel = onDismiss,
+            onConfirm = onConfirm,
+            cancelText = stringResource(R.string.maple_onboarding_skip_account_cancel),
+            confirmEnabled = remaining == 0,
+        )
+    }
+}
+
+private const val SKIP_ACCOUNT_CONFIRM_SECONDS = 3
 
 /** 登录这一步的全部状态：账户层状态、登录表单与 Store，以及“本机已有可用模型”。 */
 private class AccountStepState(
@@ -328,66 +431,75 @@ private fun AccountStepBody(
     onNavigate: (AppRoute) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        when (val state = account.state) {
-            MapleAccountState.Restoring -> SettingsGroupCard {
-                MapleLoadingState(text = stringResource(R.string.maple_account_restoring))
-            }
-            // 与账户页同一份登录内容：密码登录、注册、第三方账号与人机验证。
-            MapleAccountState.SignedOut -> MapleAccountSignedOutContent(
-                store = account.authStore,
-                fields = account.fields,
-                linkError = account.linkError,
-                onOpenLink = account.onOpenLink,
-                onNavigate = onNavigate,
-            )
-            is MapleAccountState.SignedIn -> SettingsGroupCard {
-                val name = state.user.displayName.ifBlank { state.user.username }
-                val connection = state.connection
-                // 摘要写模型接入的真实结果（失败时带原因），行尾是简短状态；点按进入账户页查看与重试。
-                val summary: String
-                val status: String
-                val tone: MapleTone
-                when {
-                    // 刚登录、还没选择模型与分组：点按直接打开选择面板。
-                    state.awaitingChoice -> {
-                        summary = stringResource(R.string.maple_model_access_card_summary)
-                        status = stringResource(R.string.maple_model_access_state_awaiting)
-                        tone = MapleTone.Accent
-                    }
-                    connection != null -> {
-                        summary = pluralStringResource(
-                            R.plurals.maple_account_models_connected,
-                            connection.modelCount,
-                            connection.modelCount,
-                            state.groupDisplayName(connection.group),
-                        )
-                        status = stringResource(R.string.maple_onboarding_status_done)
-                        tone = MapleTone.Positive
-                    }
-                    state.connectionError != null -> {
-                        summary = stringResource(R.string.maple_onboarding_account_failed, state.connectionError.orEmpty())
-                        status = stringResource(R.string.maple_state_failed)
-                        tone = MapleTone.Danger
-                    }
-                    else -> {
-                        summary = stringResource(R.string.maple_onboarding_account_connecting)
-                        status = stringResource(R.string.maple_onboarding_status_connecting)
-                        tone = MapleTone.Accent
-                    }
-                }
-                MapleArrowPreference(
-                    title = stringResource(R.string.maple_onboarding_account_signed_in, name),
-                    summary = summary,
-                    icon = Icons.Rounded.AccountCircle,
-                    endActions = { StatusText(text = status, tone = tone) },
-                    onClick = {
-                        if (state.awaitingChoice) {
-                            io.github.mangi.eta.ui.screens.account.MapleModelAccessPrompt.open()
-                        } else {
-                            onNavigate(AppRoute.MapleAccount)
-                        }
-                    },
+        val signedIn = account.state as? MapleAccountState.SignedIn
+        val shownSignedIn = rememberRetained(signedIn)
+        // 恢复本机会话期间也直接显示登录与注册，不等待；恢复出会话或登录成功后淡入已登录行。
+        MapleCrossfade(
+            state = signedIn != null,
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+            transform = MapleMotion.StateSwap,
+        ) { showSignedIn ->
+            val state = shownSignedIn
+            if (!showSignedIn || state == null) {
+                // 与账户页同一份登录内容：密码登录、注册、第三方账号与人机验证。
+                MapleAccountSignedOutContent(
+                    store = account.authStore,
+                    fields = account.fields,
+                    linkError = account.linkError,
+                    onOpenLink = account.onOpenLink,
+                    onNavigate = onNavigate,
                 )
+            } else {
+                SettingsGroupCard {
+                    val name = state.user.displayName.ifBlank { state.user.username }
+                    val connection = state.connection
+                    // 摘要写模型接入的真实结果（失败时带原因），行尾是简短状态；点按进入账户页查看与重试。
+                    val summary: String
+                    val status: String
+                    val tone: MapleTone
+                    when {
+                        // 刚登录、还没选择模型与分组：点按直接打开选择面板。
+                        state.awaitingChoice -> {
+                            summary = stringResource(R.string.maple_model_access_card_summary)
+                            status = stringResource(R.string.maple_model_access_state_awaiting)
+                            tone = MapleTone.Accent
+                        }
+                        connection != null -> {
+                            summary = pluralStringResource(
+                                R.plurals.maple_account_models_connected,
+                                connection.modelCount,
+                                connection.modelCount,
+                                state.groupDisplayName(connection.group),
+                            )
+                            status = stringResource(R.string.maple_onboarding_status_done)
+                            tone = MapleTone.Positive
+                        }
+                        state.connectionError != null -> {
+                            summary = stringResource(R.string.maple_onboarding_account_failed, state.connectionError.orEmpty())
+                            status = stringResource(R.string.maple_state_failed)
+                            tone = MapleTone.Danger
+                        }
+                        else -> {
+                            summary = stringResource(R.string.maple_onboarding_account_connecting)
+                            status = stringResource(R.string.maple_onboarding_status_connecting)
+                            tone = MapleTone.Accent
+                        }
+                    }
+                    MapleArrowPreference(
+                        title = stringResource(R.string.maple_onboarding_account_signed_in, name),
+                        summary = summary,
+                        icon = Icons.Rounded.AccountCircle,
+                        endActions = { StatusText(text = status, tone = tone) },
+                        onClick = {
+                            if (state.awaitingChoice) {
+                                io.github.mangi.eta.ui.screens.account.MapleModelAccessPrompt.open()
+                            } else {
+                                onNavigate(AppRoute.MapleAccount)
+                            }
+                        },
+                    )
+                }
             }
         }
         SettingsGroupCard {
@@ -660,6 +772,11 @@ private fun FinishStepBody(
     done: (OnboardingStep) -> Boolean,
     onOpenStep: (OnboardingStep) -> Unit,
     onFinish: () -> Unit,
+    switchingIcon: Boolean,
+    appIcon: MapleAppIcon,
+    currentAppIcon: MapleAppIcon,
+    appIconError: String?,
+    onSelectAppIcon: (MapleAppIcon) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsGroupCard {
@@ -680,8 +797,15 @@ private fun FinishStepBody(
                 )
             }
         }
+        OnboardingAppIconGroup(
+            selected = appIcon,
+            current = currentAppIcon,
+            error = appIconError,
+            onSelect = onSelectAppIcon,
+        )
         MaplePrimaryButton(
             text = stringResource(R.string.maple_onboarding_start),
+            loading = switchingIcon,
             onClick = onFinish,
             modifier = Modifier
                 .fillMaxWidth()

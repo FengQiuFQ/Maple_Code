@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.sync.CloudSyncRepository
 import io.github.mangi.eta.data.sync.CloudSyncState
+import io.github.mangi.eta.data.sync.ConversationSyncAccess
 import io.github.mangi.eta.data.sync.effectiveQuotaBytes
 import io.github.mangi.eta.data.sync.SyncKinds
 import io.github.mangi.eta.ui.components.DialogActions
@@ -55,7 +56,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 云同步：服务端未提供时如实显示；可用时设置或输入同步口令、立即同步、清空云端。 */
 @Composable
-internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
+internal fun CloudSyncScreen(access: ConversationSyncAccess, onBack: () -> Unit, onOpenAccount: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -145,10 +146,13 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                                     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(current.lastSyncAt)),
                                 )
                             } else null,
-                            current.progress?.let { stringResource(R.string.data_sync_progress, it) },
+                            current.progress?.let { stringResource(R.string.data_sync_progress, kindLabel(it)) },
                             current.lastResult?.let { result ->
-                                val parts = result.split('/')
-                                stringResource(R.string.data_sync_result, parts[0].toInt(), parts[1].toInt(), parts[2].toInt())
+                                stringResource(R.string.data_sync_result, result.pushed, result.pulled, result.conflicts)
+                            },
+                            current.lastResult?.let { result ->
+                                stringResource(R.string.data_sync_conversation_result, result.conversationsAdded,
+                                    result.conversationsUpdated, result.conversationsDeleted)
                             },
                         ).joinToString("\n"),
                         startAction = { SettingsIcon(Icons.Rounded.CloudSync) },
@@ -166,7 +170,7 @@ internal fun CloudSyncScreen(onBack: () -> Unit, onOpenAccount: () -> Unit) {
                             onClick = {
                                 haptics.click()
                                 scope.launch {
-                                    if (CloudSyncRepository.syncNow() != null) haptics.confirm() else haptics.reject()
+                                    if (CloudSyncRepository.syncNow(access) != null) haptics.confirm() else haptics.reject()
                                 }
                             },
                         )

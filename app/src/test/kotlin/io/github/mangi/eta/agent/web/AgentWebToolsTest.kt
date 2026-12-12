@@ -25,6 +25,7 @@ class AgentWebToolsTest {
             tools().use { tools ->
                 val first = call(tools, "fetch_url", JSONObject().put("url", server.url()).put("max_chars", 1000))
                 assertTrue(first.toString(), first.getBoolean("ok"))
+                assertFalse("browser_use" in first.getString("citation_hint"))
                 val id = first.getString("document_id")
                 val content = StringBuilder(first.getString("text"))
                 var page = first

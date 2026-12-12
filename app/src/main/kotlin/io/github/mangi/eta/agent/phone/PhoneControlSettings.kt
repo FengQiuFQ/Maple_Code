@@ -17,7 +17,7 @@ internal enum class OverlayDock(val wire: String) {
 
 /** 手机操控页的全部设置。 */
 internal data class PhoneControlSettings(
-    /** 总开关；第一次打开需要同意说明。关闭时屏幕操作工具不执行。 */
+    /** 手机操控模式的启用状态；普通工具调用按实际系统能力执行。 */
     val enabled: Boolean = false,
     val consentAccepted: Boolean = false,
     /** 小球闲置时的不透明度，30%–100%。 */

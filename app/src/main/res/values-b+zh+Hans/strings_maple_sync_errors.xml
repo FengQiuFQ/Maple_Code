@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_share_invalid_request">分享的会话格式有误，请重新选择消息</string>
+    <string name="data_share_request_too_large">分享内容超过 1 MiB，请减少所选消息</string>
+    <string name="data_share_rate_limit">创建分享链接过于频繁，请 1 分钟后重试</string>
+    <string name="data_share_count_limit">分享链接已达 100 条上限，请先撤回已有链接</string>
+    <string name="data_share_link_gone">此分享链接已失效</string>
+    <string name="data_share_service_error">分享服务暂时不可用，请稍后重试</string>
+</resources>

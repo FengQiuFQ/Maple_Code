@@ -675,8 +675,9 @@ fun AgentAppRoot(
                                             }
                                         }
                                         is AgentHomeAction.RegenerateMessage -> {
-                                            val impact = agentState.messageRevisionImpact(action.id)
-                                            if (agentState.homeState.roleplay != null || impact?.laterTurnCount == 0) {
+                                            // 角色会话与普通会话一样：会删掉后续轮次时先确认。
+                                            val impact = agentState.messageRegenerateImpact(action.id)
+                                            if (impact?.laterTurnCount == 0) {
                                                 agentState.regenerateMessage(action.id)
                                             } else if (impact != null) {
                                                 messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
@@ -1085,6 +1086,7 @@ fun AgentAppRoot(
                     }
                     glassEntry<AppRoute.CloudSync>(swipeDismiss = activeSwipeDismiss) {
                         io.github.mangi.eta.ui.screens.sync.CloudSyncScreen(
+                            access = agentState,
                             onBack = ::popRoute,
                             onOpenAccount = { pushRoute(AppRoute.MapleAccount) },
                         )

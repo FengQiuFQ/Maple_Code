@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.model.catalog
 
 import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
+import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTool
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
 import org.json.JSONArray
@@ -20,6 +21,7 @@ internal object AgentToolCatalog {
         capabilities: AgentToolCapabilities = AgentToolCapabilities(rootAvailable = true),
         localWebSearch: Boolean = true,
         disabledTools: Set<String> = emptySet(),
+        customLinuxTools: List<CustomLinuxTool>? = null,
     ): JSONArray =
         capabilities.project(JSONArray().also { tools ->
             AgentContextAppToolCatalog.appendTo(tools)
@@ -65,6 +67,7 @@ internal object AgentToolCatalog {
             if (terminalTools && visible.containsTool("terminal")) {
                 CustomLinuxTools.appendModelTools(
                     destination = visible,
+                    tools = customLinuxTools ?: CustomLinuxTools.current(),
                     isEnabled = { name -> Prefs.isToolEnabledInSet(name, disabledTools) },
                 )
             }

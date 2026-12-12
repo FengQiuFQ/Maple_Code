@@ -186,6 +186,9 @@ internal object AgentRuntimeWire {
     private const val MAX_RESULT_CONTENT_CHARS = 64_000
     private const val MAX_RESULT_REASONING_CHARS = 32_000
     private const val MAX_DRAIN_CONTENT_CHARS = 16_000
+    private const val KEY_WRITE_ADDED = "write_added"
+    private const val KEY_WRITE_REMOVED = "write_removed"
+    private const val KEY_WRITE_PATH = "write_path"
     private const val MAX_DRAIN_REASONING_CHARS = 4_000
     private const val TRUNCATED_SUFFIX = "\n\n[跨进程结果过长，已截断]"
     private const val MAX_START_REQUEST_PARCEL_BYTES = 768 * 1024
@@ -791,6 +794,7 @@ internal object AgentRuntimeWire {
                 putInt("max_attempts", event.maxAttempts)
                 putInt("delay_ms", event.delayMs)
                 putString("reason_code", event.reasonCode)
+                putString("reason_detail", event.reasonDetail)
             }
 
             is AgentEvent.ProviderRequestStarted -> {
@@ -821,6 +825,11 @@ internal object AgentRuntimeWire {
                 putInt("index", event.index)
                 putInt("delta_chars", event.deltaChars)
                 putString("delta", event.delta)
+                event.writeProgress?.let { progress ->
+                    putInt(KEY_WRITE_ADDED, progress.added)
+                    putInt(KEY_WRITE_REMOVED, progress.removed)
+                    progress.path?.let { putString(KEY_WRITE_PATH, it) }
+                }
             }
 
             is AgentEvent.AssistantBlockEnd -> {
@@ -987,6 +996,7 @@ internal object AgentRuntimeWire {
             maxAttempts = bundle.getInt("max_attempts", 3),
             delayMs = bundle.getInt("delay_ms", 2_000),
             reasonCode = bundle.getString("reason_code").orEmpty(),
+            reasonDetail = bundle.getString("reason_detail").orEmpty(),
         )
 
         "provider_request_started" -> AgentEvent.ProviderRequestStarted(
@@ -1017,6 +1027,15 @@ internal object AgentRuntimeWire {
             index = bundle.getInt("index"),
             deltaChars = bundle.getInt("delta_chars"),
             delta = bundle.getString("delta").orEmpty(),
+            writeProgress = if (bundle.containsKey(KEY_WRITE_ADDED)) {
+                io.github.mangi.eta.agent.model.format.AgentFileWriteProgress(
+                    path = bundle.getString(KEY_WRITE_PATH),
+                    added = bundle.getInt(KEY_WRITE_ADDED),
+                    removed = bundle.getInt(KEY_WRITE_REMOVED),
+                )
+            } else {
+                null
+            },
         )
 
         "assistant_block_end" -> AgentEvent.AssistantBlockEnd(

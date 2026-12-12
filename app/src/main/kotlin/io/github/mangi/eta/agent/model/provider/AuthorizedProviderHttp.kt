@@ -59,6 +59,7 @@ internal object AuthorizedProviderHttp {
                                 "OAUTH_UNAUTHORIZED",
                                 false,
                                 AppStrings.get(R.string.model_oauth_unauthorized, "订阅登录已失效，请重新登录服务商账户。"),
+                                details = failure.details,
                             )
                         }
                         return consume(response)
@@ -66,7 +67,7 @@ internal object AuthorizedProviderHttp {
                 }
             } catch (failure: Throwable) {
                 controller.throwIfCancelled()
-                throw failure
+                throw if (failure is AgentModelFailure) failure.withoutSecrets(listOfNotNull(token)) else failure
             } finally {
                 binding.close()
             }

@@ -233,7 +233,7 @@ internal fun ConversationShareScreen(
                         }
                         is MapleAppResult.Failure -> revokeError = result.message
                         MapleAppResult.SignedOut -> revokeError = resources.getString(R.string.data_share_link_signed_out)
-                        is MapleAppResult.Unavailable -> revokeError = resources.getString(R.string.data_share_link_unavailable)
+                        is MapleAppResult.Unavailable -> revokeError = result.reason ?: resources.getString(R.string.data_share_link_unavailable)
                     }
                     revoking = false
                 }

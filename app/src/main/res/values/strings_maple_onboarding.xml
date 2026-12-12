@@ -7,6 +7,11 @@
     <string name="maple_onboarding_step_finish">Finish</string>
     <string name="maple_onboarding_next">Next</string>
     <string name="maple_onboarding_skip">Skip this step</string>
+    <string name="maple_onboarding_skip_account_title">Skip this step?</string>
+    <string name="maple_onboarding_skip_account_message">Without signing in to Maple_AI or adding your own API key, the Agent can\'t call any model. You can set this up later in Settings.</string>
+    <string name="maple_onboarding_skip_account_confirm">Skip anyway</string>
+    <string name="maple_onboarding_skip_account_wait">Skip anyway (%1$d)</string>
+    <string name="maple_onboarding_skip_account_cancel">Keep setting up</string>
     <string name="maple_onboarding_status_done">Done</string>
     <string name="maple_onboarding_status_pending">Not set up</string>
     <string name="maple_onboarding_status_skipped">Skipped</string>

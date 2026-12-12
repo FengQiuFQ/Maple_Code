@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.runtime.ipc
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.toSafeLogToken
+import io.github.mangi.eta.agent.model.format.AgentFileWriteProgress
 import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
@@ -89,7 +90,15 @@ internal sealed interface AgentEvent {
         val maxAttempts: Int,
         val delayMs: Int,
         val reasonCode: String,
+        val reasonDetail: String = "",
     ) : AgentEvent {
+        val errorDetail: String
+            get() = reasonDetail.ifBlank {
+                reasonCode.takeIf { it.isNotBlank() }?.let {
+                    AppStrings.get(R.string.model_error_code, "错误码：%1\$s", it)
+                }.orEmpty()
+            }
+
         val displayMessage: String
             get() = AppStrings.get(
                 R.string.model_retry_scheduled,
@@ -97,7 +106,7 @@ internal sealed interface AgentEvent {
                 delayMs / 1000,
                 attempt,
                 maxAttempts,
-            )
+            ) + errorDetail.takeIf { it.isNotBlank() }?.let { "\n\n$it" }.orEmpty()
 
         override fun toLogLine(): String =
             "model_retry_scheduled round=$round, attempt=$attempt, delay_ms=$delayMs, code=${reasonCode.toSafeLogToken()}"
@@ -137,6 +146,8 @@ internal sealed interface AgentEvent {
         val index: Int,
         val deltaChars: Int,
         val delta: String,
+        /** 写文件工具参数生成中的路径与行数（不含正文）；其他块与旧版本 Runtime 为 null。 */
+        val writeProgress: AgentFileWriteProgress? = null,
     ) : AgentEvent {
         override fun toLogLine(): String =
             "assistant_block_delta round=$round, kind=$kind, index=$index, chars=$deltaChars"

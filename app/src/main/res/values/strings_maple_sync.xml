@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="data_sync_conversation_changed">Conversations changed. Sync again.</string>
+    <string name="data_sync_theme_failed">Theme restore failed: %1$s</string>
+    <string name="data_sync_conversation_result">Conversations on this device: %1$d added, %2$d updated, %3$d deleted</string>
     <string name="data_sync_payload_too_large">This compressed sync item exceeds the 4 MiB limit.</string>
     <string name="data_sync_invalid_parameters">The sync parameters are invalid. Refresh and try again.</string>
     <string name="data_sync_account_mismatch">This account does not match the sync space. Sign in again.</string>

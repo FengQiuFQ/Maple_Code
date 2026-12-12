@@ -387,7 +387,7 @@ internal fun MapleModelAccessHost(accountPageVisible: Boolean) {
         },
     )
     if (!accountPageVisible) {
-        MapleTokenVerificationDialog(verification = signedIn?.inferenceVerification?.takeIf { store.awaitingVerification })
+        MapleTokenVerificationDialog(verification = signedIn?.inferenceVerification?.takeIf { store.awaitingVerification || it.interactive })
     }
 }
 
@@ -650,7 +650,6 @@ private fun GroupChoices(store: MapleModelAccessStore) {
         val shownFamily = family ?: return@MapleExpand
         val groups = store.groupsFor(shownFamily)
         val autoOffer = store.autoOfferFor(shownFamily)
-        val separator = stringResource(R.string.maple_list_separator)
         Column(modifier = Modifier.fillMaxWidth()) {
             SmallTitle(text = stringResource(R.string.maple_account_group_title))
             SettingsGroupCard {
@@ -667,13 +666,9 @@ private fun GroupChoices(store: MapleModelAccessStore) {
                 MapleExpand(visible = !store.smartRouting || autoOffer == null) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         groups.forEach { offer ->
-                            val count = offer.count(shownFamily)
                             BasicComponent(
                                 title = offer.group.displayName,
-                                summary = listOfNotNull(
-                                    offer.group.description.takeIf { it.isNotBlank() },
-                                    pluralStringResource(R.plurals.maple_model_access_group_models, count, count),
-                                ).joinToString(separator),
+                                summary = offer.group.description.takeIf { it.isNotBlank() },
                                 startAction = { SettingsIcon(icon = Icons.Rounded.Layers) },
                                 endActions = {
                                     StatusText(text = stringResource(R.string.maple_model_access_ratio, formatRatio(offer.group.ratio)))

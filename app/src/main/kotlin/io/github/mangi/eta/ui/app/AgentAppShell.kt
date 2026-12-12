@@ -45,6 +45,8 @@ import io.github.mangi.eta.ui.components.TopBarBackButton
 import io.github.mangi.eta.ui.components.TopBarBackdrop
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.chat.ChatGlassWallpaper
+import io.github.mangi.eta.ui.components.chat.LocalChatGlassWallpaper
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.pageContainerColor
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
@@ -63,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -162,11 +163,13 @@ internal fun AgentAppShell(
                         isHomeStreaming = isHomeStreaming,
                         onHomeModelSelected = onHomeModelSelected,
                         onOpenCharacter = onOpenCharacter,
-                        // 没有可用模型、或选中模型的服务商没填 Key 时：直接打开那个服务商，否则去服务商列表。
+                        // 一个可用模型都没有时去服务商列表，由用户自己选；
+                        // 已有可用模型、只是选中的那个缺 Key 时，直接打开它的服务商。
                         onSetupModels = {
-                            val pending = homeModelPickerState?.pendingKeyProvider
-                                ?: homeModelPickerState?.selectedKeyMissing
-                            if (pending != null) onOpenModelProvider(pending.providerId) else onOpenModelProviders()
+                            val missing = homeModelPickerState
+                                ?.takeIf { it.pendingKeyProvider == null }
+                                ?.selectedKeyMissing
+                            if (missing != null) onOpenModelProvider(missing.providerId) else onOpenModelProviders()
                         },
                     )
                 }
@@ -190,6 +193,7 @@ internal fun AgentAppShell(
 
     val shellContent: @Composable () -> Unit = {
         if (conversationPaneState != null && currentRoute is AppRoute.Home) {
+            val wallpaper = ChatGlassWallpaper()
             ConversationSidePaneScaffold(
                 state = conversationPaneState,
                 visible = isConversationPaneOpen,
@@ -215,7 +219,7 @@ internal fun AgentAppShell(
                 hasPermissionAttention = hasPermissionAttention,
                 onOpenConversationGroups = onOpenConversationGroups,
             ) {
-                pageContent()
+                CompositionLocalProvider(LocalChatGlassWallpaper provides wallpaper, content = pageContent)
             }
         } else {
             pageContent()
@@ -312,7 +316,7 @@ private fun HomeTopBar(
     val captureModifier = if (progressiveBackdrop != null) {
         Modifier
             .onGloballyPositioned { backgroundCoordinates = it }
-            .layerBackdrop(progressiveBackdrop)
+            .captureGlassBackdrop(progressiveBackdrop)
     } else {
         Modifier
     }

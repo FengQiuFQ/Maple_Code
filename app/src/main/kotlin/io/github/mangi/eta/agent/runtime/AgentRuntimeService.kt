@@ -7,7 +7,7 @@ import android.annotation.SuppressLint
 import android.app.Service
 import android.app.ActivityOptions
 import android.app.PendingIntent
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 import io.github.mangi.eta.ui.conversationHandoffStartMode
 import android.content.Context
 import android.content.Intent

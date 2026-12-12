@@ -32,6 +32,41 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequest
 
 class OpenAiResponsesProviderTest {
     @Test
+    fun toolArgumentsStreamWithInitialContentAndCompatibleCallIdentities() {
+        val firstArguments = java.util.concurrent.CountDownLatch(1)
+        val streamedBeforeFinish = java.util.concurrent.atomic.AtomicBoolean(false)
+        withSseServer(body = "", writeBody = { output ->
+            output.write(event("response.output_item.added", JSONObject().put("output_index", 0).put("item", JSONObject()
+                .put("id", "fc_write").put("type", "function_call").put("call_id", "call_write")
+                .put("name", "write_file").put("arguments", "{\"path\":\"demo.html\",\"content\":\""))).toByteArray())
+            output.flush()
+            streamedBeforeFinish.set(firstArguments.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            check(streamedBeforeFinish.get())
+            output.write((event("response.function_call_arguments.delta", JSONObject()
+                .put("output_index", 0).put("delta", "<h1>")) +
+                event("response.function_call_arguments.delta", JSONObject()
+                    .put("call_id", "call_write").put("delta", "你好</h1>\"}")) +
+                event("response.completed", JSONObject().put("response", JSONObject()
+                    .put("status", "completed").put("output", JSONArray())))).toByteArray())
+        }) { baseUrl ->
+            val events = mutableListOf<ProviderEvent>()
+            val result = OpenAiResponsesProvider.complete(
+                ProviderRequest(config(baseUrl), JSONArray(), JSONArray()), AgentRunController(),
+            ) { event ->
+                events += event
+                if (event is ProviderEvent.BlockDelta && event.kind == AssistantBlockKind.TOOL_CALL) firstArguments.countDown()
+            }
+            assertTrue(streamedBeforeFinish.get())
+            val call = result.assistantMessage.getJSONArray("tool_calls").getJSONObject(0)
+            assertEquals("call_write", call.getString("id"))
+            val arguments = call.getJSONObject("function").getString("arguments")
+            assertEquals("<h1>你好</h1>", JSONObject(arguments).getString("content"))
+            assertEquals(arguments, events.filterIsInstance<ProviderEvent.BlockDelta>().joinToString("") { it.delta })
+            assertEquals(arguments, events.filterIsInstance<ProviderEvent.BlockEnd>().single().content)
+        }
+    }
+
+    @Test
     fun hostedSearchDeclarationExcludesSameNamedFunctionAndPreservesOtherTools() {
         val functions = JSONArray().also { AgentWebToolCatalog.appendTo(it) }
         for (enabled in listOf(false, true)) {

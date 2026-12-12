@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_inference_invalid_key">The API key is invalid. Sync it again or check the key you entered.</string>
+    <string name="maple_inference_missing_key">The request is missing an API key. Sync or enter a key first.</string>
+    <string name="maple_inference_key_disabled">This API key is disabled. Enable it in the console or use another key.</string>
+    <string name="maple_inference_key_expired">This API key has expired. Update its expiration date or use another key.</string>
+    <string name="maple_inference_access_denied">Access denied. Check the permissions for your account, API key, and model.</string>
+    <string name="maple_inference_model_unavailable">This model is temporarily unavailable. Try again later or switch models.</string>
+    <string name="maple_inference_invalid_request">The model request is invalid. Check the input and model parameters.</string>
+    <string name="maple_inference_aborted">The request conflicts with the current state. Submit it again.</string>
+    <string name="maple_inference_unsupported">The model service does not support this operation.</string>
+    <string name="maple_inference_request_too_large">The request is too large. Shorten the input or remove some attachments.</string>
+    <string name="maple_inference_content_blocked">The content policy blocked this request.</string>
+    <string name="maple_inference_response_rejected">The service blocked the model response.</string>
+    <string name="maple_inference_plugin_failed">A server plugin failed while processing the request.</string>
+    <string name="maple_inference_rate_limited">The request rate limit was reached. Try again later.</string>
+    <string name="maple_inference_unavailable">The model service is temporarily unavailable. Try again later.</string>
+    <string name="maple_inference_upstream_error">The model service returned an error. Try again later.</string>
+    <string name="maple_inference_timeout">The model service timed out. Try again later.</string>
+    <string name="maple_inference_internal">The model service encountered an internal error. Try again later.</string>
+    <string name="maple_inference_request_id">Request ID: %1$s</string>
+</resources>

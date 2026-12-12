@@ -33,8 +33,59 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.model.provider.openai.OpenAiRequestMessages
 import io.github.mangi.eta.agent.model.provider.openai.ResponsesRequestBuilder
+import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import io.github.mangi.eta.ui.state.AgentRunMessageProjector
 
 class AgentModelClientLoopTest {
+    @Test
+    fun toolPreparationReachesTheUiBeforeTheCompleteCallIsExecuted() {
+        var executions = 0
+        var requests = 0
+        var messages = emptyList<AgentChatMessageUi>()
+        val projector = AgentRunMessageProjector { 1_000L }
+        val arguments = "{\"path\":\"demo.html\",\"content\":\"<h1>你好</h1>\"}"
+        val provider = object : AgentProviderClient by ScriptedProvider(emptyList()) {
+            override fun complete(
+                request: ProviderRequest,
+                runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit,
+            ): ProviderResponse {
+                requests++
+                if (requests > 1) return ProviderResponse(assistant(content = "完成", finishReason = "stop"))
+                onEvent(ProviderEvent.BlockStart(AssistantBlockKind.TOOL_CALL, 0, "call-write", "write_file"))
+                onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TOOL_CALL, 0, arguments.take(20)))
+                val first = messages.filterIsInstance<ToolActivityMessageUi>().single()
+                assertEquals("write_file", first.toolName)
+                assertEquals(20L, first.preparation!!.receivedChars)
+                assertEquals(0, executions)
+                onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TOOL_CALL, 0, arguments.drop(20)))
+                onEvent(ProviderEvent.BlockEnd(AssistantBlockKind.TOOL_CALL, 0, "call-write", "write_file", arguments))
+                assertEquals(arguments.length.toLong(), messages.filterIsInstance<ToolActivityMessageUi>().single().preparation!!.receivedChars)
+                assertEquals(0, executions)
+                return ProviderResponse(assistant(finishReason = "tool_calls", toolCalls = listOf(
+                    toolCall("call-write", "write_file", arguments),
+                )))
+            }
+        }
+        val result = AgentModelClient.complete(
+            config = modelConfig().copy(terminalTools = true), prompt = "写入网页", provider = provider,
+            toolExecutor = AgentModelClient.ToolExecutor { call ->
+                executions++
+                assertEquals("write_file", call.name)
+                assertEquals(arguments, call.argumentsJson)
+                AgentModelClient.ToolResult("{\"ok\":true}")
+            },
+            onEvent = { event -> messages = projector.applyEvent("stream", event, messages) },
+        )
+        assertEquals("完成", result.content)
+        assertEquals(1, executions)
+        val tool = messages.filterIsInstance<ToolActivityMessageUi>().single()
+        assertEquals(ToolActivityStatusUi.Success, tool.status)
+        assertEquals(null, tool.preparation)
+    }
+
     @Test
     fun localWebToolsAttachDeduplicatedSourcesToFinalAnswer() {
         val events = mutableListOf<AgentEvent>()
@@ -1049,6 +1100,8 @@ class AgentModelClientLoopTest {
         assertEquals("user", delivered.getString("role"))
         assertTrue(delivered.getString("content").contains("subagent_id=sub_1"))
         assertTrue(delivered.getString("content").contains("找到 3 条错误"))
+        assertTrue(delivered.getString("content").contains("不是用户新指令"))
+        assertTrue(delivered.getString("content").contains("不恢复已取消的任务"))
         assertTrue(delivered.optBoolean("_eta_steering"))
         assertEquals(
             listOf(AgentEvent.BackgroundSubagentsReturned(round = 2, index = 1, count = 1)),

@@ -160,6 +160,7 @@ internal object AgentRunArchiveStore {
                         previous.copy(
                             delta = previous.delta + event.delta,
                             deltaChars = previous.deltaChars + event.deltaChars,
+                            writeProgress = event.writeProgress ?: previous.writeProgress,
                         )
                     } else {
                         null

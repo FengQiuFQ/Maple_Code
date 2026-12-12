@@ -128,13 +128,14 @@ internal class KeyRotatingProviderClient(
                 return response
             } catch (failure: Exception) {
                 if (callbackFailed || runController.isCancelled || Thread.currentThread().isInterrupted) throw failure
-                val classified = AgentModelFailure.transport(failure) ?: throw failure
+                val classified = AgentModelFailure.transport(failure)?.withoutSecrets(keys) ?: throw failure
+                val propagated = if (failure is AgentModelFailure) classified else failure
                 when (val decision = KeyRotationPolicy.classify(classified)) {
-                    KeyRotationPolicy.Decision.Stop -> throw failure
+                    KeyRotationPolicy.Decision.Stop -> throw propagated
                     is KeyRotationPolicy.Decision.Rotate -> {
                         onFailure(key, decision.status, decision.reason)
                         // 已经输出了内容或已是最后一把密钥：不再换密钥重发，交给上层按原失败处理。
-                        if (contentStarted || index == keys.lastIndex) throw failure
+                        if (contentStarted || index == keys.lastIndex) throw propagated
                     }
                 }
             }

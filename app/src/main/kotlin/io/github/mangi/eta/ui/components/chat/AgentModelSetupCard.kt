@@ -23,7 +23,6 @@ import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
 import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.color
-import io.github.mangi.eta.ui.model.AgentModelSetupTarget
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -35,7 +34,7 @@ private sealed interface ModelSetupPhase {
     data object Connecting : ModelSetupPhase
     data class ConnectionFailed(val reason: String) : ModelSetupPhase
     data object NoModelEnabled : ModelSetupPhase
-    data class MissingKey(val target: AgentModelSetupTarget) : ModelSetupPhase
+    data object ConfigureOrSignIn : ModelSetupPhase
 }
 
 /** 正在读取本机会话时没有可说的结论，返回 null，卡片只保留标题与添加服务商入口。 */
@@ -62,13 +61,13 @@ internal fun AgentModelSetupCard(
     onOpenMapleAccount: () -> Unit,
     onOpenModelProviders: () -> Unit,
     modifier: Modifier = Modifier,
-    pendingKeyProvider: AgentModelSetupTarget? = null,
-    onOpenProvider: (String) -> Unit = {},
+    providerNeedsKey: Boolean = false,
 ) {
     val account by MapleAccountRepository.state.collectAsStateWithLifecycle()
-    // 已选模型的服务商只差 API Key 时，比账户阶段更具体：直接说缺什么、点哪里补。
-    val phase = if (pendingKeyProvider != null && account !is MapleAccountState.SignedIn) {
-        ModelSetupPhase.MissingKey(pendingKeyProvider)
+    // 已添加的服务商只差 API Key、又没登录 Maple_AI 时：先去配置模型，或者登录 Maple_AI。
+    // 不点名具体服务商（内置的服务商人人都有），按钮进入模型服务商列表，由用户自己选。
+    val phase = if (providerNeedsKey && account !is MapleAccountState.SignedIn) {
+        ModelSetupPhase.ConfigureOrSignIn
     } else {
         account.setupPhase()
     }
@@ -92,12 +91,18 @@ internal fun AgentModelSetupCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (current) {
-                    is ModelSetupPhase.MissingKey -> PendingKeySetup(
-                        target = current.target,
-                        onOpenProvider = onOpenProvider,
-                        onOpenMapleAccount = onOpenMapleAccount,
-                        service = service,
-                    )
+                    ModelSetupPhase.ConfigureOrSignIn -> {
+                        SetupBody(stringResource(R.string.maple_chat_setup_configure_body, service))
+                        MaplePrimaryButton(
+                            text = stringResource(R.string.maple_chat_setup_configure),
+                            onClick = onOpenModelProviders,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        MapleSecondaryButton(
+                            text = stringResource(R.string.maple_chat_setup_sign_in, service),
+                            onClick = onOpenMapleAccount,
+                        )
+                    }
                     ModelSetupPhase.SignedOut -> {
                         SetupBody(stringResource(R.string.maple_chat_setup_signed_out, service))
                         MaplePrimaryButton(

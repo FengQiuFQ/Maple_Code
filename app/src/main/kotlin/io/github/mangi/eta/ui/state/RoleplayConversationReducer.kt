@@ -7,6 +7,7 @@ import io.github.mangi.eta.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.eta.agent.roleplay.RoleplayReplyRevision
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentChatUiState
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
@@ -72,6 +73,31 @@ internal object RoleplayConversationReducer {
         val revision = state.roleplayMessages.revisions[messageId] ?: return null
         if (index !in revision.candidates.indices) return null
         return applyRevision(state, messageId, revision.copy(selected = index))
+    }
+
+    /**
+     * 从某条用户消息起重新发送（编辑后发送、重新生成）前清理角色正文的映射：
+     * 被裁掉的消息连同它们的正文链接与改写候选一起移除；[restartedUserMessageId] 这条用户消息在记录里随本轮重建，
+     * 旧链接与改写也不能沿用，否则投影会用旧改写盖住新正文。本轮结束时 [linkRun] 按新记录重新链接。
+     * 窗口外（尚未加载）的早期消息不在 [state] 的消息列表里，它们的链接与改写保持不变。
+     */
+    fun pruneForResend(
+        state: AgentChatUiState,
+        keptMessages: List<AgentChatMessageUi>,
+        restartedUserMessageId: String,
+    ): AgentChatUiState {
+        if (state.roleplay == null) return state
+        val keptIds = keptMessages.mapTo(mutableSetOf()) { it.id }
+        val removedIds = state.messages.mapTo(mutableSetOf()) { it.id }.apply {
+            removeAll(keptIds)
+            add(restartedUserMessageId)
+        }
+        return state.copy(
+            roleplayMessages = state.roleplayMessages.copy(
+                links = state.roleplayMessages.links.filterKeys { it !in removedIds },
+                revisions = state.roleplayMessages.revisions.filterKeys { it !in removedIds },
+            ),
+        )
     }
 
     private fun applyRevision(state: AgentChatUiState, id: String, revision: RoleplayReplyRevision): AgentChatUiState? {

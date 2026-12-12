@@ -11,6 +11,8 @@ data class MapleInferenceVerification(
     val submitting: Boolean = false,
     val error: String? = null,
     val browser: MapleTokenBrowserState = MapleTokenBrowserState.Idle,
+    val recoveryReason: String? = null,
+    val interactive: Boolean = false,
 )
 
 /*
@@ -154,7 +156,7 @@ enum class MapleFailureKind {
     /** 会话失效或凭据错误，需要重新登录。 */
     Unauthorized,
 
-    /** 服务端明确拒绝（参数错误、额度不足、兑换码无效等），[MapleResult.Failure.message] 为服务端原文。 */
+    /** 服务端明确拒绝（参数错误、额度不足、兑换码无效等），[MapleResult.Failure.message] 为可展示的原因。 */
     Rejected,
 
     /** 服务端 5xx 或返回了无法解析的内容。 */

@@ -72,7 +72,7 @@ import io.github.mangi.eta.agent.phone.PhoneTaskNotifier
 import io.github.mangi.eta.agent.phone.PhoneTaskState
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

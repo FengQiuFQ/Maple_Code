@@ -77,6 +77,36 @@ class AgentToolRequirementsTest {
     }
 
     @Test
+    fun rootGuiToolsRemainAvailableWithoutAnAccessibilityOrFrameworkConnection() {
+        val capabilities = AgentToolCapabilities(
+            rootAvailable = true,
+            accessibilityAvailable = false,
+            accessibilityRecoveryAvailable = false,
+            lsposedAvailable = false,
+        )
+        val names = capabilities.project(catalog(root = true)).names()
+
+        listOf("observe_screen", "tap", "tap_element", "scroll", "press_key", "wait_for_text", "wait_for_package", "open_system_panel").forEach { name ->
+            assertEquals(name, null, capabilities.unavailableCode(name))
+            assertTrue("$name has a Root implementation", name in names)
+            assertFalse(name, AgentToolRequirements.requiresAccessibility(name, rootAvailable = true))
+            assertTrue(name, AgentToolRequirements.requiresAccessibility(name, rootAvailable = false))
+        }
+    }
+
+    @Test
+    fun rootDoesNotReplaceTheAccessibilityFocusRequiredForTextEditing() {
+        val capabilities = AgentToolCapabilities(rootAvailable = true, accessibilityAvailable = false)
+        val names = capabilities.project(catalog(root = true)).names()
+
+        listOf("type_text", "input_text", "replace_text", "clear_text", "paste_text").forEach { name ->
+            assertEquals(name, "ACCESSIBILITY_UNAVAILABLE", capabilities.unavailableCode(name))
+            assertFalse(name in names)
+            assertTrue(name, AgentToolRequirements.requiresAccessibility(name, rootAvailable = true))
+        }
+    }
+
+    @Test
     fun rootOnlyToolsAndPrivilegedKeysAreDeniedWithoutRoot() {
         assertTrue(AgentToolRequirements.rootDenied("press_key", JSONObject().put("button", "PASTE"), false))
         assertTrue(AgentToolRequirements.rootDenied("set_setting", JSONObject(), false))

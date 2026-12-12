@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_identity_device_check_failed">裝置驗證未通過，請重新驗證</string>
+    <string name="maple_identity_device_check_unavailable">裝置驗證服務暫時無法使用，請稍後再試</string>
+    <string name="maple_identity_device_check_limit">裝置驗證過於頻繁，請稍後再試</string>
+    <string name="maple_identity_device_invalid">裝置授權無效或已過期，請重新發起瀏覽器登入</string>
+
+    <string name="maple_identity_key_inactive">此裝置的金鑰已停用、過期、額度用盡或已刪除，請在主控台查看金鑰狀態</string>
+    <string name="maple_identity_key_mode">金鑰驗證設定無效，請在主控台檢查驗證方式</string>
+    <string name="maple_identity_key_changed">金鑰驗證設定已變更，請重新同步</string>
+
+    <string name="maple_identity_proof_required">請先驗證身分，再繼續本次操作</string>
+    <string name="maple_identity_proof_invalid">身分驗證已失效，請重新驗證</string>
+    <string name="maple_identity_proof_expired">身分驗證已過期，請重新驗證</string>
+    <string name="maple_identity_proof_consumed">本次驗證結果已使用，請重新驗證</string>
+    <string name="maple_identity_proof_mismatch">驗證結果與本次操作不符，請重新驗證</string>
+    <string name="maple_identity_method_mismatch">本次操作不支援該驗證方式，請選擇其他方式</string>
+    <string name="maple_identity_context_invalid">本次操作的驗證資訊無效，請重新發起操作</string>
+    <string name="maple_identity_method_unavailable">此驗證方式暫時無法使用，請選擇其他方式或稍後再試</string>
+    <string name="maple_identity_login_method">目前的登入方式不支援身分驗證，請使用其他方式登入</string>
+    <string name="maple_identity_flow_required">請透過此驗證方式的專用入口完成驗證</string>
+    <string name="maple_identity_verification_failed">身分驗證未通過，請重試</string>
+    <string name="maple_identity_two_factor_locked">兩步驗證已暫時鎖定，請稍後再試</string>
+    <string name="maple_identity_two_factor_invalid">驗證器中的驗證碼不正確，請重新輸入</string>
+    <string name="maple_identity_two_factor_backup">驗證碼或備用碼不正確，請重新輸入</string>
+    <string name="maple_identity_two_factor_setup">兩步驗證設定已過期或變更，請重新設定</string>
+    <string name="maple_identity_two_factor_enabled">此帳戶已開啟兩步驗證</string>
+    <string name="maple_identity_two_factor_disabled">此帳戶尚未開啟兩步驗證</string>
+
+    <string name="maple_identity_passkey_missing">此帳戶尚未設定通行金鑰</string>
+    <string name="maple_identity_passkey_disabled">通行金鑰驗證已停用，請選擇其他驗證方式</string>
+    <string name="maple_identity_passkey_domain_invalid">通行金鑰的網域無效，請選擇其他驗證方式</string>
+    <string name="maple_identity_passkey_domain">此網站不支援該通行金鑰，請在原網站驗證或選擇其他方式</string>
+    <string name="maple_identity_passkey_invalid">通行金鑰驗證要求無效，請重新驗證</string>
+    <string name="maple_identity_passkey_create">通行金鑰建立失敗，請重試</string>
+
+    <string name="maple_identity_oauth_mismatch">此次登入的第三方帳號與已綁定的帳號不一致，請切換帳號後重試</string>
+    <string name="maple_identity_oauth_bound">此第三方帳號已綁定</string>
+    <string name="maple_identity_oauth_deleted">此帳戶已刪除</string>
+    <string name="maple_identity_oauth_invalid_code">授權碼無效，請重新登入</string>
+    <string name="maple_identity_oauth_unknown">找不到此第三方登入方式，請選擇其他方式</string>
+    <string name="maple_identity_oauth_denied">第三方登入授權已遭拒絕，請重新授權或選擇其他方式</string>
+    <string name="maple_identity_oauth_disabled">此第三方登入方式尚未啟用，請選擇其他方式</string>
+    <string name="maple_identity_oauth_token">未能取得第三方登入憑證，請重新授權</string>
+    <string name="maple_identity_oauth_profile">未能取得第三方帳號資訊，請重新登入</string>
+    <string name="maple_identity_oauth_connection">暫時連不上第三方登入服務，請稍後再試</string>
+    <string name="maple_identity_oauth_link">此第三方帳號未能自動綁定，請用其他方式登入或註冊後，在帳戶設定中綁定</string>
+</resources>

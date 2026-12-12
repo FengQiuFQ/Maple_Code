@@ -19,6 +19,7 @@ import io.github.mangi.eta.agent.model.provider.readProviderSse
 /** 按 step index 构建完整回放步骤，完成事件只决定终态，不能代替流内累积。 */
 internal class GeminiInteractionsStream(
     private val onEvent: (ProviderEvent) -> Unit,
+    private val providerId: String = "",
 ) {
     private data class StepState(
         val index: Int,
@@ -84,6 +85,7 @@ internal class GeminiInteractionsStream(
             "error" -> throw AgentModelFailure.stream(
                 event.optJSONObject("error") ?: JSONObject(),
                 AppStrings.get(R.string.provider_err_gemini_stream_failed, "Gemini 流式响应失败。"),
+                providerId,
             )
             // 新增事件可以忽略；已知步骤里的未知输出必须明确失败。
         }
@@ -234,6 +236,7 @@ internal class GeminiInteractionsStream(
             throw AgentModelFailure.stream(
                 errors?.optJSONObject(0) ?: JSONObject(),
                 AppStrings.get(R.string.provider_err_gemini_request_failed, "Gemini 请求未成功完成。"),
+                providerId,
             )
         }
         if (status !in setOf("completed", "requires_action", "incomplete", "budget_exceeded")) malformed()

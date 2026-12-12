@@ -4,7 +4,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import io.github.mangi.eta.R
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test

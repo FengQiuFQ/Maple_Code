@@ -82,6 +82,14 @@ internal class AgentLoop(
     private var availableToolNames = emptySet<String>()
     private val accumulatedReasoning = StringBuilder()
     private val thinkingBlockStartMs = mutableMapOf<Pair<Int, Int>, Long>()
+
+    /** 写文件工具参数块的行数扫描（按轮次与块序号）；只留计数与路径，块结束即丢弃。 */
+    private val fileWriteScanners =
+        mutableMapOf<Pair<Int, Int>, io.github.mangi.eta.agent.model.format.AgentFileWriteArgumentScanner>()
+
+    /** 思考块的显示分段（按轮次与块序号）：停顿后再传回的思考另起一行；块结束即丢弃，不影响模型上下文。 */
+    private val thinkingSplitters =
+        mutableMapOf<Pair<Int, Int>, io.github.mangi.eta.agent.model.format.AgentThinkingPauseSplitter>()
     private val sensitiveToolCallIds = linkedSetOf<String>()
     private val toolBatchLock = Any()
     private var pendingToolImageMessage: JSONObject? = null
@@ -328,6 +336,13 @@ internal class AgentLoop(
                         ) {
                             lastTextBlockIndex = providerEvent.index
                             lastTextBlockChars = providerEvent.content.length
+                        }
+                        if (providerEvent is ProviderEvent.RequestStarted) {
+                            fileWriteScanners.clear()
+                            thinkingSplitters.clear()
+                        }
+                        if (providerEvent is ProviderEvent.BlockEnd && providerEvent.kind == AssistantBlockKind.TOOL_CALL) {
+                            fileWriteScanners.remove(attemptRound to providerEvent.index)
                         }
                         if (providerEvent !is ProviderEvent.Usage) {
                             providerEvent.toAgentEvent(attemptRound)?.let(onEvent)
@@ -670,7 +685,7 @@ internal class AgentLoop(
     }
 
     private fun steeringPrompt(supplement: String): String =
-        "用户补充指令：$supplement\n\n请基于当前任务上下文继续执行，不要从头重复已经完成或已经验证过的操作。"
+        "用户补充指令：$supplement\n\n以这次补充为准。若用户取消、暂停或改变方向，停止不再适用的工作；其余部分复用仍有效的结果，操作状态不明时先核实。"
 
     private fun steeringMessage(supplement: String): JSONObject =
         AgentConversationCodec.userTextMessage(steeringPrompt(supplement))
@@ -875,10 +890,11 @@ internal class AgentLoop(
                 imageCount = result.images.size,
                 imageBytes = result.images.sumOf { it.bytes },
                 success = traceFormatter.isSuccessResult(result),
-                // 写文件工具把解析后的路径带回界面，供“打开”与每轮文件汇总使用。
+                // 写文件工具把解析后的路径与改动摘要带回界面，供工具行的增删统计、预览、
+                // “打开”与每轮文件汇总使用。
                 command = result.command
-                    ?: io.github.mangi.eta.agent.model.format.AgentFileReference
-                        .fromToolResult(toolCall.name, result.content)?.encode(),
+                    ?: io.github.mangi.eta.agent.model.format.AgentFileChange
+                        .command(toolCall.name, toolCall.argumentsJson, result.content),
             )
         )
     }
@@ -932,21 +948,48 @@ internal class AgentLoop(
         when (this) {
             ProviderEvent.RequestStarted -> AgentEvent.ProviderRequestStarted(round)
             is ProviderEvent.ResponseHeaders -> AgentEvent.ProviderResponseStarted(round, httpCode)
-            is ProviderEvent.BlockStart -> AgentEvent.AssistantBlockStart(
-                round = round,
-                kind = kind.toRuntimeKind(),
-                index = index,
-                blockId = blockId,
-                name = name,
-                startedAtEpochMs = if (kind == AssistantBlockKind.THINKING) System.currentTimeMillis() else null,
-            )
-            is ProviderEvent.BlockDelta -> AgentEvent.AssistantBlockDelta(
-                round = round,
-                kind = kind.toRuntimeKind(),
-                index = index,
-                deltaChars = delta.length,
-                delta = delta,
-            )
+            is ProviderEvent.BlockStart -> {
+                // 同一轮重试会重新开块：写文件工具（或还不知道名字的工具块）从零开始数行。
+                if (kind == AssistantBlockKind.TOOL_CALL && (name.isNullOrBlank() ||
+                        name in io.github.mangi.eta.agent.model.format.AgentFileReference.WRITING_TOOLS)
+                ) {
+                    fileWriteScanners[round to index] =
+                        io.github.mangi.eta.agent.model.format.AgentFileWriteArgumentScanner()
+                } else {
+                    fileWriteScanners.remove(round to index)
+                }
+                if (kind == AssistantBlockKind.THINKING) thinkingSplitters.remove(round to index)
+                AgentEvent.AssistantBlockStart(
+                    round = round,
+                    kind = kind.toRuntimeKind(),
+                    index = index,
+                    blockId = blockId,
+                    name = name,
+                    startedAtEpochMs = if (kind != AssistantBlockKind.TEXT) System.currentTimeMillis() else null,
+                )
+            }
+            is ProviderEvent.BlockDelta -> {
+                // 思考按到达停顿分条显示（见 AgentThinkingPauseSplitter）；模型上下文仍用原始增量。
+                val shown = if (kind == AssistantBlockKind.THINKING) {
+                    thinkingSplitters
+                        .getOrPut(round to index) { io.github.mangi.eta.agent.model.format.AgentThinkingPauseSplitter() }
+                        .accept(delta, monotonicNowMs())
+                } else {
+                    delta
+                }
+                AgentEvent.AssistantBlockDelta(
+                    round = round,
+                    kind = kind.toRuntimeKind(),
+                    index = index,
+                    deltaChars = shown.length,
+                    delta = shown,
+                    writeProgress = if (kind == AssistantBlockKind.TOOL_CALL) {
+                        fileWriteScanners[round to index]?.consume(delta)
+                    } else {
+                        null
+                    },
+                )
+            }
             is ProviderEvent.BlockEnd -> AgentEvent.AssistantBlockEnd(
                 round = round,
                 kind = kind.toRuntimeKind(),
@@ -956,6 +999,7 @@ internal class AgentLoop(
                 contentChars = content.length,
                 replacementContent = content.takeIf { replaceContent },
                 elapsedMs = if (kind == AssistantBlockKind.THINKING) {
+                    thinkingSplitters.remove(round to index)
                     val startedAt = thinkingBlockStartMs.remove(round to index)
                     // 撤下的占位块按 0 秒结束：没有内容又是 0 秒的思考行由投影层移除。
                     if (discarded) {

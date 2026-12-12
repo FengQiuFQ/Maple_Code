@@ -125,6 +125,8 @@ data class SystemNoticeMessageUi(
     val retryAttempt: Int = 0,
     val retryMaxAttempts: Int = 0,
     val retryAtElapsedMs: Long = 0L,
+    /** 倒计时刷新只替换等待说明，错误详情保持可见；持久化的完整内容在 [detail]。 */
+    val retryErrorDetail: String = "",
     /** 运行失败于余额或额度：错误框多一个“去充值 / 换用 Maple_AI”。只在运行期存在，不随消息持久化。 */
     val balanceExhausted: Boolean = false,
 ) : AgentChatMessageUi
@@ -212,7 +214,24 @@ data class ToolActivityMessageUi(
     val command: String? = null,
     val resultSummary: String? = null,
     val imageCount: Int = 0,
+    val preparation: ToolPreparationUi? = null,
+    /** 写文件工具参数生成中的路径与行数；从准备阶段带到执行与结束，只在本次运行内存在，不保存。 */
+    val writeProgress: io.github.mangi.eta.agent.model.format.AgentFileWriteProgress? = null,
+    /**
+     * 这条工具活动接替的参数准备占位的 id。时间线用它作为条目身份，准备 → 执行 → 结束
+     * 始终是同一行，过渡连续而不是整行重建；不保存。
+     */
+    val slotId: String? = null,
 ) : AgentChatMessageUi
+
+/** 参数生成期间的轻量进度；不保存参数正文，也不代表工具已经执行。 */
+@Immutable
+data class ToolPreparationUi(
+    val blockIndex: Int,
+    val callId: String? = null,
+    val receivedChars: Long = 0,
+    val startedAtElapsedMs: Long,
+)
 
 enum class ToolActivityStatusUi {
     Running,

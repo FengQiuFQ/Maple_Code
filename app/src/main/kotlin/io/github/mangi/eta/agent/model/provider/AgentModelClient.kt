@@ -27,6 +27,8 @@ import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTool
+import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
@@ -136,25 +138,60 @@ internal object AgentModelClient {
         onEvent: (AgentEvent) -> Unit = {}
     ): ModelResponse.Text {
         config.validate()
-        // 记忆自动更新开启时，提示 Agent 在结束前把值得长期保留的信息写入记忆。
-        val runExtraContext = MemoryAutoUpdatePrompt.extend(
-            extraSystemContext,
-            enabled = memoryContext.enabled && roleplayContext == null && !compactOnly && !rewriteReply &&
-                io.github.mangi.eta.config.Prefs.memoryAutoUpdateEnabled(),
-        )
+        // 缓存仅属于本次运行。动态过滤器仍逐轮执行，实际工具权限仍在调用前复核。
+        var catalogCapabilities: AgentToolCapabilities? = null
+        var catalogDisabledTools = emptySet<String>()
+        var catalogCustomTools = emptyList<CustomLinuxTool>()
+        var cachedCatalog: JSONArray? = null
+        fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
+            if (rewriteReply) return JSONArray()
+            val disabledTools = Prefs.disabledTools()
+            val customTools = if (config.terminalTools && Prefs.isToolEnabledInSet("terminal", disabledTools)) {
+                CustomLinuxTools.current()
+            } else emptyList()
+            if (toolFilter == null && catalogCapabilities == capabilities &&
+                catalogDisabledTools == disabledTools && catalogCustomTools == customTools
+            ) {
+                cachedCatalog?.let { return it }
+            }
+            val tools = AgentToolCatalog.build(
+                terminalTools = config.terminalTools,
+                browserTools = config.browserTools,
+                deviceDirectTools = config.deviceDirectTools,
+                deviceSensitiveReadTools = config.deviceSensitiveReadTools,
+                deviceSensitiveActionTools = config.deviceSensitiveActionTools,
+                skillGitHubDiscovery = true,
+                skillGitHubInstall = true,
+                memoryTools = memoryContext.enabled,
+                memoryWritable = roleplayContext == null,
+                capabilities = capabilities,
+                localWebSearch = !config.usesHostedWebSearch,
+                disabledTools = disabledTools,
+                customLinuxTools = customTools,
+            )
+            for (index in 0 until additionalTools.length()) {
+                tools.put(additionalTools.opt(index))
+            }
+            if (toolFilter != null) return toolFilter.invoke(tools)
+            catalogCapabilities = capabilities
+            catalogDisabledTools = disabledTools
+            catalogCustomTools = customTools
+            cachedCatalog = tools
+            return tools
+        }
         val initialCapabilities = capabilitiesProvider()
-        val messages = AgentPromptBuilder.buildInitialMessages(
-            config,
-            prompt,
-            images,
-            history,
-            skillContext,
-            memoryContext,
-            rootAvailable = initialCapabilities.rootAvailable,
-            roleplayContext = roleplayContext,
-            executionContext = executionContext,
-            extraSystemContext = runExtraContext,
+        val tools = toolsFor(initialCapabilities)
+        val autoUpdateMemory = memoryContext.enabled && roleplayContext == null && !compactOnly && !rewriteReply &&
+            Prefs.memoryAutoUpdateEnabled()
+        fun systemMessages(rootAvailable: Boolean, names: Set<String>) = AgentPromptBuilder.buildSystemMessages(
+            config, skillContext, memoryContext, rootAvailable, names, roleplayContext, executionContext,
+            extraSystemContext, rewriteReply = rewriteReply, autoUpdateMemory = autoUpdateMemory,
         )
+        var publishedNames = toolNames(tools)
+        val messages = systemMessages(initialCapabilities.rootAvailable, publishedNames)
+        // 旧 history 中的无效消息可能被跳过，追加前直接记录边界，不再重复构建系统提示。
+        val systemCount = messages.length()
+        AgentPromptBuilder.appendConversation(messages, prompt, images, history)
         if (rewriteReply) {
             messages.put(messages.length() - 1, AgentConversationCodec.userTextMessage(
                 "请只改写下面这条角色回复，保持已有事实与实际工具结果，以当前角色设定改善表达。" +
@@ -170,38 +207,6 @@ internal object AgentModelClient {
         }
         if (compactOnly) messages.remove(messages.length() - 1)
         val transcript = JSONArray()
-        // 旧 history 中的无效消息可能在组装时被跳过，系统边界不能由 history 条数倒推。
-        val systemCount = AgentPromptBuilder.buildSystemMessages(
-            config,
-            skillContext,
-            memoryContext,
-            initialCapabilities.rootAvailable,
-            roleplayContext,
-            executionContext,
-            runExtraContext,
-        ).length()
-        fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
-            if (rewriteReply) return JSONArray()
-            val tools = AgentToolCatalog.build(
-                terminalTools = config.terminalTools,
-                browserTools = config.browserTools,
-                deviceDirectTools = config.deviceDirectTools,
-                deviceSensitiveReadTools = config.deviceSensitiveReadTools,
-                deviceSensitiveActionTools = config.deviceSensitiveActionTools,
-                skillGitHubDiscovery = true,
-                skillGitHubInstall = true,
-                memoryTools = memoryContext.enabled,
-                memoryWritable = roleplayContext == null,
-                capabilities = capabilities,
-                localWebSearch = !config.usesHostedWebSearch,
-                disabledTools = Prefs.disabledTools(),
-            )
-            for (index in 0 until additionalTools.length()) {
-                tools.put(additionalTools.opt(index))
-            }
-            return toolFilter?.invoke(tools) ?: tools
-        }
-        val tools = toolsFor(initialCapabilities)
         onEvent(
             AgentEvent.RunStarted(
                 initialImages = images.size,
@@ -214,32 +219,24 @@ internal object AgentModelClient {
         // Root 授权真正变化时整体重建；其余能力只增不减：短暂不可用的工具仍保留，执行时自行报告错误码。
         var promptRootAvailable = initialCapabilities.rootAvailable
         var publishedTools = tools
+        var comparedTools = tools
         fun toolsForRound(): JSONArray {
             val capabilities = capabilitiesProvider()
-            if (capabilities.rootAvailable != promptRootAvailable) {
-                val systemMessages = AgentPromptBuilder.buildSystemMessages(
-                    config,
-                    skillContext,
-                    memoryContext,
-                    capabilities.rootAvailable,
-                    roleplayContext,
-                    executionContext,
-                    runExtraContext,
-                )
-                for (index in 0 until systemMessages.length()) {
-                    messages.put(index, systemMessages.getJSONObject(index))
-                }
-                promptRootAvailable = capabilities.rootAvailable
-                publishedTools = toolsFor(capabilities)
-                return publishedTools
+            val fresh = toolsFor(capabilities)
+            if (toolFilter == null && fresh === comparedTools) return publishedTools
+            comparedTools = fresh
+            publishedTools = if (capabilities.rootAvailable != promptRootAvailable) {
+                fresh
+            } else {
+                val added = (0 until fresh.length()).map(fresh::getJSONObject).filter { toolName(it) !in publishedNames }
+                if (added.isEmpty()) return publishedTools
+                JSONArray(publishedTools.toString()).also { merged -> added.forEach(merged::put) }
             }
-            val published = toolNames(publishedTools)
-            val added = toolsFor(capabilities).let { fresh ->
-                (0 until fresh.length()).map(fresh::getJSONObject).filter { toolName(it) !in published }
-            }
-            if (added.isNotEmpty()) {
-                publishedTools = JSONArray(publishedTools.toString()).also { merged -> added.forEach(merged::put) }
-            }
+            promptRootAvailable = capabilities.rootAvailable
+            publishedNames = toolNames(publishedTools)
+            val prefix = systemMessages(promptRootAvailable, publishedNames)
+            check(prefix.length() == systemCount)
+            for (index in 0 until systemCount) messages.put(index, prefix.getJSONObject(index))
             return publishedTools
         }
         val loop = AgentLoop(
@@ -495,4 +492,4 @@ internal class AgentModelExecutionException(
     val reasoningContent: String,
     val transcript: List<AgentModelClient.ConversationMessage>,
     val contextSnapshot: AgentContextSnapshot? = null,
-) : RuntimeException(cause.message ?: cause.javaClass.simpleName, cause)
+) : RuntimeException((cause as? AgentModelFailure)?.displayMessage ?: cause.message ?: cause.javaClass.simpleName, cause)

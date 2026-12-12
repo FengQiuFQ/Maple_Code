@@ -4,16 +4,15 @@ package io.github.mangi.eta.agent.goal
 internal object AgentTaskPrompts {
     fun toolGuidance(goalTools: Boolean): String = buildString {
         append(
-            "任务列表：任务需要三步以上、要多轮工具调用，或用户一次提了好几项要求时，开始前用 ${AgentTaskToolCatalog.UPDATE_PLAN} 列出步骤，" +
-                "每完成一步立即把它标成 completed，并把下一步标成 in_progress；同一时刻最多一个 in_progress，每次调用都传完整列表。" +
-                "单步操作或简单问答不需要任务列表；任务列表不代替实际执行，回答里也不必重复整份列表。",
+            "任务列表：简单问答、日常交流和单步操作直接处理。分阶段或有多项交付的工作，先用 ${AgentTaskToolCatalog.UPDATE_PLAN} 按可核验的结果列出步骤，不逐个罗列工具调用。" +
+                "每次传完整列表：未开始用 pending，同时最多一个 in_progress，完成一步立即标为 completed 并推进下一步。发现新依赖就调整计划。" +
+                "用户只要分析或方案时，交付分析或方案即可；要求执行时，列完计划就开始做。",
         )
         if (goalTools) {
             append(
-                "\n会话目标：用户可以在输入栏开启目标模式设定一个持续目标，也可以明确要求你用 ${AgentTaskToolCatalog.CREATE_GOAL} 创建。" +
-                    "目标进行中时，你每次结束回答后系统都会自动让你继续推进，直到你用 ${AgentTaskToolCatalog.UPDATE_GOAL} 标记 complete、标记 blocked，或用户暂停。" +
-                    "只有逐条核对过每项要求都已真实达成时才标记 complete；同一个阻碍连续三轮都无法解决、确实需要用户介入时才标记 blocked；" +
-                    "只有用户明确要求时才标记 paused。${AgentTaskToolCatalog.GET_GOAL} 读取目标的最新内容与状态。",
+                "\n会话目标：仅在用户明确要求设为持续目标时调用 ${AgentTaskToolCatalog.CREATE_GOAL}，已有未完成的目标时不重复创建。需要确认最新目标或状态时用 ${AgentTaskToolCatalog.GET_GOAL}。" +
+                    "进行中的目标可自动续跑。用 ${AgentTaskToolCatalog.UPDATE_GOAL} 更新状态：逐项核实达成后才标记 complete；同一阻碍连续三轮且必须由用户介入时才标记 blocked；" +
+                    "仅当用户明确要求暂停目标时标记 paused。状态以工具返回为准。",
             )
         }
     }
@@ -26,7 +25,7 @@ internal object AgentTaskPrompts {
         append(
             when (goal.status) {
                 AgentGoalStatus.ACTIVE ->
-                    "目标进行中：围绕它推进；全部要求核对完成后调用 ${AgentTaskToolCatalog.UPDATE_GOAL} 标记 complete，只给出回答不等于完成。"
+                    "目标进行中：遵守用户最新补充和范围限制，优先推进尚未达成的要求。全部核实后调用 ${AgentTaskToolCatalog.UPDATE_GOAL} 标记 complete，summary 写核对依据。"
                 AgentGoalStatus.PAUSED ->
                     "用户已暂停这个目标：只处理用户当前的消息，不主动推进目标，也不修改目标状态，除非用户要求。"
                 AgentGoalStatus.BLOCKED ->
@@ -43,19 +42,13 @@ internal object AgentTaskPrompts {
         if (objectiveChanged) {
             append("用户刚修改了会话目标，下面的新目标取代之前的目标；停止只服务于旧目标的工作。\n")
         }
-        append("会话目标仍在进行中，继续推进，不要停在总结或计划上。\n")
+        append("会话目标仍在进行中。这是自动续跑提醒，不是新的授权；遵守用户最新补充，已叫停的操作不再执行。\n")
         append("<goal_objective>\n").append(escape(goal.objective)).append("\n</goal_objective>\n")
         append(
-            "- 以当前文件、命令输出、设备状态和工具返回的结果为准：先确认现状再行动，不凭之前的对话断言某项已经完成。\n" +
-                "- 先判断上一轮有没有实质进展：改变了状态、完成了工作，或拿到了改变下一步做法的证据才算；只复述状态或只写计划不算。" +
-                "没有进展就换一种可行的做法，不要原样重复。\n" +
-                "- 保持目标的完整范围，不把成功标准缩小成更容易的子集；一时做不完可以，但每一轮都要朝最终状态推进。\n" +
-                "- 多步骤工作用 ${AgentTaskToolCatalog.UPDATE_PLAN} 维护任务列表并保持最新。\n" +
-                "- 准备标记完成前逐条核对：从目标和用户的要求里列出每一项具体要求，为每一项找到能直接证明已达成的证据" +
-                "（文件内容、命令输出、测试结果、实际运行结果）；证据缺失、间接或不确定都按未完成处理，继续工作。" +
-                "全部核对通过后调用 ${AgentTaskToolCatalog.UPDATE_GOAL}，status=complete，summary 写核对依据。\n" +
-                "- 同一个阻碍连续三轮都无法解决、确实需要用户提供信息或操作时，调用 ${AgentTaskToolCatalog.UPDATE_GOAL}，status=blocked，" +
-                "summary 写明需要用户做什么。不要因为任务难、慢或不确定就标记 blocked。",
+            "- 对照完整目标，复用仍有效的结果，先做能解除后续依赖的未完成项。多阶段任务用 ${AgentTaskToolCatalog.UPDATE_PLAN} 同步进度。\n" +
+                "- 只更新计划、重复报错或重复总结都不算进展。没有新证据时，检查失败原因，换方法验证假设；动作结果未知时先核实，别重复执行。\n" +
+                "- 逐项核对交付物与直接证据（原文、文件、测试结果或实际状态），缺哪项就补哪项。全部达成后调用 ${AgentTaskToolCatalog.UPDATE_GOAL}，status=complete，summary 写核对依据。\n" +
+                "- 仍能独立推进的部分先完成。仅当同一阻碍连续三轮且必须由用户介入时，调用 ${AgentTaskToolCatalog.UPDATE_GOAL}，status=blocked，summary 写明所需信息或操作。难度、耗时和轮次上限不是受阻依据。",
         )
     }
 

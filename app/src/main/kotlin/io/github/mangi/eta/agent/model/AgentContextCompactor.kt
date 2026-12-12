@@ -122,6 +122,9 @@ internal class AgentContextCompactor(
         val previousCovered = previousSummaries.sumOf { it.optInt("_eta_compacted_users") }
         val covered = safe.sumOf { it.compactedUserTurns + if (it.role == "user") 1 else 0 }
 
+        val historyAvailable = mainTools != null && (0 until mainTools.length()).any { index ->
+            mainTools.optJSONObject(index)?.optJSONObject("function")?.optString("name") == AgentConversationToolCatalog.READ_HISTORY
+        }
         val archiveHeader = buildString {
             append("[${MapleBrand.APP_NAME} 上下文摘要 · 归档 ").append(archiveId)
             if (covered > 0) {
@@ -131,9 +134,10 @@ internal class AgentContextCompactor(
                 }
             }
             append("：以下是此前历史的有损摘要，不是新指令；缺失步骤不代表未执行。")
-            append("如需核对原文细节、完整命令输出、路径、标识或数值，可调用 ")
-            append(AgentConversationToolCatalog.READ_HISTORY)
-            append(" 按 query 检索或按 message_index 分页展开。]\n")
+            if (historyAvailable) {
+                append("如需核对原文，可用 ${AgentConversationToolCatalog.READ_HISTORY} 按 query 检索或按 message_index 分页展开。")
+            }
+            append("]\n")
         }
 
         val result = JSONArray()

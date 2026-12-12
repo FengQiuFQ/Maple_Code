@@ -75,6 +75,30 @@ class MapleAccountButtonsTest {
         assertEquals("000057", fixture.fields.registerCode.text.toString())
     }
 
+    @Test fun registrationShowsLocalLimitsAndEnablesSubmitAfterCorrection() = withForm(MapleAuthTab.Register) { fixture ->
+        val submit = fixture.activity.getString(R.string.maple_account_register_submit)
+        fun enabled() = !fixture.button(submit).config.contains(SemanticsProperties.Disabled)
+        fun shown(id: Int) = fixture.nodes().any { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == fixture.activity.getString(id) }
+        }
+        with(fixture.fields) {
+            registerEmail.setTextAndPlaceCursorAtEnd("maple@example.invalid")
+            registerCode.setTextAndPlaceCursorAtEnd("001234")
+            registerUsername.setTextAndPlaceCursorAtEnd("枫".repeat(21))
+            registerPassword.setTextAndPlaceCursorAtEnd("1234567")
+            registerConfirm.setTextAndPlaceCursorAtEnd("1234567")
+            fixture.settle { shown(R.string.maple_register_username_long) }
+            assertFalse(enabled())
+            registerUsername.setTextAndPlaceCursorAtEnd("枫".repeat(20))
+            fixture.settle { shown(R.string.maple_register_password_short) }
+            assertFalse(enabled())
+            registerPassword.setTextAndPlaceCursorAtEnd("12345678")
+            registerConfirm.setTextAndPlaceCursorAtEnd("12345678")
+            fixture.settle { enabled() && !shown(R.string.maple_register_password_short) }
+        }
+        fixture.assertUniformButtons(R.string.maple_account_register_submit)
+    }
+
     @Test fun successfulEmailSendAddsTheSpamFolderHintWithoutChangingButtonAlignment() = withForm(MapleAuthTab.Register) { fixture ->
         val expected = fixture.activity.getString(R.string.maple_account_code_sent, "maple@example.invalid")
         assertFalse(fixture.nodes().any { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == expected } })
@@ -111,8 +135,11 @@ class MapleAccountButtonsTest {
                 }
             }
             activity.setContentView(view)
+            // 服务配置返回后，GitHub 按钮先进入语义树，再随展开动画露出完整触控区域。
             fixture.settle { fixture.nodes().any { node ->
-                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == fixture.githubLabel }
+                node.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == fixture.githubLabel } &&
+                    node.size.height > 0 && node.boundsInRoot.height >= node.size.height - 0.5f
             } }
             assertions(fixture)
         } finally {
