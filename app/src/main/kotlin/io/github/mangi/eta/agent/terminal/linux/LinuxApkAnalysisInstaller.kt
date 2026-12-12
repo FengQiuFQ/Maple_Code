@@ -331,7 +331,7 @@ internal class LinuxApkAnalysisInstaller(
             apktool --version >/dev/null 2>&1 || exit 83
             smali --version >/dev/null 2>&1 || exit 84
             baksmali --version >/dev/null 2>&1 || exit 85
-            apkeditor -version || exit 87
+            $APKEDITOR_VERIFY_SCRIPT
             cstool arm64 c0035fd6 1000 || exit 88
             file_editor --help >/dev/null || exit 89
         """.trimIndent() + "\n" +
@@ -524,6 +524,21 @@ internal class LinuxApkAnalysisInstaller(
             #!/bin/sh
             exec /usr/bin/java "${'$'}@"
         """.trimIndent() + "\n"
+
+        internal val APKEDITOR_VERIFY_SCRIPT = """
+            maple_apkeditor_status=0
+            maple_apkeditor_version=${'$'}(apkeditor -version 2>&1) || maple_apkeditor_status=${'$'}?
+            printf '%s\n' "${'$'}maple_apkeditor_version"
+            # APKEditor uses exit 2 for informational commands, including version.
+            case "${'$'}maple_apkeditor_status" in
+              0|2) ;;
+              *) printf 'APKEditor version check failed (exit %s)\n' "${'$'}maple_apkeditor_status" >&2; exit 87 ;;
+            esac
+            printf '%s\n' "${'$'}maple_apkeditor_version" | grep -Eq '^APKEditor version ${APKEDITOR_VERSION.replace(".", "[.]")}([,[:space:]]|${'$'})' || {
+              printf 'APKEditor version mismatch (expected $APKEDITOR_VERSION)\n' >&2
+              exit 87
+            }
+        """.trimIndent()
 
         internal val CSTOOL_WRAPPER = """
             #!/bin/sh

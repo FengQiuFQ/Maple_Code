@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
+import io.github.mangi.eta.agent.terminal.shellQuote
 
 class LinuxApkAnalysisInstallerTest {
     @get:Rule
@@ -106,6 +107,47 @@ class LinuxApkAnalysisInstallerTest {
         assertTrue(LinuxApkAnalysisInstaller.CSTOOL_WRAPPER.contains("exec /usr/bin/python3"))
         assertTrue(LinuxApkAnalysisInstaller.DEBIAN_VERIFY_SCRIPT.contains("aapt2 version"))
         assertTrue(LinuxApkAnalysisInstaller.DEBIAN_VERIFY_SCRIPT.contains("zipalign -c 4"))
+    }
+
+    @Test
+    fun apkEditorVersionProbeAcceptsUpstreamInformationalExit() {
+        val version = "APKEditor version ${LinuxApkAnalysisInstaller.APKEDITOR_ARTIFACT.version}, ARSCLib version 1.3.9"
+        listOf(version to 2, version to 0, "Java warning\n$version" to 2).forEach { (output, exitCode) ->
+            val result = runApkEditorVersionProbe(output, exitCode)
+            assertEquals(result.second, 0, result.first)
+        }
+    }
+
+    @Test
+    fun apkEditorVersionProbeRejectsMissingWrongAndFailedCommands() {
+        val version = "APKEditor version ${LinuxApkAnalysisInstaller.APKEDITOR_ARTIFACT.version}, ARSCLib version 1.3.9"
+        listOf(
+            "" to 0,
+            "" to 2,
+            "Usage: APKEditor" to 2,
+            "APKEditor version 1.4.8, ARSCLib version 1.3.9" to 2,
+            "APKEditor version 1.4.90, ARSCLib version 1.3.9" to 2,
+            "error: $version" to 2,
+            version to 1,
+            version to 127,
+            version to 139,
+        ).forEach { (output, exitCode) ->
+            assertEquals("output=$output, exit=$exitCode", 87, runApkEditorVersionProbe(output, exitCode).first)
+        }
+    }
+
+    private fun runApkEditorVersionProbe(output: String, exitCode: Int): Pair<Int, String> {
+        val script = """
+            apkeditor() {
+              printf '%s\n' ${shellQuote(output)}
+              return $exitCode
+            }
+            ${LinuxApkAnalysisInstaller.APKEDITOR_VERIFY_SCRIPT}
+        """.trimIndent()
+        val process = ProcessBuilder("sh").redirectErrorStream(true).start()
+        process.outputStream.use { it.write(script.toByteArray()) }
+        val result = process.inputStream.bufferedReader().use { it.readText() }
+        return process.waitFor() to result
     }
 
     @Test
