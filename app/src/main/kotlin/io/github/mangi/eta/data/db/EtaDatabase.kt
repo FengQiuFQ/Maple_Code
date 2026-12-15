@@ -6,6 +6,9 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.ProviderTypes
 
 @Database(
     entities = [
@@ -30,7 +33,7 @@ import androidx.room.migration.Migration
         ScheduledTaskEntity::class,
         ScheduledTaskRunEntity::class,
     ],
-    version = 34,
+    version = 35,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -82,6 +85,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_31_32,
                         MIGRATION_32_33,
                         MIGRATION_33_34,
+                        MIGRATION_34_35,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
@@ -98,6 +102,21 @@ internal abstract class EtaDatabase : RoomDatabase() {
                 instance?.close()
                 instance = null
             }
+        }
+
+        internal val MIGRATION_34_35 = Migration(34, 35) { database ->
+            // 旧账户目录省略的输出模态曾被补成文本；只恢复当时固定服务的专用生图缓存。
+            database.execSQL(
+                "UPDATE provider_models SET output_modalities_json = '[]' " +
+                    "WHERE LOWER(TRIM(source)) = 'remote' " +
+                    "AND LOWER(TRIM(model_id)) LIKE 'gpt-image-%' " +
+                    "AND LOWER(TRIM(output_modalities_json)) = '[\"text\"]' " +
+                    "AND provider_id IN (SELECT id FROM model_providers " +
+                    "WHERE id = '${MapleBrand.PROVIDER_ID}' AND is_built_in = 1 " +
+                    "AND type = '${ProviderTypes.OPENAI_COMPATIBLE}' " +
+                    "AND auth_mode = '${ProviderAuthModes.API_KEY}' " +
+                    "AND RTRIM(TRIM(base_url), '/') = '${MapleBrand.OPENAI_BASE_URL}')",
+            )
         }
 
         internal val MIGRATION_19_20 = Migration(19, 20) { database ->

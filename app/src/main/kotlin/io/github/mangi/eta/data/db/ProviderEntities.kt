@@ -288,9 +288,7 @@ internal fun ProviderModelEntity.toDomain(): Model =
         inputModalities = ProviderJson.decodeStrings(inputModalitiesJson).ifEmpty {
             listOf(Model.TEXT_MODALITY)
         },
-        outputModalities = ProviderJson.decodeStrings(outputModalitiesJson).ifEmpty {
-            listOf(Model.TEXT_MODALITY)
-        },
+        outputModalities = ProviderJson.decodeStrings(outputModalitiesJson),
         attachment = attachment,
         toolCall = toolCall,
         reasoning = reasoning,

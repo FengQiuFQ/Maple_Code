@@ -11,11 +11,15 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.data.account.MapleModelCatalog
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.ImageGenSettings
+import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
+import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
@@ -23,6 +27,7 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -138,7 +143,73 @@ class AgentRuntimeDirectImageHttpTest {
         }
     }
 
-    private fun execute(baseUrl: String, runId: String, firstPartyChat: Boolean = false): Execution {
+    @Test
+    fun mapleAccountCatalogSurvivesRoomReopenAndSendsOnlyTheSelectedImageRequest() {
+        val png = samplePng()
+        withServer(200, successfulResponse(png)) { baseUrl, requests ->
+            val config = runBlocking {
+                ProviderRepository.init(context)
+                val models = MapleModelCatalog.prepare(
+                    MapleModelCatalog.fromAppData(
+                        Json.parseToJsonElement(
+                            """[{"id":"gpt-image-2.6-flare","vendor":"openai","pricing":{"supported_endpoint_types":["image-generation","openai"]}}]""",
+                        ),
+                    ),
+                )
+                val provider = OpenAiCompatibleProviderSetting(
+                    id = "account-catalog-image-http-fixture",
+                    name = "Account catalog image fixture",
+                    baseUrl = baseUrl,
+                    apiKey = "selected-image-provider-key",
+                    customHeaders = listOf(CustomHeader("X-Fixture-Group", "free-images")),
+                    models = models,
+                )
+                ProviderRepository.addProvider(provider)
+                EtaDatabase.closeForTests()
+                ProviderRepository.init(context)
+                val reloaded = requireNotNull(ProviderRepository.providerById(provider.id))
+                val selected = reloaded.models.single()
+                assertEquals(models.single().outputModalities, selected.outputModalities)
+                RuntimeConfigRepository.setSelectedModelId(selected.id)
+                requireNotNull(RuntimeConfigRepository.runtimeConfigFor(selected.id)).also { runtime ->
+                    assertTrue("A saved account image model must stay on the direct image route", runtime.isImageGeneration)
+                    assertEquals(provider.id, runtime.providerId)
+                    assertEquals(provider.apiKey, runtime.apiKey)
+                    assertEquals(provider.baseUrl, runtime.baseUrl)
+                    assertEquals(provider.customHeaders, runtime.customHeaders)
+                }
+            }
+            val execution = execute(baseUrl, "image-http-account-room", firstPartyChat = true, configOverride = config)
+
+            assertTrue(execution.outcome.result.error.orEmpty(), execution.outcome.result.ok)
+            assertTrue(execution.outcome.result.isImageGeneration)
+            assertEquals(1, requests.size)
+            val sent = requests.single()
+            assertEquals("/images/generations", sent.path)
+            assertEquals("Bearer selected-image-provider-key", sent.authorization)
+            assertEquals("free-images", sent.groupHeader)
+            assertEquals("gpt-image-2.6-flare", JSONObject(sent.body).getString("model"))
+            assertEquals("一片透明枫叶", JSONObject(sent.body).getString("prompt"))
+            assertFalse(JSONObject(sent.body).has("messages"))
+            assertFalse(JSONObject(sent.body).has("tools"))
+            assertFalse(requests.any { it.path == "/chat/completions" || it.path == "/responses" })
+            val finished = execution.events.filterIsInstance<AgentEvent.ToolFinished>().single()
+            assertTrue(finished.success == true)
+            val payload = requireNotNull(GeneratedImageActivityPayload.decode(finished.command))
+            assertEquals("gpt-image-2.6-flare", payload.model)
+            assertArrayEquals(png, File(payload.images.single().filePath).readBytes())
+            val checkpoint = AgentRunCheckpointStore.list(context).single { it.runId == "image-http-account-room" }
+            assertEquals(execution.outcome.result.transcript, checkpoint.transcript)
+            assertEquals(finished, checkpoint.events.filterIsInstance<AgentEvent.ToolFinished>().single())
+        }
+    }
+
+    private fun execute(
+        baseUrl: String,
+        runId: String,
+        firstPartyChat: Boolean = false,
+        configOverride: AgentModelClient.ModelConfig? = null,
+    ): Execution {
         val events = mutableListOf<AgentEvent>()
         val delivered = mutableListOf<AgentRuntimeWire.RunResult>()
         val persisted = mutableListOf<Persisted>()
@@ -151,7 +222,7 @@ class AgentRuntimeDirectImageHttpTest {
         val request = AgentRuntimeWire.RunRequest(
             runId = runId,
             prompt = "一片透明枫叶",
-            config = AgentModelClient.ModelConfig(
+            config = configOverride ?: AgentModelClient.ModelConfig(
                 baseUrl = baseUrl,
                 apiKey = "selected-image-provider-key",
                 model = "gpt-image-fixture",

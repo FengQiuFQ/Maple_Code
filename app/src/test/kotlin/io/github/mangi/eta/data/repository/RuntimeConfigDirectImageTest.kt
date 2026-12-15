@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.repository
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.data.account.MapleModelCatalog
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.CustomHeader
@@ -158,5 +159,49 @@ class RuntimeConfigDirectImageTest {
         assertEquals(provider.apiKey, config.apiKey)
         assertFalse(config.thinkingEnabled)
         assertFalse(config.autoCompactionEnabled)
+    }
+
+    @Test
+    fun mapleAccountImageCatalogWithoutTopLevelModalitiesSurvivesRoomReopenAndSelection() = runBlocking {
+        val modelIds = listOf(
+            "gpt-image-1k-th",
+            "gpt-image-2",
+            "gpt-image-2.5",
+            "gpt-image-2.5-flare",
+            "gpt-image-2.5-sunburst",
+            "gpt-image-2.6",
+            "gpt-image-2.6-flare",
+            "gpt-image-2.6-sunburst",
+        )
+        val rows = modelIds.joinToString(prefix = "[", postfix = "]") { modelId ->
+            """{"id":"$modelId","vendor":"openai","pricing":{"supported_endpoint_types":["image-generation","openai"]}}"""
+        }
+        val models = MapleModelCatalog.prepare(MapleModelCatalog.fromAppData(Json.parseToJsonElement(rows)))
+        assertEquals(modelIds, models.map { it.modelId })
+        ProviderRepository.addProvider(provider.copy(models = models))
+        EtaDatabase.closeForTests()
+        ProviderRepository.init(context)
+
+        val reloadedProvider = requireNotNull(ProviderRepository.providerById(provider.id))
+        assertEquals(models.map { it.outputModalities }, reloadedProvider.models.map { it.outputModalities })
+        val picker = AgentModelPickerProjector.project(
+            providers = listOf(reloadedProvider),
+            selectedProviderId = provider.id,
+            selectedModelId = models.first().id,
+            includeImageModels = true,
+        )
+        assertEquals(modelIds, picker.providerGroups.single().models.map { it.modelId })
+        for (model in reloadedProvider.models) {
+            RuntimeConfigRepository.setSelectedModelId(model.id)
+            val runtime = requireNotNull(RuntimeConfigRepository.runtimeConfigFor(model.id))
+            assertTrue(model.modelId, runtime.isImageGeneration)
+            assertEquals(provider.id, runtime.providerId)
+            assertEquals(model.modelId, runtime.model)
+            assertEquals(provider.baseUrl, runtime.baseUrl)
+            assertEquals(provider.apiKey, runtime.apiKey)
+            assertEquals(provider.customHeaders, runtime.customHeaders)
+            assertFalse(runtime.thinkingEnabled)
+            assertFalse(runtime.autoCompactionEnabled)
+        }
     }
 }

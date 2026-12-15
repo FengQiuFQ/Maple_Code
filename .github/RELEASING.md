@@ -70,7 +70,10 @@ Release 草稿。
 需要登录才能下载且到期失效，仅供开发测试，面向用户的分发只使用 GitHub Releases。
 
 推送 `v*` 标签时，工作流还会创建一个 GitHub Release 草稿，附带 Release APK 与更新清单
-`update.json`，说明预填自动生成的变更列表。更新清单由工作流从签名后的 APK 生成：
+`update.json`，说明预填自动生成的变更列表。若同名 Release 已存在，工作流保留其发布状态和所有附件，
+不自动替换线上文件；本次 APK 仍保存在原有 Artifact，更新清单另存为 `update-manifest-<完整提交号>`
+Artifact（14 天）。维护者独立核对版本、正式证书、文件大小与 SHA-256 后，再手动替换同名附件。
+更新清单由工作流从签名后的 APK 生成：
 
 ```json
 {"version": "X.Y.Z", "url": "https://github.com/<仓库>/releases/download/vX.Y.Z/MapleCode-vX.Y.Z.apk",

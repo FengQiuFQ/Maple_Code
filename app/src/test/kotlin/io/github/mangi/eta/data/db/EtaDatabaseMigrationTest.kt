@@ -7,12 +7,21 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.data.model.CustomProviderSetting
+import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
+import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +31,67 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class EtaDatabaseMigrationTest {
+    @Test
+    fun migration34To35RestoresOnlyLegacyMapleImageOutputsAndPreservesOtherData() {
+        val context = RuntimeEnvironment.getApplication()
+        Prefs.initLocal(context)
+        val legacyIds = listOf(
+            "gpt-image-1k-th", "gpt-image-2", "gpt-image-2.5", "gpt-image-2.5-flare",
+            "gpt-image-2.5-sunburst", "gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
+        )
+        val legacy = legacyIds.mapIndexed { index, id ->
+            legacyImage().copy(id = "legacy-$index", modelId = id)
+        }
+        val disabled = legacyImage().copy(id = "disabled-image", isEnabled = false)
+        val controls = listOf(
+            legacyImage().copy(id = "vision", modelId = "vision-chat",
+                inputModalities = listOf(Model.TEXT_MODALITY, Model.IMAGE_MODALITY)),
+            legacyImage().copy(id = "explicit-image", outputModalities = listOf(Model.IMAGE_MODALITY)),
+            legacyImage().copy(id = "explicit-video", outputModalities = listOf("video")),
+            legacyImage().copy(id = "manual-image", source = ModelSource.MANUAL),
+            legacyImage().copy(id = "catalog-image", source = ModelSource.CATALOG),
+            legacyImage().copy(id = "unknown-image", outputModalities = emptyList()),
+        )
+        val provider = legacyMapleProvider((legacy + disabled + controls).mapIndexed { index, model ->
+            model.copy(sortOrder = index)
+        }).copy(baseUrl = " ${MapleBrand.OPENAI_BASE_URL}/ ")
+
+        val (before, after) = migrateVersion34Provider(provider)
+
+        val repairedIds = (legacy + disabled).mapTo(mutableSetOf()) { it.id }
+        assertEquals(before.provider, after.provider)
+        assertEquals(before.models.map { model ->
+            if (model.id in repairedIds) model.copy(outputModalitiesJson = "[]") else model
+        }, after.models)
+        val domain = after.toDomain()
+        domain.models.filter { it.id in repairedIds }.forEach { model ->
+            assertTrue(model.outputModalities.isEmpty())
+            assertTrue(RuntimeConfigRepository.buildRuntimeConfig(domain, model).isImageGeneration)
+        }
+        assertFalse(domain.models.single { it.id == disabled.id }.isEnabled)
+        val vision = domain.models.single { it.id == "vision" }
+        assertEquals(listOf(Model.TEXT_MODALITY), vision.outputModalities)
+        assertFalse(RuntimeConfigRepository.buildRuntimeConfig(domain, vision).isImageGeneration)
+    }
+
+    @Test
+    fun migration34To35DoesNotRepairOtherProvidersOrModifiedMapleConnections() {
+        val model = legacyImage()
+        val maple = legacyMapleProvider(listOf(model))
+        val providers: List<ProviderSetting> = listOf(
+            maple.copy(id = "other-service"),
+            maple.copy(isBuiltIn = false),
+            maple.copy(baseUrl = "https://third-party.example/v1"),
+            maple.copy(authMode = ProviderAuthModes.OPENAI_CHATGPT),
+            CustomProviderSetting(id = maple.id, name = maple.name, baseUrl = maple.baseUrl,
+                apiKey = maple.apiKey, isBuiltIn = true, models = listOf(model)),
+        )
+        providers.forEach { provider ->
+            val (before, after) = migrateVersion34Provider(provider)
+            assertEquals(before, after)
+        }
+    }
+
     @Test
     fun migration32To33PreservesSkillsAndGroups() {
         val context = RuntimeEnvironment.getApplication() as Context
@@ -45,7 +115,7 @@ class EtaDatabaseMigrationTest {
         }
 
         val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
-            .addMigrations(EtaDatabase.MIGRATION_32_33, EtaDatabase.MIGRATION_33_34)
+            .addMigrations(EtaDatabase.MIGRATION_32_33, EtaDatabase.MIGRATION_33_34, EtaDatabase.MIGRATION_34_35)
             .build()
         try {
             runBlocking(Dispatchers.IO) {
@@ -126,6 +196,7 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_31_32,
                 EtaDatabase.MIGRATION_32_33,
                 EtaDatabase.MIGRATION_33_34,
+                EtaDatabase.MIGRATION_34_35,
             )
             .build()
         try {
@@ -243,6 +314,71 @@ class EtaDatabaseMigrationTest {
             )
         } finally {
             database.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    private fun legacyImage(): Model = Model(
+        id = "legacy-image",
+        modelId = "gpt-image-2.6-flare",
+        displayName = "Image fixture",
+        outputModalities = listOf(Model.TEXT_MODALITY),
+        source = ModelSource.REMOTE,
+        createdAt = 1L,
+    )
+
+    private fun legacyMapleProvider(models: List<Model>) = OpenAiCompatibleProviderSetting(
+        id = MapleBrand.PROVIDER_ID,
+        name = MapleBrand.SERVICE_NAME,
+        baseUrl = MapleBrand.OPENAI_BASE_URL,
+        apiKey = "legacy-image-fixture-key",
+        isBuiltIn = true,
+        models = models,
+    )
+
+    private fun migrateVersion34Provider(provider: ProviderSetting): Pair<ProviderWithModels, ProviderWithModels> {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val databaseName = "image-output-migration-${UUID.randomUUID()}.db"
+        val conversation = ConversationEntity(id = "image-bound-chat", title = "Existing conversation",
+            thinkingEnabled = false, modelId = provider.models.first().id, createdAt = 1L, updatedAt = 1L)
+        try {
+            val original = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName).build()
+            val before = try {
+                runBlocking(Dispatchers.IO) {
+                    original.providerDao().replaceProvider(provider.toEntity(), provider.toModelEntities())
+                    original.conversationDao().insertConversations(listOf(conversation))
+                    original.providerDao().providerById(provider.id)!!
+                }
+            } finally {
+                original.close()
+            }
+            // v34 与 v35 表结构相同；降低实际数据库版本以验证完整的一次性升级路径。
+            SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).absolutePath, null,
+                SQLiteDatabase.OPEN_READWRITE).use { it.version = 34 }
+
+            val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
+                .addMigrations(EtaDatabase.MIGRATION_34_35).build()
+            val after = try {
+                runBlocking(Dispatchers.IO) {
+                    val result = upgraded.providerDao().providerById(provider.id)!!
+                    assertEquals(conversation, upgraded.conversationDao().conversationEntities().single())
+                    assertEquals(35, upgraded.openHelper.readableDatabase.version)
+                    result
+                }
+            } finally {
+                upgraded.close()
+            }
+            val reopened = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName).build()
+            try {
+                runBlocking(Dispatchers.IO) {
+                    assertEquals(after, reopened.providerDao().providerById(provider.id))
+                    assertEquals(conversation, reopened.conversationDao().conversationEntities().single())
+                }
+            } finally {
+                reopened.close()
+            }
+            return before to after
+        } finally {
             context.deleteDatabase(databaseName)
         }
     }

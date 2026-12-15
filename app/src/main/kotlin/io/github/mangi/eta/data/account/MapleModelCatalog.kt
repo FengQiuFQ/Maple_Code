@@ -53,7 +53,7 @@ internal object MapleModelCatalog {
                 structuredOutput = item.flag("structured_output"),
                 supportsTemperature = item.flag("supports_temperature"),
                 inputModalities = item.strings("input_modalities"),
-                outputModalities = item.strings("output_modalities"),
+                outputModalities = item.outputModalities(),
                 source = ModelSource.REMOTE,
             )
         }
@@ -69,6 +69,16 @@ internal object MapleModelCatalog {
     private fun JsonObject.flag(name: String): Boolean? = (this[name] as? JsonPrimitive)?.booleanOrNull
     private fun JsonObject.strings(name: String): List<String> =
         (this[name] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+    private fun JsonObject.outputModalities(): List<String> = strings("output_modalities").ifEmpty {
+        val endpoints = strings("supported_endpoint_types") +
+            (this["pricing"] as? JsonObject)?.strings("supported_endpoint_types").orEmpty()
+        if (endpoints.any { it.equals("image-generation", ignoreCase = true) }) {
+            listOf(Model.IMAGE_MODALITY)
+        } else {
+            emptyList()
+        }
+    }
 
     /** 按模型名前缀认出厂商目录；带路由前缀（如 vendor/model）的名称取最后一段。 */
     fun vendorOf(modelId: String): String? {

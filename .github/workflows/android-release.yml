@@ -208,16 +208,30 @@ jobs:
             > "$MANIFEST_PATH"
           cat "$MANIFEST_PATH"
 
-      # 只建草稿：草稿不会出现在 releases/latest，App 内更新检查要等维护者手动发布后才可见
-      - name: 创建 Release 草稿
+      - name: 上传更新清单
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: update-manifest-${{ github.sha }}
+          path: ${{ runner.temp }}/release/update.json
+          archive: true
+          if-no-files-found: error
+          retention-days: 14
+
+      # 首次发版只建草稿；同版本重建保留线上附件，等待独立验签后手动替换。
+      - name: 创建草稿或保留现有 Release
         env:
           GH_TOKEN: ${{ github.token }}
           APK_PATH: ${{ runner.temp }}/release/MapleCode-${{ github.ref_name }}.apk
           MANIFEST_PATH: ${{ runner.temp }}/release/update.json
-        run: >-
-          gh release create "$GITHUB_REF_NAME" "$APK_PATH" "$MANIFEST_PATH"
-          --repo "$GITHUB_REPOSITORY"
-          --draft
-          --verify-tag
-          --title "$GITHUB_REF_NAME"
-          --generate-notes
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null; then
+            echo "::notice::Release $GITHUB_REF_NAME 已存在；保留现有发布状态及附件，本次 APK 与更新清单已保存为 Actions Artifact，等待核验后手动替换。"
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK_PATH" "$MANIFEST_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --verify-tag \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes
+          fi
