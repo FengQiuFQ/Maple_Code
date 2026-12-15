@@ -172,6 +172,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 AppStrings.get(R.string.runtime_err_service_stopped, "Agent Runtime 服务已停止")
             )
         }
+        // 协调器与外部 MCP 共用；服务销毁后已没有暂停浮层可恢复它。
+        guiControl.resumeForUser()
         displayedRun = null
         serviceScope.cancel()
         AgentExecutionService.updateRunStatus(this, null, activeRunCount = 0)

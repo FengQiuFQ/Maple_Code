@@ -241,6 +241,53 @@ class AgentRuntimeScreenOnTest {
         }
     }
 
+    @Test
+    fun destroyingPausedServiceAllowsTheNextServiceToAcquireGuiControl() {
+        val guiCoordinator = GuiControlCoordinator.shared
+        val firstController = Robolectric.buildService(AgentRuntimeService::class.java).create()
+        try {
+            val service = firstController.get()
+            val run = service.registerRun("paused-before-destroy")
+            service.invokeForRun("requestPause", run.runId)
+            run.session.controller.cancel()
+            run.session.complete(AgentRuntimeWire.RunResult(run.runId, true, "完成"))
+            assertTrue(guiCoordinator.state.value.userPaused)
+            assertNull(guiCoordinator.state.value.ownerRunId)
+        } finally {
+            firstController.destroy()
+        }
+
+        try {
+            assertFalse(guiCoordinator.state.value.userPaused)
+            val nextController = Robolectric.buildService(AgentRuntimeService::class.java).create()
+            try {
+                nextController.get().registerRun("after-service-restart")
+                assertEquals("after-service-restart", guiCoordinator.state.value.ownerRunId)
+            } finally {
+                nextController.destroy()
+            }
+            assertNull(guiCoordinator.state.value.ownerRunId)
+        } finally {
+            guiCoordinator.resumeForUser()
+        }
+    }
+
+    @Test
+    fun destroyingRuntimeServicePreservesExternalGuiOwnership() {
+        val serviceController = Robolectric.buildService(AgentRuntimeService::class.java).create()
+        val externalController = AgentRunController()
+        val externalGui = GuiControlCoordinator.shared.openRun("external-mcp", externalController)
+        try {
+            externalGui.withAction { }
+            serviceController.destroy()
+            assertEquals("external-mcp", GuiControlCoordinator.shared.state.value.ownerRunId)
+            assertFalse(externalController.isCancelled)
+        } finally {
+            externalController.cancel()
+            externalGui.close()
+        }
+    }
+
     private fun AgentRuntimeService.assertExecutionStatus(status: AgentOverlayStatus?, activeRunCount: Int) {
         invoke("publishExecutionState")
         shadowOf(Looper.getMainLooper()).idle()
