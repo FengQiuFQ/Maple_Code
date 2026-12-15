@@ -493,25 +493,114 @@ internal class DefaultThemeStoreService(
     }
 
     override fun installedFor(theme: StoreTheme): InstalledTheme? =
-        _installed.value.firstOrNull { it.manifest.storeKey == theme.key }
+        _installed.value.firstOrNull { it.manifest.sourceId == theme.sourceId && it.manifest.storeKey == theme.key }
+
+    override suspend fun activeForSync(): ThemeRuntime? = withContext(Dispatchers.IO) {
+        initialLoad.join()
+        var current = _active.value
+        while (current != null) {
+            currentCoroutineContext().ensureActive()
+            val manifest = current.manifest
+            val sourceId = manifest.sourceId ?: return@withContext current
+            val key = manifest.storeKey ?: return@withContext current
+            if (!manifest.storeEntryId.isNullOrBlank()) return@withContext current
+            val migrated = try {
+                val installed = _installed.value.firstOrNull { it.id == manifest.id }
+                    ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, manifest.id)
+                val cached = readCatalogCache(sourceId)?.themes.orEmpty()
+                val entryId = legacyEntryId(sourceId, key, cached, manifest.version) ?: run {
+                    val source = _sources.value.firstOrNull { it.id == sourceId }
+                        ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, sourceId)
+                    legacyEntryId(sourceId, key, fetchCatalog(source), manifest.version)
+                } ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, key)
+                bindStoreEntryId(installed, entryId)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: ThemeStoreException) {
+                // 旧本机索引补齐失败不阻断云端恢复；实际应用远端主题仍严格校验。
+                false
+            }
+            if (!migrated && _active.value?.manifest?.id == manifest.id) return@withContext _active.value
+            // 用户在查目录期间换了主题时，重新读取，不把先前主题重新发布为当前主题。
+            current = _active.value
+        }
+        null
+    }
 
     override suspend fun ensureInstalled(sourceId: String, storeKey: String, entryId: String?): InstalledTheme =
         withContext(Dispatchers.IO) {
             initialLoad.join()
-            _installed.value.firstOrNull { it.manifest.sourceId == sourceId && it.manifest.storeKey == storeKey }
-                ?.let { return@withContext it }
+            val local = _installed.value.firstOrNull {
+                it.manifest.sourceId == sourceId && it.manifest.storeKey == storeKey
+            }
+            val requestedId = entryId?.takeIf { it.isNotBlank() }
+            if (local != null && !local.manifest.storeEntryId.isNullOrBlank() &&
+                (requestedId == null || requestedId == local.manifest.storeEntryId)) return@withContext local
+            val cached = readCatalogCache(sourceId)?.themes.orEmpty()
+            val fixedId = requestedId
+                ?: local?.manifest?.storeEntryId?.takeIf { it.isNotBlank() }
+                ?: legacyEntryId(sourceId, storeKey, cached, local?.manifest?.version)
+            if (local != null && (fixedId == null || local.manifest.storeEntryId == fixedId)) {
+                return@withContext local
+            }
+            if (local != null && local.manifest.storeEntryId.isNullOrBlank() &&
+                legacyEntryId(sourceId, storeKey, cached, local.manifest.version) == fixedId && fixedId != null) {
+                return@withContext bindStoreEntryId(local, fixedId)
+            }
             val source = _sources.value.firstOrNull { it.id == sourceId }
                 ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, sourceId)
             val themes = fetchCatalog(source)
-            val match = themes.firstOrNull { it.key == storeKey }
-                ?: themes.singleOrNull { !entryId.isNullOrBlank() && it.id == entryId }
+            val resolvedId = fixedId ?: legacyEntryId(sourceId, storeKey, themes, local?.manifest?.version)
+            val match = if (resolvedId != null) {
+                themes.singleOrNull { it.sourceId == sourceId && it.id == resolvedId }
+            } else {
+                themes.singleOrNull { it.sourceId == sourceId && it.key == storeKey }
+            }
                 ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, storeKey)
-            installedFor(match)?.let { return@withContext it }
+            installedFor(match)?.let {
+                return@withContext if (it.manifest.storeEntryId.isNullOrBlank()) bindStoreEntryId(it, match.id) else it
+            }
             download(match)
             val final = downloads.first { it[match.key] == null || it[match.key] is ThemeDownloadState.Failed }
             (final[match.key] as? ThemeDownloadState.Failed)?.let { throw it.failure }
             installedFor(match) ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, match.key)
         }
+
+    /** 只接受同来源的精确 key；旧包版本可重算 key，但不使用名称或作者猜测。 */
+    private fun legacyEntryId(sourceId: String, key: String, themes: List<StoreTheme>, version: String?): String? {
+        val sourceThemes = themes.filter { it.sourceId == sourceId }
+        val exact = sourceThemes.filter { it.key == key }.map { it.id }.distinct()
+        if (exact.isNotEmpty()) return exact.singleOrNull()
+        if (version == null) return null
+        return sourceThemes.filter { theme ->
+            listOf(theme.sha256, null).distinct().any { sha ->
+                ThemeCatalogParser.storeKey(sourceId, theme.id, version, sha) == key
+            }
+        }.map { it.id }.distinct().singleOrNull()
+    }
+
+    private suspend fun bindStoreEntryId(theme: InstalledTheme, entryId: String): InstalledTheme = stateLock.withLock {
+        val updated = installLock.withLock install@{
+            val current = installer.directory(theme.id)?.let(installer::load)
+                ?: throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, theme.id)
+            if (current.manifest.sourceId != theme.manifest.sourceId || current.manifest.storeKey != theme.manifest.storeKey) {
+                throw ThemeStoreException(ThemeFailureReason.NOT_FOUND, theme.id)
+            }
+            if (!current.manifest.storeEntryId.isNullOrBlank()) return@install current
+            val manifest = current.manifest.copy(storeEntryId = entryId)
+            storageStep {
+                ThemeFiles.writeTextAtomically(File(current.directory, ThemeInstaller.MANIFEST),
+                    ThemeJson.encodeToString(ThemeManifest.serializer(), manifest))
+            }
+            current.copy(manifest = manifest)
+        }
+        _installed.update { list -> list.map { if (it.id == updated.id) updated else it } }
+        _active.update { active ->
+            if (active?.manifest?.id == updated.id) active.copy(manifest = updated.manifest) else active
+        }
+        updated
+    }
 
     // ---- 导入 ----
 

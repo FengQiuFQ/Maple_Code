@@ -114,7 +114,7 @@ internal class AgentAppState(
     private var currentDraftReasoningCustomized = false
     private var localPrefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var providers: List<ProviderSetting> = emptyList()
-    private var modelPickerCatalog = AgentModelPickerProjector.prepare(emptyList())
+    private var modelPickerCatalog = AgentModelPickerProjector.prepare(emptyList(), includeImageModels = true)
     // 服务商仓库首次回传之前 providers 只是初始空表，不能据此判定“没有可用模型”。
     private var providersLoaded = false
     private var defaultModelId: String? = null
@@ -217,7 +217,7 @@ internal class AgentAppState(
     private fun observeRuntimeSelection() {
         scope.launch(Dispatchers.IO) {
             var preparedProviders: List<ProviderSetting>? = null
-            var preparedCatalog = AgentModelPickerProjector.prepare(emptyList())
+            var preparedCatalog = AgentModelPickerProjector.prepare(emptyList(), includeImageModels = true)
             combine(
                 RuntimeConfigRepository.selectedProviderIdFlow(),
                 RuntimeConfigRepository.selectedModelIdFlow(),
@@ -228,7 +228,7 @@ internal class AgentAppState(
                 .distinctUntilChanged()
                 .collectLatest { (providerId, modelId, providers) ->
                     if (preparedProviders !== providers) {
-                        preparedCatalog = AgentModelPickerProjector.prepare(providers)
+                        preparedCatalog = AgentModelPickerProjector.prepare(providers, includeImageModels = true)
                         preparedProviders = providers
                     }
                     withContext(Dispatchers.Main) {
@@ -805,6 +805,12 @@ internal class AgentAppState(
                     updateConversation(conversationId, recovery.state)
                     acknowledgeAfterSave += runId
                     stateChanged = true
+                    // 不在前台时结束的运行因余额用尽失败：正在看的会话照常给出充值提示，其他会话只在错误框留按钮。
+                    if (!result.ok && result.errorCode == AgentRuntimeWire.ERROR_BALANCE_EXHAUSTED &&
+                        conversationId == selectedConversationId
+                    ) {
+                        showBalancePrompt(conversationId)
+                    }
                 }
 
                 plan.interrupted.forEach { checkpoint ->
@@ -2858,7 +2864,11 @@ internal class AgentAppState(
             if (acknowledgeRuntimeResult && result.operation == AgentRuntimeWire.OP_CHAT &&
                 result.ok && result.content.isNotBlank()
             ) {
-                maybeGenerateConversationTitle(conversationId, result.content)
+                if (result.isImageGeneration) {
+                    pendingAutoTitleFallbacks.remove(conversationId)
+                } else {
+                    maybeGenerateConversationTitle(conversationId, result.content)
+                }
             }
             val finishedState = conversationsById[conversationId]
             if (finishedState != null && finishedState.queuedMessages.isNotEmpty()) {

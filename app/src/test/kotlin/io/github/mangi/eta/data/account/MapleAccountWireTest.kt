@@ -428,16 +428,24 @@ class MapleAccountWireTest {
     }
 
     @Test
-    fun catalogKeepsMissingCapabilitiesUnknownAndDropsNonChatModels() {
+    fun accountCatalogAndDefaultSelectionExcludeTheReviewOnlyModel() {
+        val models = MapleModelCatalog.fromNames(listOf("codex-auto-review", "gpt-6-codex", "codex-auto-review-preview"))
+        assertEquals(listOf("gpt-6-codex", "codex-auto-review-preview"),
+            MapleModelCatalog.prepare(models).map { it.modelId })
+        assertEquals("gpt-6-codex", MapleModelCatalog.pickDefault(models)?.modelId)
+    }
+
+    @Test
+    fun catalogKeepsChatAndImageModelsWithoutInferringMissingCapabilities() {
         val models = MapleModelCatalog.prepare(
             MapleModelCatalog.fromNames(listOf("claude-opus-5-5", "gpt-image-1", "text-embedding-3-large", "house-model", "Claude-Opus-5-5")),
         )
 
-        assertEquals(listOf("claude-opus-5-5", "house-model"), models.map { it.modelId })
+        assertEquals(listOf("claude-opus-5-5", "gpt-image-1", "house-model"), models.map { it.modelId })
         val claude = models.first()
         assertNull(claude.toolCall)
         assertNull(claude.contextWindow)
-        assertNull(models[1].toolCall)
+        assertNull(models[2].toolCall)
         assertEquals("claude-opus-5-5", MapleModelCatalog.pickDefault(models)!!.modelId)
         assertEquals(ProviderSourceTypes.ANTHROPIC, MapleModelCatalog.vendorOf("openrouter/claude-opus-5-5"))
         assertNull(MapleModelCatalog.vendorOf("house-model"))

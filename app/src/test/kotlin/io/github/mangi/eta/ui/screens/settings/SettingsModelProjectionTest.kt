@@ -48,6 +48,51 @@ import org.robolectric.shadows.ShadowLooper
 @LooperMode(LooperMode.Mode.PAUSED)
 class SettingsModelProjectionTest {
     @Test
+    fun imageInclusionIsPartOfBothCatalogAndProjectionCacheKeys() {
+        val image = Model("image", "gpt-image-test", "Image", outputModalities = listOf(Model.IMAGE_MODALITY))
+        val providers = listOf(provider("first").let { it.copy(models = it.models + image) })
+        val cache = SettingsModelProjectionCache()
+        val main = cache.prepare(providers, "first", "image", includeImageModels = true)
+
+        assertEquals("image", main.picker.selectedModel?.id)
+        assertEquals(listOf("first-model", "image"), main.picker.providerGroups.single().models.map { it.id })
+        assertSame(main, cache.cached(providers, "first", "image", includeImageModels = true))
+        assertNull(cache.cached(providers, "first", "image"))
+
+        val auxiliary = cache.prepare(providers, "first", "image")
+        assertNull(auxiliary.picker.selectedModel)
+        assertEquals(listOf("first-model"), auxiliary.picker.providerGroups.single().models.map { it.id })
+        assertSame(auxiliary, cache.cached(providers, "first", "image"))
+        assertNull(cache.cached(providers, "first", "image", includeImageModels = true))
+
+        val restoredMain = cache.prepare(providers, "first", "image", includeImageModels = true)
+        assertEquals(main, restoredMain)
+    }
+
+    @Test
+    fun changingImageInclusionRebuildsTheSameCompositionWithoutReplacingSelection() {
+        val image = Model("image", "gpt-image-test", "Image", outputModalities = listOf(Model.IMAGE_MODALITY))
+        val providers = listOf(provider("image-provider").copy(models = listOf(image)))
+        val fixture = Fixture(providers, "image-provider", "image")
+        try {
+            fixture.awaitProjection { it.picker.isLoaded }
+            assertTrue(fixture.projection?.picker?.providerGroups.isNullOrEmpty())
+
+            fixture.includeImageModels = true
+            fixture.awaitProjection { it.picker.isLoaded && it.picker.selectedModel?.id == "image" }
+            assertEquals("image", fixture.modelId)
+            assertEquals(listOf("image"), fixture.projection?.picker?.providerGroups?.single()?.models?.map { it.id })
+
+            fixture.includeImageModels = false
+            fixture.awaitProjection { it.picker.isLoaded && it.picker.providerGroups.isEmpty() }
+            assertEquals("image", fixture.modelId)
+            assertNull(fixture.projection?.picker?.selectedModel)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
     fun backgroundPreparationPreservesTheExistingPickerAndReusesItsCatalog() {
         val providers = listOf(provider("first"), provider("second"))
         val cache = SettingsModelProjectionCache()
@@ -228,6 +273,7 @@ class SettingsModelProjectionTest {
         var providerId by mutableStateOf(providerId)
         var modelId by mutableStateOf(modelId)
         var customModelId by mutableStateOf(customModelId)
+        var includeImageModels by mutableStateOf(false)
         var projection: SettingsModelProjection? = null
             private set
         val observations = mutableListOf<Observation>()
@@ -240,6 +286,7 @@ class SettingsModelProjectionTest {
                 val selectedCustomModelId = this.customModelId
                 val prepared = rememberSettingsModelProjection(
                     this.providers, this.providerId, selectedModelId, selectedCustomModelId,
+                    includeImageModels = this.includeImageModels,
                 ).value
                 SideEffect {
                     projection = prepared

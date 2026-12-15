@@ -6,7 +6,9 @@ import io.github.mangi.eta.agent.subagent.SubagentUsageSnapshot
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.model.isUserSelectable
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
+import io.github.mangi.eta.data.repository.catalog.ImageGenModelCatalog
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -121,7 +123,10 @@ internal data class AgentContextUsageUi(
 
 internal object AgentModelPickerProjector {
     /** 服务商更新时准备一次；模型选择只读取已排序的选项，不重建整张目录。 */
-    fun prepare(providers: List<ProviderSetting>): AgentModelPickerCatalog = AgentModelPickerCatalog(providers)
+    fun prepare(
+        providers: List<ProviderSetting>,
+        includeImageModels: Boolean = false,
+    ): AgentModelPickerCatalog = AgentModelPickerCatalog(providers, includeImageModels)
 
     /**
      * [visibleProviderId] 是设置里“模型服务商”勾选的服务商：它可用（已启用、有凭据、有已启用模型）时，
@@ -133,10 +138,15 @@ internal object AgentModelPickerProjector {
         selectedProviderId: String?,
         selectedModelId: String?,
         visibleProviderId: String? = selectedProviderId,
-    ): AgentModelPickerUiState = prepare(providers).project(selectedProviderId, selectedModelId, visibleProviderId)
+        includeImageModels: Boolean = false,
+    ): AgentModelPickerUiState = prepare(providers, includeImageModels)
+        .project(selectedProviderId, selectedModelId, visibleProviderId)
 }
 
-internal class AgentModelPickerCatalog(providers: List<ProviderSetting>) {
+internal class AgentModelPickerCatalog(
+    providers: List<ProviderSetting>,
+    includeImageModels: Boolean = false,
+) {
     private val enabledProviders = providers
         .asSequence()
         .filter(ProviderSetting::isEnabled)
@@ -144,7 +154,9 @@ internal class AgentModelPickerCatalog(providers: List<ProviderSetting>) {
         .sortedBy(ProviderSetting::sortOrder)
         .map { provider ->
             val sourceType = ProviderSourceRegistry.resolve(provider)
-            val models = provider.models.filter { it.isEnabled }
+            val models = provider.models.filter {
+                it.isEnabled && it.isUserSelectable && (includeImageModels || !ImageGenModelCatalog.isImageCapable(it))
+            }
             val options = models.map { model -> provider.toOption(model, sourceType) }
             val optionsById = buildMap {
                 options.forEach { option -> putIfAbsent(option.id, option) }

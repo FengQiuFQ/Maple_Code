@@ -240,7 +240,7 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
-            onSubmit(AppContextPromptCodec.append(toSubmit, pendingApps, phoneControl))
+            onSubmit(AppContextPromptCodec.appendForSubmission(context, toSubmit, pendingApps, phoneControl))
             pendingApps = emptyList()
             phoneControl = false
         },
@@ -637,8 +637,8 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
-                                val submittedText = AppContextPromptCodec.append(
-                                    textFieldState.text.toString(), pendingApps, phoneControl,
+                                val submittedText = AppContextPromptCodec.appendForSubmission(
+                                    context, textFieldState.text.toString(), pendingApps, phoneControl,
                                 )
                                 textFieldState.clearText()
                                 pendingApps = emptyList()

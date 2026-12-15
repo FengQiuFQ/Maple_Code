@@ -303,6 +303,14 @@ GET /api/app/models?group=auto
 - 静态 `input/output` 为应用分组倍率之前的 **USD/百万 tokens**，需应用当前 `group_ratio`。`unit` 为 `1M tokens`。
 - auto、表达式、variant 或可变按次规则标记 `dynamic:true`，省略误导的统一 `input/output/group_ratio`。表达式保留实际配置，客户端按真实计费方式展示。
 
+#### 3.3.1 对话内生图与高级生图连接
+
+- 主入口使用现有对话顶部的模型与分组选择器。普通模型目录保留聊天与图片输出模型；选择生图分组沿用 3.2 节的 `token/ensure`、`prepare-create` 和精确 proof 流程，更新现有 Provider，设备标识保持原值，无新增后端字段。标题、子代理等辅助聊天用途排除图片模型。
+- 选择图片模型后，运行配置冻结该 Provider 的模型、地址、推理密钥和自定义请求头，直接调用现有生图客户端，不经过聊天模型规划，不要求先在生图设置页启用或单独配置。切回聊天模型恢复原聊天链路；生图结果不触发额外标题生成请求。
+- 高级生图设置仍可通过同一个账户会话调用 `GET /api/app/models?group=<所选分组>`，单独投影图片输出模型。该可选连接仅在内存中用 `MapleInferencePurpose.IMAGE` 区分验证落点，验证成功后写入现有加密生图凭据与 OpenAI 兼容生图配置；不覆盖主选择器的 Provider、默认模型和账户分组，也不是对话内生图的前置条件。
+- 生图模型与 Key 的 URL 使用同一配置快照；保存失败回滚，运行时读取与保存互斥，避免并发时把一个来源的 Key 发送到另一个来源。
+- 生成走 `POST /v1/images/generations`，改图走 `POST /v1/images/edits`。结果由现有 `ImageGenClient` 解析并交给本地生成图片存储和聊天卡片，不把图片内容作为模型目录或账户会话保存。
+
 ### 3.4 日期范围用量汇总
 
 ```http

@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
+import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
 import io.github.mangi.eta.agent.model.provider.EndpointKind
@@ -192,6 +193,143 @@ class AgentPromptProjectionTest {
     }
 
     @Test
+    fun disabledPhoneControlRemovesGuiToolsAndGuidanceWithSystemCapabilitiesAvailable() {
+        val provider = CapturingProvider()
+        AgentModelClient.complete(
+            config = config,
+            prompt = "inspect",
+            provider = provider,
+            capabilitiesProvider = {
+                AgentToolCapabilities(rootAvailable = true, phoneControlEnabled = false)
+            },
+            additionalTools = androidShellTool(),
+            toolExecutor = { error("Unexpected tool call") },
+        )
+
+        val request = provider.requests.single()
+        assertTrue(request.toolNames().containsAll(setOf("get_current_context", "search_apps", "release_gui", "terminal")))
+        assertFalse(request.toolNames().any(AgentToolRequirements::requiresGuiControl))
+        assertFalse("android_shell" in request.toolNames())
+        assertFalse("observe_screen" in request.systemText())
+        assertTrue("手机操控已关闭" in request.systemText())
+        assertTrue("终端、MCP" in request.systemText())
+    }
+
+    @Test
+    fun disablingPhoneControlReplacesToolsAndGuidanceWithoutReplacingHistory() {
+        var enabled = true
+        val provider = CapturingProvider(firstCall = "get_current_context")
+        val result = """{"ok":true,"value":"context-result"}"""
+        AgentModelClient.complete(
+            config = config,
+            prompt = "current-question",
+            history = listOf(
+                AgentModelClient.ConversationMessage("user", "previous-question"),
+                AgentModelClient.ConversationMessage("assistant", "previous-answer"),
+            ),
+            provider = provider,
+            capabilitiesProvider = {
+                AgentToolCapabilities(rootAvailable = true, phoneControlEnabled = enabled)
+            },
+            additionalTools = androidShellTool(),
+            toolExecutor = {
+                enabled = false
+                AgentModelClient.ToolResult(result)
+            },
+        )
+
+        val (before, after) = provider.requests
+        assertTrue("observe_screen" in before.toolNames())
+        assertTrue("observe_screen" in before.systemText())
+        assertFalse("手机操控已关闭" in before.systemText())
+        assertFalse(after.toolNames().any(AgentToolRequirements::requiresGuiControl))
+        assertFalse("android_shell" in after.toolNames())
+        assertFalse("observe_screen" in after.systemText())
+        assertTrue("手机操控已关闭" in after.systemText())
+        val messages = after.messages.objects().dropWhile { it.getString("role") == "system" }
+        assertEquals(listOf("user", "assistant", "user", "assistant", "tool"), messages.map { it.getString("role") })
+        assertEquals(listOf("previous-question", "previous-answer", "current-question"), messages.take(3).map { it.getString("content") })
+        assertEquals("context-id", messages[3].getJSONArray("tool_calls").getJSONObject(0).getString("id"))
+        assertEquals("context-id", messages[4].getString("tool_call_id"))
+        assertEquals(result, messages[4].getString("content"))
+    }
+
+    @Test
+    fun enablingPhoneControlRestoresGuiToolsAndGuidanceInTheNextRound() {
+        var enabled = false
+        val provider = CapturingProvider(firstCall = "get_current_context")
+        AgentModelClient.complete(
+            config = config,
+            prompt = "inspect",
+            provider = provider,
+            capabilitiesProvider = {
+                AgentToolCapabilities(rootAvailable = true, phoneControlEnabled = enabled)
+            },
+            toolExecutor = {
+                enabled = true
+                AgentModelClient.ToolResult("{\"ok\":true}")
+            },
+        )
+
+        val (before, after) = provider.requests
+        assertFalse("observe_screen" in before.toolNames())
+        assertTrue("手机操控已关闭" in before.systemText())
+        assertTrue("observe_screen" in after.toolNames())
+        assertTrue("observe_screen" in after.systemText())
+        assertFalse("手机操控已关闭" in after.systemText())
+    }
+
+    @Test
+    fun inFlightSearchAndInvokeRecheckPhoneControlBeforeUsingOldDeclarations() {
+        for (name in listOf("tool_search", "tool_invoke", "android_shell", "tap")) {
+            var enabled = true
+            var executions = 0
+            val arguments = when (name) {
+                "tool_search" -> """{"names":["tap","paste_text","android_shell"]}"""
+                "tool_invoke" -> """{"name":"paste_text","arguments":{"text":"fixture"}}"""
+                else -> "{}"
+            }
+            val provider = CapturingProvider(name, arguments) { count -> if (count == 1) enabled = false }
+            AgentModelClient.complete(
+                config = config,
+                prompt = "inspect",
+                provider = provider,
+                capabilitiesProvider = {
+                    AgentToolCapabilities(rootAvailable = true, phoneControlEnabled = enabled)
+                },
+                additionalTools = androidShellTool(),
+                toolExecutor = { executions++; AgentModelClient.ToolResult("{\"ok\":true}") },
+            )
+
+            assertEquals(name, 0, executions)
+            val result = JSONObject(provider.requests.last().messages.objects().last { it.optString("role") == "tool" }.getString("content"))
+            if (name == "tool_search") {
+                assertEquals(0, result.getJSONArray("tools").length())
+            } else {
+                assertEquals(name, "PHONE_CONTROL_OFF", result.getString("code"))
+            }
+        }
+    }
+
+    @Test
+    fun subagentProfileCannotRestorePhoneToolsWhenPhoneControlIsDisabled() {
+        val profile = SubagentProfile.CODER.copy(explicitTools = setOf("get_current_context", "get_clipboard", "android_shell", "read_file"))
+        val provider = CapturingProvider()
+        AgentModelClient.complete(
+            config = config.copy(systemPrompt = profile.buildSystemPrompt()),
+            prompt = "inspect",
+            provider = provider,
+            capabilitiesProvider = { AgentToolCapabilities(rootAvailable = true, phoneControlEnabled = false) },
+            additionalTools = androidShellTool(),
+            toolFilter = profile::filterTools,
+            toolExecutor = { error("Unexpected tool call") },
+        )
+
+        assertEquals(setOf("get_current_context", "read_file"), provider.requests.single().toolNames())
+        assertTrue("手机操控已关闭" in provider.requests.single().systemText())
+    }
+
+    @Test
     fun emptyCatalogWithoutHostedSearchKeepsCustomInstructionsButNoToolReferences() {
         val provider = CapturingProvider()
         AgentModelClient.complete(
@@ -218,17 +356,26 @@ class AgentPromptProjectionTest {
     private fun ProviderRequest.systemText() = messages.objects().filter { it.getString("role") == "system" }
         .joinToString("\n") { it.getString("content") }
 
-    private class CapturingProvider(private val firstCall: String? = null) : AgentProviderClient {
+    private fun androidShellTool() = JSONArray().put(
+        AgentToolSchema.function("android_shell", "Android Shell", JSONObject().put("type", "object")),
+    )
+
+    private class CapturingProvider(
+        private val firstCall: String? = null,
+        private val firstArguments: String = "{}",
+        private val beforeResponse: (Int) -> Unit = {},
+    ) : AgentProviderClient {
         override val id = "prompt-projection"
         override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, true, false, false, false)
         val requests = mutableListOf<ProviderRequest>()
 
         override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse {
             requests += request.copy(messages = JSONArray(request.messages.toString()), tools = JSONArray(request.tools.toString()))
+            beforeResponse(requests.size)
             val message = JSONObject().put("role", "assistant")
             if (requests.size == 1 && firstCall != null) {
                 val call = JSONObject().put("id", "context-id").put("type", "function")
-                    .put("function", JSONObject().put("name", firstCall).put("arguments", "{}"))
+                    .put("function", JSONObject().put("name", firstCall).put("arguments", firstArguments))
                 message.put("finish_reason", "tool_calls").put("content", "").put("tool_calls", JSONArray().put(call))
             } else {
                 message.put("finish_reason", "stop").put("content", "done")

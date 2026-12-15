@@ -99,6 +99,7 @@ internal object AgentPendingResultRecovery {
                     id = resultId,
                     code = SystemNoticeCode.RuntimeFailed,
                     detail = result.error,
+                    balanceExhausted = result.errorCode == AgentRuntimeWire.ERROR_BALANCE_EXHAUSTED,
                 )
             }
             if (assistantIndex >= 0) {

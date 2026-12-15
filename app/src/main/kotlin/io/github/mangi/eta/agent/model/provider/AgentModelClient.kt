@@ -172,7 +172,9 @@ internal object AgentModelClient {
                 customLinuxTools = customTools,
             )
             for (index in 0 until additionalTools.length()) {
-                tools.put(additionalTools.opt(index))
+                val tool = additionalTools.optJSONObject(index) ?: continue
+                val name = toolName(tool).orEmpty()
+                if (capabilities.unavailableCode(name) != "PHONE_CONTROL_OFF") tools.put(tool)
             }
             if (toolFilter != null) return toolFilter.invoke(tools)
             catalogCapabilities = capabilities
@@ -189,14 +191,15 @@ internal object AgentModelClient {
         val initialVisibleTools = discovery.update(tools)
         val autoUpdateMemory = memoryContext.enabled && roleplayContext == null && !compactOnly && !rewriteReply &&
             Prefs.memoryAutoUpdateEnabled()
-        fun systemMessages(rootAvailable: Boolean, names: Set<String>) = AgentPromptBuilder.buildSystemMessages(
+        fun systemMessages(rootAvailable: Boolean, phoneControlEnabled: Boolean, names: Set<String>) = AgentPromptBuilder.buildSystemMessages(
             config, skillContext, memoryContext, rootAvailable, names, roleplayContext, executionContext,
             extraSystemContext, rewriteReply = rewriteReply, autoUpdateMemory = autoUpdateMemory,
             dynamicTools = true,
+            phoneControlEnabled = phoneControlEnabled,
         )
         var publishedNames = toolNames(tools)
         var activeNames = publishedNames
-        val messages = systemMessages(initialCapabilities.rootAvailable, toolNames(initialVisibleTools))
+        val messages = systemMessages(initialCapabilities.rootAvailable, initialCapabilities.phoneControlEnabled, toolNames(initialVisibleTools))
         // 旧 history 中的无效消息可能被跳过，追加前直接记录边界，不再重复构建系统提示。
         val systemCount = messages.length()
         AgentPromptBuilder.appendConversation(messages, prompt, images, history)
@@ -224,8 +227,9 @@ internal object AgentModelClient {
             )
         )
         // 工具目录与系统提示都是请求前缀，按轮重算会让一次瞬时状态抖动废掉整段缓存。
-        // Root 授权真正变化时整体重建；其余能力只增不减：短暂不可用的工具仍保留，执行时自行报告错误码。
+        // Root 授权或手机操控开关真正变化时整体重建；其余能力只增不减，执行时再核对。
         var promptRootAvailable = initialCapabilities.rootAvailable
+        var promptPhoneControlEnabled = initialCapabilities.phoneControlEnabled
         var publishedTools = tools
         var comparedTools = tools
         fun toolsForRound(): JSONArray {
@@ -234,7 +238,9 @@ internal object AgentModelClient {
             if (toolFilter == null && fresh === comparedTools) return discovery.update(publishedTools)
             comparedTools = fresh
             activeNames = toolNames(fresh)
-            publishedTools = if (capabilities.rootAvailable != promptRootAvailable) {
+            publishedTools = if (capabilities.rootAvailable != promptRootAvailable ||
+                capabilities.phoneControlEnabled != promptPhoneControlEnabled
+            ) {
                 fresh
             } else {
                 val added = (0 until fresh.length()).map(fresh::getJSONObject).filter { toolName(it) !in publishedNames }
@@ -242,9 +248,10 @@ internal object AgentModelClient {
                 JSONArray(publishedTools.toString()).also { merged -> added.forEach(merged::put) }
             }
             promptRootAvailable = capabilities.rootAvailable
+            promptPhoneControlEnabled = capabilities.phoneControlEnabled
             publishedNames = toolNames(publishedTools)
             val visible = discovery.update(publishedTools)
-            val prefix = systemMessages(promptRootAvailable, toolNames(visible))
+            val prefix = systemMessages(promptRootAvailable, promptPhoneControlEnabled, toolNames(visible))
             check(prefix.length() == systemCount)
             for (index in 0 until systemCount) messages.put(index, prefix.getJSONObject(index))
             return visible
@@ -260,23 +267,25 @@ internal object AgentModelClient {
             messages = messages,
             tools = initialVisibleTools,
             provider = provider,
-            // 目录在运行内只增不减，可见不再等于可用：执行前用同一规则复核，
+            // 目录可能保留短暂失效的能力，可见不等于可用：执行前用同一规则复核，
             // 中途失去的能力返回与目录过滤一致的错误码，而不是让底层接口给出含糊的失败。
             toolExecutor = AgentModelClient.ToolExecutor { call ->
                 val disabled = Prefs.disabledTools()
                 if (call.name == AgentToolDiscovery.SEARCH) {
                     val current = capabilitiesProvider()
                     return@ToolExecutor discovery.search(call.argumentsJson) { name ->
+                        val unavailable = current.unavailableCode(name)
                         name in activeNames && Prefs.isToolEnabledInSet(name, disabled) &&
-                            (AgentToolRequirements.find(name) == null || current.unavailableCode(name) == null)
+                            (unavailable == null || unavailable == "UNKNOWN_TOOL")
                     }
                 }
                 if (!Prefs.isToolEnabledInSet(call.name, disabled)) {
                     return@ToolExecutor ToolResult(JSONObject().put("ok", false).put("code", "TOOL_DISABLED")
                         .put("message", "该工具已关闭，本次未执行").toString())
                 }
-                val unavailable = AgentToolRequirements.find(call.name)
-                    ?.let { capabilitiesProvider().unavailableCode(call.name) }
+                val unavailable = if (AgentToolRequirements.find(call.name) != null || call.name == "android_shell") {
+                    capabilitiesProvider().unavailableCode(call.name).takeUnless { it == "UNKNOWN_TOOL" }
+                } else null
                 if (unavailable == null && call.name !in activeNames) {
                     ToolResult(JSONObject().put("ok", false).put("code", "TOOL_NOT_AVAILABLE")
                         .put("message", "该工具当前不可用，本次未执行").toString())
@@ -285,7 +294,9 @@ internal object AgentModelClient {
                 } else {
                     ToolResult(
                         JSONObject().put("ok", false).put("code", unavailable)
-                            .put("message", "该工具当前不可用（$unavailable），本次未执行").toString(),
+                            .put("message", if (unavailable == "PHONE_CONTROL_OFF") {
+                                AppStrings.get(R.string.maple_phone_mode_need_switch, "手机操控未开启。打开后才会执行屏幕操作。")
+                            } else "该工具当前不可用（$unavailable），本次未执行").toString(),
                     )
                 }
             },
@@ -434,6 +445,7 @@ internal object AgentModelClient {
         val authMode: String = ProviderAuthModes.API_KEY,
         /** 本轮按 Ultra 编排：最高思考强度、开放子代理委派，并在系统上下文追加编排指引。 */
         val ultraMode: Boolean = false,
+        val isImageGeneration: Boolean = false,
     ) {
         val usesHostedWebSearch: Boolean
             get() = hostedWebSearchEnabled && when (providerType) {
@@ -467,6 +479,7 @@ internal object AgentModelClient {
         val summaryThroughUserTurn: Int = 0,
         val messageId: String = "",
         val compactionArchiveId: String = "",
+        val directImageGeneration: Boolean = false,
     )
 
     fun interface ToolExecutor {

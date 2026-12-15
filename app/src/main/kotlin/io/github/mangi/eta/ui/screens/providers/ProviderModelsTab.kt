@@ -75,6 +75,7 @@ import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.agent.auth.ProviderAuthException
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.model.isUserSelectable
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -190,7 +191,7 @@ internal fun filterProviderModels(models: List<Model>, query: String): List<Mode
 
 private fun filterSortedProviderModels(models: List<Model>, query: String): List<Model> {
     val search = ModelSearchQuery(query)
-    return models.filter { model -> search.matches(model.displayName, model.modelId) }
+    return models.filter { model -> model.isUserSelectable && search.matches(model.displayName, model.modelId) }
 }
 
 @Composable

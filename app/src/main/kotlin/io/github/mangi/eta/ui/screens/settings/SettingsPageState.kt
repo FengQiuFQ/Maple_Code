@@ -142,7 +142,7 @@ internal data class SettingsModelProjection(
 
 /** 目录和投影均为不可变显示数据，服务商未改变时重用排序与索引。 */
 internal class SettingsModelProjectionCache {
-    @Volatile private var catalogEntry: Pair<List<ProviderSetting>, AgentModelPickerCatalog>? = null
+    @Volatile private var catalogEntry: CatalogEntry? = null
     @Volatile private var projectionEntry: ProjectionEntry? = null
 
     fun cached(
@@ -151,10 +151,12 @@ internal class SettingsModelProjectionCache {
         modelId: String?,
         customModelId: String? = null,
         visibleProviderId: String? = providerId,
+        includeImageModels: Boolean = false,
     ): SettingsModelProjection? =
         projectionEntry?.takeIf {
             it.providers === providers && it.providerId == providerId && it.modelId == modelId &&
-                it.customModelId == customModelId && it.visibleProviderId == visibleProviderId
+                it.customModelId == customModelId && it.visibleProviderId == visibleProviderId &&
+                it.includeImageModels == includeImageModels
         }?.projection
 
     fun prepare(
@@ -163,10 +165,14 @@ internal class SettingsModelProjectionCache {
         modelId: String?,
         customModelId: String? = null,
         visibleProviderId: String? = providerId,
+        includeImageModels: Boolean = false,
     ): SettingsModelProjection {
-        cached(providers, providerId, modelId, customModelId, visibleProviderId)?.let { return it }
-        val catalog = catalogEntry?.takeIf { it.first === providers }?.second
-            ?: AgentModelPickerProjector.prepare(providers).also { catalogEntry = providers to it }
+        cached(providers, providerId, modelId, customModelId, visibleProviderId, includeImageModels)?.let { return it }
+        val catalog = catalogEntry?.takeIf {
+            it.providers === providers && it.includeImageModels == includeImageModels
+        }?.catalog ?: AgentModelPickerProjector.prepare(providers, includeImageModels).also {
+            catalogEntry = CatalogEntry(providers, includeImageModels, it)
+        }
         val picker = catalog.project(providerId, modelId, visibleProviderId).copy(isLoaded = true)
         val customModel = providers.enabledModel(customModelId)
         val primary = providers.enabledModel(modelId)
@@ -179,9 +185,17 @@ internal class SettingsModelProjectionCache {
             RuntimeConfigRepository.reasoningCapabilities(provider, model)
         }
         return SettingsModelProjection(picker, capabilities, customModel, pickerCapabilities).also {
-            projectionEntry = ProjectionEntry(providers, providerId, modelId, customModelId, visibleProviderId, it)
+            projectionEntry = ProjectionEntry(
+                providers, providerId, modelId, customModelId, visibleProviderId, includeImageModels, it,
+            )
         }
     }
+
+    private data class CatalogEntry(
+        val providers: List<ProviderSetting>,
+        val includeImageModels: Boolean,
+        val catalog: AgentModelPickerCatalog,
+    )
 
     private data class ProjectionEntry(
         val providers: List<ProviderSetting>,
@@ -189,6 +203,7 @@ internal class SettingsModelProjectionCache {
         val modelId: String?,
         val customModelId: String?,
         val visibleProviderId: String?,
+        val includeImageModels: Boolean,
         val projection: SettingsModelProjection,
     )
 }
@@ -202,19 +217,23 @@ internal fun rememberSettingsModelProjection(
     modelId: String?,
     customModelId: String? = null,
     visibleProviderId: String? = providerId,
+    includeImageModels: Boolean = false,
 ): State<SettingsModelProjection> = key(
     PageDataKey(providers),
     providerId,
     modelId,
     customModelId,
     visibleProviderId,
+    includeImageModels,
 ) {
     produceState(
-        initialValue = SettingsModels.cached(providers, providerId, modelId, customModelId, visibleProviderId)
+        initialValue = SettingsModels.cached(
+            providers, providerId, modelId, customModelId, visibleProviderId, includeImageModels,
+        )
             ?: SettingsModelProjection(),
     ) {
         value = withContext(Dispatchers.Default) {
-            SettingsModels.prepare(providers, providerId, modelId, customModelId, visibleProviderId)
+            SettingsModels.prepare(providers, providerId, modelId, customModelId, visibleProviderId, includeImageModels)
         }
     }
 }

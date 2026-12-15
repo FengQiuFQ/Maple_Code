@@ -30,7 +30,7 @@ import androidx.room.migration.Migration
         ScheduledTaskEntity::class,
         ScheduledTaskRunEntity::class,
     ],
-    version = 33,
+    version = 34,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -81,6 +81,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_30_31,
                         MIGRATION_31_32,
                         MIGRATION_32_33,
+                        MIGRATION_33_34,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
@@ -252,6 +253,22 @@ internal abstract class EtaDatabase : RoomDatabase() {
                 "CREATE INDEX IF NOT EXISTS index_skill_group_memberships_group_id " +
                     "ON skill_group_memberships (group_id)"
             )
+        }
+
+        /**
+         * 运行结果与归档记下失败类别（余额用尽等），离线期间结束的运行取回后仍能给出充值入口。
+         * 只加可空列；已有该列（例如由当前版本建库后降级）时跳过。
+         */
+        internal val MIGRATION_33_34 = Migration(33, 34) { database ->
+            for (table in listOf("runtime_results", "runtime_archive_runs")) {
+                val exists = database.query("PRAGMA table_info($table)").use { cursor ->
+                    val name = cursor.getColumnIndex("name")
+                    var found = false
+                    while (!found && cursor.moveToNext()) found = cursor.getString(name) == "error_code"
+                    found
+                }
+                if (!exists) database.execSQL("ALTER TABLE $table ADD COLUMN error_code TEXT")
+            }
         }
 
         private fun createTextChunkCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {

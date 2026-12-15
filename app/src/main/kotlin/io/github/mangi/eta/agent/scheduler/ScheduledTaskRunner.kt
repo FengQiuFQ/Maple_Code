@@ -510,7 +510,9 @@ internal object ScheduledTaskRunner {
     }
 
     private suspend fun resolveTaskModelConfig(task: ScheduledTask): AgentModelClient.ModelConfig? {
-        val base = RuntimeConfigRepository.runtimeConfigFor(task.modelId) ?: return null
+        val base = RuntimeConfigRepository.runtimeConfigFor(task.modelId)?.takeUnless { it.isImageGeneration }
+            ?: RuntimeConfigRepository.currentRuntimeConfig()?.takeUnless { it.isImageGeneration }
+            ?: return null
         return applyTaskPolicyToModelConfig(
             base = base,
             task = task,

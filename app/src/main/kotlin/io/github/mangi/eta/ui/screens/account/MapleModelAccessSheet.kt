@@ -53,6 +53,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.account.MapleAccountGroup
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleAccountState
+import io.github.mangi.eta.data.account.MapleInferencePurpose
 import io.github.mangi.eta.data.account.MapleModelFamily
 import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
@@ -87,6 +88,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -156,6 +158,7 @@ internal class MapleModelAccessStore(
     private var preselectGroup: String? = null
     private var loadJob: Job? = null
     private var selectionRevision = 0L
+    @Volatile private var loadRevision = 0L
 
     private val offers: List<MapleGroupOffer>
         get() = (load as? MapleGroupOffersLoad.Ready)?.offers.orEmpty()
@@ -194,6 +197,7 @@ internal class MapleModelAccessStore(
 
     private fun reload(groups: List<MapleAccountGroup>, restoreSelection: Boolean = false) {
         loadJob?.cancel()
+        val request = ++loadRevision
         loadedGroups = groups
         val cached = offers.associateBy { it.group.name }
         val wasReady = load is MapleGroupOffersLoad.Ready
@@ -219,6 +223,7 @@ internal class MapleModelAccessStore(
                     }
                 }.awaitAll()
             }
+            if (request != loadRevision) return@launch
             val metadata = loadedGroups.orEmpty().associateBy { it.name }
             val failed = results.firstNotNullOfOrNull { it.second }
             val prepared = if (failed != null) {
@@ -337,7 +342,7 @@ internal class MapleModelAccessStore(
  * 由账户页、首次引导与首页引导卡提供入口。[accountPageVisible] 时账户页自己显示密钥验证弹窗，这里不重复。
  */
 @Composable
-internal fun MapleModelAccessHost(accountPageVisible: Boolean) {
+internal fun MapleModelAccessHost(accountPageVisible: Boolean, onOpenImageGen: () -> Unit = {}) {
     val account by MapleAccountRepository.state.collectAsStateWithLifecycle()
     val visible by MapleModelAccessPrompt.visible.collectAsStateWithLifecycle()
     val signedIn = account as? MapleAccountState.SignedIn
@@ -385,9 +390,15 @@ internal fun MapleModelAccessHost(accountPageVisible: Boolean) {
                 MapleModelAccessPrompt.dismiss()
             }
         },
+        onOpenImageGen = {
+            MapleModelAccessPrompt.dismiss()
+            onOpenImageGen()
+        },
     )
     if (!accountPageVisible) {
-        MapleTokenVerificationDialog(verification = signedIn?.inferenceVerification?.takeIf { store.awaitingVerification || it.interactive })
+        MapleTokenVerificationDialog(verification = signedIn?.inferenceVerification?.takeIf {
+            it.purpose == MapleInferencePurpose.CHAT && (store.awaitingVerification || it.interactive)
+        })
     }
 }
 
@@ -398,6 +409,7 @@ private fun MapleModelAccessSheet(
     store: MapleModelAccessStore,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    onOpenImageGen: () -> Unit,
 ) {
     GlassBottomSheet(
         show = show,
@@ -448,6 +460,18 @@ private fun MapleModelAccessSheet(
                 message = store.error,
                 modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal),
             )
+            SettingsGroupCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MapleDimens.PageHorizontal)
+                    .padding(bottom = MapleDimens.GroupSpacing),
+            ) {
+                ArrowPreference(
+                    title = stringResource(R.string.image_gen_settings_title),
+                    summary = stringResource(R.string.imagegen_enable_summary),
+                    onClick = onOpenImageGen,
+                )
+            }
             MaplePrimaryButton(
                 text = stringResource(
                     if (current.awaitingChoice) R.string.maple_model_access_confirm_new else R.string.maple_model_access_confirm_switch,

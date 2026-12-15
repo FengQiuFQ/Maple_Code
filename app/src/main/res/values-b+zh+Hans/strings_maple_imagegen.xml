@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_imagegen_account_title">%1$s 生图</string>
+    <string name="maple_imagegen_account_sign_in">登录后选择生图分组与模型。</string>
+    <string name="maple_imagegen_group">分组</string>
+    <string name="maple_imagegen_group_choose">选择分组</string>
+    <string name="maple_imagegen_group_empty">这个分组没有生图模型，请选择其他分组。</string>
+    <string name="maple_imagegen_connect">接入生图</string>
+    <string name="maple_imagegen_available_models">可用模型</string>
+    <string name="maple_imagegen_read_models">刷新模型列表</string>
+    <string name="maple_imagegen_models_loading">正在读取生图模型</string>
+    <string name="maple_imagegen_models_empty">服务未返回生图模型，可在下方填写模型 ID。</string>
+    <string name="maple_imagegen_models_error">模型列表读取失败。</string>
+</resources>

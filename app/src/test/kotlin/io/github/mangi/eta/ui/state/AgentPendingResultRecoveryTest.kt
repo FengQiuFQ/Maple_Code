@@ -43,6 +43,26 @@ class AgentPendingResultRecoveryTest {
     }
 
     @Test
+    fun recoveredBalanceFailureKeepsTheTopUpEntry() {
+        val state = AgentChatUiState(
+            messages = listOf(AgentMessageUi(id = "assistant-run-1-1", content = "", isStreaming = true)),
+            input = "", isStreaming = true, thinkingEnabled = false,
+        )
+        fun recover(errorCode: String?) = AgentPendingResultRecovery.apply(
+            state = state,
+            runId = "run",
+            result = AgentRuntimeWire.RunResult(
+                runId = "run", ok = false, content = "", error = "模型服务余额不足，充值后点重试即可继续。",
+                errorCode = errorCode,
+            ),
+            supplements = emptyList(),
+        ).state.messages.filterIsInstance<SystemNoticeMessageUi>().single()
+
+        assertTrue(recover(AgentRuntimeWire.ERROR_BALANCE_EXHAUSTED).balanceExhausted)
+        assertFalse(recover("HTTP_500").balanceExhausted)
+    }
+
+    @Test
     fun recoveryFinalizesLatestRoundAndAppendsTranscriptExactlyOnce() {
         val transcript = listOf(
             AgentModelClient.ConversationMessage(role = "assistant", content = "最终结果")

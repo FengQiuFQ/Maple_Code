@@ -5,6 +5,7 @@ import android.os.Build
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.share.MapleAppApi
 import io.github.mangi.eta.data.share.MapleAppTransport
@@ -68,6 +69,7 @@ object MapleAccountRepository {
                 deviceName = { Build.MODEL.orEmpty() },
                 identity = mutableSessionIdentity,
                 deviceId = { deviceId },
+                imageConnection = RepositoryMapleImageConnection(appContext),
             ).also { controller = it }
         }
         MapleAppApi.transport = MapleAppTransport { method, path, body, expected -> created.appRequest(method, path, body, expected) }
@@ -167,6 +169,14 @@ object MapleAccountRepository {
     /** 某个分组可用的模型 ID（只读，不创建密钥）；选择模型与分组时据此把分组归入模型家族。 */
     suspend fun groupModels(group: String): MapleResult<List<String>> =
         controller?.groupModels(group) ?: notInitialized()
+
+    /** 当前分组可用于生图的真实模型目录，只读、不创建密钥。 */
+    suspend fun groupImageModels(group: String): MapleResult<List<Model>> =
+        controller?.groupImageModels(group) ?: notInitialized()
+
+    /** 为选定分组和模型配置生图，保留当前聊天密钥与模型选择。 */
+    suspend fun connectImageGeneration(group: String, modelId: String): MapleResult<MapleModelConnection> =
+        controller?.connectImageGeneration(group, modelId) ?: notInitialized()
 
     /**
      * 用户确认想用的模型家族与分组：这时才创建这台设备的推理密钥并同步模型，

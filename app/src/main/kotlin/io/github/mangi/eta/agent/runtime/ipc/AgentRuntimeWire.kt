@@ -126,6 +126,7 @@ internal object AgentRuntimeWire {
     private const val KEY_AUTH_MODE = "auth_mode"
     private const val KEY_MODEL = "model"
     private const val KEY_MODEL_DISPLAY_NAME = "model_display_name"
+    private const val KEY_IS_IMAGE_GENERATION = "is_image_generation"
     private const val KEY_CONTEXT_WINDOW = "context_window"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
@@ -284,6 +285,7 @@ internal object AgentRuntimeWire {
         val contextSnapshotRef: String = "",
         val operation: String = OP_CHAT,
         val rewriteTargetMessageId: String? = null,
+        val isImageGeneration: Boolean = transcript.any { it.directImageGeneration },
     )
 
     data class EntryHandoff(
@@ -361,6 +363,7 @@ internal object AgentRuntimeWire {
         putString(KEY_API_KEY, request.config.apiKey.takeIf { request.config.authMode == ProviderAuthModes.API_KEY }.orEmpty())
         putString(KEY_MODEL, request.config.model)
         putString(KEY_MODEL_DISPLAY_NAME, request.config.modelDisplayName)
+        putBoolean(KEY_IS_IMAGE_GENERATION, request.config.isImageGeneration)
         putString("operation", request.operation)
         request.rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         request.config.contextWindow?.let { putInt(KEY_CONTEXT_WINDOW, it) }
@@ -503,6 +506,7 @@ internal object AgentRuntimeWire {
                 authMode = bundle.getString(KEY_AUTH_MODE) ?: ProviderAuthModes.API_KEY,
                 model = bundle.getString(KEY_MODEL).orEmpty(),
                 modelDisplayName = bundle.getString(KEY_MODEL_DISPLAY_NAME).orEmpty(),
+                isImageGeneration = bundle.getBoolean(KEY_IS_IMAGE_GENERATION, false),
                 contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),
                 autoCompactionEnabled = bundle.getBoolean(
                     KEY_AUTO_COMPACTION_ENABLED,
@@ -598,6 +602,7 @@ internal object AgentRuntimeWire {
     private fun RunResult.toBundle(compactForDrain: Boolean, payloadDirectory: File? = null): Bundle = Bundle().apply {
         if (!compactForDrain) AgentWireText.put(this, "complete_result_json", json.encodeToString(this@toBundle), payloadDirectory)
         putString("operation", operation)
+        putBoolean(KEY_IS_IMAGE_GENERATION, isImageGeneration)
         rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         if (compactForDrain && runId.isNotBlank()) {
             putString("context_snapshot_ref", runId)
@@ -630,20 +635,24 @@ internal object AgentRuntimeWire {
         )
     }
 
-    fun runResultFromBundle(bundle: Bundle): RunResult =
-        AgentWireText.read(bundle, "complete_result_json")?.let { json.decodeFromString<RunResult>(it) } ?: RunResult(
+    fun runResultFromBundle(bundle: Bundle): RunResult {
+        AgentWireText.read(bundle, "complete_result_json")?.let { return json.decodeFromString<RunResult>(it) }
+        val transcript = AgentConversationCodec.decodeTranscript(bundle.getString(KEY_TRANSCRIPT_JSON))
+        return RunResult(
             contextSnapshot = AgentContextSnapshot.decode(bundle.getString("context_snapshot")),
             contextSnapshotRef = bundle.getString("context_snapshot_ref").orEmpty(),
             operation = bundle.getString("operation") ?: OP_CHAT,
             rewriteTargetMessageId = bundle.getString("rewrite_target_message_id"),
+            isImageGeneration = bundle.getBoolean(KEY_IS_IMAGE_GENERATION, transcript.any { it.directImageGeneration }),
             runId = bundle.getString(KEY_RUN_ID).orEmpty(),
             ok = bundle.getBoolean(KEY_OK),
             content = bundle.getString(KEY_CONTENT).orEmpty(),
             error = bundle.getString(KEY_ERROR),
             errorCode = bundle.getString(KEY_ERROR_CODE),
             reasoningContent = bundle.getString(KEY_REASONING_CONTENT).orEmpty(),
-            transcript = AgentConversationCodec.decodeTranscript(bundle.getString(KEY_TRANSCRIPT_JSON)),
+            transcript = transcript,
         )
+    }
 
     fun toBundle(completedRun: CompletedRun): Bundle = completedRun.toBundle(compactForDrain = false)
 

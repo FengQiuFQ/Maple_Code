@@ -204,7 +204,9 @@ internal fun SettingsScreen(
     val preferenceSnapshot = host.snapshot
     val defaultThinkingEnabled = preferenceSnapshot.defaultThinkingEnabled
     val savedDefaultEffort = preferenceSnapshot.defaultEffort
-    val modelProjection by rememberSettingsModelProjection(providers, selectedProviderId, selectedModelId)
+    val modelProjection by rememberSettingsModelProjection(
+        providers, selectedProviderId, selectedModelId, includeImageModels = true,
+    )
     val pickerState = modelProjection.picker
     val effectiveCapabilities = modelProjection.pickerCapabilities
     val effortOptions = remember(effectiveCapabilities) {

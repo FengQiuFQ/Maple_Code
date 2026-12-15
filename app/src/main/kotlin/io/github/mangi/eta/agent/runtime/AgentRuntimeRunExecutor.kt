@@ -128,6 +128,55 @@ internal class AgentRuntimeRunExecutor(
                     EtaAssistantOverlayService.dismissForForegroundOperation(appContext)
                 },
             )
+            if (request.config.isImageGeneration && request.operation != AgentRuntimeWire.OP_CHAT) {
+                throw AgentModelExecutionException(
+                    AgentModelFailure(
+                        "IMAGE_MODEL_OPERATION_UNSUPPORTED",
+                        false,
+                        AppStrings.get(R.string.maple_inference_unsupported, "模型服务不支持此操作。"),
+                    ),
+                    "",
+                    emptyList(),
+                )
+            }
+            if (DirectImageRun.applies(request)) {
+                val conversationId = request.handoff
+                    ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
+                    ?.let { AgentUiHandoffPayload.from(it.payload).conversationId }
+                    ?.takeIf { it.isNotBlank() }
+                val imageExecutor = ImageGenToolExecutor(
+                    context = appContext,
+                    conversationId = conversationId,
+                    sessionKey = request.effectiveModelSessionId,
+                    currentTurnUserImages = { request.images },
+                    runController = runController,
+                    runtimeConfigOverride = DirectImageRun.runtimeConfig(
+                        request.config,
+                        runBlocking { ImageGenSettingsRepository.settings() },
+                    ),
+                )
+                val completedResponse = DirectImageRun.execute(
+                    request = request,
+                    runController = runController,
+                    executeTool = imageExecutor::execute,
+                    onTranscript = { transcript ->
+                        AgentRunCheckpointStore.saveTranscript(appContext, request.runId, transcript)
+                        session.updateTranscript(transcript)
+                    },
+                ) { event ->
+                    timing.accept(event)
+                    acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder)
+                }
+                response = completedResponse
+                AgentRuntimeWire.RunResult(
+                    runId = request.runId,
+                    ok = true,
+                    content = completedResponse.content,
+                    transcript = completedResponse.transcript,
+                    operation = request.operation,
+                    isImageGeneration = true,
+                )
+            } else {
             val skillIndexService = SkillRuntime.createIndexService(appContext)
             val skillLoader = SkillRuntime.createLoader(appContext)
             val skillResourceReader = SkillRuntime.createResourceReader(appContext)
@@ -613,6 +662,7 @@ internal class AgentRuntimeRunExecutor(
                 operation = request.operation,
                 rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
+            }
         } catch (throwable: Throwable) {
             // 失败时历史是否完整落盘不确定，放弃固定的记忆快照；记忆未变时重新注入的内容逐字节相同。
             ConversationMemoryPins.forget(memoryConversationId)
@@ -666,6 +716,7 @@ internal class AgentRuntimeRunExecutor(
                 contextSnapshot = modelFailure?.contextSnapshot?.copy(operationId = request.runId) ?: session.contextSnapshot,
                 operation = request.operation,
                 rewriteTargetMessageId = request.rewriteTargetMessageId,
+                isImageGeneration = request.config.isImageGeneration,
             )
         } finally {
             subagentRunExecutor?.let { executor ->

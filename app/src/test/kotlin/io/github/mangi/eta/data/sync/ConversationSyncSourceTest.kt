@@ -18,6 +18,8 @@ import io.github.mangi.eta.data.theme.ThemePart
 import io.github.mangi.eta.data.theme.ThemeRuntime
 import io.github.mangi.eta.ui.state.AgentConversationStore
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -149,5 +151,13 @@ class ConversationSyncSourceTest {
         val store = active.copy(manifest = local.copy(sourceId = "finasu", storeKey = "key", storeEntryId = "entry"))
         val encoded = syncWireJson.encodeToString(SyncedTheme.from(store))
         assertTrue("entry" in encoded && "private.png" !in encoded && context.filesDir.path !in encoded)
+    }
+
+    @Test fun themeReferencesFromOlderClientsCanOmitTheFixedId() {
+        val theme = SyncedTheme("finasu", "old-key", parts = setOf(ThemePart.WALLPAPER), adjustments = ThemeAdjustments())
+        val encoded = syncWireJson.encodeToJsonElement(SyncedTheme.serializer(), theme).jsonObject
+        val legacy = JsonObject(encoded - "entryId")
+
+        assertEquals(theme, syncWireJson.decodeFromJsonElement(SyncedTheme.serializer(), legacy))
     }
 }

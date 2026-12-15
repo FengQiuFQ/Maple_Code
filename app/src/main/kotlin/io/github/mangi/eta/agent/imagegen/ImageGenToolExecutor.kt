@@ -27,6 +27,7 @@ internal class ImageGenToolExecutor(
     private val sessionKey: String,
     private val currentTurnUserImages: () -> List<AgentModelClient.ModelImage>,
     private val runController: AgentRunController,
+    private val runtimeConfigOverride: ImageGenRuntimeConfig? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -42,7 +43,7 @@ internal class ImageGenToolExecutor(
         val requestedRatio = ImageGenAspectRatio.fromWireValue(args.optString("aspect_ratio"))
         val requestedCount = args.optInt("count", 1).coerceIn(1, 4)
 
-        val config = runBlocking { ImageGenSettingsRepository.resolveRuntimeConfig(appContext) }
+        val config = runtimeConfigOverride ?: runBlocking { ImageGenSettingsRepository.resolveRuntimeConfig(appContext) }
         if (!config.enabled) {
             return failure("IMAGE_GEN_DISABLED", "AI 生图功能尚未启用，请前往「设置 → AI 生图」开启")
         }

@@ -49,6 +49,7 @@ internal object AgentConversationCodec {
             .put("role", message.role)
             .also { target ->
                 if (message.messageId.isNotBlank()) target.put("_eta_message_id", message.messageId)
+                if (message.directImageGeneration) target.put("_eta_direct_image", true)
                 if (message.contextSummary) target.put("_eta_context_summary", true)
                 if (message.compactedUserTurns > 0) target.put("_eta_compacted_users", message.compactedUserTurns)
                 if (message.summaryThroughUserTurn > 0) target.put("_eta_summary_through_user", message.summaryThroughUserTurn)
@@ -75,6 +76,7 @@ internal object AgentConversationCodec {
         val contentValue = message.opt("content")
         return AgentModelClient.ConversationMessage(
             messageId = message.optString("_eta_message_id"),
+            directImageGeneration = message.optBoolean("_eta_direct_image"),
             role = message.optString("role"),
             contextSummary = message.optBoolean("_eta_context_summary"),
             compactedUserTurns = message.optInt("_eta_compacted_users"),

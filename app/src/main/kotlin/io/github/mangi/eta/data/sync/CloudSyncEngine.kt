@@ -198,7 +198,9 @@ internal class CloudSyncEngine(
                 val modifiedAt = snapshot.modifiedAt[id]
                 val localRecord = when {
                     payload != null -> SyncRecord(source.kind, id, 0, payload = payload).let { record ->
-                        record.copy(updatedAt = if (synced?.hash == record.hash) synced.updatedAt else modifiedAt ?: now)
+                        val keepsEditTime = synced != null && (synced.hash == record.hash ||
+                            source.isMetadataOnlyChange(id, payload, synced.hash))
+                        record.copy(updatedAt = if (keepsEditTime) requireNotNull(synced).updatedAt else modifiedAt ?: now)
                     }
                     synced != null -> SyncRecord(source.kind, id, 0, deleted = true).let { record ->
                         record.copy(updatedAt = if (synced.hash == record.hash) synced.updatedAt else now)

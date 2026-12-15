@@ -9,9 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,6 +109,107 @@ class CloudSyncEngineTest {
 
         assertEquals("remote (local fields)", fixture.source.items["global"])
         assertEquals(SyncHash.of("remote (local fields)"), fixture.store.value.items["memory/global"]?.hash)
+        assertEquals(0, fixture.api.requests.count { it.method == "PUT" })
+    }
+
+    @Test
+    fun themeIdentityMigrationDoesNotOverwriteANewerRemoteAppearance() = runBlocking {
+        val previous = SyncRecord(SyncKinds.SETTINGS, "appearance", 50, payload = themePayload(null))
+        val remote = previous.copy(updatedAt = 100, payload = themePayload("other-theme"))
+        val source = FakeSource(mutableMapOf(previous.id to themePayload("leaf")), SyncKinds.SETTINGS)
+        val fixture = Fixture(source)
+        fixture.store.value = SyncLocalState(items = mapOf("settings/appearance" to SyncedSyncItem(1, previous.hash, 50)))
+        fixture.api.reply = { request ->
+            assertEquals("GET", request.method)
+            success(syncWireJson.encodeToJsonElement(SyncItemPage.serializer(), SyncItemPage(listOf(item(remote, rev = 2)))))
+        }
+
+        assertEquals(1, fixture.run().pulled)
+
+        assertEquals(remote.payload, source.items[previous.id])
+        assertEquals(100L, fixture.store.value.items.getValue("settings/appearance").updatedAt)
+        assertEquals(0, fixture.api.requests.count { it.method == "PUT" })
+    }
+
+    @Test
+    fun themeIdentityMigrationUploadsWithoutChangingTheEditTime() = runBlocking {
+        val previous = SyncRecord(SyncKinds.SETTINGS, "appearance", 50, payload = themePayload(null))
+        val migrated = themePayload("leaf")
+        val fixture = Fixture(FakeSource(mutableMapOf(previous.id to migrated), SyncKinds.SETTINGS))
+        fixture.store.value = SyncLocalState(items = mapOf("settings/appearance" to SyncedSyncItem(1, previous.hash, 50)))
+        fixture.api.reply = { request ->
+            if (request.method == "GET") success(emptyPage()) else {
+                val body = syncWireJson.parseToJsonElement(request.body!!).jsonObject
+                val uploaded = SyncRecordCodec.decode(key, RemoteSyncItem(
+                    SyncKinds.SETTINGS, "appearance", blob = body.getValue("blob").jsonPrimitive.content,
+                ))
+                assertEquals(migrated, uploaded.payload)
+                assertEquals(50L, uploaded.updatedAt)
+                success(buildJsonObject { put("rev", 2) })
+            }
+        }
+
+        assertEquals(1, fixture.run().pushed)
+        assertEquals(50L, fixture.store.value.items.getValue("settings/appearance").updatedAt)
+    }
+
+    @Test
+    fun themeIdentityMigrationRequiresEveryOtherFieldToMatchTheBaseline() {
+        val previous = SyncHash.of(themePayload(null))
+        val migrated = themePayload("leaf")
+        assertTrue(isThemeIdentityMigration(migrated, previous))
+        assertFalse(isThemeIdentityMigration(themePayload("leaf", color = "new color"), previous))
+        assertFalse(isThemeIdentityMigration(migrated.replace("old-key", "new-key"), previous))
+        assertFalse(isThemeIdentityMigration(migrated.replace("finasu", "another-source"), previous))
+        assertFalse(isThemeIdentityMigration(migrated.replace("\"wallpaper\"", "\"colors\""), previous))
+        assertFalse(isThemeIdentityMigration(migrated.replace("\"blur\":0", "\"blur\":5"), previous))
+        val withoutId = JsonObject(syncWireJson.parseToJsonElement(themePayload(null)).jsonObject.let { root ->
+            root + ("theme" to JsonObject(root.getValue("theme").jsonObject - "entryId"))
+        }).toString()
+        assertTrue(isThemeIdentityMigration(migrated, SyncHash.of(withoutId)))
+    }
+
+    @Test
+    fun failedThemeRestoreKeepsTheSettingsCursorAndBaselineUntilRetrySucceeds() = runBlocking {
+        val previous = SyncRecord(SyncKinds.SETTINGS, "appearance", 50, payload = "old theme")
+        val remote = previous.copy(updatedAt = 100, payload = "restored theme")
+        val source = FakeSource(mutableMapOf(previous.id to previous.payload), SyncKinds.SETTINGS)
+        val fixture = Fixture(source)
+        val original = SyncLocalState(
+            items = mapOf("settings/appearance" to SyncedSyncItem(1, previous.hash, previous.updatedAt)),
+            cursors = mapOf(SyncKinds.SETTINGS to "old cursor"),
+        )
+        fixture.store.value = original
+        var failRestore = true
+        var attempts = 0
+        source.beforeApply = {
+            attempts++
+            check(!failRestore) { "Theme restore failed" }
+        }
+        fixture.api.reply = { request ->
+            assertEquals("GET", request.method)
+            success(syncWireJson.encodeToJsonElement(
+                SyncItemPage.serializer(), SyncItemPage(listOf(item(remote, rev = 2)), "restored cursor"),
+            ))
+        }
+
+        expectFailure<IllegalStateException> { fixture.run() }
+
+        assertEquals(original, fixture.store.value)
+        assertEquals(0, fixture.store.saves)
+        assertEquals(previous.payload, source.items[previous.id])
+
+        failRestore = false
+        assertEquals(1, fixture.run().pulled)
+        assertEquals(remote.payload, source.items[previous.id])
+        assertEquals("restored cursor", fixture.store.value.cursors[SyncKinds.SETTINGS])
+        assertEquals(2L, fixture.store.value.items.getValue("settings/appearance").rev)
+        assertEquals(remote.hash, fixture.store.value.items.getValue("settings/appearance").hash)
+        assertTrue(fixture.api.requests.take(2).all { "since=old+cursor" in it.path })
+
+        assertEquals(0, fixture.run().pulled)
+        assertEquals(2, attempts)
+        assertTrue("since=restored+cursor" in fixture.api.requests.last().path)
         assertEquals(0, fixture.api.requests.count { it.method == "PUT" })
     }
 
@@ -326,15 +429,23 @@ class CloudSyncEngineTest {
         suspend fun run() = engine.run(identity, key)
     }
 
-    private class FakeSource(val items: MutableMap<String, String> = mutableMapOf()) : SnapshotSyncSource {
-        override val kind = "memory"
+    private class FakeSource(
+        val items: MutableMap<String, String> = mutableMapOf(),
+        override val kind: String = "memory",
+    ) : SnapshotSyncSource {
         var beforeSnapshot: () -> Unit = {}
+        var beforeApply: () -> Unit = {}
         var normalize: (String) -> String = { it }
+        override fun isMetadataOnlyChange(id: String, payload: String, previousHash: String): Boolean =
+            kind == SyncKinds.SETTINGS && id == "appearance" && isThemeIdentityMigration(payload, previousHash)
         override suspend fun snapshot(): Map<String, String> {
             beforeSnapshot()
             return items.toMap()
         }
-        override suspend fun apply(id: String, payload: String) { items[id] = normalize(payload) }
+        override suspend fun apply(id: String, payload: String) {
+            beforeApply()
+            items[id] = normalize(payload)
+        }
         override suspend fun delete(id: String) { items.remove(id) }
     }
 
@@ -354,6 +465,17 @@ class CloudSyncEngineTest {
     }
 
     private fun record(payload: String, at: Long, deleted: Boolean = false) = SyncRecord("memory", "global", at, deleted, payload)
+    private fun themePayload(entryId: String?, color: String = "original") = buildJsonObject {
+        put("appearance", buildJsonObject { put("color", color) })
+        put("theme", buildJsonObject {
+            put("sourceId", "finasu")
+            put("storeKey", "old-key")
+            put("entryId", entryId?.let(::JsonPrimitive) ?: JsonNull)
+            put("parts", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("wallpaper"))))
+            put("adjustments", buildJsonObject { put("blur", 0) })
+        })
+        put("localOnly", false)
+    }.toString()
     private fun item(record: SyncRecord, rev: Long = 1, blob: String = if (record.deleted) "" else SyncRecordCodec.encode(key, record)) =
         RemoteSyncItem(record.kind, record.id, rev, record.deleted, record.updatedAt / 1000, blob = blob)
     private fun page(record: SyncRecord, cursor: String = "next"): JsonElement =

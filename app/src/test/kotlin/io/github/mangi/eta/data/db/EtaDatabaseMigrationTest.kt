@@ -45,7 +45,7 @@ class EtaDatabaseMigrationTest {
         }
 
         val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
-            .addMigrations(EtaDatabase.MIGRATION_32_33)
+            .addMigrations(EtaDatabase.MIGRATION_32_33, EtaDatabase.MIGRATION_33_34)
             .build()
         try {
             runBlocking(Dispatchers.IO) {
@@ -125,6 +125,7 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_30_31,
                 EtaDatabase.MIGRATION_31_32,
                 EtaDatabase.MIGRATION_32_33,
+                EtaDatabase.MIGRATION_33_34,
             )
             .build()
         try {
@@ -165,6 +166,9 @@ class EtaDatabaseMigrationTest {
             }
 
             assertEquals("保留的结果", result.content)
+            // 33 → 34：已有结果与归档没有失败类别。
+            assertEquals(null, result.errorCode)
+            assertEquals(null, archive.errorCode)
             assertEquals("[]", result.transcriptJson)
             assertEquals("保留的归档", archive.content)
             assertEquals("[]", archive.transcriptJson)

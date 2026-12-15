@@ -229,6 +229,40 @@ class AgentConversationStoreTest {
     }
 
     @Test
+    fun balanceFailureKeepsItsTopUpEntryAfterReload() {
+        val balance = SystemNoticeMessageUi(
+            id = "assistant-run-1-1",
+            code = SystemNoticeCode.RuntimeFailed,
+            detail = "模型服务余额不足，充值后点重试即可继续。",
+            balanceExhausted = true,
+        )
+        val other = SystemNoticeMessageUi(
+            id = "assistant-run-2-1",
+            code = SystemNoticeCode.RuntimeFailed,
+            detail = "server timeout",
+        )
+        runBlocking {
+            AgentConversationStore.save(
+                context = context,
+                selectedConversationId = "conv-balance",
+                conversationsById = mapOf(
+                    "conv-balance" to AgentChatHomeUiState(
+                        messages = listOf(balance, other),
+                        input = "",
+                        isStreaming = false,
+                        thinkingEnabled = false,
+                    ),
+                ),
+                titles = mapOf("conv-balance" to ""),
+                updatedAt = mapOf("conv-balance" to 1L),
+            )
+        }
+
+        val messages = AgentConversationStore.load(context).conversationsById.getValue("conv-balance").messages
+        assertEquals(listOf(balance, other), messages)
+    }
+
+    @Test
     fun conversationModelBindingRoundTripsAndChangeAloneIsPersisted() = runBlocking {
         val user = UserMessageUi(id = "user-1", content = "你好")
         val base = AgentChatHomeUiState(

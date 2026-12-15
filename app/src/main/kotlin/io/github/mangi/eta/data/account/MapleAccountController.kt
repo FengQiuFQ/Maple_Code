@@ -1,9 +1,12 @@
 package io.github.mangi.eta.data.account
 
+import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AgentLogger
+import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.repository.catalog.ImageGenModelCatalog
 import io.github.mangi.eta.data.share.MapleAppHttpResponse
 import java.time.Instant
 import java.time.YearMonth
@@ -48,12 +51,23 @@ internal class MapleAccountController(
      * 为 false 时登录后立即按默认分组接入；覆盖接入流程本身的测试用它直接走到接入。
      */
     private val awaitChoiceAfterSignIn: Boolean = true,
+    private val imageConnection: MapleImageConnection? = null,
 ) {
     private val mutex = Mutex()
     private val running = mutableSetOf<Deferred<*>>()
     private var generation = 0L
     private val tokenClient = MapleAppTokenClient(api)
-    private class PendingVerification(val identity: MapleSessionIdentity, val challenge: MapleTokenChallenge, val group: String) {
+    private class PendingVerification(
+        val identity: MapleSessionIdentity,
+        val challenge: MapleTokenChallenge,
+        val group: String,
+        val purpose: MapleInferencePurpose,
+        val imageModelId: String?,
+    ) {
+        @Volatile var cancelled = false
+        var completed = false
+    }
+    private class ImageConnectionIntent(val identity: MapleSessionIdentity) {
         @Volatile var cancelled = false
     }
     @Volatile private var pendingTokenVerification: PendingVerification? = null
@@ -78,7 +92,7 @@ internal class MapleAccountController(
                     currentCoroutineContext().ensureActive()
                     if (matchesPendingVerification(pending)) {
                         val verified = finishInferenceVerification(pending.identity, pending.challenge, proof)
-                        connectLocked(verified)
+                        continueConnectionLocked(verified)
                     }
                 }
             },
@@ -117,7 +131,7 @@ internal class MapleAccountController(
     private var preferredFamily: MapleModelFamily? = null
 
     /** 保留接入目标和选择意图。验证结果仅供本次接入消费，重试时重新核实设备绑定。 */
-    private var connectProgress: ConnectProgress? = null
+    @Volatile private var connectProgress: ConnectProgress? = null
 
     /** 读取本机会话：有会话时先用本机快照进入已登录，再到服务端核对；没有会话直接进入未登录。 */
     fun start(): Job = scope.launch {
@@ -395,12 +409,20 @@ internal class MapleAccountController(
         }
     }
 
-    private fun cancelOtherTarget(group: String) {
-        val pending = pendingTokenVerification ?: return
+    private fun cancelOtherTarget(
+        group: String,
+        purpose: MapleInferencePurpose = MapleInferencePurpose.CHAT,
+        imageModelId: String? = null,
+    ) {
         val current = session ?: return
-        if (pending.group != group && group.isNotEmpty() && (current.groups.isEmpty() || current.groups.any { it.name == group })) {
-            pending.cancelled = true
-        }
+        if (group.isEmpty() || current.groups.isNotEmpty() && current.groups.none { it.name == group }) return
+        pendingTokenVerification?.takeIf {
+            it.group != group || it.purpose != purpose || it.imageModelId != imageModelId
+        }?.cancelled = true
+        connectProgress?.takeIf {
+            it.purpose == MapleInferencePurpose.IMAGE &&
+                (it.group != group || it.purpose != purpose || it.imageModelId != imageModelId)
+        }?.imageIntent?.cancelled = true
     }
 
     /** 某个分组可用的模型 ID：只读，不创建密钥，供选择模型与分组时归类。 */
@@ -408,6 +430,32 @@ internal class MapleAccountController(
         attempt("group models") {
             MapleModelCatalog.prepare(withSession(lockHeld = false) { api.appModels(it, group) }).map { it.modelId }
         }
+
+    /** 生图目录独立读取，不发钥，也不改变当前聊天分组。 */
+    suspend fun groupImageModels(group: String): MapleResult<List<Model>> =
+        attempt("image group models") {
+            ImageGenModelCatalog.prepare(withSession(lockHeld = false) { api.appModels(it, group) })
+        }
+
+    suspend fun connectImageGeneration(group: String, modelId: String): MapleResult<MapleModelConnection> {
+        val name = group.trim()
+        val model = modelId.trim()
+        cancelOtherTarget(name, MapleInferencePurpose.IMAGE, model)
+        return exclusive(onCancelled = { notSignedInFailure() }) {
+            val current = session ?: return@exclusive notSignedInFailure()
+            if (name.isEmpty() || (current.groups.isNotEmpty() && current.groups.none { it.name == name })) {
+                return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.groupUnknown(name))
+            }
+            pendingVerificationFor(name, MapleInferencePurpose.IMAGE, model)?.let { return@exclusive it }
+            clearInferenceVerificationLocked()
+            connectProgress = ConnectProgress(
+                current.userId, name, tokenName(), needsSelection = false,
+                purpose = MapleInferencePurpose.IMAGE, imageModelId = model,
+                imageIntent = ImageConnectionIntent(requireNotNull(identity.value)),
+            )
+            connectImageLocked(current)
+        }
+    }
 
     suspend fun syncModelConnection(interactive: Boolean = true): MapleResult<MapleModelConnection> =
         exclusive(onCancelled = { notSignedInFailure() }) {
@@ -420,10 +468,16 @@ internal class MapleAccountController(
             connectLocked(interactive = interactive)
         }
 
-    private fun pendingVerificationFor(group: String?): MapleResult.Failure? {
+    private fun pendingVerificationFor(
+        group: String?,
+        purpose: MapleInferencePurpose = MapleInferencePurpose.CHAT,
+        imageModelId: String? = null,
+    ): MapleResult.Failure? {
         val current = signedInState()?.inferenceVerification ?: return null
         val pending = pendingTokenVerification ?: return null
-        if (pending.cancelled || !current.interactive || pending.group != group) return null
+        if (pending.cancelled || !current.interactive || pending.group != group ||
+            pending.purpose != purpose || pending.imageModelId != imageModelId
+        ) return null
         return MapleResult.Failure(MapleFailureKind.Rejected, current.recoveryReason ?: MapleAccountMessages.verifyForModels())
     }
 
@@ -458,7 +512,7 @@ internal class MapleAccountController(
                     }
                     result
                 }
-                is MapleResult.Success -> connectLocked(result.value)
+                is MapleResult.Success -> continueConnectionLocked(result.value)
             }
         }
     }
@@ -478,13 +532,18 @@ internal class MapleAccountController(
     fun takeInferenceVerificationBrowserUrl(): String? = proofFlow.takeBrowserUrl(identity.value)
 
     fun cancelInferenceVerification() {
-        val pending = pendingTokenVerification ?: return
+        val pending = pendingTokenVerification
+        val imageIntent = connectProgress?.imageIntent
+        if (pending == null && imageIntent == null) return
         // 网络验证持有账户锁；先撤销当前轮次，避免迟到的 proof 越过取消继续发钥。
-        pending.cancelled = true
+        pending?.cancelled = true
+        imageIntent?.cancelled = true
         proofFlow.cancel()
         scope.launch {
             mutex.withLock {
-                if (pendingTokenVerification === pending) {
+                if (pending != null && pendingTokenVerification === pending ||
+                    imageIntent != null && connectProgress?.imageIntent === imageIntent
+                ) {
                     clearInferenceVerificationLocked()
                 }
             }
@@ -497,7 +556,8 @@ internal class MapleAccountController(
 
     private fun clearInferenceVerificationLocked() {
         proofFlow.cancel()
-        if (pendingTokenVerification != null) {
+        connectProgress?.imageIntent?.cancelled = true
+        if (pendingTokenVerification != null || connectProgress?.imageIntent != null) {
             connectProgress = null
             preferredFamily = null
         }
@@ -518,15 +578,26 @@ internal class MapleAccountController(
                 pendingTokenVerification = null
                 connectProgress = null
                 preferredFamily = null
-                signedInState()?.let { state.value = it.copy(inferenceVerification = null, connectionError = failure.message) }
+                signedInState()?.let { state.value = it.copy(
+                    inferenceVerification = null,
+                    connectionError = if (step.purpose == MapleInferencePurpose.CHAT) failure.message else it.connectionError,
+                    imageConnectionError = if (step.purpose == MapleInferencePurpose.IMAGE) failure.message else it.imageConnectionError,
+                ) }
             }
             throw failure
         }
         if (pending.cancelled) throw notSignedIn()
+        step.imageIntent?.let(::requireImageIntent)
         connectProgress = step.copy(token = token)
-        pendingTokenVerification = null
-        signedInState()?.let { state.value = it.copy(inferenceVerification = null) }
-        return (session ?: throw notSignedIn()).copy(selectedGroup = step.group, awaitingChoice = false)
+        if (step.purpose == MapleInferencePurpose.IMAGE) {
+            pending.completed = true
+        } else {
+            pendingTokenVerification = null
+            signedInState()?.let { state.value = it.copy(inferenceVerification = null) }
+        }
+        val current = session ?: throw notSignedIn()
+        return if (step.purpose == MapleInferencePurpose.IMAGE) current
+        else current.copy(selectedGroup = step.group, awaitingChoice = false)
     }
 
     suspend fun redeem(code: String): MapleResult<Long> {
@@ -563,6 +634,7 @@ internal class MapleAccountController(
      * 通知失败不影响本机退出。[removeProvider] 为 false 时推理密钥留在模型服务商里，推理照常可用。
      */
     suspend fun signOut(removeProvider: Boolean) {
+        connectProgress?.imageIntent?.cancelled = true
         proofFlow.cancel()
         cancelRunning()
         // 在应用级作用域里完成：调用方离开页面也不会留下半退出的状态。
@@ -594,6 +666,13 @@ internal class MapleAccountController(
                         throw failure
                     } catch (failure: Exception) {
                         logger.warn("Maple_AI provider clear failed: ${failure.safeLogType()}")
+                    }
+                    try {
+                        if (current != null) imageConnection?.clear(current.userId)
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Exception) {
+                        logger.warn("Maple_AI image credentials clear failed: ${failure.safeLogType()}")
                     }
                 }
             }
@@ -655,6 +734,8 @@ internal class MapleAccountController(
             refreshError = null,
             connectionError = null,
             inferenceVerification = null,
+            imageConnection = null,
+            imageConnectionError = null,
         )
         logger.info("Maple_AI signed in")
         connectJob = if (awaitChoiceAfterSignIn) null else scope.launch { syncModelConnection(interactive = false) }
@@ -683,6 +764,74 @@ internal class MapleAccountController(
             session?.let { publish(it, refreshing = false, refreshError = result.message) }
         }
         return result
+    }
+
+    private suspend fun continueConnectionLocked(current: MapleStoredSession): MapleResult<MapleModelConnection> =
+        if (connectProgress?.purpose == MapleInferencePurpose.IMAGE) connectImageLocked(current)
+        else connectLocked(current)
+
+    private suspend fun connectImageLocked(current: MapleStoredSession): MapleResult<MapleModelConnection> {
+        val step = connectProgress?.takeIf { it.userId == current.userId && it.purpose == MapleInferencePurpose.IMAGE }
+            ?: return notSignedInFailure()
+        val intent = step.imageIntent ?: return notSignedInFailure()
+        signedInState()?.let { state.value = it.copy(imageConnectionError = null) }
+        val result = attempt("image model connection") {
+            requireImageIntent(intent)
+            val target = imageConnection ?: throw IllegalStateException(MapleAccountMessages.providerMissing())
+            val modelId = step.imageModelId.orEmpty()
+            val models = ImageGenModelCatalog.prepare(catalogFor(step.group))
+            requireImageIntent(intent)
+            if (models.none { it.modelId == modelId }) {
+                throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.noModels(step.group))
+            }
+            connectProgress = step.copy(token = null)
+            val token = step.token ?: withSession(lockHeld = true) {
+                inferenceToken(it, step.tokenName, step.group, interactive = true)
+            }
+            requireImageIntent(intent)
+            if (token.group != step.group) {
+                throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.tokenGroupMismatch())
+            }
+            val key = token.plainKey ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.keyUnusable())
+            currentCoroutineContext().ensureActive()
+            requireImageIntent(intent)
+            providerStep { target.save(current.userId, step.group, modelId, key) }
+            MapleModelConnection(
+                providerId = MapleBrand.PROVIDER_ID,
+                group = step.group,
+                tokenName = token.name,
+                maskedKey = mask(key),
+                modelCount = models.size,
+                syncedAtMillis = clock(),
+            )
+        }
+        val waiting = result is MapleResult.Failure && pendingTokenVerification?.let {
+            !it.cancelled && !it.completed && !intent.cancelled
+        } == true
+        if (!waiting) {
+            pendingTokenVerification = null
+            if (connectProgress?.imageIntent === intent) connectProgress = null
+        }
+        signedInState()?.let { latest ->
+            state.value = when (result) {
+                is MapleResult.Success -> latest.copy(imageConnection = result.value, imageConnectionError = null, inferenceVerification = null)
+                is MapleResult.Failure -> latest.copy(
+                    imageConnectionError = result.message.takeUnless { waiting || intent.cancelled },
+                    inferenceVerification = latest.inferenceVerification.takeIf { waiting },
+                )
+            }
+        }
+        return result
+    }
+
+    private fun requireImageIntent(intent: ImageConnectionIntent) {
+        requireIdentity(intent.identity)
+        if (intent.cancelled || connectProgress?.imageIntent !== intent) {
+            throw MapleApiException(
+                MapleFailureKind.Rejected,
+                AppStrings.get(R.string.maple_account_proof_cancelled, "本次模型接入验证已取消，可重新发起验证"),
+            )
+        }
     }
 
     private suspend fun connectLocked(current: MapleStoredSession? = session, interactive: Boolean = true): MapleResult<MapleModelConnection> {
@@ -730,7 +879,7 @@ internal class MapleAccountController(
             )
         }
         val tokenName = tokenName()
-        val step = connectProgress?.takeIf { it.matches(start.userId, group, tokenName) }
+        val step = connectProgress?.takeIf { it.purpose == MapleInferencePurpose.CHAT && it.matches(start.userId, group, tokenName) }
             // 必须在写入密钥之前判断，否则写入后的 Maple_AI 会让“当前没有可用选择”被误判为已有。
             ?: ConnectProgress(start.userId, group, tokenName, needsSelection = !providerStep { provider.hasUsableSelection() })
         connectProgress = step.copy(token = null)
@@ -768,6 +917,8 @@ internal class MapleAccountController(
 
     /** 由服务端按账户、设备与分组复用应用密钥；需要验证时保留同一份请求体等待用户完成。 */
     private suspend fun inferenceToken(credentials: MapleCredentials, name: String, group: String, interactive: Boolean): MapleRemoteToken {
+        val imageIntent = connectProgress?.imageIntent
+        imageIntent?.let(::requireImageIntent)
         val body = buildJsonObject {
             put("device_id", deviceId())
             put("name", name)
@@ -776,11 +927,13 @@ internal class MapleAccountController(
         val result = try {
             tokenClient.ensure(credentials, body)
         } catch (failure: MapleApiException) {
+            imageIntent?.let(::requireImageIntent)
             if (failure.httpStatus == 409 && failure.bindingError in INVALID_BINDING_CODES) {
                 forgetInvalidBinding(group)
             }
             throw failure
         }
+        imageIntent?.let(::requireImageIntent)
         if (result is MapleTokenEnsureResult.Ready) return result.token
         val recovery = result as? MapleTokenEnsureResult.Recoverable
         if (recovery != null) {
@@ -788,16 +941,24 @@ internal class MapleAccountController(
             if (!interactive) throw MapleApiException(MapleFailureKind.Rejected, recovery.reason, 409)
         }
         val prepared = tokenClient.prepare(credentials, recovery?.requestBody ?: body, body.takeIf { recovery != null })
+        imageIntent?.let(::requireImageIntent)
         proofFlow.cancel()
-        pendingTokenVerification = PendingVerification(requireNotNull(identity.value), prepared, group)
+        val step = requireNotNull(connectProgress)
+        pendingTokenVerification = PendingVerification(requireNotNull(identity.value), prepared, group, step.purpose, step.imageModelId)
         signedInState()?.let { state.value = it.copy(inferenceVerification = MapleInferenceVerification(
             prepared.methods, recoveryReason = recovery?.reason, interactive = interactive,
+            purpose = step.purpose,
         )) }
         throw MapleApiException(MapleFailureKind.Rejected, recovery?.reason ?: MapleAccountMessages.verifyForModels())
     }
 
     private suspend fun forgetInvalidBinding(group: String) {
         val current = session ?: return
+        if (connectProgress?.purpose == MapleInferencePurpose.IMAGE) {
+            providerStep { imageConnection?.clearBoundKey(current.userId, group) }
+            signedInState()?.let { state.value = it.copy(imageConnection = null) }
+            return
+        }
         val connection = current.connection?.takeIf { it.group == group } ?: return
         providerStep { provider.clearBoundKey(connection.maskedKey) }
         commit(current.copy(connection = null))
@@ -908,12 +1069,15 @@ internal class MapleAccountController(
     }
 
     private fun beginSession(accountId: Long) {
+        connectProgress?.imageIntent?.cancelled = true
+        connectProgress = null
         proofFlow.cancel()
         pendingTokenVerification = null
         identity.value = MapleSessionIdentity(accountId, ++generation)
     }
 
     private fun invalidateSession() {
+        connectProgress?.imageIntent?.cancelled = true
         proofFlow.cancel()
         generation++
         identity.value = null
@@ -934,6 +1098,8 @@ internal class MapleAccountController(
         refreshError: String? = signedInState()?.refreshError,
         connectionError: String? = signedInState()?.connectionError,
         inferenceVerification: MapleInferenceVerification? = signedInState()?.inferenceVerification,
+        imageConnection: MapleModelConnection? = signedInState()?.imageConnection,
+        imageConnectionError: String? = signedInState()?.imageConnectionError,
     ) {
         state.value = MapleAccountState.SignedIn(
             user = current.user.toModel(),
@@ -946,6 +1112,8 @@ internal class MapleAccountController(
             refreshError = refreshError,
             inferenceVerification = inferenceVerification,
             awaitingChoice = current.awaitingChoice,
+            imageConnection = imageConnection,
+            imageConnectionError = imageConnectionError,
         )
     }
 
@@ -1059,6 +1227,9 @@ internal class MapleAccountController(
         val tokenName: String,
         val needsSelection: Boolean,
         val token: MapleRemoteToken? = null,
+        val purpose: MapleInferencePurpose = MapleInferencePurpose.CHAT,
+        val imageModelId: String? = null,
+        val imageIntent: ImageConnectionIntent? = null,
     ) {
         fun matches(userId: Long, group: String, tokenName: String): Boolean =
             this.userId == userId && this.group == group && this.tokenName == tokenName

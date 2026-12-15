@@ -179,7 +179,9 @@ internal fun MapleAccountScreen(
                 overviewStore.cancelCheckIn()
             }
             MapleTokenVerificationDialog(
-                verification = (state as? MapleAccountState.SignedIn)?.inferenceVerification,
+                verification = (state as? MapleAccountState.SignedIn)?.inferenceVerification?.takeIf {
+                    it.purpose == io.github.mangi.eta.data.account.MapleInferencePurpose.CHAT
+                },
             )
             MapleTwoFactorDialog(
                 show = authStore.twoFactorVisible && kind == MapleAccountKind.SignedOut,

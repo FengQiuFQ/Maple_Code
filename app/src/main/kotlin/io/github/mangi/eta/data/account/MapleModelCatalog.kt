@@ -3,6 +3,8 @@ package io.github.mangi.eta.data.account
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
 import io.github.mangi.eta.data.model.ProviderSourceTypes
+import io.github.mangi.eta.data.model.isUserSelectable
+import io.github.mangi.eta.data.repository.catalog.ImageGenModelCatalog
 import io.github.mangi.eta.data.repository.catalog.RemoteModelFetcher
 import io.github.mangi.eta.data.repository.catalog.normalizedModelId
 import java.util.UUID
@@ -57,11 +59,11 @@ internal object MapleModelCatalog {
         }
     }
 
-    /** 去重并去掉非对话模型，不从厂商预设补齐服务端省略的能力。 */
+    /** 对话和生图模型共用目录；不从厂商预设补齐服务端省略的能力。 */
     fun prepare(models: List<Model>): List<Model> = models
         .filter { it.modelId.isNotBlank() }
         .distinctBy { it.modelId.normalizedModelId() }
-        .filter { RemoteModelFetcher.isChatCapableModel(it) }
+        .filter { RemoteModelFetcher.isChatOrImageModel(it) }
 
     private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.flag(name: String): Boolean? = (this[name] as? JsonPrimitive)?.booleanOrNull
@@ -87,15 +89,43 @@ internal object MapleModelCatalog {
         }
     }
 
-    /**
-     * 默认模型：Agent 依赖工具调用，优先已知支持工具调用的模型，其次上下文更长的，
-     * 其余情况保持服务端给出的顺序。
-     */
-    fun pickDefault(models: List<Model>): Model? = models
-        .filter { it.isEnabled }
-        .minWithOrNull(
-            compareByDescending<Model> { it.toolCall == true }
-                .thenByDescending { it.effectiveContextWindow ?: it.contextWindow ?: 0 }
-                .thenBy { it.sortOrder },
-        )
+    /** 默认选模保留工具能力及跨家族偏好；GPT 在同一能力层内优先数字版本，同版本沿用原排序。 */
+    fun pickDefault(models: List<Model>): Model? {
+        val available = models.filter { it.isEnabled && it.isUserSelectable }
+        val candidates = available.filter(RemoteModelFetcher::isChatCapableModel)
+            .ifEmpty { available.filter(ImageGenModelCatalog::isImageCapable) }
+        var best = candidates.minWithOrNull(defaultOrder) ?: return null
+        if (vendorOf(best.modelId) != ProviderSourceTypes.OPENAI) return best
+        var bestVersion = gptVersion(best.modelId)
+        for (candidate in candidates) {
+            if ((candidate.toolCall == true) != (best.toolCall == true)) continue
+            val version = gptVersion(candidate.modelId) ?: continue
+            val versionOrder = bestVersion?.let { compareVersions(version, it) } ?: 1
+            if (versionOrder > 0 || versionOrder == 0 && defaultOrder.compare(candidate, best) < 0) {
+                best = candidate
+                bestVersion = version
+            }
+        }
+        return best
+    }
+
+    private val defaultOrder = compareByDescending<Model> { it.toolCall == true }
+        .thenByDescending { it.effectiveContextWindow ?: it.contextWindow ?: 0 }
+        .thenBy { it.sortOrder }
+
+    private val gptVersionPattern = Regex("^gpt-([0-9]+(?:\\.[0-9]+)*)(?:-|$)", RegexOption.IGNORE_CASE)
+
+    private fun gptVersion(modelId: String): List<Int>? {
+        val version = gptVersionPattern.find(modelId.trim().substringAfterLast('/'))?.groupValues?.get(1)
+            ?: return null
+        return version.split('.').map { it.toIntOrNull() ?: return null }
+    }
+
+    private fun compareVersions(left: List<Int>, right: List<Int>): Int {
+        for (index in 0 until maxOf(left.size, right.size)) {
+            val order = left.getOrElse(index) { 0 }.compareTo(right.getOrElse(index) { 0 })
+            if (order != 0) return order
+        }
+        return 0
+    }
 }

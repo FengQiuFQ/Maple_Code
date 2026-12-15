@@ -47,6 +47,7 @@ internal class AgentApprovalGate(
     private var usedPhoneSkill: String? = null
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+        if (toolCall.name == "release_gui") return delegate.execute(toolCall)
         if (toolCall.name == AndroidShellTool.NAME) return executeShell(toolCall)
         val args = runCatching { JSONObject(toolCall.argumentsJson) }.getOrDefault(JSONObject())
         if (toolCall.name == "skills_read") notePhoneSkill(args)
@@ -76,6 +77,7 @@ internal class AgentApprovalGate(
     }
 
     private fun executeShell(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+        phoneControlOff()?.let { return it }
         val parsed = AndroidShellTool.parse(call.argumentsJson)
         if (parsed is AndroidShellTool.Parsed.Invalid) return failure(parsed.code, parsed.message)
         val request = (parsed as AndroidShellTool.Parsed.Ok).request
@@ -88,6 +90,8 @@ internal class AgentApprovalGate(
         if (backend == null || identity == null) {
             return failure("NO_PRIVILEGED_CONNECTION", "没有可用的连接方式（Shizuku 或 Root），本次未执行")
         }
+        PhoneTaskMonitor.ensureStarted(appContext, runId, controller)
+        phoneControlOff()?.let { return it }
         val action = ApprovalAction(category = ApprovalCategory.ANDROID_SHELL, toolName = call.name)
         val verdict = ApprovalPolicy.evaluate(action, ApprovalSettingsStore.current(appContext), grants, appContext.packageName)
         if (verdict is ApprovalVerdict.Ask) {
@@ -104,7 +108,12 @@ internal class AgentApprovalGate(
                 null,
                 identityText,
             )
+            phoneControlOff()?.let { return it }
             if (choice == null || choice == ApprovalChoice.CANCEL) return declined(choice == null)
+        }
+        phoneControlOff()?.let { return it }
+        if (!PhoneControlSettingsStore.current(appContext).androidShellEnabled) {
+            return failure("ANDROID_SHELL_OFF", "Android Shell 已在 手机操控 › 连接方式 中关闭，本次未执行")
         }
         val json = AndroidShellTool.execute(backend, identity, request, controller)
         return AgentModelClient.ToolResult(json.toString(), command = request.command)
@@ -115,7 +124,9 @@ internal class AgentApprovalGate(
         args: JSONObject,
         kind: PhoneActionKind,
     ): AgentModelClient.ToolResult {
+        phoneControlOff()?.let { return it }
         PhoneTaskMonitor.ensureStarted(appContext, runId, controller)
+        phoneControlOff()?.let { return it }
         usedPhoneSkill?.let { PhoneTaskMonitor.noteSkillUsed(runId, it) }
         val onVirtualDisplay = VirtualDisplayController.snapshots.value.active
         if (!onVirtualDisplay && isLocked()) {
@@ -152,6 +163,7 @@ internal class AgentApprovalGate(
                 val appLabel = targetPackage?.let { PhoneApps.label(appContext, it) }
                 val detail = phoneDetail(kind, appLabel, label.takeIf { sensitive })
                 val choice = ask(verdict, ApprovalCategory.PHONE, titleFor(verdict.reason, appLabel), detail, targetPackage, null)
+                phoneControlOff()?.let { return it }
                 if (choice == null || choice == ApprovalChoice.CANCEL) {
                     PhoneTaskMonitor.recordStep(
                         appContext, runId, kind, targetPackage,
@@ -162,6 +174,7 @@ internal class AgentApprovalGate(
             }
             ApprovalVerdict.Allow -> Unit
         }
+        phoneControlOff()?.let { return it }
         val result = delegate.execute(call)
         val ok = runCatching { JSONObject(result.content).optBoolean("ok", true) }.getOrDefault(true)
         PhoneTaskMonitor.recordStep(
@@ -341,13 +354,17 @@ internal class AgentApprovalGate(
     private fun failure(code: String, message: String): AgentModelClient.ToolResult =
         AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", code).put("message", message).toString())
 
+    private fun phoneControlOff(): AgentModelClient.ToolResult? =
+        if (PhoneControlSettingsStore.current(appContext).enabled) null
+        else failure("PHONE_CONTROL_OFF", appContext.getString(R.string.maple_phone_mode_need_switch))
+
     private fun JSONObject.optIntOrNull(key: String): Int? = if (has(key) && !isNull(key)) optInt(key) else null
 
     companion object {
-        /** 连接方式就绪且 Android Shell 已打开时，把 android_shell 加入本轮工具列表。 */
+        /** 手机操控与 Android Shell 都已打开且连接就绪时，将其加入本轮工具列表。 */
         fun extendTools(context: Context, tools: JSONArray): JSONArray {
             val settings = PhoneControlSettingsStore.current(context)
-            if (!settings.androidShellEnabled) return tools
+            if (!settings.enabled || !settings.androidShellEnabled) return tools
             PrivilegedConnections.init(context)
             val identity = runCatching { PrivilegedConnections.activeBackend()?.identity() }.getOrNull() ?: return tools
             return tools.put(AndroidShellTool.schema(identity))

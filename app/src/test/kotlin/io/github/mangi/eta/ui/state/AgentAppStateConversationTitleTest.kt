@@ -1,6 +1,8 @@
 package io.github.mangi.eta.ui.state
 
 import android.content.Context
+import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
+import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.ConversationTitleGenerator
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
@@ -12,6 +14,8 @@ import io.github.mangi.eta.agent.roleplay.CharacterCard
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -23,6 +27,10 @@ import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -36,6 +44,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -76,6 +85,16 @@ class AgentAppStateConversationTitleTest {
         } finally {
             EtaDatabase.closeForTests()
         }
+    }
+
+    @Test
+    fun completedImageRunKeepsItsLocalPromptTitleWithoutAnExtraModelRequest() {
+        assertFirstRunTitle(isImageGeneration = true, expectedCalls = 0, expectedTitle = "画一片枫叶")
+    }
+
+    @Test
+    fun completedChatRunStillGeneratesItsFirstTitle() {
+        assertFirstRunTitle(isImageGeneration = false, expectedCalls = 1, expectedTitle = "生成的标题")
     }
 
     @Test
@@ -402,6 +421,83 @@ class AgentAppStateConversationTitleTest {
 
     private fun summaryFor(state: AgentAppState, conversationId: String) =
         state.conversationPaneState.conversations.first { it.id == conversationId }
+
+    private fun assertFirstRunTitle(
+        isImageGeneration: Boolean,
+        expectedCalls: Int,
+        expectedTitle: String,
+    ) {
+        val generationCalls = AtomicInteger(0)
+        val conversationId = "conv-generated-image"
+        val prompt = "画一片枫叶"
+        val content = "已生成图片"
+        val userHistory = AgentModelClient.ConversationMessage("user", prompt, messageId = "user-image")
+        val initialState = AgentChatHomeUiState(
+            messages = listOf(UserMessageUi(id = "user-image", content = prompt)),
+            history = listOf(userHistory), journal = listOf(userHistory), input = "", isStreaming = false,
+            thinkingEnabled = false, isConversationLoaded = true, modelId = "model-1",
+        )
+        val snapshot = AgentConversationStore.Snapshot(
+            selectedConversationId = conversationId,
+            conversationsById = mapOf(conversationId to initialState),
+            titles = mapOf(conversationId to prompt),
+            updatedAt = mapOf(conversationId to 1L),
+        )
+        val state = AgentAppState(
+            context, scope, initialConversations = snapshot,
+            titleGenerator = fakeTitleGenerator(generationCalls) { "生成的标题" },
+        )
+        awaitCondition { state.modelPickerState.selectedModel != null }
+        val runs = AgentAppState::class.java.getDeclaredField("runStore")
+            .apply { isAccessible = true }.get(state) as AgentRunStore
+        val runId = "generated-image-run"
+        check(runs.register(runId, conversationId))
+        val imageCall = AgentModelClient.ToolCall("image-$runId-1", "generate_image", """{"prompt":"$prompt","count":1}""")
+        val imagePayload = GeneratedImageActivityPayload(
+            prompt = prompt, model = "image-fixture", images = listOf(
+                GeneratedImageActivityPayload.GeneratedImageItem("img_fixture", "/fixture/generated.png", width = 1024, height = 1024),
+            ),
+        )
+        val toolResult = AgentModelClient.ToolResult("""{"ok":true,"images":[{"id":"img_fixture"}]}""")
+        val finalAssistant = AgentModelClient.ConversationMessage("assistant", content)
+        val transcript = if (isImageGeneration) {
+            runs.enqueue(runId, AgentEvent.ToolStarted(1, imageCall.id, imageCall.name, prompt))
+            runs.enqueue(runId, AgentEvent.ToolFinished(
+                1, imageCall.id, imageCall.name, "已生成图片", 1, 128, success = true, command = imagePayload.encode(),
+            ))
+            listOf(
+                AgentConversationCodec.fromJsonObject(
+                    AgentConversationCodec.assistantHistoryMessage(JSONObject(), listOf(imageCall)),
+                ).copy(directImageGeneration = true),
+                AgentConversationCodec.fromJsonObject(AgentConversationCodec.toolResultMessage(imageCall, toolResult)),
+            ) + finalAssistant
+        } else listOf(finalAssistant)
+        val result = AgentRuntimeWire.RunResult(
+            runId, true, content, isImageGeneration = isImageGeneration, transcript = transcript,
+        )
+
+        AgentAppState::class.java.getDeclaredMethod(
+            "applyRunResult", String::class.java, AgentRuntimeWire.RunResult::class.java, Boolean::class.javaPrimitiveType,
+        ).apply { isAccessible = true }.invoke(state, runId, result, true)
+
+        awaitCondition { !runs.hasActiveRuns && state.currentConversationTitle == expectedTitle }
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+        assertEquals(expectedCalls, generationCalls.get())
+        assertEquals(expectedTitle, state.currentConversationTitle)
+        assertEquals("model-1", state.modelPickerState.selectedModel?.id)
+        if (isImageGeneration) {
+            assertEquals(1, state.homeState.messages.filterIsInstance<UserMessageUi>().size)
+            assertEquals(1, state.homeState.history.count { it.role == "user" })
+            assertEquals(1, state.homeState.journal.count { it.role == "user" })
+            assertEquals(transcript, state.homeState.history.drop(1))
+            assertFalse(state.homeState.messages.filterIsInstance<SystemNoticeMessageUi>()
+                .any { it.code == SystemNoticeCode.EmptyResult })
+            val imageCard = state.homeState.messages.filterIsInstance<ToolActivityMessageUi>().single()
+            assertEquals(ToolActivityStatusUi.Success, imageCard.status)
+            assertEquals(1, imageCard.imageCount)
+            assertEquals(imagePayload, GeneratedImageActivityPayload.decode(imageCard.command))
+        }
+    }
 
     private fun sampleBinding(name: String): RoleplayBinding {
         val card = CharacterCard(

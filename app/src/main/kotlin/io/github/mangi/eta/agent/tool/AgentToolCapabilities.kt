@@ -10,12 +10,13 @@ import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionClient
 import io.github.mangi.eta.agent.device.AgentNotificationHistoryService
 import io.github.mangi.eta.agent.device.RootAccessState
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import java.util.Locale
 import org.json.JSONArray
 import io.github.mangi.eta.agent.tool.device.SystemStateControls
 import io.github.mangi.eta.agent.tool.personal.AgentPersonalContextTools
 
-/** 每轮冻结的运行条件；不包含用户开关，也不触发授权请求。 */
+/** 每轮冻结的运行条件，不触发授权请求；真实 Android 运行必须通过 [capture] 读取用户开关。 */
 internal data class AgentToolCapabilities(
     val rootAvailable: Boolean,
     val rootState: RootAccessState? = null,
@@ -32,8 +33,12 @@ internal data class AgentToolCapabilities(
     val hotspotAvailable: Boolean = true,
     val nfcAvailable: Boolean = true,
     val nightLightAvailable: Boolean = true,
+    val phoneControlEnabled: Boolean = true,
 ) {
     fun unavailableCode(name: String): String? {
+        if (!phoneControlEnabled && (AgentToolRequirements.requiresGuiControl(name) || name == "android_shell")) {
+            return "PHONE_CONTROL_OFF"
+        }
         if (name in setOf("get_flashlight", "set_flashlight") && !flashlightAvailable) return "DEVICE_UNSUPPORTED"
         if (name in setOf("get_hotspot", "set_hotspot") && !hotspotAvailable) return "DEVICE_UNSUPPORTED"
         val requirement = AgentToolRequirements.find(name) ?: return "UNKNOWN_TOOL"
@@ -101,6 +106,7 @@ internal data class AgentToolCapabilities(
                 hotspotAvailable = Build.VERSION.SDK_INT >= 36,
                 nfcAvailable = context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC),
                 nightLightAvailable = context.resources.getIdentifier("config_nightDisplayAvailable", "bool", "android").let { it != 0 && context.resources.getBoolean(it) },
+                phoneControlEnabled = PhoneControlSettingsStore.current(context).enabled,
             )
         }
     }

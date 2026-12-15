@@ -9,11 +9,16 @@ import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
+import io.github.mangi.eta.agent.runtime.GuiControlStatus
 import io.github.mangi.eta.core.AgentLogger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -25,6 +30,190 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class AgentLocalToolsPermissionTest {
+    @Test
+    fun disabledPhoneControlRejectsGuiToolsBeforePreparingOrReadingTheScreen() {
+        tools(
+            phoneEnabled = { false },
+            rootAvailable = { true },
+            screenObservationProvider = { error("关闭手机操控后不应读取屏幕") },
+            beforeToolExecution = { error("关闭手机操控后不应恢复无障碍或执行动作") },
+        ).use { tools ->
+            AgentToolRequirements.toolNames.filter(AgentToolRequirements::requiresGuiControl).forEach { name ->
+                val result = JSONObject(tools.execute(AgentModelClient.ToolCall("disabled-$name", name, "{}")).content)
+                assertFalse(name, result.getBoolean("ok"))
+                assertEquals(name, "PHONE_CONTROL_OFF", result.getString("code"))
+            }
+        }
+    }
+
+    @Test
+    fun phoneControlIsRecheckedAfterWaitingForGuiOwnership() {
+        val enabled = AtomicBoolean(true)
+        val coordinator = GuiControlCoordinator()
+        val owner = coordinator.openRun("owner", AgentRunController())
+        val queued = CountDownLatch(1)
+        val waiting = coordinator.openRun("waiting", AgentRunController()) {
+            if (it == GuiControlStatus.Waiting) queued.countDown()
+        }
+        val pool = Executors.newSingleThreadExecutor()
+        val tools = tools(
+            phoneEnabled = enabled::get,
+            guiControl = waiting,
+            screenObservationProvider = { error("排队时已关闭手机操控，不应读取屏幕") },
+            beforeToolExecution = { error("排队时已关闭手机操控，不应恢复无障碍") },
+        )
+        try {
+            owner.withAction { }
+            val result = pool.submit<AgentModelClient.ToolResult> {
+                tools.execute(AgentModelClient.ToolCall("queued", "observe_screen", "{}"))
+            }
+            assertTrue("手机工具未进入操作权队列", queued.await(2, TimeUnit.SECONDS))
+            enabled.set(false)
+            owner.release()
+
+            assertEquals("PHONE_CONTROL_OFF", JSONObject(result.get(2, TimeUnit.SECONDS).content).getString("code"))
+            assertNull(coordinator.state.value.ownerRunId)
+        } finally {
+            owner.close()
+            tools.close()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun phoneControlIsRecheckedAfterAccessibilityPreparation() {
+        val enabled = AtomicBoolean(true)
+        tools(
+            phoneEnabled = enabled::get,
+            screenObservationProvider = { error("准备期间已关闭手机操控，不应读取屏幕") },
+            beforeToolExecution = {
+                enabled.set(false)
+                ToolExecutionDecision.Allow
+            },
+        ).use { tools ->
+            val result = tools.execute(AgentModelClient.ToolCall("preparing", "observe_screen", "{}"))
+            assertEquals("PHONE_CONTROL_OFF", JSONObject(result.content).getString("code"))
+        }
+    }
+
+    @Test
+    fun rejectedPhoneActionInvalidatesThePreviousObservation() {
+        val enabled = AtomicBoolean(true)
+        tools(
+            phoneEnabled = enabled::get,
+            screenObservationProvider = { observation("before-disable", false) },
+        ).use { tools ->
+            val observed = tools.execute(AgentModelClient.ToolCall("observe", "observe_screen", "{}"))
+            assertTrue(JSONObject(observed.content).getBoolean("ok"))
+            enabled.set(false)
+            val disabled = tools.execute(AgentModelClient.ToolCall("disabled", "wait", "{}"))
+            assertEquals("PHONE_CONTROL_OFF", JSONObject(disabled.content).getString("code"))
+
+            enabled.set(true)
+            val stale = tools.execute(AgentModelClient.ToolCall(
+                "stale", "tap_element", """{"index":0,"observation_id":"before-disable"}""",
+            ))
+            assertEquals("NO_OBSERVATION", JSONObject(stale.content).getString("code"))
+        }
+    }
+
+    @Test
+    fun disabledPhoneControlStillAllowsReleasingGuiOwnership() {
+        val coordinator = GuiControlCoordinator()
+        val control = coordinator.openRun("owner", AgentRunController())
+        control.withAction { }
+        tools(phoneEnabled = { false }, guiControl = control).use { tools ->
+            val result = tools.execute(AgentModelClient.ToolCall("release", "release_gui", "{}"))
+            assertTrue(JSONObject(result.content).getBoolean("ok"))
+            assertNull(coordinator.state.value.ownerRunId)
+        }
+    }
+
+    @Test
+    fun disabledPhoneControlStopsClockForegroundIntentsBeforePreparation() {
+        tools(
+            phoneEnabled = { false },
+            deviceDirectEnabled = { true },
+            beforeToolExecution = { error("关闭手机操控后不应准备前台 Intent") },
+        ).use { tools ->
+            listOf(
+                "set_alarm" to """{"hour":8,"minute":30}""",
+                "set_timer" to """{"duration_seconds":60}""",
+            ).forEach { (name, arguments) ->
+                val result = tools.execute(AgentModelClient.ToolCall(name, name, arguments))
+                assertEquals(name, "PHONE_CONTROL_OFF", JSONObject(result.content).getString("code"))
+            }
+        }
+    }
+
+    @Test
+    fun clockIntentRechecksPhoneControlAfterPreparation() {
+        val enabled = AtomicBoolean(true)
+        tools(
+            phoneEnabled = enabled::get,
+            deviceDirectEnabled = { true },
+            beforeToolExecution = {
+                enabled.set(false)
+                ToolExecutionDecision.Allow
+            },
+        ).use { tools ->
+            val result = tools.execute(AgentModelClient.ToolCall("timer", "set_timer", """{"duration_seconds":60}"""))
+            assertEquals("PHONE_CONTROL_OFF", JSONObject(result.content).getString("code"))
+        }
+    }
+
+    @Test
+    fun clockIntentRechecksPhoneControlAfterWaitingForGuiOwnership() {
+        val enabled = AtomicBoolean(true)
+        val coordinator = GuiControlCoordinator()
+        val owner = coordinator.openRun("owner", AgentRunController())
+        val queued = CountDownLatch(1)
+        val waiting = coordinator.openRun("timer", AgentRunController()) {
+            if (it == GuiControlStatus.Waiting) queued.countDown()
+        }
+        val pool = Executors.newSingleThreadExecutor()
+        val tools = tools(
+            phoneEnabled = enabled::get,
+            deviceDirectEnabled = { true },
+            guiControl = waiting,
+            beforeToolExecution = { error("排队期间关闭手机操控，不应准备前台 Intent") },
+        )
+        try {
+            owner.withAction { }
+            val result = pool.submit<AgentModelClient.ToolResult> {
+                tools.execute(AgentModelClient.ToolCall("timer", "set_timer", """{"duration_seconds":60}"""))
+            }
+            assertTrue(queued.await(2, TimeUnit.SECONDS))
+            enabled.set(false)
+            owner.release()
+
+            assertEquals("PHONE_CONTROL_OFF", JSONObject(result.get(2, TimeUnit.SECONDS).content).getString("code"))
+            assertNull(coordinator.state.value.ownerRunId)
+        } finally {
+            owner.close()
+            tools.close()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun disabledPhoneControlDoesNotChangeIndependentDeviceOrTerminalPermissions() {
+        AgentLocalTools(
+            context = RuntimeEnvironment.getApplication() as Context,
+            logger = NoOpLogger,
+            rootAvailable = { false },
+            phoneControlEnabled = { false },
+            deviceDirectToolsEnabled = { true },
+            terminalToolsEnabled = { true },
+            beforeToolExecution = { ToolExecutionDecision.Reject("INDEPENDENT_TOOL_REACHED", it) },
+        ).use { tools ->
+            listOf("device_status", "terminal").forEach { name ->
+                val result = tools.execute(AgentModelClient.ToolCall(name, name, "{}"))
+                assertEquals(name, "INDEPENDENT_TOOL_REACHED", JSONObject(result.content).getString("code"))
+            }
+        }
+    }
+
     @Test
     fun cancellationDuringObservationDoesNotPublishOrReturnALateSnapshot() {
         lateinit var instance: AgentLocalTools
@@ -506,6 +695,8 @@ class AgentLocalToolsPermissionTest {
         memoryEnabled: () -> Boolean = { false },
         memoryWritable: Boolean = true,
         rootAvailable: () -> Boolean = { false },
+        phoneEnabled: () -> Boolean = { true },
+        deviceDirectEnabled: () -> Boolean = { false },
         sensitiveReadEnabled: () -> Boolean = { false },
         screenObservationProvider: (
             (AgentScreenObservationContract.Options) -> RootShellDeviceController.Observation
@@ -524,6 +715,8 @@ class AgentLocalToolsPermissionTest {
             memoryToolsEnabled = memoryEnabled,
             memoryWritable = memoryWritable,
             rootAvailable = rootAvailable,
+            phoneControlEnabled = phoneEnabled,
+            deviceDirectToolsEnabled = deviceDirectEnabled,
             deviceSensitiveReadToolsEnabled = sensitiveReadEnabled,
             screenObservationProvider = screenObservationProvider,
             beforeToolExecution = beforeToolExecution,

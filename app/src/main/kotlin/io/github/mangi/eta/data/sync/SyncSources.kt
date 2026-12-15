@@ -22,6 +22,8 @@ internal class SyncIndex(
 internal interface SyncSource {
     val kind: String
     fun accepts(id: String): Boolean = true
+    /** 仅补齐存储元数据时沿用原编辑时间，仍可上传迁移后的内容。 */
+    fun isMetadataOnlyChange(id: String, payload: String, previousHash: String): Boolean = false
     suspend fun index(): SyncIndex
     /** 延后批量提交的来源只保留密文读取器，不常驻整批明文。 */
     suspend fun adopt(record: SyncRecord, reload: () -> SyncRecord): SyncRecord

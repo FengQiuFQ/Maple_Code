@@ -17,7 +17,7 @@ internal enum class OverlayDock(val wire: String) {
 
 /** 手机操控页的全部设置。 */
 internal data class PhoneControlSettings(
-    /** 手机操控模式的启用状态；普通工具调用按实际系统能力执行。 */
+    /** 手机操控总开关；关闭时不发布或执行读屏、界面操作及 Android Shell。 */
     val enabled: Boolean = false,
     val consentAccepted: Boolean = false,
     /** 小球闲置时的不透明度，30%–100%。 */
@@ -81,7 +81,8 @@ internal object PhoneControlSettingsStore {
         init(context)
         val prefs = preferences ?: return
         synchronized(this) {
-            val next = transform(state.value).let { it.copy(idleOpacity = it.idleOpacity.coerceIn(MIN_IDLE_OPACITY, 1f)) }
+            val previous = state.value
+            val next = transform(previous).let { it.copy(idleOpacity = it.idleOpacity.coerceIn(MIN_IDLE_OPACITY, 1f)) }
             prefs.edit()
                 .putBoolean("enabled", next.enabled)
                 .putBoolean("consent", next.consentAccepted)
@@ -98,6 +99,7 @@ internal object PhoneControlSettingsStore {
                 .putBoolean("auto_restore_a11y", next.autoRestoreAccessibility)
                 .apply()
             state.value = next
+            if (previous.enabled && !next.enabled) PhoneTaskMonitor.stopAll(PhoneTaskEnd.USER_STOPPED)
         }
     }
 

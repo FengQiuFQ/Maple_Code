@@ -209,6 +209,14 @@ internal object PhoneTaskMonitor {
         }
     }
 
+    /** 关闭手机操控总开关时，撤掉所有手机任务的等待与执行。 */
+    fun stopAll(reason: PhoneTaskEnd) {
+        tasks.values.filter { it.ended == null }.forEach {
+            controllers[it.runId]?.cancel()
+            stop(it.runId, reason)
+        }
+    }
+
     /** 本轮结束：记录结束原因并清理计时与熄屏监听。返回最终状态。 */
     fun finish(runId: String, ok: Boolean, cancelled: Boolean): PhoneTaskState? {
         controllers.remove(runId)

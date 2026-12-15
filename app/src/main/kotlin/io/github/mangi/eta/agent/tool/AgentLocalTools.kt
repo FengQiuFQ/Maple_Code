@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.tool
 import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
@@ -18,6 +19,7 @@ import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import io.github.mangi.eta.agent.runtime.AgentAppContext
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
@@ -101,6 +103,9 @@ internal class AgentLocalTools(
     runSkillGroups: List<SkillGroup> = emptyList(),
     pendingSkillConflict: PendingSkillConflictCapability? = null,
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
+    private val phoneControlEnabled: () -> Boolean = {
+        PhoneControlSettingsStore.current(context).enabled
+    },
     private val virtualDisplayEnabled: () -> Boolean = {
         Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)
     },
@@ -204,6 +209,7 @@ internal class AgentLocalTools(
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
+        phoneControlPermissionError(toolCall.name)?.let { return it }
         val control = guiControl
         return if (control != null && AgentToolRequirements.requiresGuiControl(toolCall.name)) {
             control.withAction { generation -> executeLocal(toolCall, generation) }
@@ -218,6 +224,7 @@ internal class AgentLocalTools(
     ): AgentModelClient.ToolResult =
         runCatching {
             if (closed.get()) throw AgentRunCancelledException()
+            phoneControlPermissionError(toolCall.name)?.let { return@runCatching it }
             val args = JSONObject(toolCall.argumentsJson.ifBlank { "{}" })
             if (AgentToolRequirements.find(toolCall.name) != null &&
                 AgentToolRequirements.rootDenied(toolCall.name, args, rootAvailable())
@@ -260,6 +267,7 @@ internal class AgentLocalTools(
                     )
                 }
             }
+            phoneControlPermissionError(toolCall.name)?.let { return@runCatching it }
             when (toolCall.name) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context))
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
@@ -369,14 +377,18 @@ internal class AgentLocalTools(
         }
 
     private fun executeForegroundIntent(toolName: String, action: () -> JSONObject): JSONObject {
+        if (closed.get()) throw AgentRunCancelledException()
+        phoneControlPermissionError(toolName, foreground = true)?.let { return JSONObject(it.content) }
         fun execute(): JSONObject {
             if (closed.get()) throw AgentRunCancelledException()
+            phoneControlPermissionError(toolName, foreground = true)?.let { return JSONObject(it.content) }
             if (!isToolEnabled(toolName)) {
                 return JSONObject(errorResult("TOOL_DISABLED", "工具 $toolName 已在工具列表中关闭，本次未执行"))
             }
             deviceToolPermissionError(toolName)?.let { return JSONObject(it.content) }
             return when (val decision = beforeToolExecution(toolName)) {
                 ToolExecutionDecision.Allow -> {
+                    phoneControlPermissionError(toolName, foreground = true)?.let { return JSONObject(it.content) }
                     guiTools.clearObservation()
                     action()
                 }
@@ -384,6 +396,16 @@ internal class AgentLocalTools(
             }
         }
         return guiControl?.withAction { execute() } ?: execute()
+    }
+
+    private fun phoneControlPermissionError(
+        toolName: String,
+        foreground: Boolean = AgentToolRequirements.requiresGuiControl(toolName),
+    ): AgentModelClient.ToolResult? {
+        if (!foreground || phoneControlEnabled()) return null
+        guiTools.clearObservation()
+        guiControl?.release()
+        return textResult(errorResult("PHONE_CONTROL_OFF", context.getString(R.string.maple_phone_mode_need_switch)))
     }
 
     private fun deviceToolPermissionError(

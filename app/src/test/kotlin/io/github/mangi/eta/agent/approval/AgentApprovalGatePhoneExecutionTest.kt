@@ -13,10 +13,13 @@ import io.github.mangi.eta.agent.phone.PhoneTaskMonitor
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,30 +59,44 @@ class AgentApprovalGatePhoneExecutionTest {
     }
 
     @Test
-    fun observeScreenUsesExecutorEvenWhenPhoneControlIsDisabled() {
+    fun disabledPhoneControlStopsActionsBeforeTheExecutorOrPhoneTaskStarts() {
+        val actual = gate().execute(
+            AgentModelClient.ToolCall("launch-disabled", "launch_app", """{"package_name":"fixture.target"}"""),
+        )
+
+        assertEquals("PHONE_CONTROL_OFF", JSONObject(actual.content).optString("code"))
+        assertEquals(emptyList<AgentModelClient.ToolCall>(), calls)
+        assertNull(PhoneTaskMonitor.task(runId))
+    }
+
+    @Test
+    fun observeScreenIsBlockedWhenPhoneControlIsDisabled() {
         val call = AgentModelClient.ToolCall("observe", "observe_screen", "{}")
 
-        assertSame(result, gate().execute(call))
+        val actual = gate().execute(call)
 
-        assertEquals(listOf(call), calls)
-        assertEquals(PhoneStepOutcome.DONE, PhoneTaskMonitor.task(runId)?.recent?.single()?.outcome)
+        assertEquals("PHONE_CONTROL_OFF", JSONObject(actual.content).getString("code"))
+        assertEquals(emptyList<AgentModelClient.ToolCall>(), calls)
+        assertNull(PhoneTaskMonitor.task(runId))
         assertEquals(PhoneControlSettings(), PhoneControlSettingsStore.current(context))
         assertFalse(context.getSharedPreferences("maple_phone_control", Context.MODE_PRIVATE).contains("enabled"))
     }
 
     @Test
-    fun launchAppUsesExecutorEvenWhenPhoneControlIsDisabled() {
+    fun launchAppUsesExecutorWhenPhoneControlIsEnabled() {
+        PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
         val call = AgentModelClient.ToolCall("launch", "launch_app", """{"package_name":"fixture.target"}""")
 
         assertSame(result, gate().execute(call))
 
         assertEquals(listOf(call), calls)
         assertEquals("fixture.target", PhoneTaskMonitor.task(runId)?.packageName)
-        assertFalse(PhoneControlSettingsStore.current(context).enabled)
+        assertTrue(PhoneControlSettingsStore.current(context).enabled)
     }
 
     @Test
-    fun executorFailureIsReturnedAndRecordedWithoutEnablingPhoneControl() {
+    fun executorFailureIsReturnedAndRecordedWhenPhoneControlIsEnabled() {
+        PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
         result = AgentModelClient.ToolResult("""{"ok":false,"code":"SERVICE_NOT_CONNECTED"}""")
         val call = AgentModelClient.ToolCall("observe", "observe_screen", "{}")
 
@@ -87,11 +104,12 @@ class AgentApprovalGatePhoneExecutionTest {
 
         assertEquals(listOf(call), calls)
         assertEquals(PhoneStepOutcome.FAILED, PhoneTaskMonitor.task(runId)?.recent?.single()?.outcome)
-        assertFalse(PhoneControlSettingsStore.current(context).enabled)
+        assertTrue(PhoneControlSettingsStore.current(context).enabled)
     }
 
     @Test
     fun lockedScreenStillStopsPhoneExecution() {
+        PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
         shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
 
         val actual = gate().execute(AgentModelClient.ToolCall("observe", "observe_screen", "{}"))
@@ -103,6 +121,7 @@ class AgentApprovalGatePhoneExecutionTest {
 
     @Test
     fun androidShellKeepsItsSeparateEnableSetting() {
+        PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
         val actual = gate().execute(
             AgentModelClient.ToolCall("shell", "android_shell", """{"command":"id"}"""),
         )
@@ -111,11 +130,99 @@ class AgentApprovalGatePhoneExecutionTest {
         assertEquals(emptyList<AgentModelClient.ToolCall>(), calls)
     }
 
-    private fun gate() = AgentApprovalGate(
+    @Test
+    fun androidShellAlsoRequiresTheMainPhoneControlSwitch() {
+        PhoneControlSettingsStore.update(context) { it.copy(androidShellEnabled = true) }
+
+        val actual = gate().execute(AgentModelClient.ToolCall("shell", "android_shell", """{"command":"id"}"""))
+
+        assertEquals("PHONE_CONTROL_OFF", JSONObject(actual.content).getString("code"))
+        assertEquals(emptyList<AgentModelClient.ToolCall>(), calls)
+    }
+
+    @Test
+    fun disabledPhoneControlDoesNotPublishAndroidShellOrRequestAConnection() {
+        PhoneControlSettingsStore.update(context) { it.copy(androidShellEnabled = true) }
+        val tools = JSONArray()
+
+        assertSame(tools, AgentApprovalGate.extendTools(context, tools))
+        assertEquals(0, tools.length())
+    }
+
+    @Test
+    fun fullAccessAndScheduledTasksStillRequirePhoneControl() {
+        ApprovalSettingsStore.setFullAccess(context, true)
+
+        val actual = gate(scheduled = true).execute(AgentModelClient.ToolCall("tap", "tap", """{"x":1,"y":1}"""))
+
+        assertEquals("PHONE_CONTROL_OFF", JSONObject(actual.content).getString("code"))
+        assertEquals(emptyList<AgentModelClient.ToolCall>(), calls)
+        assertNull(PhoneTaskMonitor.task(runId))
+    }
+
+    @Test
+    fun closingTheSwitchWhileWaitingForApprovalPreventsExecution() {
+        PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
+        ApprovalSettingsStore.setMode(context, ApprovalMode.ASK_EACH_TIME)
+        var asked = false
+        val listener: (ApprovalCenter.State) -> Unit = { state ->
+            state.approvals.firstOrNull { it.runId == runId }?.let { approval ->
+                if (!asked) {
+                    asked = true
+                    PhoneControlSettingsStore.update(context) { it.copy(enabled = false) }
+                    ApprovalCenter.resolve(approval.id, ApprovalChoice.ALLOW_ONCE)
+                }
+            }
+        }
+        ApprovalCenter.addListener(listener)
+        val actual = try {
+            gate().execute(AgentModelClient.ToolCall("launch", "launch_app", """{"package_name":"fixture.target"}"""))
+        } finally {
+            ApprovalCenter.removeListener(listener)
+        }
+
+        assertTrue(asked)
+        assertEquals("PHONE_CONTROL_OFF", JSONObject(actual.content).getString("code"))
+        assertEquals(emptyList<AgentModelClient.ToolCall>(), calls)
+        assertTrue(controller.isCancelled)
+        assertFalse(ApprovalCenter.hasPendingFor(runId))
+    }
+
+    @Test
+    fun closingTheSwitchStopsEveryExistingPhoneTask() {
+        PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
+        val otherRun = "$runId-other"
+        val otherController = AgentRunController()
+        PhoneTaskMonitor.ensureStarted(context, runId, controller)
+        PhoneTaskMonitor.ensureStarted(context, otherRun, otherController)
+        try {
+            PhoneControlSettingsStore.update(context) { it.copy(enabled = false) }
+
+            assertTrue(controller.isCancelled)
+            assertTrue(otherController.isCancelled)
+            assertEquals(PhoneTaskEnd.USER_STOPPED, PhoneTaskMonitor.pendingEnd(runId))
+            assertEquals(PhoneTaskEnd.USER_STOPPED, PhoneTaskMonitor.pendingEnd(otherRun))
+        } finally {
+            PhoneTaskMonitor.finish(otherRun, ok = false, cancelled = true)
+        }
+    }
+
+    @Test
+    fun releaseGuiStillRunsWhileControlIsOffAndScreenIsLocked() {
+        shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        val call = AgentModelClient.ToolCall("release", "release_gui", "{}")
+
+        assertSame(result, gate().execute(call))
+
+        assertEquals(listOf(call), calls)
+        assertNull(PhoneTaskMonitor.task(runId))
+    }
+
+    private fun gate(scheduled: Boolean = false) = AgentApprovalGate(
         context = context,
         runId = runId,
         controller = controller,
-        scheduled = false,
+        scheduled = scheduled,
         modelConfig = null,
         conversationId = null,
         taskPrompt = "",

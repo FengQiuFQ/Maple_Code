@@ -33,6 +33,7 @@ class RemoteModelCatalogHttpTest {
                "supported_in_api":false,"input_modalities":["text","image"],
                "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}],"default_reasoning_level":"high"},
               {"slug":"future-model","display_name":"远端新模型","visibility":"list"},
+              {"slug":"codex-auto-review","visibility":"list"},
               {"slug":"gpt-5.5","display_name":"旧模型","visibility":"hide"}
             ]}""",
         )) { url, seen ->
@@ -113,13 +114,60 @@ class RemoteModelCatalogHttpTest {
             override fun accessToken(providerId: String, authMode: String, controller: AgentRunController, rejected: String?): String =
                 error("不应读取 OAuth 令牌")
         }
-        withServer(listOf(200 to """{"data":[{"id":"api-chat","name":"API 模型"}]}""")) { url, seen ->
+        withServer(listOf(200 to """{"data":[{"id":"api-chat","name":"API 模型"},{"id":"codex-auto-review"}]}""")) { url, seen ->
             val provider = provider(ProviderAuthModes.API_KEY).copy(baseUrl = url.removeSuffix("/models"), apiKey = "api-fixture")
             val result = RemoteModelFetcher.fetchCatalog(provider, OkHttpClient(), noOAuth).getOrThrow()
             assertEquals("api-chat", result.models.single().modelId)
             assertEquals("Bearer api-fixture", seen.single().authorization)
             assertEquals(null, result.accountBinding)
             assertFalse(result.toString().contains("api-fixture"))
+        }
+    }
+
+    @Test
+    fun mainApiKeyCatalogIncludesImageModelsWhileDedicatedImageCatalogRemainsFiltered() = runBlocking {
+        val body = """{"data":[
+            {"id":"gpt-image-2.6-flare"},
+            {"id":"future-image","output_modalities":["image"]},
+            {"id":"vision-chat","input_modalities":["text","image"],"output_modalities":["text"]},
+            {"id":"gpt-image-not-an-image","output_modalities":["text"]},
+            {"id":"gpt-image-hidden","hidden":true},
+            {"id":"gpt-image-disabled","enabled":false},
+            {"id":"future-renderer","supported_endpoint_types":["image-generation"]},
+            {"id":"imagen-4.0-generate-001","output_modalities":["image"]},
+            {"id":"text-embedding-3-large"},
+            {"id":"whisper-1"},
+            {"id":"video-renderer","output_modalities":["video"]},
+            {"id":"codex-auto-review","output_modalities":["image"]}
+        ]}"""
+        withServer(listOf(200 to body)) { url, seen ->
+            val provider = provider(ProviderAuthModes.API_KEY).copy(
+                baseUrl = url.removeSuffix("/models"), apiKey = "image-fixture",
+            )
+            val noOAuth = FixtureCredentials(provider.id, provider.authMode)
+            val imageModels = RemoteModelFetcher.fetchImageModels(provider, OkHttpClient(), noOAuth).getOrThrow()
+            val mainModels = RemoteModelFetcher.fetchCatalog(provider, OkHttpClient(), noOAuth).getOrThrow().models
+
+            assertEquals(listOf("gpt-image-2.6-flare", "future-image", "future-renderer", "imagen-4.0-generate-001"), imageModels.map { it.modelId })
+            assertEquals(listOf("gpt-image-2.6-flare", "future-image", "vision-chat", "future-renderer", "imagen-4.0-generate-001"),
+                mainModels.filter { it.isEnabled }.map { it.modelId })
+            assertEquals(listOf("vision-chat"), mainModels.filter(RemoteModelFetcher::isChatCapableModel).map { it.modelId })
+            assertEquals(listOf("gpt-image-hidden", "gpt-image-disabled"),
+                mainModels.filterNot { it.isEnabled }.map { it.modelId })
+            assertEquals(2, seen.size)
+            assertTrue(seen.all { it.authorization == "Bearer image-fixture" })
+            assertTrue(noOAuth.rejectedTokens.isEmpty())
+        }
+    }
+
+    @Test
+    fun imageCatalogHttpFailureDoesNotSubstitutePresetModels() = runBlocking {
+        withServer(listOf(503 to """{"error":{"message":"image catalog unavailable"}}""")) { url, seen ->
+            val provider = provider(ProviderAuthModes.API_KEY).copy(baseUrl = url.removeSuffix("/models"))
+            val result = RemoteModelFetcher.fetchImageModels(provider, OkHttpClient(), FixtureCredentials(provider.id, provider.authMode))
+
+            assertTrue(result.isFailure)
+            assertEquals(1, seen.size)
         }
     }
 

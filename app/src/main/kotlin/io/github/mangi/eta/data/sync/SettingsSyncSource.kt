@@ -22,15 +22,19 @@ import io.github.mangi.eta.data.theme.ThemeRuntime
 import io.github.mangi.eta.data.theme.ThemeStore
 import io.github.mangi.eta.data.theme.ThemeStoreException
 import io.github.mangi.eta.data.theme.ThemeStoreService
+import io.github.mangi.eta.data.theme.describe
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 internal data class SyncedTheme(
     val sourceId: String,
     val storeKey: String,
-    val entryId: String?,
+    val entryId: String? = null,
     val parts: Set<ThemePart>,
     val adjustments: ThemeAdjustments,
 ) {
@@ -50,6 +54,18 @@ private data class SyncedAppearance(
     val theme: SyncedTheme? = null,
     val localOnly: Boolean = false,
 )
+
+/** 只剥离新补齐的固定 ID；其余外观和主题字段必须与旧基线完全一致。 */
+internal fun isThemeIdentityMigration(payload: String, previousHash: String): Boolean = runCatching {
+    val root = syncWireJson.parseToJsonElement(payload) as? JsonObject ?: return@runCatching false
+    val theme = root["theme"] as? JsonObject ?: return@runCatching false
+    val entryId = theme["entryId"] as? JsonPrimitive ?: return@runCatching false
+    if (!entryId.isString || entryId.content.isBlank()) return@runCatching false
+    val variants = listOf(theme + ("entryId" to JsonNull), theme - "entryId")
+    variants.any { previous ->
+        SyncHash.of(JsonObject(root + ("theme" to JsonObject(previous))).toString()) == previousHash
+    }
+}.getOrDefault(false)
 
 @Serializable
 private data class SyncedModels(
@@ -80,7 +96,7 @@ private fun SpeechSettings.preferencesFrom(other: SpeechSettings) = copy(
 
 /** 每类偏好独立合并；主题作为外观的索引保存，绝不上传主题包或自定义下载地址。 */
 internal class SettingsSyncSource(
-    context: Context,
+    private val context: Context,
     private val themes: ThemeStoreService = ThemeStore.get(context),
 ) : SnapshotSyncSource {
     override val kind = SyncKinds.SETTINGS
@@ -88,6 +104,9 @@ internal class SettingsSyncSource(
     private val ids = listOf("models", "chat", "speech", "image_options", "appearance", "language")
 
     override fun accepts(id: String) = id in ids
+
+    override fun isMetadataOnlyChange(id: String, payload: String, previousHash: String): Boolean =
+        id == "appearance" && isThemeIdentityMigration(payload, previousHash)
 
     override suspend fun snapshot(): Map<String, String> = ids.associateWith { read(it) }
 
@@ -113,7 +132,7 @@ internal class SettingsSyncSource(
             syncWireJson.encodeToString(SyncedImageOptions(it.enabled, it.backend, it.defaultAspectRatio, it.defaultResolution))
         }
         "appearance" -> {
-            val active = themes.active.value
+            val active = themes.activeForSync()
             val theme = active?.let(SyncedTheme::from)
             syncWireJson.encodeToString(SyncedAppearance(SettingsDataStore.settings().appearance, theme, active != null && theme == null))
         }
@@ -169,7 +188,9 @@ internal class SettingsSyncSource(
                 themes.apply(installed.id, theme.parts)
                 themes.updateAdjustments { theme.adjustments }
             } catch (failure: ThemeStoreException) {
-                error(AppStrings.get(R.string.data_sync_theme_failed, "主题恢复失败：%1\$s", failure.message.orEmpty()))
+                throw IllegalStateException(AppStrings.get(
+                    R.string.data_sync_theme_failed, "主题恢复失败：%1\$s", failure.describe(context),
+                ), failure)
             }
         } else if (!value.localOnly && themes.active.value?.manifest?.storeKey != null) {
             themes.clearActive(restoreColors = false)

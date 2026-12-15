@@ -3,6 +3,8 @@ package io.github.mangi.eta.agent.model
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.tool.AgentToolCapabilities
+import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -70,6 +72,26 @@ class AgentToolDiscoveryTest {
             assertThrows(IllegalArgumentException::class.java) {
                 discovery.resolve(AgentModelClient.ToolCall("id", "tool_invoke", """{"name":"$name","arguments":{}}"""))
             }
+        }
+    }
+
+    @Test
+    fun disabledPhoneControlStaysAbsentDespiteTaskAndHistoryReferences() {
+        val tools = AgentToolCatalog.build(
+            terminalTools = true,
+            browserTools = true,
+            capabilities = AgentToolCapabilities(rootAvailable = true, phoneControlEnabled = false),
+        )
+        val history = listOf(AgentModelClient.ConversationMessage("assistant", toolCallsJson =
+            """[{"function":{"name":"paste_text","arguments":"{}"}}]"""))
+        val discovery = AgentToolDiscovery(tools, history, "observe_screen tap paste_text")
+        assertFalse(discovery.executionNames().any(AgentToolRequirements::requiresGuiControl))
+        assertTrue("release_gui" in discovery.executionNames())
+        assertTrue("terminal" in discovery.executionNames())
+        val result = JSONObject(discovery.search("""{"names":["observe_screen","tap","paste_text"]}""").content)
+        assertEquals(0, result.getJSONArray("tools").length())
+        assertThrows(IllegalArgumentException::class.java) {
+            discovery.resolve(AgentModelClient.ToolCall("id", "tool_invoke", """{"name":"paste_text","arguments":{}}"""))
         }
     }
 

@@ -581,7 +581,8 @@ fun AgentAppRoot(
             }
         }
         LaunchedEffect(previewer, navigationResetKey) {
-            snapshotFlow { backStack.lastOrNull() }.collect {
+            snapshotFlow { backStack.lastOrNull() to agentState.conversationPaneState.selectedConversationId }.collect {
+                io.github.mangi.eta.ui.components.ChatVideoPreviewRequests.dismiss()
                 if (previewer?.request != null) {
                     previewer.closeImmediately()
                 }
@@ -749,6 +750,7 @@ fun AgentAppRoot(
                         ImageGenSettingsScreen(
                             onBack = ::popRoute,
                             onOpenGallery = { pushRoute(AppRoute.ImageGenGallery) },
+                            onOpenAccount = { pushRoute(AppRoute.MapleAccount) },
                         )
                     }
                     glassEntry<AppRoute.ImageGenGallery>(swipeDismiss = activeSwipeDismiss) {
@@ -1299,6 +1301,7 @@ fun AgentAppRoot(
     // Maple_AI 选择模型与分组：刚登录时自动打开，其他页面通过 MapleModelAccessPrompt 打开同一个面板。
     io.github.mangi.eta.ui.screens.account.MapleModelAccessHost(
         accountPageVisible = backStack.lastOrNull() == AppRoute.MapleAccount,
+        onOpenImageGen = { pushRoute(AppRoute.ImageGenSettings) },
     )
 
     var retainedRename by remember { mutableStateOf<ConversationSummaryUi?>(null) }

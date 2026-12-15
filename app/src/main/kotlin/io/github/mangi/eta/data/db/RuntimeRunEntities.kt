@@ -18,6 +18,8 @@ internal data class RuntimeResultEntity(
     val ok: Boolean,
     val content: String,
     val error: String?,
+    /** 失败类别（如余额用尽），离线取回结果时界面据此给出充值入口；旧记录为空。 */
+    @ColumnInfo(name = "error_code") val errorCode: String? = null,
     @ColumnInfo(name = "reasoning_content") val reasoningContent: String,
     @ColumnInfo(name = "transcript_json") val transcriptJson: String,
     @ColumnInfo(name = "context_snapshot_json", defaultValue = "''") val contextSnapshotJson: String = "",
@@ -50,6 +52,8 @@ internal data class RuntimeArchiveRunEntity(
     val ok: Boolean,
     val content: String,
     val error: String?,
+    /** 失败类别（如余额用尽），离线取回结果时界面据此给出充值入口；旧记录为空。 */
+    @ColumnInfo(name = "error_code") val errorCode: String? = null,
     @ColumnInfo(name = "reasoning_content") val reasoningContent: String,
     @ColumnInfo(name = "transcript_json") val transcriptJson: String,
     @ColumnInfo(name = "context_snapshot_json", defaultValue = "''") val contextSnapshotJson: String = "",

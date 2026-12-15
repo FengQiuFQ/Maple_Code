@@ -36,6 +36,7 @@ internal object AgentPromptBuilder {
         rewriteReply: Boolean = false,
         autoUpdateMemory: Boolean = false,
         dynamicTools: Boolean = false,
+        phoneControlEnabled: Boolean = true,
     ): JSONArray {
         val messages = JSONArray()
         if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
@@ -43,6 +44,7 @@ internal object AgentPromptBuilder {
         }
         val guidance = AgentWorkGuidance.build(
             config, toolNames, rootAvailable, roleplayContext != null, rewriteReply, executionContext, dynamicTools,
+            phoneControlEnabled,
         )
         val skills = if (!rewriteReply && "skills_read" in toolNames) buildSkillIndex(skillContext, toolNames, dynamicTools) else null
         messages.put(systemMessage(if (skills == null) guidance else "$guidance\n\n$skills"))

@@ -62,3 +62,7 @@ enum class ModelSource {
     REMOTE,
     CATALOG,
 }
+
+/** 审核专用模型不列入用户可选目录；已有会话和模型配置仍保留。 */
+internal val Model.isUserSelectable: Boolean
+    get() = !modelId.trim().equals("codex-auto-review", ignoreCase = true)

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleDimens
@@ -104,6 +105,9 @@ internal object AppContextPromptCodec {
         val apps: List<AttachedApp>,
         val phoneControl: Boolean = false,
     )
+
+    fun appendForSubmission(context: Context, request: String, apps: List<AttachedApp>, phoneControl: Boolean): String =
+        append(request, apps, phoneControl && PhoneControlSettingsStore.current(context).enabled)
 
     fun append(request: String, apps: List<AttachedApp>, phoneControl: Boolean = false): String {
         if (apps.isEmpty() && !phoneControl) return request

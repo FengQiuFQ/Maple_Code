@@ -583,6 +583,8 @@ internal object AgentConversationStore {
                 type = TYPE_SYSTEM_NOTICE,
                 content = code.wireValue,
                 resultSummary = detail,
+                // 系统提示不用工具状态列，借它记下失败类别，重新打开会话后错误框仍有充值入口。
+                toolStatus = NOTICE_BALANCE_EXHAUSTED.takeIf { balanceExhausted },
                 contextTokens = contextTokens ?: tokensBefore,
                 inputTokens = usage?.inputTokens,
                 outputTokens = usage?.outputTokens,
@@ -695,6 +697,7 @@ internal object AgentConversationStore {
                     usage = noticeUsage,
                     archiveId = compactionArchiveId.orEmpty(),
                     tokensBefore = storedBefore,
+                    balanceExhausted = code == SystemNoticeCode.RuntimeFailed && toolStatus == NOTICE_BALANCE_EXHAUSTED,
                 )
             }
 
@@ -804,6 +807,7 @@ internal object AgentConversationStore {
     private const val TYPE_THINKING = "thinking"
     private const val TYPE_TOOL = "tool"
     private const val TYPE_TOOL_SUMMARY = "tool_summary"
+    private const val NOTICE_BALANCE_EXHAUSTED = "balance_exhausted"
     private const val MESSAGE_LOAD_PAGE_SIZE = 128
     private const val LEGACY_UNNAMED_TITLE = "新对话"
     private val TOOL_MESSAGE_CALL_ID = Regex("-tool-\\d+-(.+)$")
