@@ -320,14 +320,21 @@ class AgentRuntimeScreenOnTest {
     private fun AgentRuntimeService.registerRun(runId: String, ownsGui: Boolean = true): RuntimeRunRegistry.Run {
         val registry = field<RuntimeRunRegistry>("runs")
         lateinit var session: AgentRuntimeSession
-        session = AgentRuntimeSession(runId, beforeTerminalPublish = { registry.finish(runId, session) })
+        var guiRun: GuiControlCoordinator.RunControl? = null
+        session = AgentRuntimeSession(runId, beforeTerminalPublish = {
+            guiRun?.close()
+            registry.finish(runId, session)
+        })
         val request = AgentRuntimeWire.RunRequest(
             runId, "测试", AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
             emptyList(),
         )
         val run = (registry.admit(request) { RuntimeRunRegistry.Run(request, session) } as RuntimeRunRegistry.Admission.Accepted).run
         run.prepared(request)
-        if (ownsGui) field<GuiControlCoordinator>("guiControl").openRun(runId, session.controller).withAction { }
+        if (ownsGui) {
+            guiRun = field<GuiControlCoordinator>("guiControl").openRun(runId, session.controller)
+            guiRun.withAction { }
+        }
         shadowOf(Looper.getMainLooper()).idle()
         return run
     }
