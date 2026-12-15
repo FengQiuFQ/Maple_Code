@@ -85,12 +85,7 @@ internal object InstallOutputText {
  * 前缀只改变传输路径，大小与 SHA-256 仍按制品清单校验。
  */
 internal object GithubReleaseMirrors {
-    val PREFIXES = listOf(
-        "https://gh-proxy.com/",
-        "https://ghfast.top/",
-        "https://ghproxy.net/",
-        "https://gh.llkk.cc/",
-    )
+    val PREFIXES = io.github.mangi.eta.core.DownloadSources.githubPrefixes
 
     fun candidates(officialUrl: String): List<String> = PREFIXES.map { prefix -> prefix + officialUrl }
 }

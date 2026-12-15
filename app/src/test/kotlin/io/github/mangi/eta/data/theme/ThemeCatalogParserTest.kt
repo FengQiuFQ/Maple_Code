@@ -1,5 +1,6 @@
 package io.github.mangi.eta.data.theme
 
+import io.github.mangi.eta.core.DownloadSources
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -197,9 +198,9 @@ class ThemeCatalogParserTest {
         assertEquals("https://themes.oddnexus.top/", ThemeSources.sukisuMirrorBases(mainland = false).first())
         assertEquals("https://themes.neko.shirkneko.top:8443/", ThemeSources.sukisuMirrorBases(mainland = true).first())
         assertEquals("https://themes.shirkneko.top:41112/", ThemeSources.sukisuMirrorBases(mainland = false).last())
-        assertTrue(ThemeSources.isMainlandRegion(timeZone = "Asia/Shanghai", country = "US"))
-        assertTrue(ThemeSources.isMainlandRegion(timeZone = "Europe/Berlin", country = "CN"))
-        assertEquals(false, ThemeSources.isMainlandRegion(timeZone = "Asia/Tokyo", country = "JP"))
+        assertTrue(DownloadSources.isMainlandRegion(timeZone = "Asia/Shanghai", country = "US"))
+        assertTrue(DownloadSources.isMainlandRegion(timeZone = "Europe/Berlin", country = "CN"))
+        assertEquals(false, DownloadSources.isMainlandRegion(timeZone = "Asia/Tokyo", country = "JP"))
         val nova = ThemeSources.builtIns(mainland = false).single { it.id == ThemeSource.SUKISU_NOVA_ID }
         assertEquals("https://themes.oddnexus.top/catalog.json", nova.urls.first())
         assertEquals(4, nova.urls.size)

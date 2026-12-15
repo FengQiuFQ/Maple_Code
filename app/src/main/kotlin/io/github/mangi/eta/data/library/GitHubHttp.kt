@@ -40,6 +40,12 @@ internal class GitHubHttp(baseClient: OkHttpClient = AgentHttpClient.client) {
     private val client = baseClient.newBuilder()
         .callTimeout(60, TimeUnit.SECONDS)
         .build()
+    private val publicClient = client.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     suspend fun apiJson(
         method: String,
@@ -57,11 +63,14 @@ internal class GitHubHttp(baseClient: OkHttpClient = AgentHttpClient.client) {
     suspend fun apiRaw(path: String, token: String?, maxBytes: Long): ByteArray =
         api("GET", path, token, null, RAW_ACCEPT, maxBytes)
 
-    /** raw.githubusercontent.com 上的文件；contents 接口受限时的备用路径。 */
-    suspend fun rawFile(repository: String, ref: String, path: String, maxBytes: Long): ByteArray {
-        val url = "https://raw.githubusercontent.com/$repository/$ref/${encodePath(path)}"
-        val request = Request.Builder().url(url).get().header("User-Agent", MapleBrand.USER_AGENT).build()
-        return execute(request) { response ->
+    /** 只为公开文件构建 GET 请求。账户令牌只发送至官方 contents 接口。 */
+    suspend fun publicFile(url: String, token: String?, maxBytes: Long): ByteArray {
+        val builder = Request.Builder().url(url).get().header("User-Agent", MapleBrand.USER_AGENT)
+        if (url.startsWith("$API_BASE/")) {
+            builder.header("Accept", RAW_ACCEPT).header("X-GitHub-Api-Version", API_VERSION)
+            if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer $token")
+        }
+        return execute(builder.build(), publicClient) { response ->
             if (!response.isSuccessful) throw failure(response.code, response.headers, "")
             readLimited(response, maxBytes)
         }
@@ -109,9 +118,9 @@ internal class GitHubHttp(baseClient: OkHttpClient = AgentHttpClient.client) {
         }
     }
 
-    private suspend fun <T> execute(request: Request, block: (Response) -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> execute(request: Request, transport: OkHttpClient = client, block: (Response) -> T): T = withContext(Dispatchers.IO) {
         coroutineScope {
-            val call = client.newCall(request)
+            val call = transport.newCall(request)
             val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     awaitCancellation()

@@ -46,7 +46,7 @@ internal object AppUpdateChecker {
      * Release 草稿不计入 latest，维护者发布草稿后客户端才看得到新版本。
      */
     const val RELEASE_MANIFEST_URL: String =
-        "https://github.com/FengQiuFQ/Maple_Code/releases/latest/download/update.json"
+        "${MapleBrand.SOURCE_URL}/releases/latest/download/update.json"
 
     val isConfigured: Boolean get() = RELEASE_MANIFEST_URL.isNotBlank()
 

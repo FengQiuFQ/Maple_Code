@@ -1,7 +1,12 @@
 package io.github.mangi.eta.agent.skill
 
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.ConnectException
 import java.nio.file.Files
+import io.github.mangi.eta.core.DownloadSources
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -76,7 +81,10 @@ class PublicGitHubSkillSourceTest {
                     body = byteArrayOf(0x50, 0x4b, 0x03, 0x04)
                         .toResponseBody("application/zip".toMediaType()),
                 )
-                else -> error("unexpected host ${request.url.host}")
+                else -> {
+                    assertTrue(DownloadSources.githubPrefixes.any { request.url.toString().startsWith(it) })
+                    throw ConnectException("mirror offline")
+                }
             }
         }
         val cacheDirectory = File(temporaryFolder.root, "skill-github").also { it.mkdirs() }
@@ -100,6 +108,66 @@ class PublicGitHubSkillSourceTest {
         assertEquals("/$OWNER/$REPOSITORY/zip/$COMMIT_SHA", download.url.encodedPath)
         source.close()
     }
+
+    @Test
+    fun rateLimitedRepositoryUsesArchiveForDiscoveryAndKeepsTheInspectedCommit() {
+        val requests = mutableListOf<Request>()
+        val client = fakeClient { request ->
+            requests += request
+            when (request.url.host) {
+                "api.github.com" -> jsonResponse(request, JSONObject()).newBuilder().code(403).build()
+                "codeload.github.com" -> throw ConnectException("offline")
+                else -> response(request, archive(COMMIT_SHA).toResponseBody())
+            }
+        }
+        PublicGitHubSkillSource(temporaryFolder.root, client).use { source ->
+            val repository = GitHubSkillRepository(OWNER, REPOSITORY, path = "skills")
+            val inspection = source.inspect(repository)
+            assertEquals("HEAD", inspection.ref)
+            assertEquals(COMMIT_SHA, inspection.commitSha)
+            assertEquals(listOf("skills/alpha"), inspection.candidates.map { it.path })
+            source.downloadArchive(repository.copy(ref = inspection.commitSha)).use {
+                assertEquals(COMMIT_SHA, it.commitSha)
+                assertTrue(it.file.isFile)
+            }
+        }
+        assertTrue(requests.any { it.url.encodedPath.endsWith("/$OWNER/$REPOSITORY/archive/$COMMIT_SHA.zip") })
+        assertTrue(requests.none { it.header("Authorization") != null })
+        assertTrue(File(temporaryFolder.root, "skill-github").listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun mirrorsCannotReplacePinnedArchiveWithAnotherCommit() {
+        val mirrors = mutableSetOf<String>()
+        val client = fakeClient { request ->
+            when (request.url.host) {
+                "api.github.com" -> jsonResponse(request, commitJson())
+                "codeload.github.com" -> throw ConnectException("offline")
+                else -> {
+                    mirrors += request.url.host
+                    response(request, archive(TREE_SHA).toResponseBody())
+                }
+            }
+        }
+        PublicGitHubSkillSource(temporaryFolder.root, client).use { source ->
+            assertThrows(GitHubSkillSourceException::class.java) {
+                source.downloadArchive(GitHubSkillRepository(OWNER, REPOSITORY, ref = COMMIT_SHA))
+            }
+        }
+        assertEquals(2, mirrors.size)
+        assertTrue(File(temporaryFolder.root, "skill-github").listFiles().orEmpty().isEmpty())
+    }
+
+    private fun archive(commit: String): ByteArray = ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip ->
+            zip.setComment(commit)
+            for (path in listOf("skills/alpha/SKILL.md", "other/beta/SKILL.md", "README.md")) {
+                zip.putNextEntry(ZipEntry("skills-$commit/$path"))
+                zip.write("content".toByteArray())
+                zip.closeEntry()
+            }
+        }
+    }.toByteArray()
 
     @Test
     fun `redirects are rejected instead of following an untrusted host`() {

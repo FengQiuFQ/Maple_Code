@@ -73,7 +73,7 @@ internal class DefaultThemeStoreService(
 
     private val installer = ThemeInstaller(root, probe, clock)
 
-    private val mainland = ThemeSources.isMainlandRegion() && !isVpnActive(context)
+    private val mainland = io.github.mangi.eta.core.DownloadSources.isMainlandRegion() && !isVpnActive(context)
     private val sukisuBases = ThemeSources.sukisuMirrorBases(mainland)
     private val sukisuBaseUrls = sukisuBases.mapNotNull { it.toHttpUrlOrNull() }
     private val builtIns = ThemeSources.builtIns(mainland)

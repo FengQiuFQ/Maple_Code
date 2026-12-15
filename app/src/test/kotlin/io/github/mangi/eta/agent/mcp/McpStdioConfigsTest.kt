@@ -87,9 +87,26 @@ class McpStdioConfigsTest {
         assertEquals(
             "cd '/workspace' || exit 126\n" +
                 "exec env 'TOKEN=a b' 'PATHS=\$(id)' 'npx' '-y' 'pkg name' 'it'\\''s'",
-            McpStdioConfigs.launchScript(config),
+            McpStdioConfigs.launchScript(config, mainland = false),
         )
         assertTrue(McpStdioConfigs.launchScript(typical).startsWith("cd '/workspace/project' || exit 126\n"))
+    }
+
+    @Test
+    fun mainlandPackageManagersGetProcessLocalMirrorsWithoutReplacingOverrides() {
+        fun launch(config: McpStdioConfig) = McpStdioConfigs.launchScript(config, mainland = true)
+        assertTrue(launch(typical).contains("'npm_config_registry=https://registry.npmmirror.com'"))
+        val uvx = McpStdioConfig(command = "/usr/local/bin/uvx", args = listOf("demo"))
+        assertTrue(launch(uvx).contains("'UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple'"))
+        for (config in listOf(
+            typical.copy(env = mapOf("NPM_CONFIG_REGISTRY" to "https://example.org/")),
+            typical.copy(args = listOf("--registry=https://example.org/", "demo")),
+            uvx.copy(env = mapOf("UV_INDEX_URL" to "https://example.org/simple")),
+            uvx.copy(args = listOf("--default-index", "https://example.org/simple", "demo")),
+            uvx.copy(command = "python"),
+        )) {
+            assertEquals(McpStdioConfigs.launchScript(config, mainland = false), launch(config))
+        }
     }
 
     @Test

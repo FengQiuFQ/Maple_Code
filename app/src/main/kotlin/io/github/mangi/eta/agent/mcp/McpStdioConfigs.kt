@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.mcp
 
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.terminal.shellQuote
+import io.github.mangi.eta.core.DownloadSources
 import io.github.mangi.eta.data.model.McpStdioConfig
 
 /** stdio 服务器启动配置的校验、文本编辑格式与启动命令。 */
@@ -79,16 +80,31 @@ internal object McpStdioConfigs {
      * Linux 环境里执行的启动脚本：进入工作目录（默认 /workspace），用 `exec env K=V 命令 参数…`
      * 替换掉外层 Shell，让服务器进程直接接管标准输入输出。所有值都经过 Shell 引用。
      */
-    fun launchScript(config: McpStdioConfig): String {
+    fun launchScript(config: McpStdioConfig, mainland: Boolean = DownloadSources.isMainlandRegion()): String {
         val directory = config.workingDirectory.trim().ifEmpty { TerminalRuntime.LINUX_WORKSPACE_PATH }
         val words = buildList {
             add("exec")
             add("env")
+            if (mainland) packageMirror(config)?.let { add(shellQuote(it)) }
             config.env.forEach { (key, value) -> add(shellQuote("$key=$value")) }
             add(shellQuote(config.command.trim()))
             config.args.forEach { add(shellQuote(it)) }
         }
         return "cd ${shellQuote(directory)} || exit 126\n" + words.joinToString(" ")
+    }
+
+    /** 只给本次包管理器进程补默认源，不写全局配置，也不替换用户指定的索引。 */
+    private fun packageMirror(config: McpStdioConfig): String? {
+        val env = config.env.keys.map { it.uppercase() }
+        val flags = config.args.map { it.substringBefore('=') }
+        return when (config.command.trim().substringAfterLast('/')) {
+            "npx", "npm" -> if ("NPM_CONFIG_REGISTRY" in env || "NPM_CONFIG_USERCONFIG" in env ||
+                "--registry" in flags || "--userconfig" in flags) null else "npm_config_registry=${DownloadSources.NPM}"
+            "uvx", "uv" -> if (env.any { it.startsWith("UV_") && "INDEX" in it } ||
+                flags.any { it in setOf("--index", "--default-index", "--index-url", "--extra-index-url", "--no-index", "-i") }
+            ) null else "UV_DEFAULT_INDEX=${DownloadSources.PYPI}"
+            else -> null
+        }
     }
 
     /** 写进日志的启动摘要：命令与参数，不含环境变量的值。 */

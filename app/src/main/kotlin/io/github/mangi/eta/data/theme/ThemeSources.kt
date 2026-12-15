@@ -1,7 +1,5 @@
 package io.github.mangi.eta.data.theme
 
-import java.util.Locale
-import java.util.TimeZone
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -22,23 +20,9 @@ internal object ThemeSources {
         "https://themes.shirkneko.top:41112/",
     )
 
-    private val mainlandTimeZones = setOf(
-        "Asia/Shanghai",
-        "Asia/Chongqing",
-        "Asia/Harbin",
-        "Asia/Urumqi",
-        "Asia/Kashgar",
-        "PRC",
-    )
-
     /** 镜像站点根，按地区排序：大陆且未走 VPN 时大陆镜像在前，否则国际镜像在前。 */
     fun sukisuMirrorBases(mainland: Boolean): List<String> =
         if (mainland) SUKISU_MAINLAND + SUKISU_INTERNATIONAL else listOf(SUKISU_INTERNATIONAL) + SUKISU_MAINLAND
-
-    fun isMainlandRegion(
-        timeZone: String = runCatching { TimeZone.getDefault().id }.getOrDefault(""),
-        country: String = runCatching { Locale.getDefault().country }.getOrDefault(""),
-    ): Boolean = mainlandTimeZones.any { it.equals(timeZone, ignoreCase = true) } || country.equals("CN", ignoreCase = true)
 
     fun builtIns(mainland: Boolean): List<ThemeSource> = listOf(
         ThemeSource(

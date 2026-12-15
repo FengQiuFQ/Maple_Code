@@ -76,4 +76,5 @@
     <string name="maple_root_su_path_invalid">Enter an absolute path starting with /, without spaces, quotes or $</string>
     <string name="maple_root_su_path_save">Save and check</string>
     <string name="maple_root_su_path_reset">Use automatic lookup</string>
+    <string name="maple_settings_view_source">View source on GitHub</string>
 </resources>

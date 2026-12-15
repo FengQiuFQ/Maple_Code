@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Feedback
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
@@ -211,6 +212,12 @@ internal fun AboutScreen(
                 summary = "@${MapleBrand.TELEGRAM_CHANNEL}",
                 icon = Icons.AutoMirrored.Rounded.Send,
                 onClick = { showTelegram = true },
+            )
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_settings_view_source),
+                summary = MapleBrand.SOURCE_URL.removePrefix("https://github.com/"),
+                icon = Icons.Rounded.Code,
+                onClick = { openUrl(context, MapleBrand.SOURCE_URL) },
             )
             MapleArrowPreference(
                 title = stringResource(R.string.maple_route_licenses),
