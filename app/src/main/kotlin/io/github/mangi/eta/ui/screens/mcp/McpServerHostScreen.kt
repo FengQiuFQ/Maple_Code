@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,12 +131,13 @@ internal fun McpServerHostScreen(
     var availableTiers by remember { mutableStateOf<Set<McpExposureTier>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    val writeFailed by rememberUpdatedState(stringResource(R.string.settings_write_failed))
     LaunchedEffect(resumeCount, rootGranted, settings.allowRoot, reload) {
         runCatching { withContext(Dispatchers.IO) {
             token = McpServerHostSettingsRepository.token(context)
             McpServerToolBridge.availableFunctions(context, settings.allowRoot).flatMapTo(mutableSetOf(), McpServerToolBridge::tiersOf)
         } }.onSuccess { availableTiers = it; loadError = null }
-            .onFailure { loadError = it.message ?: context.getString(R.string.settings_write_failed) }
+            .onFailure { loadError = it.message ?: writeFailed }
     }
     var confirmTier by remember { mutableStateOf(false) }
     var retainedTier by remember { mutableStateOf(McpExposureTier.SCREEN) }
@@ -153,7 +155,7 @@ internal fun McpServerHostScreen(
             runCatching { withContext(Dispatchers.IO) {
                 McpServerHostSettingsRepository.update(context, transform)
                 EtaMcpServerHost.applySettings(context)
-            } }.onFailure { loadError = it.message ?: context.getString(R.string.settings_write_failed) }
+            } }.onFailure { loadError = it.message ?: writeFailed }
         }
     }
 
@@ -165,8 +167,9 @@ internal fun McpServerHostScreen(
     }
     val primaryUrl = urls.first()
     val copied = stringResource(R.string.mcp_host_copied)
+    val title = stringResource(R.string.mcp_host_title)
     fun copyToClipboard(text: String, sensitive: Boolean) {
-        val clip = ClipData.newPlainText(context.getString(R.string.mcp_host_title), text)
+        val clip = ClipData.newPlainText(title, text)
         if (sensitive) {
             clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         }
@@ -175,7 +178,7 @@ internal fun McpServerHostScreen(
     }
 
     ScaffoldPage(
-        title = stringResource(R.string.mcp_host_title),
+        title = title,
         onBack = onBack,
         overlay = {
             GlassDialog(
