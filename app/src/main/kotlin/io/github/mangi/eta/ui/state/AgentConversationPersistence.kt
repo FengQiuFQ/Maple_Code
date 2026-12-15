@@ -10,6 +10,8 @@ import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.repository.ConversationBranchRepository
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.ReplyTail
+import io.github.mangi.eta.ui.model.ReplyVersions
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -83,6 +85,7 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
         val messageStartIndex: Int,
         // Ultra 与思考档位写在同一列；只切换 Ultra 时也必须判为元数据变化。
         val ultraMode: Boolean = false,
+        val replyVersions: Map<String, ReplyVersions<ReplyTail>> = emptyMap(),
     ) {
         constructor(
             state: AgentChatHomeUiState,
@@ -93,13 +96,13 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
             title, updatedAt, isPinned, state.reasoningEffort, state.appliedRuntimeRunIds,
             state.roleplay, if (state.roleplay == null) RoleplayMessageState() else state.roleplayMessages,
             state.modelId, state.messages, state.history, state.journal.ifEmpty { state.history },
-            state.isConversationLoaded, state.messageStartIndex, state.ultraMode,
+            state.isConversationLoaded, state.messageStartIndex, state.ultraMode, state.replyVersions,
         )
 
         fun sameMetadata(other: Content): Boolean =
             title == other.title && updatedAt == other.updatedAt && isPinned == other.isPinned &&
                 reasoningEffort == other.reasoningEffort && ultraMode == other.ultraMode &&
                 appliedRuntimeRunIds == other.appliedRuntimeRunIds && roleplay == other.roleplay &&
-                roleplayMessages == other.roleplayMessages && modelId == other.modelId
+                roleplayMessages == other.roleplayMessages && modelId == other.modelId && replyVersions == other.replyVersions
     }
 }

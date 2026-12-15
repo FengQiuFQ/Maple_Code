@@ -1,0 +1,17 @@
+<resources>
+    <string name="maple_slash_reference">引用对话</string>
+    <string name="maple_slash_skill">引用 Skill</string>
+    <string name="maple_slash_tools">引用工具</string>
+    <string name="maple_slash_quick">插入快捷消息</string>
+    <string name="maple_slash_status">上下文用量</string>
+    <string name="maple_slash_no_others">还没有其他对话</string>
+    <string name="maple_slash_no_skills">暂无启用的 Skill</string>
+    <string name="maple_slash_no_quick">还没有快捷消息</string>
+    <string name="maple_slash_retry">重新加载列表</string>
+    <string name="maple_slash_missing">没有匹配项</string>
+    <string name="maple_slash_ready">完成回复后可用</string>
+    <string name="maple_slash_configure">前往%1$s</string>
+    <string name="maple_slash_phone_settings">手机操控设置</string>
+    <string name="maple_slash_back">全部命令</string>
+    <string name="maple_slash_image_only">切换到对话模型后可用工具与 Skill</string>
+</resources>

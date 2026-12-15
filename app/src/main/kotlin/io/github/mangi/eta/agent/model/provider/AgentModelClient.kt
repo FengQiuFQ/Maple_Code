@@ -5,6 +5,7 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.skill.SkillContext
+import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.config.Prefs
@@ -118,6 +119,7 @@ internal object AgentModelClient {
         provider: AgentProviderClient = ProviderClientFactory.getClient(config),
         runController: AgentRunController = AgentRunController(),
         skillContext: SkillContext = SkillContext.EMPTY,
+        skillReferences: SkillReferenceProjection? = null,
         memoryContext: AgentMemoryContext = AgentMemoryContext.DISABLED,
         additionalTools: JSONArray = JSONArray(),
         executionContext: TerminalExecutionContext? = null,
@@ -189,6 +191,9 @@ internal object AgentModelClient {
             AgentWorkGuidance.forDiscoveredTools(config, selected, capabilitiesProvider().rootAvailable, executionContext)
         }
         val initialVisibleTools = discovery.update(tools)
+        val references = skillReferences?.takeIf {
+            !rewriteReply && !compactOnly && "skills_read" in toolNames(initialVisibleTools)
+        }
         val autoUpdateMemory = memoryContext.enabled && roleplayContext == null && !compactOnly && !rewriteReply &&
             Prefs.memoryAutoUpdateEnabled()
         fun systemMessages(rootAvailable: Boolean, phoneControlEnabled: Boolean, names: Set<String>) = AgentPromptBuilder.buildSystemMessages(
@@ -211,6 +216,7 @@ internal object AgentModelClient {
             ))
         } else if (!compactOnly) {
             messages.getJSONObject(messages.length() - 1).put("_eta_message_id", initialUserMessageId)
+            references?.bind(initialUserMessageId, prompt)
             AssistantScreenContextProjection.attach(messages.getJSONObject(messages.length() - 1), assistantScreenContext)
         }
         if (!compactOnly && config.providerType == ProviderTypes.GEMINI) {
@@ -306,6 +312,7 @@ internal object AgentModelClient {
             purpose = if (rewriteReply) ProviderRequestPurpose.REPLY_REWRITE else ProviderRequestPurpose.CHAT,
             roleplayContext = roleplayContext,
             extensionContext = extensionContext,
+            skillReferences = references,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
             executionToolNames = discovery::executionNames,

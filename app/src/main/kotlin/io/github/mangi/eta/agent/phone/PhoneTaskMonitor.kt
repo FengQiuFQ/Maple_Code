@@ -56,6 +56,7 @@ internal data class PhoneTaskState(
     val stepCount: Int = 0,
     val acceptedCount: Int = 0,
     val lastActionElapsedMs: Long,
+    val onVirtualDisplay: Boolean = false,
     val recent: List<PhoneStep> = emptyList(),
     val declined: Boolean = false,
     val handedBack: Boolean = false,
@@ -72,7 +73,7 @@ internal interface PhoneTaskHost {
 }
 
 /**
- * 手机任务的生命周期：第一次手机动作时开始；连续 3 分钟没有新的动作、熄屏或锁屏时结束本轮；
+ * 手机任务的生命周期：第一次手机动作时开始；主屏任务连续 3 分钟没有新的动作、熄屏或锁屏时结束本轮；
  * 用户停止只结束本轮。所有结束都记下真实原因，供悬浮条、通知与操作记录显示。
  * 操作记录只保存在内存里，App 进程结束即清空。
  */
@@ -112,7 +113,8 @@ internal object PhoneTaskMonitor {
             val now = SystemClock.elapsedRealtime()
             tasks.values.filter { it.ended == null }.forEach { task ->
                 val waitingOnUser = ApprovalCenter.hasPendingFor(task.runId)
-                if (!waitingOnUser && now - task.lastActionElapsedMs >= INACTIVITY_LIMIT_MS) {
+                // 虚拟屏空闲时同一轮可能仍在编写代码或等待子代理，不能据此取消整个 run。
+                if (!task.onVirtualDisplay && !waitingOnUser && now - task.lastActionElapsedMs >= INACTIVITY_LIMIT_MS) {
                     stop(task.runId, PhoneTaskEnd.INACTIVE)
                 }
             }
@@ -124,12 +126,19 @@ internal object PhoneTaskMonitor {
 
     fun task(runId: String): PhoneTaskState? = tasks[runId]
 
-    /** 第一次手机动作时调用；重复调用只刷新控制器。 */
+    /** 按 run 记住动作所在的屏幕，其他会话打开虚拟屏不影响主屏任务。 */
     fun ensureStarted(context: Context, runId: String, controller: AgentRunController) {
         controllers[runId] = controller
-        if (tasks.containsKey(runId)) return
         val now = SystemClock.elapsedRealtime()
-        val state = PhoneTaskState(runId = runId, startedAtElapsedMs = now, lastActionElapsedMs = now)
+        val virtual = VirtualDisplayController.snapshots.value.active
+        val existing = tasks.computeIfPresent(runId) { _, current ->
+            current.copy(lastActionElapsedMs = now, onVirtualDisplay = virtual)
+        }
+        if (existing != null) {
+            if (mutableActive.value?.runId == runId) mutableActive.value = existing
+            return
+        }
+        val state = PhoneTaskState(runId = runId, startedAtElapsedMs = now, lastActionElapsedMs = now, onVirtualDisplay = virtual)
         tasks[runId] = state
         endReasons.remove(runId)
         mutableActive.value = state
@@ -170,6 +179,8 @@ internal object PhoneTaskMonitor {
                 stepCount = current.stepCount + if (kind.mutates) 1 else 0,
                 acceptedCount = current.acceptedCount + if (kind.mutates && outcome == PhoneStepOutcome.DONE) 1 else 0,
                 lastActionElapsedMs = SystemClock.elapsedRealtime(),
+                // 打开应用这一步本身就可能创建虚拟屏。
+                onVirtualDisplay = VirtualDisplayController.snapshots.value.active,
                 recent = (current.recent + step).takeLast(RECENT_LIMIT),
                 declined = current.declined || outcome == PhoneStepOutcome.DECLINED || outcome == PhoneStepOutcome.TIMED_OUT,
                 handedBack = current.handedBack || outcome == PhoneStepOutcome.HANDED_BACK ||

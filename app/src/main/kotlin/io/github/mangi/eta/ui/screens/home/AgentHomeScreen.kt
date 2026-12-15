@@ -31,6 +31,7 @@ import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.roleplayChatUi
+import io.github.mangi.eta.ui.state.ReplyVersionReducer
 
 /**
  * AgentChatHome：首屏为聊天主舞台。
@@ -98,7 +99,7 @@ internal fun AgentHomeScreen(
                 LocalBalancePromptAction provides balancePromptAction,
             ) {
                 AgentChatBody(
-                    messages = state.messages,
+                    messages = remember(state.messages, state.replyVersions) { ReplyVersionReducer.displayMessages(state) },
                     modelPickerState = modelPickerState,
                     topInset = topInset,
                     isCompacting = state.isCompacting,

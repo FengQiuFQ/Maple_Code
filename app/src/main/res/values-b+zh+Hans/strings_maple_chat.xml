@@ -39,4 +39,6 @@
     <string name="maple_chat_waiting_first_token">正在等待模型响应</string>
     <string name="maple_chat_output_show_all">展开全部</string>
     <string name="maple_chat_output_show_less">收起</string>
+    <string name="maple_reply_regenerate_keep">将生成一个新版本。原回复和后续对话会保留，可在回复下方切换。</string>
+    <string name="maple_reply_position">%1$d / %2$d</string>
 </resources>

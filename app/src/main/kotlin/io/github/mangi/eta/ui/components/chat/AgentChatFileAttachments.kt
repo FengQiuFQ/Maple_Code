@@ -190,6 +190,7 @@ internal fun rememberInputBarPopupLayout(
 
 /** “+”菜单里的一项。 */
 private class AttachmentPickerOption(
+    val command: SlashAction.Attach?,
     val label: String,
     val icon: ImageVector,
     val onSelect: () -> Unit,
@@ -197,6 +198,8 @@ private class AttachmentPickerOption(
 
 @Composable
 internal fun AgentAttachmentPickerButton(
+    requested: SlashAction.Attach?,
+    onRequestHandled: () -> Unit,
     glassBackdrop: Backdrop?,
     inputContainerTopPx: Float,
     onAttachImage: (String) -> Unit,
@@ -242,29 +245,36 @@ internal fun AgentAttachmentPickerButton(
 
     // 可选项（附加应用、手机操控）按需出现；每项自带图标与动作，不依赖固定下标。
     val options = listOfNotNull(
-        AttachmentPickerOption(stringResource(R.string.attachment_image), MiuixIcons.Glass.ImageOutline) {
+        AttachmentPickerOption(SlashAction.Attach.Photo, stringResource(R.string.attachment_image), MiuixIcons.Glass.ImageOutline) {
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         },
-        AttachmentPickerOption(stringResource(R.string.attachment_file), MiuixIcons.Glass.File) {
+        AttachmentPickerOption(SlashAction.Attach.File, stringResource(R.string.attachment_file), MiuixIcons.Glass.File) {
             filePicker.launch(arrayOf("*/*"))
         },
-        AttachmentPickerOption(stringResource(R.string.attachment_folder), MiuixIcons.Glass.FolderOutline) {
+        AttachmentPickerOption(SlashAction.Attach.Folder, stringResource(R.string.attachment_folder), MiuixIcons.Glass.FolderOutline) {
             folderPicker.launch(null)
         },
-        AttachmentPickerOption(stringResource(R.string.attachment_enter_path), MiuixIcons.Glass.Edit) {
+        AttachmentPickerOption(SlashAction.Attach.Path, stringResource(R.string.attachment_enter_path), MiuixIcons.Glass.Edit) {
             pathInputState.clearText()
             showPathDialog = true
         },
         onAttachApp?.let {
-            AttachmentPickerOption(stringResource(R.string.data_app_attach), MiuixIcons.Glass.GridView) {
+            AttachmentPickerOption(SlashAction.Attach.App, stringResource(R.string.data_app_attach), MiuixIcons.Glass.GridView) {
                 showAppPicker = true
             }
         },
         onPhoneControl?.let { action ->
-            AttachmentPickerOption(stringResource(R.string.maple_phone_ui_title), Icons.Rounded.TouchApp, action)
+            AttachmentPickerOption(null, stringResource(R.string.maple_phone_ui_title), Icons.Rounded.TouchApp, action)
         },
     )
 
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            onRequestHandled()
+            showPopup = false
+            options.firstOrNull { it.command == requested }?.onSelect?.invoke()
+        }
+    }
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = buttonTopPx,

@@ -58,6 +58,7 @@ internal data class AgentModelOptionUi(
     val modelId: String,
     val displayName: String,
     val contextWindow: Int?,
+    val isImageGeneration: Boolean = false,
 )
 
 @Immutable
@@ -237,6 +238,7 @@ internal class AgentModelPickerCatalog(
             modelId = model.modelId,
             displayName = model.displayName.ifBlank { model.modelId },
             contextWindow = model.effectiveContextWindow,
+            isImageGeneration = ImageGenModelCatalog.isImageCapable(model),
         )
 
     private data class PreparedProvider(

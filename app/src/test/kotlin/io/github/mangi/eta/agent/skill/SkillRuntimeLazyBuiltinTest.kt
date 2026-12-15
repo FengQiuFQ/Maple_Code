@@ -6,6 +6,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,6 +82,30 @@ class SkillRuntimeLazyBuiltinTest {
             assertFalse(File(root, it.getString("id")).exists())
         }
         assertTrue(index.listSkillsForManagement(forceRefresh = true).any { it.id == id && it.installed })
+    }
+
+    @Test
+    fun slashReferencesKeepDistinctIdsAndRecheckEnabledStateBeforeLoadingFiles() {
+        val root = temporaryFolder.newFolder("slash-references")
+        val ids = listOf("test-slash", "testslash")
+        ids.forEach { id ->
+            val dir = File(root, id).apply { mkdirs() }
+            File(dir, "SKILL.md").writeText("---\nname: $id\ndescription: fixture\n---\nBody for $id!")
+        }
+        val index = SkillIndexService(context, root)
+        val skills = index.contextForRun()
+        val loader = SkillLoader(root, index)
+        fun read(id: String): String {
+            val projection = SkillReferenceProjection(skills) { loader.load(it, "test") }
+            val marker = SkillReferenceProjection.reference(id)
+            projection.bind("current", marker)
+            val input = JSONObject().put("_eta_message_id", "current").put("role", "user").put("content", marker)
+            return projection.project(JSONArray().put(input)).getJSONObject(0).getString("content")
+        }
+        ids.forEach { id -> assertTrue("Body for $id!" in read(id)) }
+        index.setSkillEnabled(ids.first(), false)
+        assertFalse("Body for" in read(ids.first()))
+        assertTrue("Body for testslash!" in read(ids.last()))
     }
 
     @Test

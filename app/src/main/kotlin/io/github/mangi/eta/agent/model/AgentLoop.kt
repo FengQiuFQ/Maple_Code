@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
+import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.core.AppStrings
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,7 @@ internal class AgentLoop(
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
     private val extensionContext: ContextExtensionsRunContext? = null,
+    private val skillReferences: SkillReferenceProjection? = null,
     initialSupplementIndex: Int = 0,
     /** 目标模式：模型自然结束一轮后决定是否自动续跑；null 表示本次运行没有目标续跑。 */
     private val goalContinuation: AgentGoalContinuation? = null,
@@ -118,7 +120,8 @@ internal class AgentLoop(
     /** 角色设定与世界书 / 正则只投影到请求；主请求与压缩摘要请求用同一投影，保持相同前缀。 */
     private fun projectRequestMessages(source: JSONArray): JSONArray {
         val roleplayProjected = roleplayContext?.projectMessages(source) ?: source
-        return extensionContext?.project(roleplayProjected) ?: roleplayProjected
+        val projected = extensionContext?.project(roleplayProjected) ?: roleplayProjected
+        return skillReferences?.project(projected) ?: projected
     }
 
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
@@ -697,6 +700,7 @@ internal class AgentLoop(
     private fun steeringMessage(supplement: String): JSONObject =
         AgentConversationCodec.userTextMessage(steeringPrompt(supplement))
             .put("_eta_message_id", "user-$operationId-supplement-${++supplementIndex}")
+            .also { skillReferences?.bind(it.getString("_eta_message_id"), supplement) }
             .put("_eta_steering", true)
 
     private fun executeToolBatch(

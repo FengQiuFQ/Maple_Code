@@ -27,6 +27,8 @@ import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.MessageSourceUi
+import io.github.mangi.eta.ui.model.ReplyTail
+import io.github.mangi.eta.ui.model.ReplyVersions
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -42,6 +44,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
@@ -122,7 +125,11 @@ internal object AgentConversationStore {
                                     reasoningEffort = AgentUltraMode.encodeStored(state.reasoningEffort, state.ultraMode),
                                     appliedRuntimeRunIdsJson = json.encodeToString(state.appliedRuntimeRunIds),
                                     roleplayJson = state.roleplay?.let { json.encodeToString(it) }.orEmpty(),
-                                    revisionsJson = if (state.roleplay == null) "" else json.encodeToString(state.roleplayMessages),
+                                    revisionsJson = when {
+                                        state.roleplay != null -> json.encodeToString(state.roleplayMessages)
+                                        state.replyVersions.isEmpty() -> ""
+                                        else -> encodeReplies(id, state.replyVersions)
+                                    },
                                     createdAt = stored[id]?.createdAt ?: state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     updatedAt = state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     modelId = state.modelId,
@@ -271,9 +278,11 @@ internal object AgentConversationStore {
             ) journal else decodeCheckpoint(dao, conversationId, "history", checkpoint?.historyJson)
             val state = AgentChatHomeUiState(
                 roleplay = conversation.roleplayJson.takeIf(String::isNotBlank)?.let { json.decodeFromString<RoleplayBinding>(it) },
-                roleplayMessages = conversation.revisionsJson.takeIf(String::isNotBlank)?.let {
+                roleplayMessages = conversation.revisionsJson.takeIf { conversation.roleplayJson.isNotBlank() && it.isNotBlank() }?.let {
                     json.decodeFromString<RoleplayMessageState>(it)
                 } ?: RoleplayMessageState(),
+                replyVersions = conversation.revisionsJson.takeIf { conversation.roleplayJson.isBlank() && it.isNotBlank() }
+                    ?.let(::decodeReplies).orEmpty(),
                 journal = journal,
                 messages = page.messages,
                 history = history.ifEmpty { loadLegacyHistory(dao, conversationId) },
@@ -441,6 +450,7 @@ internal object AgentConversationStore {
             else -> message
         } }),
         history = emptyList(), journal = emptyList(), roleplay = null, roleplayMessages = RoleplayMessageState(),
+        replyVersions = emptyMap(),
         appliedRuntimeRunIds = emptyList(), isConversationLoaded = false, messageStartIndex = 0, hasEarlierMessages = false,
         conversationCharacterId = state.roleplay?.characterId ?: state.conversationCharacterId,
         conversationCharacterName = state.roleplay?.characterName ?: state.conversationCharacterName,
@@ -531,6 +541,41 @@ internal object AgentConversationStore {
 
     private val ConversationMetadata.reasoningEffortValue: ReasoningEffort
         get() = AgentUltraMode.decodeStored(reasoningEffort).effort
+
+    // 复用 revisions_json 的分块存储和备份路径。未选版本与普通消息使用同一套脱敏和序列化。
+    @Serializable
+    private data class StoredReplies(val replyVersions: Map<String, ReplyVersions<StoredTail>> = emptyMap())
+
+    @Serializable
+    private data class StoredTail(
+        val messages: List<ConversationMessageEntity>,
+        val journal: String,
+        val history: String? = null,
+    )
+
+    private val replyJson = Json { ignoreUnknownKeys = true }
+
+    private fun encodeReplies(id: String, replies: Map<String, ReplyVersions<ReplyTail>>) =
+        replyJson.encodeToString(StoredReplies(replies.mapValues { (_, versions) ->
+            versions.map { tail ->
+                StoredTail(
+                    tail.messages.mapIndexedNotNull { i, message -> message.toEntityOrNull(id, i) },
+                    AgentConversationCodec.encodeTranscriptForStorage(tail.journal),
+                    tail.compactedHistory?.let(AgentConversationCodec::encodeConversationCheckpoint),
+                )
+            }
+        }))
+
+    private fun decodeReplies(raw: String) =
+        replyJson.decodeFromString<StoredReplies>(raw).replyVersions.mapValues { (_, versions) ->
+            versions.map { tail ->
+                ReplyTail(
+                    tail.messages.mapNotNull { it.toMessageOrNull() },
+                    AgentConversationCodec.decodeTranscript(tail.journal),
+                    tail.history?.let { AgentConversationCodec.decodeTranscript(it) },
+                )
+            }
+        }
 
     private fun AgentChatMessageUi.toEntityOrNull(
         conversationId: String,

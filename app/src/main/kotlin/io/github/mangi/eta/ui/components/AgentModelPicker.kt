@@ -162,6 +162,14 @@ internal fun AgentTopBarChatHeader(
         }
     }
 
+    val slashRequest = io.github.mangi.eta.ui.components.chat.LocalSlashHost.current?.requestModel
+    if (slashRequest?.value == true) {
+        LaunchedEffect(Unit) {
+            slashRequest.value = false
+            triggerModelPicker()
+        }
+    }
+
     Box(modifier = modifier) {
         when {
             character != null -> {

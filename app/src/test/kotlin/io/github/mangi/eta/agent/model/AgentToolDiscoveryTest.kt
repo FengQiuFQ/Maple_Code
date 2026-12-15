@@ -186,6 +186,15 @@ class AgentToolDiscoveryTest {
         assertTrue(chinese.any { it in setOf("type_text", "input_text", "replace_text", "paste_text") })
     }
 
+    @Test
+    fun explicitToolAtEndOfLongDraftKeepsItsSchemaAndRespectsTheAvailableSet() {
+        val full = fullCatalog()
+        val text = "long draft ".repeat(2_000) + "[tool:stat_file] [tool:missing_tool]"
+        val visible = AgentToolDiscovery(full, task = text).update(full).names()
+        assertTrue("stat_file" in visible)
+        assertFalse("missing_tool" in visible)
+    }
+
     private fun fullCatalog() = AgentToolCatalog.build(
         terminalTools = true, browserTools = true, deviceSensitiveReadTools = true, deviceSensitiveActionTools = true,
         skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = true,

@@ -33,7 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +79,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 internal fun ThinkingEffortControl(
+    sheet: MutableState<Boolean>,
     effort: ReasoningEffort,
     ultraMode: Boolean,
     options: List<ReasoningEffort>,
@@ -90,7 +91,7 @@ internal fun ThinkingEffortControl(
     compact: Boolean = false,
 ) {
     val haptics = rememberMapleHaptics()
-    var showSheet by rememberSaveable { mutableStateOf(false) }
+    var showSheet by sheet
     val stops = remember(options) {
         AgentUltraMode.thinkingStops(options.ifEmpty { listOf(ReasoningEffort.DEFAULT) })
     }

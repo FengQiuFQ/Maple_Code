@@ -43,7 +43,8 @@ internal class AgentToolDiscovery(
         val names = (0 until tools.length()).mapNotNullTo(hashSetOf()) { index ->
             tools.optJSONObject(index)?.optJSONObject("function")?.optString("name")
         }
-        toolIdentifier.findAll(task.take(16_384)).map { it.value }
+        val explicit = if ("[tool:" in task) toolMarker.findAll(task).map { it.groupValues[1] } else emptySequence()
+        (explicit + toolIdentifier.findAll(task.take(16_384)).map { it.value })
             .filter { it in names && it !in coreNames }.distinct().take(8).toSet()
     }
     private val directNames = coreNames + previouslyUsed + requestedNames
@@ -150,6 +151,7 @@ internal class AgentToolDiscovery(
         const val INVOKE = "tool_invoke"
         private val wordPattern = Regex("[\\p{L}\\p{N}]+")
         private val toolIdentifier = Regex("[a-zA-Z0-9_-]+")
+        val toolMarker = Regex("""(?<!\S)\[tool:([\p{L}\p{N}_-]+)]""")
         private val stopWords = setOf("a", "an", "the", "to", "of", "for", "on", "off", "please", "turn", "use", "find")
         private fun words(text: String): List<String> = wordPattern.findAll(text).map { it.value }.toList()
         private val coreNames = setOf(

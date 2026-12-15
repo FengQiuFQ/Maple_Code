@@ -758,7 +758,8 @@ internal class AgentAppState(
                     addAll(runStore.observedRunIds)
                 }
                 conversationsById.flatMap { (id, state) ->
-                    state.roleplayMessages.pendingRewrites.keys.filterNot { it in observed }.map { id to it }
+                    (state.roleplayMessages.pendingRewrites.keys + state.replyVersions.values.mapNotNull { it.pendingRunId })
+                        .filterNot { it in observed }.map { id to it }
                 }
             } else emptyList()
             if (
@@ -822,9 +823,14 @@ internal class AgentAppState(
                 }
                 orphanRewrites.forEach { (conversationId, runId) ->
                     conversationsById[conversationId]?.let { state ->
-                        updateConversation(conversationId, RoleplayConversationReducer.applyRewrite(state, runId,
-                            AgentRuntimeWire.RunResult(runId, false, "", appContext.getString(R.string.ui_misc_rewrite_interrupted),
-                                operation = AgentRuntimeWire.OP_REWRITE_REPLY)))
+                        val restored = if (runId in state.roleplayMessages.pendingRewrites) {
+                            RoleplayConversationReducer.applyRewrite(state, runId,
+                                AgentRuntimeWire.RunResult(runId, false, "", appContext.getString(R.string.ui_misc_rewrite_interrupted),
+                                    operation = AgentRuntimeWire.OP_REWRITE_REPLY))
+                        } else {
+                            ReplyVersionReducer.finish(state, runId, success = false)
+                        }
+                        updateConversation(conversationId, restored)
                         stateChanged = true
                     }
                 }
@@ -925,7 +931,8 @@ internal class AgentAppState(
             applyConversationHistoryResult(runId, checkpoint.transcript, checkpoint.contextSnapshot, true)
         }
         conversationsById[conversationId]?.let { state ->
-            updateConversation(conversationId, RoleplayConversationReducer.linkRun(state, runId))
+            val linked = RoleplayConversationReducer.linkRun(state, runId)
+            updateConversation(conversationId, if (interrupted) ReplyVersionReducer.finish(linked, runId, false) else linked)
         }
         setConversationStreaming(runId, false)
         runMessageProjector.clearRun(runId)
@@ -1321,7 +1328,8 @@ internal class AgentAppState(
                 }
                 if (conversationSelectionVersion != selectionVersion) return@launch
                 refreshConversationModel()
-                if (homeState.roleplayMessages.pendingRewrites.isNotEmpty()) refreshRuntimeResults()
+                if (homeState.roleplayMessages.pendingRewrites.isNotEmpty() ||
+                    homeState.replyVersions.values.any { it.pendingRunId != null }) refreshRuntimeResults()
                 if (homeState.modelId != null && providers.enabledModel(homeState.modelId) == null) {
                     modelPickerState.selectedModel?.let { fallback ->
                         Toast.makeText(appContext, appContext.getString(
@@ -1669,7 +1677,11 @@ internal class AgentAppState(
 
     fun selectReplyCandidate(messageId: String, index: Int) {
         if (homeState.isStreaming || homeState.messageEdit != null || isBranchingCurrentConversation) return
-        val updated = RoleplayConversationReducer.select(homeState, messageId, index) ?: return
+        val updated = if (homeState.roleplay != null) {
+            RoleplayConversationReducer.select(homeState, messageId, index)
+        } else {
+            ReplyVersionReducer.select(homeState, messageId, index)
+        } ?: return
         updateCurrentConversation(updated)
         refreshConversationSummaries()
         persistConversations()
@@ -2130,9 +2142,11 @@ internal class AgentAppState(
         if (selectedConversationId == conversationId) {
             conversationPaneState = conversationPaneState.copy(selectedConversationId = conversationId)
         }
-        // 编辑后重发：被裁掉的消息不再保留角色正文的链接与改写（普通会话原样返回）。
+        // 编辑后重发：被裁掉的消息不再保留旧问题的候选与正文链接。
         val sendState = editBoundary?.let {
-            RoleplayConversationReducer.pruneForResend(state, messages, it.userMessage.id)
+            RoleplayConversationReducer.pruneForResend(
+                ReplyVersionReducer.prune(state, it.userMessageIndex), messages, it.userMessage.id,
+            )
         } ?: state
         launchConversationRun(
             conversationId = conversationId,
@@ -2234,15 +2248,12 @@ internal class AgentAppState(
             MessageRevisionImpact(laterTurnCount = boundary.laterTurnCount)
         }
 
-    /**
-     * 重新生成会删掉的后续轮数。角色回复前面找不到可重发的用户消息时（开场白，或那一轮不在已加载的窗口里）
-     * 原地改写成新的候选、不删任何消息，按 0 处理，也不提示先翻到那一轮。
-     */
     fun messageRegenerateImpact(messageId: String): MessageRevisionImpact? {
-        val rewritesInPlace = homeState.roleplay != null &&
-            homeState.messages.firstOrNull { it.id == messageId } is AgentMessageUi &&
-            (messageId.startsWith("greeting-") || AgentConversationRevisionReducer.boundary(homeState, messageId) == null)
-        return if (rewritesInPlace) MessageRevisionImpact(0) else messageRevisionImpact(messageId)
+        val answer = homeState.messages.firstOrNull { it.id == messageId } is AgentMessageUi
+        if (answer && homeState.roleplay != null && messageId in homeState.roleplayMessages.links) {
+            return MessageRevisionImpact(0, keepsReply = true)
+        }
+        return messageRevisionImpact(messageId)?.copy(keepsReply = answer && homeState.roleplay == null)
     }
 
     private fun revisionBoundary(messageId: String): AgentConversationRevisionReducer.Boundary? =
@@ -2308,19 +2319,13 @@ internal class AgentAppState(
     fun regenerateMessage(messageId: String) {
         if (homeState.isStreaming || homeState.messageEdit != null || isBranchingCurrentConversation) return
         val conversationId = selectedConversationId ?: return
-        // 角色会话的回复与失败提示的重试和普通会话一样：从所在轮次的用户消息起重新发送，新回复流式显示。
-        // 只有前面没有可重发的用户消息时（开场白，或该轮用户消息不在已加载的窗口里），角色回复才原地改写成新的候选。
-        val characterReply = if (homeState.roleplay != null) {
+        // 已关联的角色正文沿用原地改写候选；普通回复保留包含工具记录的整轮版本。
+        val characterReply = if (homeState.roleplay != null && messageId in homeState.roleplayMessages.links) {
             homeState.messages.firstOrNull { it.id == messageId } as? AgentMessageUi
         } else {
             null
         }
-        val turnBoundary = if (characterReply == null || messageId.startsWith("greeting-")) {
-            null
-        } else {
-            AgentConversationRevisionReducer.boundary(homeState, messageId)
-        }
-        if (characterReply != null && turnBoundary == null) {
+        if (characterReply != null) {
             val prefix = RoleplayConversationReducer.rewriteHistory(homeState, messageId) ?: return
             val runId = "run-${UUID.randomUUID()}"
             launchConversationRun(
@@ -2332,7 +2337,7 @@ internal class AgentAppState(
             )
             return
         }
-        val boundary = turnBoundary ?: revisionBoundary(messageId) ?: return
+        val boundary = revisionBoundary(messageId) ?: return
         val images = boundary.userMessage.images.mapIndexed { index, dataUrl ->
             PendingImageUi(
                 id = "regenerate-${boundary.userMessage.id}-$index",
@@ -2345,9 +2350,14 @@ internal class AgentAppState(
         val userHistoryMessage = AgentModelClient.buildUserHistoryMessage(
             text = boundary.userMessage.content,
             images = images.toHistoryImages(),
-        )
+        ).copy(messageId = boundary.userMessage.id)
         if (boundary.contextWasCompacted) showCompactedRevisionNotice()
         val keptMessages = homeState.messages.take(boundary.userMessageIndex + 1)
+        val revised = if (homeState.roleplay == null) {
+            ReplyVersionReducer.begin(homeState, boundary, runId)
+        } else {
+            RoleplayConversationReducer.pruneForResend(homeState, keptMessages, boundary.userMessage.id)
+        }
         launchConversationRun(
             conversationId = conversationId,
             runId = runId,
@@ -2356,9 +2366,7 @@ internal class AgentAppState(
             history = boundary.historyPrefix,
             userHistoryMessage = userHistoryMessage,
             messages = keptMessages,
-            state = RoleplayConversationReducer.pruneForResend(
-                homeState, keptMessages, boundary.userMessage.id,
-            ).copy(
+            state = revised.copy(
                 history = boundary.historyPrefix,
                 journal = boundary.journalPrefix,
             ),
@@ -2812,7 +2820,8 @@ internal class AgentAppState(
             }
         }
         conversationIdForRun(runId)?.let { id -> conversationsById[id]?.let {
-            updateConversation(id, RoleplayConversationReducer.linkRun(it, runId))
+            val linked = RoleplayConversationReducer.linkRun(it, runId)
+            updateConversation(id, ReplyVersionReducer.finish(linked, runId, result.ok && result.content.isNotBlank()))
         } }
         runMessageProjector.clearRun(runId)
         refreshConversationSummaries()
@@ -3138,6 +3147,7 @@ internal class AgentAppState(
 
 internal data class MessageRevisionImpact(
     val laterTurnCount: Int,
+    val keepsReply: Boolean = false,
 )
 
 private fun AgentChatHomeUiState.canReplaceMessageWindowOf(saved: AgentChatHomeUiState): Boolean =

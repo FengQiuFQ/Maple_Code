@@ -40,6 +40,7 @@ import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.skill.SkillRuntime
+import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
@@ -638,6 +639,9 @@ internal class AgentRuntimeRunExecutor(
                 history = request.history,
                 runController = runController,
                 skillContext = skillContext,
+                skillReferences = if (request.operation == AgentRuntimeWire.OP_CHAT && scheduledRunContext == null) {
+                    SkillReferenceProjection(skillContext) { entry -> skillLoader.load(entry, "用户在对话中引用 Skill") }
+                } else null,
                 memoryContext = memoryContext,
                 additionalTools = AgentApprovalGate.extendTools(appContext, runTools),
                 executionContext = executor.terminalExecutionContext,

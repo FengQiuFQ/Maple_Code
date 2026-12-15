@@ -475,7 +475,7 @@ private fun TopBarOverflowMenu(
 }
 
 @Composable
-private fun titleForRoute(route: AppRoute?): String = when (route) {
+internal fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Home, is AppRoute.Browser -> ""
     is AppRoute.Terminal -> stringResource(R.string.route_terminal)
     is AppRoute.Tools -> stringResource(R.string.route_tools)

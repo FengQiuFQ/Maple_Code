@@ -141,6 +141,8 @@ import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.rememberMaplePulse
@@ -1202,17 +1204,16 @@ private fun AgentMessageBlock(
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
-                    if (message.characterEditable && message.candidateCount > 1) {
-                        Spacer(Modifier.weight(1f))
-                        CandidateSwitcher(
-                            selected = message.selectedCandidate,
-                            count = message.candidateCount,
-                            enabled = messageActionsEnabled,
-                            onSelect = onSelectCandidate,
-                        )
-                    }
                 }
             }
+        }
+        MapleExpand(visible = showMessageActions && revealComplete && message.candidateCount > 1) {
+            CandidateSwitcher(
+                selected = message.selectedCandidate,
+                count = message.candidateCount,
+                enabled = messageActionsEnabled,
+                onSelect = onSelectCandidate,
+            )
         }
     }
 }
@@ -1309,31 +1310,32 @@ private fun CandidateSwitcher(
     enabled: Boolean,
     onSelect: (Int) -> Unit,
 ) {
+    val haptics = rememberMapleHaptics()
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 2.dp),
+        modifier = Modifier.padding(top = MapleDimens.GroupSpacing).offset(x = -AnswerActionCenterOffset),
+        horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
     ) {
         AnswerActionButton(
             icon = Icons.Rounded.ChevronLeft,
             contentDescription = stringResource(R.string.chat_previous_candidate),
-            onClick = { onSelect(selected - 1) },
+            onClick = { haptics.step(); onSelect(selected - 1) },
             enabled = enabled && selected > 0,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Text(
-            text = "${selected + 1}/$count",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 28.dp),
-        )
+        MapleCrossfade(state = selected, contentAlignment = Alignment.Center) { index ->
+            Text(
+                text = stringResource(R.string.maple_reply_position, index + 1, count),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = MapleDimens.InlineButtonHeight),
+            )
+        }
         AnswerActionButton(
             icon = Icons.Rounded.ChevronRight,
             contentDescription = stringResource(R.string.chat_next_candidate),
-            onClick = { onSelect(selected + 1) },
+            onClick = { haptics.step(); onSelect(selected + 1) },
             enabled = enabled && selected < count - 1,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )

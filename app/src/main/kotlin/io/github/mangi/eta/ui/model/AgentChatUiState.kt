@@ -30,6 +30,7 @@ internal data class AgentChatUiState(
     val messageEdit: MessageEditUiState? = null,
     val roleplay: RoleplayBinding? = null,
     val roleplayMessages: RoleplayMessageState = RoleplayMessageState(),
+    val replyVersions: Map<String, ReplyVersions<ReplyTail>> = emptyMap(),
     /** 窗口外但参与正文修订的同批消息原文；仅按需加载，不写入会话元数据。 */
     val roleplayOriginalContents: Map<String, String> = emptyMap(),
     /** 会话最近一次发送使用的本地 Model.id；null 表示尚未绑定，跟随默认模型。 */
@@ -55,6 +56,23 @@ internal data class AgentChatUiState(
     val canCompactContext: Boolean get() = !isStreaming && messageEdit == null && history.any {
         !it.contextSummary && (it.role == "assistant" || it.role == "tool")
     }
+}
+
+@Immutable
+internal data class ReplyTail(
+    val messages: List<AgentChatMessageUi>,
+    val journal: List<AgentModelClient.ConversationMessage>,
+    val compactedHistory: List<AgentModelClient.ConversationMessage>?,
+)
+
+/** 当前版本保存在正常消息与检查点中；重新生成期间先将它也放入备选列表，成功后才切换。 */
+@kotlinx.serialization.Serializable
+internal data class ReplyVersions<T>(
+    val selected: Int = 0,
+    val alternatives: List<T> = emptyList(),
+    val pendingRunId: String? = null,
+) {
+    fun <R> map(transform: (T) -> R) = ReplyVersions(selected, alternatives.map(transform), pendingRunId)
 }
 
 @Immutable

@@ -84,6 +84,8 @@ import io.github.mangi.eta.ui.components.rememberPageRenderSnapshot
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.model.AgentChatUiState
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.components.chat.LocalSlashHost
+import io.github.mangi.eta.ui.components.chat.SlashHost
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.AgentHomeAction
@@ -630,6 +632,25 @@ fun AgentAppRoot(
                                     (permissionHealth.permissionHealthState.attentionCountOrNull() ?: 0) > 0,
                             )
                         }
+                        val imageModel = home.picker.selectedModel?.isImageGeneration == true
+                        val changingModel = home.picker.isChanging
+                        val branching = home.branching
+                        val modelRequest = remember { mutableStateOf(false) }
+                        val slashHost = remember(toolsState, conversationPaneOpen, imageModel, changingModel, branching, navigator) {
+                            SlashHost(
+                                tools = toolsState,
+                                drawerOpen = conversationPaneOpen,
+                                imageModel = imageModel,
+                                changingModel = changingModel,
+                                branching = branching,
+                                requestModel = modelRequest,
+                                navigate = { pushRoute(it) },
+                                openBrowser = ::openConversationBrowser,
+                                newConversation = ::createConversation,
+                                branch = { id, draft -> agentState.branchConversation(id, draftText = draft) },
+                            )
+                        }
+                        CompositionLocalProvider(LocalSlashHost provides slashHost) {
                         RoutedShell(route = AppRoute.Home, applyShellPadding = false, home = home) { shellPadding ->
                             AgentHomeScreen(
                                 state = home.chat,
@@ -676,12 +697,11 @@ fun AgentAppRoot(
                                             }
                                         }
                                         is AgentHomeAction.RegenerateMessage -> {
-                                            // 角色会话与普通会话一样：会删掉后续轮次时先确认。
                                             val impact = agentState.messageRegenerateImpact(action.id)
-                                            if (impact?.laterTurnCount == 0) {
+                                            if (impact?.laterTurnCount == 0 && !impact.keepsReply) {
                                                 agentState.regenerateMessage(action.id)
                                             } else if (impact != null) {
-                                                messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
+                                                messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount, impact.keepsReply)
                                             }
                                         }
                                         is AgentHomeAction.BranchConversation ->
@@ -708,6 +728,7 @@ fun AgentAppRoot(
                                 onOpenPhoneSkills = { pushRoute(AppRoute.PhoneControl(PhonePages.SKILLS)) },
                                 recentConversations = home.pane.conversations,
                             )
+                        }
                         }
                     }
                     glassEntry<AppRoute.Browser> { route ->
@@ -1415,7 +1436,9 @@ fun AgentAppRoot(
     var retainedRegenerate by remember { mutableStateOf<MessageMutationTarget?>(null) }
     messageRegenerateTarget?.let { retainedRegenerate = it }
     val regenerateSummary = retainedRegenerate?.let { target ->
-        if (target.laterTurnCount == 0) {
+        if (target.keepsReply) {
+            stringResource(R.string.maple_reply_regenerate_keep)
+        } else if (target.laterTurnCount == 0) {
             stringResource(R.string.conversation_regenerate_current_turn)
         } else {
             pluralStringResource(
@@ -1435,7 +1458,7 @@ fun AgentAppRoot(
     ) {
         DialogActions(
             confirmText = stringResource(R.string.action_regenerate),
-            destructive = true,
+            destructive = retainedRegenerate?.keepsReply != true,
             onCancel = { messageRegenerateTarget = null },
             onConfirm = {
                 retainedRegenerate?.let { target ->
@@ -1462,4 +1485,5 @@ private data class HomeRouteSnapshot(
 private data class MessageMutationTarget(
     val messageId: String,
     val laterTurnCount: Int,
+    val keepsReply: Boolean = false,
 )

@@ -12,6 +12,8 @@ import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.skill.SkillIndexEntry
+import io.github.mangi.eta.agent.skill.ResolvedSkillContext
+import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.agent.subagent.SubagentProfile
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
@@ -347,6 +349,67 @@ class AgentPromptProjectionTest {
         val toolNames = AgentToolRequirements.toolNames + setOf("subagent", "subagent_profile", "update_plan", "google_search")
         val identifiers = Regex("[a-zA-Z0-9_]+").findAll(system).map { it.value }.toSet()
         assertEquals(emptySet<String>(), identifiers.intersect(toolNames))
+    }
+
+    @Test
+    fun slashReferencesResolveOnlyExplicitSkillsAndOnlyIntoCurrentProviderRequests() {
+        val skills = SkillContext(listOf("foo-bar", "foobar", "other", "disabled").map {
+            SkillIndexEntry(it, "same", "", rootPath = "", skillFilePath = "", hasScripts = false,
+                hasReferences = false, hasAssets = false, hasEvals = false, enabled = it != "disabled")
+        })
+        val loaded = mutableListOf<String>()
+        val controller = AgentRunController()
+        val provider = CapturingProvider("get_current_context")
+        val result = AgentModelClient.complete(
+            config = config,
+            prompt = "[skill:foo-bar] [skill:foo-bar] [tool:stat_file] [skill:disabled] [skill:unknown] test",
+            provider = provider, skillContext = skills, runController = controller,
+            history = listOf(AgentModelClient.ConversationMessage("user", "[skill:other]", messageId = "old")),
+            skillReferences = SkillReferenceProjection(skills) {
+                loaded += it.id
+                ResolvedSkillContext(it.id, emptyMap(), bodyMarkdown = "BODY_${it.id}!", triggerReason = "user")
+            },
+            toolExecutor = {
+                controller.steer("[skill:foobar] second")
+                AgentModelClient.ToolResult("[skill:other]")
+            },
+        )
+        assertEquals(listOf("foo-bar", "foobar"), loaded)
+        val (first, second) = provider.requests
+        assertTrue("stat_file" in first.toolNames())
+        assertFalse("BODY_" in first.systemText())
+        assertFalse("BODY_" in second.systemText())
+        assertEquals(1, "BODY_foo-bar!".toRegex().findAll(first.messages.toString()).count())
+        assertFalse("BODY_foobar!" in first.messages.toString())
+        assertTrue("BODY_foobar!" in second.messages.toString())
+        assertFalse("BODY_" in result.transcript.toString())
+    }
+
+    @Test
+    fun slashReferenceProjectionPreservesMultimodalSourceAndHonorsToolFilter() {
+        val entry = SkillIndexEntry("example", "Example", "", rootPath = "", skillFilePath = "",
+            hasScripts = false, hasReferences = false, hasAssets = false, hasEvals = false)
+        val skills = SkillContext(listOf(entry))
+        var reads = 0
+        val references = SkillReferenceProjection(skills) {
+            reads++
+            ResolvedSkillContext(it.id, emptyMap(), bodyMarkdown = "A".repeat(40_000), triggerReason = "user")
+        }
+        AgentModelClient.complete(config = config, prompt = "[skill:example]", provider = CapturingProvider(),
+            skillContext = skills, skillReferences = references, toolFilter = { JSONArray() },
+            toolExecutor = { error("No tool call") })
+        assertEquals(0, reads)
+        val original = JSONArray().put(JSONObject().put("role", "user").put("_eta_message_id", "turn")
+            .put("content", JSONArray().put(JSONObject().put("type", "image_url"))))
+        val before = original.toString()
+        references.bind("turn", "ignore[skill:example]")
+        assertSame(original, references.project(original))
+        references.bind("turn", "[skill:example]")
+        val parts = references.project(original).getJSONObject(0).getJSONArray("content")
+        assertEquals("image_url", parts.getJSONObject(0).getString("type"))
+        assertTrue("skills_read" in parts.getJSONObject(1).getString("text"))
+        assertEquals(before, original.toString())
+        assertEquals(1, reads)
     }
 
     private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)

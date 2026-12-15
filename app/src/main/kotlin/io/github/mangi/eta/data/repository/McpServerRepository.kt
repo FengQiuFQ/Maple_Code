@@ -54,6 +54,10 @@ internal object McpServerRepository {
 
     suspend fun enabledServers(): List<McpServerSetting> = servers().filter(McpServerSetting::enabled)
 
+    /** 输入框只读本地目录；不发现服务器、不读取令牌或 stdio 环境。 */
+    internal suspend fun cachedEnabledServers(): List<McpServerSetting> =
+        dao().servers().map { it.toDomain() }.filter(McpServerSetting::enabled)
+
     /** 仅安装验证成功后替换虚拟配置；保留用户开关与工具权限。 */
     suspend fun registerBuiltinRea(installed: McpServerSetting): McpServerSetting {
         require(installed.id == BuiltinReaMcp.SERVER_ID)

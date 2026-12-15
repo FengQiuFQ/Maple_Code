@@ -119,7 +119,8 @@ internal object AgentPendingResultRecovery {
                 history = history.state.history,
                 appliedRuntimeRunIds = history.state.appliedRuntimeRunIds,
                 isStreaming = false,
-            ).let { RoleplayConversationReducer.linkRun(it, runId) },
+            ).let { RoleplayConversationReducer.linkRun(it, runId) }
+                .let { ReplyVersionReducer.finish(it, runId, content != null) },
             alreadyApplied = false,
         )
     }

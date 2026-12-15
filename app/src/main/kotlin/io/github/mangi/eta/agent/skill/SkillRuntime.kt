@@ -479,7 +479,8 @@ class SkillIndexService(
         return withMutationLock {
             synchronized(indexLock) {
                 val entries = listSkillsForManagement().filter { it.installed }
-                val entry = entries.firstOrNull { SkillParser.normalizeSkillLookup(it.id) == normalized }
+                val entry = entries.firstOrNull { it.id == identifier }
+                    ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.id) == normalized }
                     ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.name) == normalized }
                     ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.skillFilePath) == normalized }
                     ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.rootPath) == normalized }
