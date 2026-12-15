@@ -275,27 +275,30 @@ class AgentRuntimeScreenOnTest {
     }
 
     @Test
-    fun dismissingAndDestroyingRuntimeServicePreservesExternalGuiOwnershipAndDisplay() {
-        val serviceController = Robolectric.buildService(AgentRuntimeService::class.java).create()
-        val externalController = AgentRunController()
-        val externalGui = GuiControlCoordinator.shared.openRun("external-mcp", externalController)
-        val displayState = VirtualDisplayController::class.java.getDeclaredField("sessionState").apply {
-            isAccessible = true
-        }.get(VirtualDisplayController) as VirtualDisplaySessionState
-        try {
-            externalGui.withAction { }
-            val token = displayState.begin()
-            assertTrue(displayState.activate(token, 8))
-            serviceController.get().invoke("dismissAndStop")
-            assertEquals(8, VirtualDisplayController.currentDisplayId())
-            serviceController.destroy()
-            assertEquals("external-mcp", GuiControlCoordinator.shared.state.value.ownerRunId)
-            assertEquals(8, VirtualDisplayController.currentDisplayId())
-            assertFalse(externalController.isCancelled)
-        } finally {
-            externalController.cancel()
-            externalGui.close()
-            VirtualDisplayController.release()
+    fun dismissingAndDestroyingRuntimeServicePreservesExternalGuiSessionAndDisplay() {
+        listOf(false, true).forEach { releaseOwnership ->
+            val serviceController = Robolectric.buildService(AgentRuntimeService::class.java).create()
+            val externalController = AgentRunController()
+            val externalGui = GuiControlCoordinator.shared.openRun("external-mcp", externalController)
+            val displayState = VirtualDisplayController::class.java.getDeclaredField("sessionState").apply {
+                isAccessible = true
+            }.get(VirtualDisplayController) as VirtualDisplaySessionState
+            try {
+                externalGui.withAction { }
+                val token = displayState.begin()
+                assertTrue(displayState.activate(token, 8))
+                if (releaseOwnership) externalGui.release()
+                serviceController.get().invoke("dismissAndStop")
+                assertEquals(8, VirtualDisplayController.currentDisplayId())
+                serviceController.destroy()
+                assertEquals(if (releaseOwnership) null else "external-mcp", GuiControlCoordinator.shared.state.value.ownerRunId)
+                assertEquals(8, VirtualDisplayController.currentDisplayId())
+                assertFalse(externalController.isCancelled)
+            } finally {
+                externalController.cancel()
+                externalGui.close()
+                VirtualDisplayController.release()
+            }
         }
     }
 

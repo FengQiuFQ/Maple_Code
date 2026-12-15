@@ -180,7 +180,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         resultIo.shutdownNow()
         mainHandler.removeCallbacksAndMessages(null)
         overlayHost.detachAndDestroy()
-        if (guiControl.state.value.ownerRunId == null) VirtualDisplayController.release(this)
+        if (guiControl.state.value.ownerRunId == null && guiControl.lastOwnerRunId == lastGuiOwnerRunId) {
+            VirtualDisplayController.release(this)
+        }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }
@@ -1218,8 +1220,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         displayedRun = null
         removeOverlayWindows()
         val guiState = guiControl.state.value
-        if (runs.all().isEmpty() && guiState.ownerRunId == null && !guiState.userPaused) {
-            VirtualDisplayController.release(this)
+        if (runs.all().isEmpty() && !guiState.userPaused) {
+            if (guiState.ownerRunId == null && guiControl.lastOwnerRunId == lastGuiOwnerRunId) {
+                VirtualDisplayController.release(this)
+            }
             stopSelf()
         }
     }
