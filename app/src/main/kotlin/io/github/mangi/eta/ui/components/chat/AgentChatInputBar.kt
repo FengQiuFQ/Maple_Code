@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -188,6 +189,7 @@ internal fun AgentChatInputBar(
     val haptics = rememberMapleHaptics()
     val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
     // 草稿跟随输入框而不是会话：外部没有指定内容（分支、撤回排队消息、编辑）时，接上一次没发出去的草稿，
     // 切换会话、新建会话或重新打开应用后都还在。
     val initialDraft = remember {
@@ -535,7 +537,8 @@ internal fun AgentChatInputBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .conversationLinkTaps(textFieldState, inputScrollState, inputLayout)
-                            .focusRequester(focusRequester),
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { inputFocused = it.isFocused },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
@@ -550,6 +553,11 @@ internal fun AgentChatInputBar(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // 左侧一组只占剩余宽度：右侧的停止与发送先按原尺寸量好，空间不够时由左侧让出，不会被挤压变形。
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (isEditingMessage) {
                             IconButton(
                                 onClick = onCancelMessageEdit,
@@ -609,10 +617,11 @@ internal fun AgentChatInputBar(
                                 enabled = !isStreaming,
                                 onEffortChange = onReasoningEffortChange,
                                 onUltraModeChange = onUltraModeChange,
+                                // 运行中打开输入框（聚焦或已有内容）时右侧会多出停止键：思考胶囊收成图标让出宽度。
+                                compact = isStreaming && (inputFocused || canSend),
                             )
                         }
-
-                        Spacer(modifier = Modifier.weight(1f))
+                    }
 
                         if (showContextUsage && contextUsage.contextTokens != null) {
                             AgentContextUsageButton(
