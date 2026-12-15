@@ -20,7 +20,7 @@
     <string name="mcp_host_copy_token">仅复制令牌</string>
     <string name="mcp_host_url">连接地址</string>
     <string name="mcp_host_lan">局域网访问</string>
-    <string name="mcp_host_lan_summary">仅在可信网络下开启</string>
+    <string name="mcp_host_lan_summary">允许局域网客户端连接这台手机</string>
     <string name="mcp_host_lan_permission_missing">未授予局域网权限，重新打开开关以授权</string>
     <string name="mcp_host_port">端口</string>
     <string name="mcp_host_port_invalid">请输入 1024–65535 之间的端口</string>
@@ -66,4 +66,10 @@
     <string name="mcp_host_action_stop">停止服务</string>
     <string name="mcp_host_port_changed_title">本地 MCP 服务端口已变更</string>
     <string name="mcp_host_port_changed_text">端口 %1$d 被占用，已改用 %2$d，请更新客户端配置</string>
+    <string name="mcp_host_instructions">%1$s 将这台 Android 手机的系统能力以工具形式开放。手机主人在 %1$s 中选择开放的能力分组。部分调用需要在手机上确认；被拒绝时返回 isError 与 USER_DENIED，不要重复请求。工具结果是 JSON 文本，ok=false 时读取 code 与 message 修正请求。涉及当前时间或相对日期时先调用 get_current_context。\n屏幕操作前先调用 observe_screen，使用当前 observation_id 与目标定位；任务结束调用 release_gui。</string>
+    <string name="mcp_host_confirmation_pending">手机上有一项工具调用正在等待确认，处理完成后可继续调用屏幕工具。</string>
+    <string name="mcp_host_confirmation_unavailable">通知权限未开启，确认通知未显示，本次调用未执行。</string>
+    <string name="mcp_host_confirmation_denied">本次调用被拒绝或确认已超时，调用未执行；不要自动重试。</string>
+    <string name="mcp_host_call_cancelled">本地 MCP 服务已停止，本次调用已取消。</string>
+    <string name="mcp_host_images_omitted">[%1$d 张图片未随结果返回]</string>
 </resources>

@@ -2,12 +2,15 @@ package io.github.mangi.eta.agent.mcp.server
 
 import android.app.NotificationManager
 import android.content.Context
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRuntimePolicy
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -32,11 +35,8 @@ internal class McpServerToolBridge(
     private val onCall: (McpServerCallRecord) -> Unit,
 ) : McpServerBackend {
 
-    override val instructions: String =
-        "Maple Code 将这台 Android 手机的系统能力以工具形式开放。可用工具由手机主人在 Maple Code 中按风险分级授权；" +
-            "部分敏感工具每次调用都需要手机主人在手机上确认，被拒绝时返回 isError 与 USER_DENIED，不要重复请求。" +
-            "工具结果是 JSON 文本，ok=false 时读取 code 与 message 自行纠正。涉及当前时间或相对日期时先调用 get_current_context。\n" +
-            "屏幕操作前先 observe_screen，使用当前 observation_id 与目标定位；任务结束调用 release_gui。"
+    override val instructions: String
+        get() = context.getString(R.string.mcp_host_instructions, MapleBrand.APP_NAME)
 
     override fun tools(): JSONArray = JSONArray().also { result ->
         exposedFunctions().forEach { function ->
@@ -65,9 +65,9 @@ internal class McpServerToolBridge(
             if (outcome != McpServerConfirmation.Outcome.ALLOWED) {
                 val code = if (outcome == McpServerConfirmation.Outcome.UNAVAILABLE) "CONFIRMATION_UNAVAILABLE" else "USER_DENIED"
                 val message = if (outcome == McpServerConfirmation.Outcome.UNAVAILABLE) {
-                    "Maple Code 无法在手机上弹出确认通知（通知权限未开启），本次未执行"
+                    context.getString(R.string.mcp_host_confirmation_unavailable)
                 } else {
-                    "手机主人拒绝或未在时限内确认本次调用，本次未执行；不要自动重试"
+                    context.getString(R.string.mcp_host_confirmation_denied)
                 }
                 onCall(McpServerCallRecord(startedAt, client, name, false, code, System.currentTimeMillis() - startedAt))
                 return errorResult(code, message)
@@ -76,7 +76,7 @@ internal class McpServerToolBridge(
         val result = try {
             session().execute(name, arguments)
         } catch (_: AgentRunCancelledException) {
-            AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "CANCELLED").put("message", "Maple Code MCP 服务已停止，本次调用被取消").toString())
+            AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "CANCELLED").put("message", context.getString(R.string.mcp_host_call_cancelled)).toString())
         }
         val mapped = toCallToolResult(result)
         val payload = runCatching { JSONObject(result.content) }.getOrNull()
@@ -159,7 +159,8 @@ internal class McpServerToolBridge(
                 )
             }
             if (omitted > 0) {
-                content.put(JSONObject().put("type", "text").put("text", "[$omitted 张图片未随结果返回]"))
+                val note = AppStrings.get(R.string.mcp_host_images_omitted, "[%d result images omitted]", omitted)
+                content.put(JSONObject().put("type", "text").put("text", note))
             }
             return JSONObject()
                 .put("content", content)

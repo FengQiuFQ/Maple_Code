@@ -20,7 +20,7 @@
     <string name="mcp_host_copy_token">僅複製權杖</string>
     <string name="mcp_host_url">連線位址</string>
     <string name="mcp_host_lan">區域網路存取</string>
-    <string name="mcp_host_lan_summary">僅在可信網路下開啟</string>
+    <string name="mcp_host_lan_summary">允許區域網路用戶端連線至這台手機</string>
     <string name="mcp_host_lan_permission_missing">未授予區域網路權限，重新開啟開關以授權</string>
     <string name="mcp_host_port">連接埠</string>
     <string name="mcp_host_port_invalid">請輸入 1024–65535 之間的連接埠</string>
@@ -66,4 +66,10 @@
     <string name="mcp_host_action_stop">停止服務</string>
     <string name="mcp_host_port_changed_title">本機 MCP 服務連接埠已變更</string>
     <string name="mcp_host_port_changed_text">連接埠 %1$d 被佔用，已改用 %2$d，請更新用戶端設定</string>
+    <string name="mcp_host_instructions">%1$s 將這台 Android 手機的系統能力以工具形式開放。手機主人在 %1$s 中選擇開放的能力分組。部分呼叫需要在手機上確認；被拒絕時回傳 isError 與 USER_DENIED，不要重複請求。工具結果是 JSON 文字，ok=false 時讀取 code 與 message 修正請求。涉及目前時間或相對日期時先呼叫 get_current_context。\n螢幕操作前先呼叫 observe_screen，使用目前的 observation_id 與目標定位；工作結束呼叫 release_gui。</string>
+    <string name="mcp_host_confirmation_pending">手機上有一項工具呼叫正在等待確認，處理完成後可繼續呼叫螢幕工具。</string>
+    <string name="mcp_host_confirmation_unavailable">通知權限未開啟，確認通知未顯示，本次呼叫未執行。</string>
+    <string name="mcp_host_confirmation_denied">本次呼叫被拒絕或確認已逾時，呼叫未執行；不要自動重試。</string>
+    <string name="mcp_host_call_cancelled">本機 MCP 服務已停止，本次呼叫已取消。</string>
+    <string name="mcp_host_images_omitted">[%1$d 張圖片未隨結果回傳]</string>
 </resources>
