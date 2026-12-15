@@ -66,6 +66,7 @@ internal class AgentLoop(
     private val roleplayContext: RoleplayRunContext? = null,
     private val extensionContext: ContextExtensionsRunContext? = null,
     private val skillReferences: SkillReferenceProjection? = null,
+    private val mcpReferences: io.github.mangi.eta.agent.mcp.McpReferenceProjection? = null,
     initialSupplementIndex: Int = 0,
     /** 目标模式：模型自然结束一轮后决定是否自动续跑；null 表示本次运行没有目标续跑。 */
     private val goalContinuation: AgentGoalContinuation? = null,
@@ -121,7 +122,8 @@ internal class AgentLoop(
     private fun projectRequestMessages(source: JSONArray): JSONArray {
         val roleplayProjected = roleplayContext?.projectMessages(source) ?: source
         val projected = extensionContext?.project(roleplayProjected) ?: roleplayProjected
-        return skillReferences?.project(projected) ?: projected
+        val skills = skillReferences?.project(projected) ?: projected
+        return mcpReferences?.project(skills) ?: skills
     }
 
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
@@ -700,7 +702,10 @@ internal class AgentLoop(
     private fun steeringMessage(supplement: String): JSONObject =
         AgentConversationCodec.userTextMessage(steeringPrompt(supplement))
             .put("_eta_message_id", "user-$operationId-supplement-${++supplementIndex}")
-            .also { skillReferences?.bind(it.getString("_eta_message_id"), supplement) }
+            .also {
+                skillReferences?.bind(it.getString("_eta_message_id"), supplement)
+                mcpReferences?.bind(it.getString("_eta_message_id"), supplement)
+            }
             .put("_eta_steering", true)
 
     private fun executeToolBatch(

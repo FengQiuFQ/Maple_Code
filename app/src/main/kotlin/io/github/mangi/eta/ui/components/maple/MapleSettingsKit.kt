@@ -82,6 +82,8 @@ object MapleDimens {
 
     /** 行尾的小按钮（安装、重试、日志等）。 */
     val InlineButtonHeight: Dp = 32.dp
+    val CommandRowHeight: Dp = 40.dp
+    val CommandMenuHeight: Dp = 240.dp
     val InlineButtonPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 }
 

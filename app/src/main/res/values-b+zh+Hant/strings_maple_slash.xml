@@ -14,4 +14,6 @@
     <string name="maple_slash_phone_settings">手機操控設定</string>
     <string name="maple_slash_back">全部命令</string>
     <string name="maple_slash_image_only">切換到對話模型後可用工具與 Skill</string>
+    <string name="maple_slash_mcp">引用 MCP</string>
+    <string name="maple_slash_no_mcp">暫無啟用的 MCP 伺服器</string>
 </resources>

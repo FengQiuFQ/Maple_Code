@@ -364,7 +364,6 @@ internal fun AgentChatInputBar(
                     SlashAction.Chat.Goal -> showGoalSheet = true
                     SlashAction.Chat.Access -> accessSheet.value = true
                     SlashAction.Chat.Status -> contextPopover.value = true
-                    SlashAction.Chat.Browser -> host.openBrowser()
                     SlashAction.Chat.New -> host.newConversation()
                     SlashAction.Chat.Branch -> goalMode.conversationId?.let { host.branch(it, draft) }
                     SlashAction.Chat.Stop -> onStop()
@@ -373,7 +372,6 @@ internal fun AgentChatInputBar(
                             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copyIdLabel, id)))
                         }
                     }
-                    is SlashAction.Page -> host.navigate(command.route)
                     is SlashAction.Attach -> attachmentRequest = command
                 }
             }

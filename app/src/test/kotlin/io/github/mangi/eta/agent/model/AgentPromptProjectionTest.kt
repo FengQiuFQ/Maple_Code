@@ -28,6 +28,51 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentPromptProjectionTest {
+    @Test
+    fun typedSlashSkillUsesTheExactInstalledSkillBodyWithoutASettingsVisit() {
+        val entry = SkillIndexEntry(id = "exact-id", name = "PrettySkill", description = "", rootPath = "", skillFilePath = "",
+            hasScripts = false, hasReferences = false, hasAssets = false, hasEvals = false)
+        val skills = SkillContext(listOf(entry))
+        for (prompt in listOf("请使用 /exact-id", "/skill:exact-id", "/PrettySkill")) {
+            var reads = 0
+            val reference = SkillReferenceProjection(skills) {
+                reads++
+                ResolvedSkillContext(it.id, emptyMap(), bodyMarkdown = "ACTUAL-SKILL-INSTRUCTIONS", triggerReason = "user")
+            }
+            val provider = CapturingProvider()
+            AgentModelClient.complete(config, prompt, { error("No immediate tool execution") },
+                provider = provider, skillContext = skills, skillReferences = reference)
+            assertEquals(prompt, 1, reads)
+            assertTrue(provider.requests.single().messages.toString().contains("ACTUAL-SKILL-INSTRUCTIONS"))
+        }
+    }
+    @Test
+    fun selectedMcpServerReachesProviderWithRealToolSchemasAndDoesNotRewriteTranscript() {
+        val definition = io.github.mangi.eta.data.model.McpToolDefinition("lookup", description = "Find a fixture record",
+            inputSchemaJson = """{"type":"object","properties":{"id":{"type":"string"}}}""")
+        val setting = io.github.mangi.eta.data.model.McpServerSetting("lookup-server", "Fixture MCP", "https://example.invalid/mcp",
+            tools = listOf(definition), enabledToolNames = setOf("lookup"))
+        val snapshot = io.github.mangi.eta.agent.mcp.McpRunSnapshot.project(listOf(setting to "private-token"))
+        val reference = io.github.mangi.eta.agent.mcp.McpReferenceProjection(snapshot)
+        val tools = JSONArray().also(snapshot::appendModelTools)
+        val provider = CapturingProvider(firstCall = snapshot.tools.single().modelName)
+        val prompt = "使用 [mcp:lookup-server] 查询 id=one"
+        var transcript = emptyList<AgentModelClient.ConversationMessage>()
+        var calls = 0
+        AgentModelClient.complete(config, prompt, {
+            assertEquals(snapshot.tools.single().modelName, it.name)
+            calls++
+            AgentModelClient.ToolResult("""{"ok":true}""")
+        }, provider = provider, mcpReferences = reference, additionalTools = tools, onTranscript = { transcript = it })
+        assertEquals(1, calls)
+        val request = provider.requests.first()
+        assertTrue(snapshot.tools.single().modelName in request.toolNames())
+        val messages = request.messages.toString()
+        assertTrue("Fixture MCP" in messages && "Find a fixture record" in messages)
+        assertFalse("private-token" in messages)
+        assertTrue(transcript.isNotEmpty())
+        assertFalse(transcript.any { "Find a fixture record" in it.content })
+    }
     private val config = AgentModelClient.ModelConfig(
         baseUrl = "https://example.invalid/v1",
         apiKey = "test-key",

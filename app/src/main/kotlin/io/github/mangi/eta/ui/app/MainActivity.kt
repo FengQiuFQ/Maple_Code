@@ -34,6 +34,9 @@ import kotlinx.coroutines.launch
  * 由 [LauncherActivity] 打开，通知和分享也直接使用这个稳定的任务根。
  */
 class MainActivity : ComponentActivity() {
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        io.github.mangi.eta.ui.screens.mcp.McpHostTouchGuard.blocks(event) || super.dispatchTouchEvent(event)
+
     private var launchRequests by mutableStateOf(MainActivityLaunchRequests())
     private var appliedPredictiveBackEnabled = true
 
@@ -105,6 +108,11 @@ class MainActivity : ComponentActivity() {
                         },
                         openSpeechSettings = launchRequests.speechSettings,
                         openTerminal = launchRequests.terminal,
+                        openMcpServerHost = launchRequests.mcpServerHost,
+                        onMcpServerHostOpened = {
+                            launchRequests = launchRequests.copy(mcpServerHost = false)
+                            intent?.action = null
+                        },
                         onTerminalOpened = {
                             launchRequests = launchRequests.copy(terminal = false)
                             intent?.action = null
@@ -129,6 +137,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        io.github.mangi.eta.agent.mcp.server.EtaMcpServerHost.applySettings(this)
         T3Repository.get(this).onForeground()
         startedInstances.add(this)
         isInForeground = true
@@ -212,6 +221,7 @@ class MainActivity : ComponentActivity() {
             private set
 
         const val ACTION_OPEN_TERMINAL = "io.github.mangi.eta.action.OPEN_TERMINAL"
+        const val ACTION_OPEN_MCP_SERVER_HOST = "dev.mapleai.code.action.OPEN_MCP_SERVER_HOST"
         /** 运行浮层的结果卡片回到本体：App 发起的 run 带会话 ID，直接打开该会话。 */
         const val ACTION_OPEN_CONVERSATION_ID = "io.github.mangi.eta.action.OPEN_CONVERSATION_ID"
         const val EXTRA_CONVERSATION_ID = "io.github.mangi.eta.extra.CONVERSATION_ID"

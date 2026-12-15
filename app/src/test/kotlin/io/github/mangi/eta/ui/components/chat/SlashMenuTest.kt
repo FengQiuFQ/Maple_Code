@@ -91,8 +91,8 @@ class SlashMenuTest {
         val rows = runBlocking(Dispatchers.IO) { slashTools(context, state, roleplay = false) }
         val keys = rows.map { it.key }
         assertEquals(keys.distinct(), keys)
-        assertTrue(keys.containsAll(state.groups.flatMap { group -> group.tools.map { "tool:${it.id}" } }))
-        assertEquals(SlashAction.Page(AppRoute.PhoneControl()), rows.single { it.key == "tool:tap" }.action)
+        assertTrue(rows.all { it.action is SlashAction.Insert })
+        assertFalse("Unavailable tools must not open settings", keys.contains("tool:tap"))
         assertEquals(SlashAction.Insert("[tool:read_file]"), rows.single { it.key == "tool:read_file" }.action)
     }
 
@@ -102,11 +102,24 @@ class SlashMenuTest {
             get().setTheme(R.style.Theme_Eta)
         }.setup().visible()
         val activity = controller.get()
+        val server = runBlocking(Dispatchers.IO) {
+            io.github.mangi.eta.data.repository.McpServerRepository.add(
+                io.github.mangi.eta.data.model.McpServerSetting(
+                    id = "fixture-menu-mcp", name = "Fixture MCP", url = "https://example.invalid/mcp",
+                    tools = listOf(io.github.mangi.eta.data.model.McpToolDefinition("lookup", inputSchemaJson = """{"type":"object"}""")),
+                    enabledToolNames = setOf("lookup"),
+                ), "",
+            )
+        }
         val field = TextFieldState("draft /compact")
+        val skill = runBlocking(Dispatchers.IO) {
+            io.github.mangi.eta.agent.skill.SkillRuntime.createIndexService(activity).contextForRun()
+                .installedSkills.first { it.installed && it.enabled }
+        }
         val input = SlashInput(field)
         val actions = mutableListOf<SlashAction>()
         val host = SlashHost(buildToolsState(activity), false, false, false, false, mutableStateOf(false),
-            {}, {}, {}, { _, _ -> })
+            {}, { _, _ -> })
         val state = SlashAvailability(editing = false, running = false, compact = true, status = true,
             reasoning = true, hasConversation = true, roleplay = false, image = false, changingModel = false, branching = false)
         val decor = activity.window.decorView
@@ -161,7 +174,24 @@ class SlashMenuTest {
             field.setTextAndPlaceCursorAtEnd("/mcp")
             settle()
             press()
-            assertEquals(SlashAction.Page(AppRoute.McpServers), actions.last())
+            assertEquals("/mcp:", field.text.toString())
+            assertEquals("Opening MCP must stay in the composer", listOf(SlashAction.Chat.Compact), actions)
+            field.setTextAndPlaceCursorAtEnd("/mcp:Fixture")
+            settle()
+            tapMenuItem("Fixture MCP")
+            settle()
+            assertEquals("[mcp:fixture-menu-mcp] ", field.text.toString())
+            assertEquals(listOf(SlashAction.Chat.Compact), actions)
+            field.setTextAndPlaceCursorAtEnd("/skill")
+            settle()
+            press()
+            assertEquals("/skill:", field.text.toString())
+            field.setTextAndPlaceCursorAtEnd("/skill:${skill.id}")
+            settle()
+            tapMenuItem(skill.name.ifBlank { skill.id })
+            settle()
+            assertEquals("[skill:${skill.id}] ", field.text.toString())
+            assertEquals(listOf(SlashAction.Chat.Compact), actions)
             field.setTextAndPlaceCursorAtEnd("/phone")
             settle()
             tapMenuItem(activity.getString(R.string.maple_phone_ui_title))
@@ -185,8 +215,9 @@ class SlashMenuTest {
             settle()
             press(KeyEvent.KEYCODE_ESCAPE)
             assertEquals("/model", field.text.toString())
-            assertEquals(3, actions.size)
+            assertEquals(2, actions.size)
         } finally {
+            runBlocking(Dispatchers.IO) { io.github.mangi.eta.data.repository.McpServerRepository.delete(server.id) }
             recomposer.cancel()
             scope.cancel()
             controller.pause().stop().destroy()

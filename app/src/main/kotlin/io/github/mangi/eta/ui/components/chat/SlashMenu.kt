@@ -1,7 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,12 +20,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +44,7 @@ import io.github.mangi.eta.agent.model.ConversationReferenceCodec
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.lore.QuickMessage
+import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.ui.app.LocalNavAccessibleRoute
 import io.github.mangi.eta.ui.components.maple.*
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -61,10 +63,14 @@ internal class SlashInput(val field: TextFieldState) {
     var onKey: ((KeyEvent) -> Boolean)? = null
 }
 
-private class AboveInput(private val gap: Int) : PopupPositionProvider {
+internal class AboveInput(private val gap: Int, private val safeTop: Int, private val safeBottom: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
-    ) = IntOffset(anchorBounds.left, (anchorBounds.top - gap - popupContentSize.height).coerceAtLeast(0))
+    ): IntOffset {
+        val bottom = minOf(anchorBounds.top - gap, safeBottom, windowSize.height)
+        return IntOffset(anchorBounds.left.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+            (bottom - popupContentSize.height).coerceAtLeast(safeTop))
+    }
 }
 
 @Composable
@@ -81,9 +87,12 @@ internal fun SlashMenu(
     LaunchedEffect(token) { if (token != input.dismissed) input.dismissed = null }
     val show = active && !host.drawerOpen && LocalNavAccessibleRoute.current == AppRoute.Home &&
         token != null && token != input.dismissed
-    val visible = remember { MutableTransitionState(false) }
-    visible.targetState = show
+    val opacity by animateFloatAsState(if (show) 1f else 0f, MapleMotion.fast(), label = "slash_presence")
+    val scale by animateFloatAsState(if (show) 1f else 0.98f, MapleMotion.spatial(), label = "slash_scale")
     val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize
+    val inset = WindowInsets.statusBars.getTop(density)
+    val bottom = window.height - maxOf(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))
     var width by remember { mutableIntStateOf(0) }
     var top by remember { mutableIntStateOf(0) }
     // 锚点始终在输入器顶部，收起时只移除窗口；相同尺寸下再次唤起不依赖新一轮测量。
@@ -91,15 +100,13 @@ internal fun SlashMenu(
         width = it.size.width
         top = it.positionInWindow().y.toInt()
     }) {
-        if (!show && visible.isIdle) return@Box
+        if (!show && opacity == 0f) return@Box
         var lastToken by remember { mutableStateOf(token) }
         if (show) SideEffect { lastToken = token }
         val current = token ?: lastToken ?: return@Box
-        val keyboard = LocalSoftwareKeyboardController.current
         val gap = MapleDimens.PageTopSpacing
-        val position = remember(density) { AboveInput(with(density) { gap.roundToPx() }) }
-        val inset = WindowInsets.statusBars.getTop(density)
-        val height = with(density) { (top - inset).toDp() } - gap * 2
+        val position = remember(density, inset, bottom) { AboveInput(with(density) { gap.roundToPx() }, inset, bottom) }
+        val height = with(density) { (minOf(top, bottom) - inset).toDp() } - gap * 2
         val dismiss = { input.dismissed = current }
         val back = {
             if (current.section != null) input.field.replaceSlash(current, "/") else dismiss()
@@ -111,23 +118,24 @@ internal fun SlashMenu(
             onBackCompleted = back,
         )
         if (width == 0) return@Box
-        if (height < MapleDimens.ButtonHeight) {
-            LaunchedEffect(Unit) { keyboard?.hide() }
-            return@Box
-        }
+        if (height < MapleDimens.CommandRowHeight) return@Box
         Popup(
             popupPositionProvider = position,
             onDismissRequest = dismiss,
             properties = PopupProperties(focusable = false),
         ) {
-            AnimatedVisibility(visibleState = visible, enter = MapleMotion.ExpandIn, exit = MapleMotion.CollapseOut) {
                 SlashResults(
                     input, host, availability, current, quickMessages, conversationId,
                     enabled = show, onBack = back, onCommand = onCommand,
                     modifier = Modifier.width(with(density) { width.toDp() })
-                        .heightIn(max = minOf(height, MapleDimens.ButtonHeight * 6 + gap * 2)),
+                        .heightIn(max = minOf(height, MapleDimens.CommandMenuHeight))
+                        .graphicsLayer {
+                            alpha = opacity
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                        },
                 )
-            }
         }
     }
 }
@@ -152,8 +160,12 @@ private fun SlashResults(
     val commands = slashCommands(state)
     var reload by remember { mutableIntStateOf(0) }
     val retry = stringResource(R.string.maple_slash_retry)
-    val skills by produceState<List<SlashItem>?>(null, reload, state.image) {
-        value = if (state.image) emptyList() else withContext(Dispatchers.IO) {
+    val searching = token.section == null && token.query.isNotEmpty()
+    val wantsSkills = !state.image && (searching || token.section == SlashSection.Skill)
+    val wantsTools = !state.image && (searching || token.section == SlashSection.Tool)
+    val wantsMcp = !state.image && (searching || token.section == SlashSection.Mcp || token.section == SlashSection.Tool)
+    val skills by produceState<List<SlashItem>?>(null, reload, wantsSkills) {
+        value = if (!wantsSkills) emptyList() else withContext(Dispatchers.IO) {
             runCatching {
                 if (Prefs.isToolEnabled("skills_read")) {
                     slashSkills(SkillRuntime.createIndexService(context).contextForRun())
@@ -162,11 +174,19 @@ private fun SlashResults(
                 it.message.orEmpty(), section = SlashSection.Skill)) }
         }
     }
-    val tools by produceState<List<SlashItem>?>(null, reload, state.image, state.roleplay) {
-        value = if (state.image) emptyList() else withContext(Dispatchers.IO) {
+    val tools by produceState<List<SlashItem>?>(null, reload, wantsTools, host.tools, state.roleplay) {
+        value = if (!wantsTools) emptyList() else withContext(Dispatchers.IO) {
             runCatching { slashTools(context, host.tools, state.roleplay) }.getOrElse {
                 listOf(SlashItem("retry-tool", retry, Icons.Rounded.Refresh, SlashAction.Retry,
                     it.message.orEmpty(), section = SlashSection.Tool))
+            }
+        }
+    }
+    val mcp by produceState<List<SlashItem>?>(null, reload, wantsMcp) {
+        value = if (!wantsMcp) emptyList() else withContext(Dispatchers.IO) {
+            runCatching { slashMcp(McpServerRepository.cachedEnabledServers()) }.getOrElse {
+                listOf(SlashItem("retry-mcp", retry, Icons.Rounded.Refresh, SlashAction.Retry,
+                    it.message.orEmpty(), section = SlashSection.Mcp))
             }
         }
     }
@@ -183,14 +203,17 @@ private fun SlashResults(
                 SlashAction.Reference(id), id, section = SlashSection.Reference)
         }
     }
-    val items = remember(commands, quick, skills, tools, references, token) {
-        matchSlashItems(commands + quick + skills.orEmpty() + tools.orEmpty() + references, token)
+    val items = remember(commands, quick, skills, tools, mcp, references, token) {
+        val candidates = commands + skills.orEmpty() + tools.orEmpty() + mcp.orEmpty() + references +
+            quick.takeIf { token.section == SlashSection.Quick || searching }.orEmpty()
+        matchSlashItems(candidates, token).distinctBy { it.key }
     }
     val loading = when (token.section) {
         SlashSection.Skill -> skills == null
-        SlashSection.Tool -> tools == null
+        SlashSection.Mcp -> mcp == null
+        SlashSection.Tool -> tools == null || mcp == null
         SlashSection.Reference, SlashSection.Quick -> false
-        else -> skills == null || tools == null
+        else -> wantsSkills && skills == null || wantsTools && tools == null || wantsMcp && mcp == null
     }
     val list = rememberLazyListState()
     var selected by remember(token) { mutableIntStateOf(0) }
@@ -246,7 +269,13 @@ private fun SlashResults(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(MapleDimens.ButtonIconSize), tint = colors.primary)
-                Text(stringResource(R.string.maple_slash_back), color = colors.primary,
+                Text(stringResource(when (token.section) {
+                    SlashSection.Skill -> R.string.maple_slash_skill
+                    SlashSection.Mcp -> R.string.maple_slash_mcp
+                    SlashSection.Tool -> R.string.maple_slash_tools
+                    SlashSection.Reference -> R.string.maple_slash_reference
+                    SlashSection.Quick -> R.string.maple_slash_quick
+                }), color = colors.primary,
                     style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = MapleDimens.IconEndPadding))
             }
         }
@@ -257,15 +286,20 @@ private fun SlashResults(
                 token.query.isNotEmpty() -> R.string.maple_slash_missing
                 token.section == SlashSection.Reference -> R.string.maple_slash_no_others
                 token.section == SlashSection.Skill -> R.string.maple_slash_no_skills
+                token.section == SlashSection.Mcp -> R.string.maple_slash_no_mcp
                 token.section == SlashSection.Quick -> R.string.maple_slash_no_quick
                 else -> R.string.maple_slash_missing
             }
-            Text(stringResource(hint), color = colors.onSurfaceVariantSummary,
+            if (loading) MapleLoadingState(stringResource(hint))
+            else Text(stringResource(hint), color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.padding(MapleDimens.PageHorizontal), style = MiuixTheme.textStyles.footnote1)
         } else {
-            LazyColumn(state = list, modifier = Modifier.fillMaxWidth().mapleAnimateContentSize()) {
-                itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
-                    SlashRow(item, selected == index, mapleAnimateItem()) { choose(item) }
+            MapleCrossfade(state = token.section to items, contentKey = { it.first }, modifier = Modifier.weight(1f, fill = false)) { (section, rows) ->
+                val scroll = if (section == token.section) list else rememberLazyListState()
+                LazyColumn(state = scroll, modifier = Modifier.fillMaxWidth()) {
+                    itemsIndexed(rows, key = { _, item -> item.key }) { index, item ->
+                        SlashRow(item, selected == index, Modifier) { choose(item) }
+                    }
                 }
             }
         }
@@ -281,7 +315,7 @@ internal fun SlashRow(item: SlashItem, selected: Boolean, modifier: Modifier, on
         animationSpec = MapleMotion.fast(), label = "slash_highlight",
     )
     Row(
-        modifier.fillMaxWidth().heightIn(min = MapleDimens.ButtonHeight)
+        modifier.fillMaxWidth().height(MapleDimens.CommandRowHeight)
             .clip(RoundedCornerShape(MapleDimens.GroupSpacing)).background(highlight)
             .maplePressScale(interaction).clickable(interactionSource = interaction, indication = null,
                 enabled = item.enabled, role = Role.Button, onClick = onClick)
@@ -289,24 +323,16 @@ internal fun SlashRow(item: SlashItem, selected: Boolean, modifier: Modifier, on
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val ink = if (item.enabled) colors.onSurface else colors.disabledOnSecondaryVariant
-        SettingsIcon(item.icon, enabled = item.enabled, tint = if (selected) colors.primary else ink)
-        @Composable fun title() = Text(item.title, color = ink, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.body1)
-        @Composable fun detail() = Text(item.detail, color = colors.onSurfaceVariantSummary, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.footnote1)
+        Icon(item.icon, null, Modifier.size(MapleDimens.ButtonIconSize), tint = if (selected) colors.primary else ink)
+        Spacer(Modifier.width(MapleDimens.IconEndPadding))
+        Text(item.title, color = ink, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.body2)
         if (item.section == null) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding)) {
-                title()
-                detail()
-            }
-        } else {
-            Column(Modifier.weight(1f).padding(vertical = MapleDimens.PageTopSpacing / 2)) {
-                title()
-                detail()
-            }
+            Text(item.detail, color = colors.onSurfaceVariantSummary, maxLines = 1,
+                modifier = Modifier.padding(start = MapleDimens.IconEndPadding),
+                overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.footnote1)
         }
-        if (item.action is SlashAction.Browse || item.action is SlashAction.Page) {
+        if (item.action is SlashAction.Browse) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(MapleDimens.ButtonIconSize),
                 tint = colors.onSurfaceVariantActions)
         }

@@ -83,7 +83,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private val serviceMessenger = Messenger(IncomingHandler())
 
     private val runs = RuntimeRunRegistry()
-    private val guiControl = GuiControlCoordinator()
+    private val guiControl = GuiControlCoordinator.shared
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var destroyed = false
     @Volatile private var lastGuiOwnerRunId: String? = null

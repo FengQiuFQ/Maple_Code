@@ -520,6 +520,8 @@ internal fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.CommunityCatalog -> stringResource(R.string.catalog_i18n_title)
     is AppRoute.CommunityCatalogProvider -> stringResource(R.string.catalog_i18n_select_models)
     is AppRoute.McpServers -> stringResource(R.string.route_mcp_servers)
+    is AppRoute.McpServerHost -> stringResource(R.string.mcp_host_title)
+    is AppRoute.McpServerCalls -> stringResource(R.string.mcp_host_calls)
     is AppRoute.McpServerDetail -> stringResource(R.string.route_mcp_server_detail)
     is AppRoute.ModelProviderDetail -> stringResource(R.string.route_provider_details)
     is AppRoute.ModelProviderNew -> stringResource(R.string.route_new_provider)

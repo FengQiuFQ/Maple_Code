@@ -56,4 +56,5 @@
     <string name="maple_mcp_reason_unauthorized">The server rejected the credentials. Update the token and try again.</string>
     <string name="maple_mcp_reason_unavailable">The server is temporarily unavailable.</string>
     <string name="maple_mcp_reason_unknown_host">The server address could not be resolved.</string>
+    <string name="maple_mcp_transport_sse">SSE (legacy)</string>
 </resources>

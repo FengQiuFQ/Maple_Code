@@ -120,6 +120,7 @@ internal object AgentModelClient {
         runController: AgentRunController = AgentRunController(),
         skillContext: SkillContext = SkillContext.EMPTY,
         skillReferences: SkillReferenceProjection? = null,
+        mcpReferences: io.github.mangi.eta.agent.mcp.McpReferenceProjection? = null,
         memoryContext: AgentMemoryContext = AgentMemoryContext.DISABLED,
         additionalTools: JSONArray = JSONArray(),
         executionContext: TerminalExecutionContext? = null,
@@ -187,7 +188,9 @@ internal object AgentModelClient {
         }
         val initialCapabilities = capabilitiesProvider()
         val tools = toolsFor(initialCapabilities)
-        val discovery = AgentToolDiscovery(tools, history, prompt) { selected ->
+        val mcp = mcpReferences?.takeUnless { rewriteReply || compactOnly }
+        val discoveryTask = prompt + mcp?.requestedTools(prompt).orEmpty().joinToString(" ", prefix = " ") { "[tool:$it]" }
+        val discovery = AgentToolDiscovery(tools, history, discoveryTask) { selected ->
             AgentWorkGuidance.forDiscoveredTools(config, selected, capabilitiesProvider().rootAvailable, executionContext)
         }
         val initialVisibleTools = discovery.update(tools)
@@ -217,6 +220,7 @@ internal object AgentModelClient {
         } else if (!compactOnly) {
             messages.getJSONObject(messages.length() - 1).put("_eta_message_id", initialUserMessageId)
             references?.bind(initialUserMessageId, prompt)
+            mcp?.bind(initialUserMessageId, prompt)
             AssistantScreenContextProjection.attach(messages.getJSONObject(messages.length() - 1), assistantScreenContext)
         }
         if (!compactOnly && config.providerType == ProviderTypes.GEMINI) {
@@ -313,6 +317,7 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             extensionContext = extensionContext,
             skillReferences = references,
+            mcpReferences = mcp,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
             executionToolNames = discovery::executionNames,

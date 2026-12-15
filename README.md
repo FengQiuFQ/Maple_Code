@@ -39,7 +39,7 @@
 
 - **网页**：网页搜索、正文读取，以及可随时接管的内置 Agent 浏览器。
 - **AI 生图**：文生图与图生图，结果直接显示在对话中并归档到画廊。
-- **记忆、Skills 与 MCP**：`MEMORY.md` 长期记忆；从 GitHub 或 ZIP 安装 Skills；连接 Streamable HTTP MCP 服务器。
+- **记忆、Skills 与 MCP**：`MEMORY.md` 长期记忆；从 GitHub 或 ZIP 安装 Skills；连接 Streamable HTTP、SSE 或本地 stdio MCP 工具，也可将手机工具作为 MCP 服务供电脑调用（[配置说明](docs/MCP.md)）。
 - **角色**：创建或导入 PNG / JSON 角色卡，支持用户人设、世界书与独立剧情记忆。
 - **语音**：聊天语音输入与回答朗读，识别和播报服务分别配置。
 - **数据**：整库备份与恢复、对话导出为 Markdown；界面支持简体中文、繁体中文与英文，深色与浅色主题。

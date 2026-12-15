@@ -274,7 +274,7 @@ internal class AgentRuntimeRunExecutor(
                 McpRunSnapshot.EMPTY
             } else {
                 runBlocking {
-                    runCatching { McpRunSnapshot.load() }.getOrElse { throwable ->
+                    runCatching { McpRunSnapshot.load(io.github.mangi.eta.agent.mcp.McpReferenceProjection.serverIds(request.prompt)) }.getOrElse { throwable ->
                         AndroidAgentLogger.warnThrottled("agent_mcp_snapshot_failed") {
                             "MCP tool snapshot unavailable: type=${throwable.safeLogType()}"
                         }
@@ -641,6 +641,9 @@ internal class AgentRuntimeRunExecutor(
                 skillContext = skillContext,
                 skillReferences = if (request.operation == AgentRuntimeWire.OP_CHAT && scheduledRunContext == null) {
                     SkillReferenceProjection(skillContext) { entry -> skillLoader.load(entry, "用户在对话中引用 Skill") }
+                } else null,
+                mcpReferences = if (request.operation == AgentRuntimeWire.OP_CHAT && scheduledRunContext == null) {
+                    io.github.mangi.eta.agent.mcp.McpReferenceProjection(mcpSnapshot)
                 } else null,
                 memoryContext = memoryContext,
                 additionalTools = AgentApprovalGate.extendTools(appContext, runTools),

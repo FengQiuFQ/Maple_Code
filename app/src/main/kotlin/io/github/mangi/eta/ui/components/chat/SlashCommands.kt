@@ -6,7 +6,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import io.github.mangi.eta.ui.model.AgentToolsUiState
-import io.github.mangi.eta.ui.navigation.AppRoute
 
 internal class SlashHost(
     val tools: AgentToolsUiState,
@@ -15,8 +14,6 @@ internal class SlashHost(
     val changingModel: Boolean,
     val branching: Boolean,
     val requestModel: MutableState<Boolean>,
-    val navigate: (AppRoute) -> Unit,
-    val openBrowser: () -> Unit,
     val newConversation: () -> Unit,
     val branch: (String, String) -> Unit,
 )
@@ -24,7 +21,7 @@ internal class SlashHost(
 internal val LocalSlashHost = compositionLocalOf<SlashHost?> { null }
 
 internal enum class SlashSection(val prefix: String) {
-    Skill("skill:"), Tool("tool:"), Reference("ref:"), Quick("quick:"),
+    Skill("skill:"), Mcp("mcp:"), Tool("tool:"), Reference("ref:"), Quick("quick:"),
 }
 
 /** 仅匹配光标所在的完整词。路径、网址、划选和移到词中间的光标都不接管。 */
@@ -68,10 +65,9 @@ internal fun TextFieldState.replaceSlash(token: SlashToken, value: String, finis
 internal sealed interface SlashAction {
     sealed interface Command : SlashAction
     enum class Chat : Command {
-        Compact, Phone, Model, Reasoning, Goal, Access, Status, New, Branch, Browser, Stop, CopyId,
+        Compact, Phone, Model, Reasoning, Goal, Access, Status, New, Branch, Stop, CopyId,
     }
     enum class Attach : Command { Photo, File, Folder, Path, App }
-    data class Page(val route: AppRoute) : Command
     data class Browse(val section: SlashSection) : SlashAction
     data class Insert(val text: String, val word: Boolean = true) : SlashAction
     data class Reference(val id: String) : SlashAction

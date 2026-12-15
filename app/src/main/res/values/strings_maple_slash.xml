@@ -14,4 +14,6 @@
     <string name="maple_slash_phone_settings">Phone control settings</string>
     <string name="maple_slash_back">All commands</string>
     <string name="maple_slash_image_only">Select a chat model to use tools and Skills</string>
+    <string name="maple_slash_mcp">Reference MCP</string>
+    <string name="maple_slash_no_mcp">No enabled MCP servers</string>
 </resources>

@@ -23,11 +23,10 @@ import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
-import io.github.mangi.eta.data.repository.McpServerRepository
-import io.github.mangi.eta.ui.app.titleForRoute
+import io.github.mangi.eta.agent.mcp.McpReferenceProjection
 import io.github.mangi.eta.ui.components.chat.SlashAction.Chat
 import io.github.mangi.eta.ui.model.AgentToolsUiState
-import io.github.mangi.eta.ui.navigation.AppRoute
+import io.github.mangi.eta.data.model.McpServerSetting
 
 internal data class SlashAvailability(
     val editing: Boolean,
@@ -50,16 +49,11 @@ internal fun slashCommands(state: SlashAvailability): List<SlashItem> {
                 aliases: String = "", enabled: Boolean = true, detail: String = "/$key") {
         rows += SlashItem(key, stringResource(label), icon, action, detail, aliases, enabled = enabled)
     }
-    @Composable
-    fun page(key: String, route: AppRoute, icon: ImageVector, aliases: String = "") {
-        rows += SlashItem(key, titleForRoute(route), icon, SlashAction.Page(route), keywords = aliases)
-    }
     val editable = !state.editing
     val chat = !state.image
-    command("model", R.string.model_picker_title, Icons.Rounded.Hub, Chat.Model, "group 分组 分組",
-        !state.running && !state.changingModel)
     if (chat) {
-        command("skill", R.string.maple_slash_skill, Icons.Rounded.Extension, SlashAction.Browse(SlashSection.Skill), "技能")
+        command("skill", R.string.maple_slash_skill, Icons.Rounded.Extension, SlashAction.Browse(SlashSection.Skill), "skills 技能")
+        command("mcp", R.string.maple_slash_mcp, Icons.Rounded.AccountTree, SlashAction.Browse(SlashSection.Mcp), "server 服务器 伺服器")
         command("tool", R.string.maple_slash_tools, Icons.Rounded.Build, SlashAction.Browse(SlashSection.Tool))
         command("ref", R.string.maple_slash_reference, Icons.Rounded.AlternateEmail,
             SlashAction.Browse(SlashSection.Reference), "mention context conversation")
@@ -74,9 +68,9 @@ internal fun slashCommands(state: SlashAvailability): List<SlashItem> {
             state.compact, if (!state.status) stringResource(R.string.maple_slash_ready) else "/compact")
         if (state.status) command("status", R.string.maple_slash_status, Icons.Rounded.DataUsage, Chat.Status, "tokens")
     }
+    command("model", R.string.model_picker_title, Icons.Rounded.Hub, Chat.Model, "group 分组 分組",
+        !state.running && !state.changingModel)
     if (state.running) command("stop", R.string.chat_stop, Icons.Rounded.StopCircle, Chat.Stop)
-    page("mcp", AppRoute.McpServers, Icons.Rounded.AccountTree)
-    page("usage", AppRoute.MapleAccountUsage, Icons.Rounded.Insights, "billing 账单 計費")
     if (editable) {
         command("new", R.string.action_new_conversation, Icons.Rounded.AddComment, Chat.New, "clear")
         if (state.hasConversation) {
@@ -93,41 +87,6 @@ internal fun slashCommands(state: SlashAvailability): List<SlashItem> {
         }
     }
     command("quick", R.string.maple_slash_quick, Icons.Rounded.Quickreply, SlashAction.Browse(SlashSection.Quick))
-    command("browser", R.string.tool_ui_agent_browser_a66bd5, Icons.Rounded.Language, Chat.Browser)
-    page("terminal", AppRoute.Terminal, Icons.Rounded.Terminal, "shell")
-    page("workspace", AppRoute.Workspace, Icons.Rounded.FolderOpen)
-    page("memory", AppRoute.Memory, Icons.Rounded.Book)
-    page("prompt", AppRoute.Prompts, Icons.Rounded.Description)
-    page("agents", AppRoute.Subagents, Icons.Rounded.JoinLeft, "subagent")
-    page("schedule", AppRoute.ScheduledTasks, Icons.Rounded.Schedule)
-    page("images", AppRoute.ImageGenSettings, Icons.Rounded.Image, "draw 生图 绘图 繪圖")
-    page("gallery", AppRoute.ImageGenGallery, Icons.Rounded.PhotoLibrary)
-    page("web", AppRoute.WebToolsSettings, Icons.Rounded.TravelExplore, "search")
-    page("skills", AppRoute.Skills, Icons.Rounded.Widgets)
-    page("library", AppRoute.SkillLibrary, Icons.Rounded.CollectionsBookmark)
-    page("tools", AppRoute.Tools, Icons.Rounded.Dashboard)
-    command("phone-settings", R.string.maple_slash_phone_settings, Icons.Rounded.PhoneAndroid, SlashAction.Page(AppRoute.PhoneControl()))
-    page("permissions", AppRoute.Permissions, Icons.Rounded.Security)
-    page("linux", AppRoute.LinuxEnvironment, Icons.Rounded.Computer)
-    page("custom", AppRoute.CustomLinuxTools, Icons.Rounded.Handyman)
-    page("shared", AppRoute.SharedFolders, Icons.Rounded.FolderShared)
-    page("system", AppRoute.SystemEnhance, Icons.Rounded.SettingsSuggest)
-    page("groups", AppRoute.ConversationGroups, Icons.Rounded.Folder)
-    page("share", AppRoute.ConversationShare, Icons.Rounded.Share)
-    page("quick-settings", AppRoute.QuickMessages, Icons.Rounded.Sms)
-    page("characters", AppRoute.Characters, Icons.Rounded.People)
-    page("lore", AppRoute.LoreBooks, Icons.Rounded.AutoStories)
-    page("regex", AppRoute.RegexRules, Icons.Rounded.FindReplace)
-    page("voice", AppRoute.SpeechSettings, Icons.Rounded.Mic)
-    page("providers", AppRoute.ModelProviders, Icons.Rounded.Cloud)
-    page("account", AppRoute.MapleAccount, Icons.Rounded.Person, "login")
-    page("sync", AppRoute.CloudSync, Icons.Rounded.CloudSync)
-    page("backup", AppRoute.DataBackup, Icons.Rounded.Backup)
-    page("server", AppRoute.LocalChatServer, Icons.Rounded.Dns)
-    page("appearance", AppRoute.AppearanceSettings, Icons.Rounded.Palette)
-    page("themes", AppRoute.ThemeStore, Icons.Rounded.Wallpaper)
-    page("settings", AppRoute.Settings, Icons.Rounded.Settings)
-    page("about", AppRoute.About, Icons.Rounded.Info, "update")
     return rows
 }
 
@@ -145,11 +104,10 @@ internal fun slashSkills(skills: SkillContext): List<SlashItem> {
     }
 }
 
-/** 目录只提供引用，不直接执行。关闭的工具去原设置页，实际执行仍由当轮工具目录与确认规则决定。 */
+/** 只列出实际可调用工具；能力缺失与设置入口留在原设置页，不混进引用菜单。 */
 internal suspend fun slashTools(context: Context, tools: AgentToolsUiState, roleplay: Boolean): List<SlashItem> {
     val capabilities = AgentToolCapabilities.capture(context)
     val disabled = Prefs.disabledTools()
-    val custom = CustomLinuxTools.current()
     val memory = AgentMemoryRepository.isEnabled()
     val schemas = AgentToolCatalog.build(
         terminalTools = Prefs.isEnabled(Prefs.Keys.AGENT_TERMINAL_TOOLS),
@@ -158,9 +116,9 @@ internal suspend fun slashTools(context: Context, tools: AgentToolsUiState, role
         deviceSensitiveReadTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
         deviceSensitiveActionTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
         skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = memory, memoryWritable = !roleplay,
-        capabilities = capabilities, disabledTools = disabled, customLinuxTools = custom,
+        capabilities = capabilities, disabledTools = disabled, customLinuxTools = CustomLinuxTools.current(),
     )
-    val available = (0 until schemas.length()).mapTo(mutableSetOf()) {
+    val available = (0 until schemas.length()).mapTo(linkedSetOf()) {
         schemas.getJSONObject(it).getJSONObject("function").getString("name")
     }
     available += AgentTaskToolCatalog.UPDATE_PLAN
@@ -171,45 +129,29 @@ internal suspend fun slashTools(context: Context, tools: AgentToolsUiState, role
     if (Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED)) available += AgentSubagentToolCatalog.TOOL_NAME
     if (ImageGenSettingsRepository.settings().enabled) available += "generate_image"
     val cards = tools.groups.flatMap { it.tools }.associateBy { it.id }
-    val rows = mutableListOf<SlashItem>()
-    fun add(name: String, title: String, summary: String, icon: ImageVector, route: AppRoute? = null) {
-        val action = if (route == null) SlashAction.Insert("[tool:$name]") else SlashAction.Page(route)
-        val detail = if (route == null) name else context.getString(R.string.maple_slash_configure, context.getString(when (route) {
-            AppRoute.SystemEnhance -> R.string.route_system_enhancements
-            AppRoute.Permissions -> R.string.route_permissions
-            AppRoute.ImageGenSettings -> R.string.image_gen_settings_title
-            AppRoute.Memory -> R.string.route_memory
-            is AppRoute.PhoneControl -> R.string.maple_slash_phone_settings
-            else -> R.string.settings_tools_list
-        }))
-        rows += SlashItem("tool:$name", title, icon, action, detail, summary, SlashSection.Tool)
-    }
-    for (id in AgentToolRequirements.toolNames + available) {
-        val title = cards[id]?.title ?: toolDisplayName(context.resources, id)
-        val code = capabilities.unavailableCode(id)
-        val route = when {
-            !Prefs.isToolEnabledInSet(id, disabled) -> AppRoute.Tools
-            id in available -> null
-            code == "PHONE_CONTROL_OFF" -> AppRoute.PhoneControl()
-            code == "ROOT_REQUIRED" || code == "LSPOSED_REQUIRED" || code == "DEVICE_UNSUPPORTED" -> AppRoute.SystemEnhance
-            code != null -> AppRoute.Permissions
-            id == "generate_image" -> AppRoute.ImageGenSettings
-            id.contains("memory") -> AppRoute.Memory
-            else -> AppRoute.Tools
-        }
+    return available.filter { Prefs.isToolEnabledInSet(it, disabled) }.map { id ->
         val icon = when {
             AgentToolRequirements.requiresGuiControl(id) -> Icons.Rounded.TouchApp
             id.startsWith("skills_") -> Icons.Rounded.Extension
-            id.startsWith("linux_tool_") -> Icons.Rounded.Terminal
+            id.startsWith("linux_tool_") || id.startsWith("terminal") -> Icons.Rounded.Terminal
             else -> Icons.Rounded.Build
         }
-        add(id, title, cards[id]?.summary.orEmpty(), icon, route)
+        SlashItem("tool:$id", cards[id]?.title ?: toolDisplayName(context.resources, id),
+            icon, SlashAction.Insert("[tool:$id]"), id, cards[id]?.summary.orEmpty(), SlashSection.Tool)
     }
-    add("android_shell", context.getString(R.string.maple_phone_ui_android_shell),
-        context.getString(R.string.maple_phone_ui_android_shell_summary), Icons.Rounded.Terminal, AppRoute.PhoneControl())
-    val servers = McpServerRepository.cachedEnabledServers()
-    McpRunSnapshot.project(servers.map { it to null }).tools.forEach { tool ->
-        add(tool.modelName, "${tool.server.name} · ${tool.definition.name}", tool.definition.description, Icons.Rounded.AccountTree)
+}
+
+/** 与运行时使用同一个投影，只引用已启用服务器，不连接网络、不启动进程。 */
+internal fun slashMcp(servers: List<McpServerSetting>): List<SlashItem> {
+    val snapshot = McpRunSnapshot.project(servers.map { it to null })
+    return servers.filter { it.enabled && (it.tools.isEmpty() || it.activeTools.isNotEmpty()) }.map { server ->
+        SlashItem("mcp:${server.id}", server.name, Icons.Rounded.AccountTree,
+            SlashAction.Insert(McpReferenceProjection.reference(server.id)),
+            keywords = server.activeTools.joinToString(" ") { "${it.name} ${it.description}" },
+            section = SlashSection.Mcp)
+    } + snapshot.tools.map { tool ->
+        SlashItem("tool:${tool.modelName}", "${tool.server.name} · ${tool.definition.title.ifBlank { tool.definition.name }}",
+            Icons.Rounded.AccountTree, SlashAction.Insert("[tool:${tool.modelName}]"),
+            tool.definition.name, tool.definition.description, SlashSection.Tool)
     }
-    return rows.distinctBy { it.key }
 }

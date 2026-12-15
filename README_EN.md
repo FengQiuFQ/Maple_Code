@@ -39,7 +39,7 @@ It supports ARM64 devices on Android 14 and later. The core features need no roo
 
 - **Web**: web search, page reading and a built-in agent browser you can take over at any time.
 - **Image generation**: text-to-image and image-to-image, shown in the conversation and archived in a gallery.
-- **Memory, Skills and MCP**: long-term memory in `MEMORY.md`; Skills installed from GitHub or a ZIP; Streamable HTTP MCP servers.
+- **Memory, Skills and MCP**: long-term memory in `MEMORY.md`; Skills installed from GitHub or a ZIP; Streamable HTTP, legacy SSE and local stdio MCP tools; expose phone tools through the built-in MCP server ([setup](docs/MCP.md)).
 - **Characters**: create or import PNG / JSON character cards, with user personas, worldbooks and separate story memory.
 - **Voice**: voice input in chat and read-aloud for answers, with recognition and speech services configured separately.
 - **Data**: full backup and restore, conversations exported as Markdown; Simplified Chinese, Traditional Chinese and English, dark and light themes.

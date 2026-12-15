@@ -13,10 +13,15 @@ internal class SkillReferenceProjection(
     private var remaining = 32_000
 
     fun bind(messageId: String, text: String) {
-        if ("[skill:" !in text) return
+        if ("[skill:" !in text && "/" !in text) return
+        val named = marker.findAll(text).map { it.groupValues[1] }
+        val typed = slash.findAll(text).mapNotNull { match ->
+            val query = match.groupValues[1]
+            skills.installedSkills.firstOrNull { it.installed && it.enabled &&
+                (it.id == query || it.name.equals(query, ignoreCase = true)) }?.id
+        }
         val extra = buildString {
-            for (match in marker.findAll(text)) {
-                val id = match.groupValues[1]
+            for (id in named + typed) {
                 if (!included.add(id)) continue
                 val entry = skills.installedSkills.firstOrNull { it.id == id && it.enabled && it.installed }
                 if (remaining < 512) {
@@ -73,6 +78,7 @@ internal class SkillReferenceProjection(
 
     companion object {
         val marker = Regex("""(?<!\S)\[skill:([^\[\]\r\n]{1,255})]""")
+        private val slash = Regex("""(?<!\S)/(?:skill:)?([\p{L}\p{N}_-]+)(?=\s|$)""")
         fun reference(id: String) = "[skill:$id]"
     }
 }

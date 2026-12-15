@@ -180,6 +180,8 @@ fun AgentAppRoot(
     onSharedContentAccepted: () -> Unit = {},
     openSpeechSettings: Boolean = false,
     openTerminal: Boolean = false,
+    openMcpServerHost: Boolean = false,
+    onMcpServerHostOpened: () -> Unit = {},
     onTerminalOpened: () -> Unit = {},
     onSpeechSettingsOpened: () -> Unit = {},
     onAssistantConversationOpened: (Boolean) -> Unit = {},
@@ -188,6 +190,12 @@ fun AgentAppRoot(
     val resources = LocalResources.current
     val uiScope = rememberCoroutineScope()
     val backStack = rememberNavBackStack<AppRoute>(AppRoute.Home)
+    LaunchedEffect(openMcpServerHost) {
+        if (openMcpServerHost) {
+            if (backStack.lastOrNull() != AppRoute.McpServerHost) backStack.add(AppRoute.McpServerHost)
+            onMcpServerHostOpened()
+        }
+    }
     LaunchedEffect(openSpeechSettings) {
         if (openSpeechSettings) {
             if (backStack.lastOrNull() != AppRoute.SpeechSettings) backStack.add(AppRoute.SpeechSettings)
@@ -644,8 +652,6 @@ fun AgentAppRoot(
                                 changingModel = changingModel,
                                 branching = branching,
                                 requestModel = modelRequest,
-                                navigate = { pushRoute(it) },
-                                openBrowser = ::openConversationBrowser,
                                 newConversation = ::createConversation,
                                 branch = { id, draft -> agentState.branchConversation(id, draftText = draft) },
                             )
@@ -1166,6 +1172,12 @@ fun AgentAppRoot(
                             onNavigate = { route -> pushRoute(route) },
                             onBack = ::popRoute,
                         )
+                    }
+                    glassEntry<AppRoute.McpServerHost>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.mcp.McpServerHostScreen(onNavigate = { pushRoute(it) }, onBack = ::popRoute)
+                    }
+                    glassEntry<AppRoute.McpServerCalls>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.mcp.McpServerCallsScreen(onBack = ::popRoute)
                     }
                     glassEntry<AppRoute.McpServerDetail>(swipeDismiss = activeSwipeDismiss) { route ->
                         McpServerDetailScreen(

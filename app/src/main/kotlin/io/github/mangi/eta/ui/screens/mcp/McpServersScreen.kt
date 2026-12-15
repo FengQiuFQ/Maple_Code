@@ -126,7 +126,8 @@ internal fun McpServersScreen(
     val argsState = remember { TextFieldState() }
     val envState = remember { TextFieldState() }
     val directoryState = remember { TextFieldState() }
-    var stdioSelected by remember { mutableStateOf(false) }
+    var transportIndex by remember { mutableStateOf(0) }
+    val stdioSelected = transportIndex == 1
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val haptics = rememberMapleHaptics()
@@ -191,7 +192,7 @@ internal fun McpServersScreen(
                     } else {
                         McpAuthorizationType.BEARER
                     },
-                    transport = if (stdioSelected) McpTransport.STDIO else McpTransport.HTTP,
+                    transport = when (transportIndex) { 1 -> McpTransport.STDIO; 2 -> McpTransport.SSE; else -> McpTransport.HTTP },
                     stdio = (stdioDraft as? StdioDraft.Valid)?.config,
                 )
                 val result = withContext(Dispatchers.IO) {
@@ -262,13 +263,13 @@ internal fun McpServersScreen(
                             tabs = listOf(
                                 stringResource(R.string.maple_mcp_transport_http),
                                 stringResource(R.string.maple_mcp_transport_stdio),
+                                stringResource(R.string.maple_mcp_transport_sse),
                             ),
-                            selectedTabIndex = if (stdioSelected) 1 else 0,
+                            selectedTabIndex = transportIndex,
                             onTabSelected = { index ->
-                                val stdio = index == 1
-                                if (!working && stdio != stdioSelected) {
+                                if (!working && index != transportIndex) {
                                     haptics.step()
-                                    stdioSelected = stdio
+                                    transportIndex = index
                                     error = null
                                 }
                             },
@@ -328,6 +329,13 @@ internal fun McpServersScreen(
         },
     ) {
         if (loadedServers != null) {
+            settingsGroup(key = "local-mcp-host") {
+                ArrowPreference(
+                    title = stringResource(R.string.mcp_host_title),
+                    summary = stringResource(R.string.mcp_host_entry_summary),
+                    onClick = { onNavigate(AppRoute.McpServerHost) },
+                )
+            }
             settingsGroup(key = "builtin-rea", titleRes = R.string.maple_rea_group) {
                 BuiltinReaSetupRow(
                     onNavigate = onNavigate,
@@ -383,6 +391,8 @@ internal fun McpServersScreen(
                             title = server.name,
                             summary = if (BuiltinReaMcp.isVirtual(server)) {
                                 stringResource(R.string.maple_rea_builtin_summary) + " · " + toolsSummary
+                            } else if (server.transport == McpTransport.SSE) {
+                                stringResource(R.string.maple_mcp_transport_sse) + " · " + toolsSummary
                             } else if (server.isStdio) {
                                 stringResource(R.string.maple_mcp_transport_stdio) + " · " + toolsSummary
                             } else {
