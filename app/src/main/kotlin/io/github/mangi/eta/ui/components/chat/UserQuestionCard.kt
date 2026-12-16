@@ -315,6 +315,9 @@ private object QuestionTitleAutoSize : TextAutoSize {
         }
         return 17.sp
     }
+
+    override fun equals(other: Any?): Boolean = this === other
+    override fun hashCode(): Int = System.identityHashCode(this)
 }
 
 @Composable

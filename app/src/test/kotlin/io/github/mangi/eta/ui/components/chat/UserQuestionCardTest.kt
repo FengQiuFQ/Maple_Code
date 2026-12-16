@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -194,7 +195,12 @@ class UserQuestionCardTest {
             assertEquals(listOf("search", "export"), draft.forQuestion("features").selectedOptionIds)
             click(activity.getString(R.string.maple_question_confirm_send))
             assertEquals(1, confirmations)
-            assertTrue(withText(activity.getString(R.string.maple_question_confirm_send)).config.contains(SemanticsProperties.Disabled))
+            assertTrue(draft.submitting)
+            val submittingButton = nodes(decor).single {
+                it.config.getOrNull(SemanticsProperties.Role) == Role.Button && it.boundsInRoot.top >= next.boundsInRoot.bottom
+            }
+            assertTrue(submittingButton.config.contains(SemanticsProperties.Disabled))
+            withText(activity.getString(R.string.maple_question_sending))
         } finally {
             view.disposeComposition()
             recomposer.cancel()

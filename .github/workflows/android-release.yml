@@ -40,17 +40,17 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
-      - name: Lint 与单元测试
-        run: >-
-          ./gradlew --no-daemon --no-configuration-cache --continue
-          :app:lintDebug :app:testDebugUnitTest
-
       - name: 渲染问答卡片
         if: inputs.question_screenshots == true
         run: >-
           ./gradlew --no-daemon --no-configuration-cache
           :app:testDebugUnitTest --tests '*UserQuestionCardTest*'
           -Pmaple.screenshots.dir="${{ runner.temp }}/question-screenshots"
+
+      - name: Lint 与单元测试
+        run: >-
+          ./gradlew --no-daemon --no-configuration-cache --continue
+          :app:lintDebug :app:testDebugUnitTest
 
       - name: 上传问答效果图
         if: always() && inputs.question_screenshots == true
