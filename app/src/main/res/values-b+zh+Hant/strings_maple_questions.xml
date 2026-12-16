@@ -9,7 +9,6 @@
     <string name="maple_question_position">第 %1$d / %2$d 題</string>
     <string name="maple_question_answered_count">已答 %1$d/%2$d 題</string>
     <string name="maple_question_tab_number">%1$d</string>
-    <string name="maple_question_tab_answered">%1$d ✓</string>
     <string name="maple_question_answered">已作答</string>
     <string name="maple_question_unanswered">未作答</string>
     <string name="maple_question_previous">上一題</string>

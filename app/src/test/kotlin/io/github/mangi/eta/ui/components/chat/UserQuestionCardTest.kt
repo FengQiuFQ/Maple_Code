@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
@@ -80,9 +81,17 @@ class UserQuestionCardTest {
 
     @Test fun largeSystemTextRemainsReadableAndWrapsInsteadOfTruncating() = verify(dark = true, longTitle = true, fontScale = 1.5f)
 
-    private fun verify(dark: Boolean, longTitle: Boolean = false, fontScale: Float = 1f) {
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h850dp-xxhdpi")
+    fun eightQuestionTabsShareTheWholeNarrowRow() = verify(dark = false, longTitle = true, pageCount = 8)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h850dp-xxhdpi")
+    fun englishHintStaysOnOneLineWithDoubleSystemText() = verify(dark = false, longTitle = true, fontScale = 2f)
+
+    private fun verify(dark: Boolean, longTitle: Boolean = false, fontScale: Float = 1f, pageCount: Int = 2) {
         val title = if (longTitle) "在兼顾离线访问、跨设备同步、数据导出以及后续维护成本的情况下，你希望第一版采用哪种实现方式，并优先支持哪些设备和使用场景？" else "你希望采用哪种技术路线？"
-        val request = UserQuestionnaire(listOf(
+        val questions = listOf(
             UserQuestion("platform", title, listOf(
                 UserQuestionOption("web", "网页应用 / PWA", "RUNTIME_ANSWER_WEB", "手机和电脑均可使用", recommended = true),
                 UserQuestionOption("native", "原生应用", "RUNTIME_ANSWER_NATIVE", "优先集成 Android 系统能力"),
@@ -92,7 +101,8 @@ class UserQuestionCardTest {
                 UserQuestionOption("export", "数据导出", "RUNTIME_ANSWER_EXPORT"),
                 UserQuestionOption("sync", "跨设备同步", "RUNTIME_ANSWER_SYNC"),
             ), multiSelect = true),
-        ))
+        )
+        val request = UserQuestionnaire(questions + (3..pageCount).map { questions.first().copy(id = "question-$it") })
         val message = ToolActivityMessageUi("question-card", UserQuestion.TOOL_NAME, ToolActivityStatusUi.Running, "", UserQuestionSnapshot(request).encode())
         var draft by mutableStateOf(UserQuestionDraftUi())
         var confirmations = 0
@@ -156,7 +166,7 @@ class UserQuestionCardTest {
                 val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
                 try {
                     decor.draw(Canvas(bitmap))
-                    File(output, "question-${if (dark) "dark" else "light"}-${if (longTitle) "long" else "short"}-${fontScale}-$stage.png").outputStream().use {
+                    File(output, "question-${if (dark) "dark" else "light"}-${if (longTitle) "long" else "short"}-${fontScale}-${pageCount}pages-$stage.png").outputStream().use {
                         assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
                 } finally { bitmap.recycle() }
@@ -182,6 +192,33 @@ class UserQuestionCardTest {
             assertTrue(draft.answers.isEmpty())
             assertTrue(withText("网页应用 / PWA").boundsInRoot.height >= metrics.density * 48)
             assertTrue(withText("网页应用 / PWA").boundsInRoot.top >= withText(title).boundsInRoot.bottom)
+            val hint = activity.getString(R.string.maple_question_custom_answer)
+            val hintLayouts = mutableListOf<TextLayoutResult>()
+            assertTrue(withText(hint).config[SemanticsActions.GetTextLayoutResult].action!!.invoke(hintLayouts))
+            val hintLayout = hintLayouts.single()
+            assertEquals("The complete hint is on one line", 1, hintLayout.lineCount)
+            assertEquals(hint.length, hintLayout.getLineEnd(0))
+            assertFalse("The hint fits without clipping", hintLayout.hasVisualOverflow)
+            val tabs = (1..pageCount).map { index ->
+                nodes(decor).single { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains(
+                    activity.getString(R.string.maple_question_position, index, pageCount),
+                ) }
+            }
+            tabs.forEach { tab ->
+                assertEquals("Tabs divide the row equally", tabs.first().boundsInRoot.width, tab.boundsInRoot.width, 1f)
+                assertEquals(tabs.first().boundsInRoot.top, tab.boundsInRoot.top, 1f)
+                assertTrue(tab.boundsInRoot.height >= metrics.density * 48)
+            }
+            assertEquals("First tab starts at the full title edge", withText(title).boundsInRoot.left, tabs.first().boundsInRoot.left, 1f)
+            assertEquals("Last tab ends at the full title edge", withText(title).boundsInRoot.right, tabs.last().boundsInRoot.right, 1f)
+            val input = nodes(decor).single { it.config.contains(SemanticsActions.SetText) }
+            assertTrue(input.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Manual details")))
+            settle()
+            val inputLayouts = mutableListOf<TextLayoutResult>()
+            assertTrue(nodes(decor).single { it.config.contains(SemanticsActions.SetText) }.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(inputLayouts))
+            assertTrue("Actual answers keep the normal theme text size", inputLayouts.single().layoutInput.style.fontSize.value >= 16f)
+            assertEquals("Manual details", draft.forQuestion("platform").customText)
+            if (pageCount > 2) return
             click("网页应用 / PWA")
             click(activity.getString(R.string.maple_question_next))
             assertEquals("features", draft.activeQuestionId)

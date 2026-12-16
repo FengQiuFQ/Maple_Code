@@ -1,15 +1,13 @@
 package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
@@ -30,7 +28,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -76,6 +73,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -201,15 +199,30 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
                         }
                     }
                     if (interactive && question.allowCustomAnswer) {
-                        GlassTextField(
-                            state = customInputs.getValue(question.id),
-                            label = stringResource(R.string.maple_question_custom_answer),
-                            useLabelAsPlaceholder = true,
-                            enabled = editable,
-                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
-                            inputTransformation = InputTransformation.maxLength(UserQuestion.MAX_CUSTOM_CHARS),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        val input = customInputs.getValue(question.id)
+                        val hint = stringResource(R.string.maple_question_custom_answer)
+                        val colors = GlassTextFieldDefaults.textFieldColors()
+                        Box(Modifier.fillMaxWidth()) {
+                            GlassTextField(
+                                state = input, colors = colors, enabled = editable,
+                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
+                                inputTransformation = InputTransformation.maxLength(UserQuestion.MAX_CUSTOM_CHARS),
+                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+                            )
+                            // MIUIX 内置 label 固定字号；只对空白提示自适应，不缩小真正输入的文字。
+                            Box(
+                                modifier = Modifier.matchParentSize().padding(horizontal = MapleDimens.CardContentPadding),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                MapleExpand(visible = input.text.isEmpty()) {
+                                    Text(
+                                        hint, modifier = Modifier.fillMaxWidth(), maxLines = 1,
+                                        autoSize = QuestionHintAutoSize,
+                                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium), color = colors.labelColor,
+                                    )
+                                }
+                            }
+                        }
                     } else if (reply.customText.isNotBlank()) {
                         Text(reply.customText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
                     }
@@ -274,37 +287,51 @@ private fun QuestionPages(
     enabled: Boolean,
     onNavigate: (Int) -> Unit,
 ) {
-    val scroll = rememberScrollState()
-    val density = LocalDensity.current
     val haptics = rememberMapleHaptics()
-    LaunchedEffect(activeIndex) {
-        val offset = with(density) { ((MapleDimens.ButtonHeight + MapleDimens.IconEndPadding) * activeIndex.toFloat()).roundToPx() }
-        scroll.animateScrollTo(offset, animationSpec = MapleMotion.spatial())
-    }
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (count > 4) MapleDimens.IconEndPadding / 2 else MapleDimens.IconEndPadding),
     ) {
         repeat(count) { index ->
             val description = stringResource(if (answered[index]) R.string.maple_question_answered else R.string.maple_question_unanswered)
             val position = stringResource(R.string.maple_question_position, index + 1, count)
+            val background by animateColorAsState(
+                when {
+                    index == activeIndex -> MiuixTheme.colorScheme.primary
+                    answered[index] -> MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    else -> MiuixTheme.colorScheme.secondaryVariant
+                }, animationSpec = MapleMotion.standard(), label = "questionPageBackground",
+            )
+            val foreground by animateColorAsState(
+                when {
+                    index == activeIndex -> MiuixTheme.colorScheme.onPrimary
+                    answered[index] -> MiuixTheme.colorScheme.primary
+                    else -> MiuixTheme.colorScheme.onSurface
+                }, animationSpec = MapleMotion.standard(), label = "questionPageForeground",
+            )
             Button(
                 onClick = { haptics.tick(); onNavigate(index) }, enabled = enabled,
-                modifier = Modifier.width(MapleDimens.ButtonHeight).semantics {
+                modifier = Modifier.weight(1f).semantics {
                     selected = index == activeIndex
                     contentDescription = position
                     stateDescription = description
                 },
-                minWidth = MapleDimens.ButtonHeight, minHeight = MapleDimens.ButtonHeight,
+                minWidth = MapleDimens.PageTopSpacing, minHeight = MapleDimens.ButtonHeight,
                 insideMargin = PaddingValues(MapleDimens.PageTopSpacing / 2), cornerRadius = MapleDimens.ButtonCorner,
-                colors = if (index == activeIndex) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+                colors = ButtonDefaults.buttonColors(
+                    color = background, contentColor = foreground,
+                    disabledColor = background, disabledContentColor = foreground.copy(alpha = 0.5f),
+                ),
             ) {
-                Text(stringResource(if (answered[index]) R.string.maple_question_tab_answered else R.string.maple_question_tab_number, index + 1),
-                    style = MiuixTheme.textStyles.body2)
+                Text(stringResource(R.string.maple_question_tab_number, index + 1),
+                    style = MiuixTheme.textStyles.body2, maxLines = 1,
+                    autoSize = QuestionHintAutoSize)
             }
         }
     }
 }
+
+private val QuestionHintAutoSize = TextAutoSize.StepBased(minFontSize = 1.sp, maxFontSize = 17.sp, stepSize = 0.5.sp)
 
 /** 优先两行，按实际宽度在 20–17sp 间逐级缩小；到下限仍很长时完整换行，不截题目。 */
 private object QuestionTitleAutoSize : TextAutoSize {
