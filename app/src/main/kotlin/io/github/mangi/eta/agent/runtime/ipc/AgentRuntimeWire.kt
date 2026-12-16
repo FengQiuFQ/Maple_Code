@@ -30,6 +30,10 @@ import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
+import io.github.mangi.eta.agent.question.QuestionAnswerReceipt
+import io.github.mangi.eta.agent.question.QuestionAnswerStatus
+import io.github.mangi.eta.agent.question.UserQuestionSnapshot
+import io.github.mangi.eta.agent.question.UserQuestion
 import io.github.mangi.eta.agent.runtime.archive.AgentLegacyConversationProjection
 
 /**
@@ -108,6 +112,10 @@ internal object AgentRuntimeWire {
 
     /** client -> service：把运行中 run 的某个前台子代理转到后台；父级调用立即返回，结果之后送回主循环。 */
     const val MSG_BACKGROUND_SUBAGENT = 20
+
+    /** client -> service：提交对话内问答；只传选项 ID，预设消息由 Runtime 生成。 */
+    const val MSG_ANSWER_QUESTION = 21
+    const val MSG_ANSWER_QUESTION_RESPONSE = 22
 
     private const val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
@@ -219,6 +227,7 @@ internal object AgentRuntimeWire {
         Preparing("preparing"),
         Running("running"),
         WaitingForGui("waiting_for_gui"),
+        WaitingForUser("waiting_for_user"),
         Paused("paused"),
         Committing("committing");
 
@@ -692,6 +701,42 @@ internal object AgentRuntimeWire {
 
     fun toolCallIdFromBundle(bundle: Bundle): String = bundle.getString(KEY_TOOL_CALL_ID).orEmpty()
 
+    data class QuestionAnswerRequest(
+        val runId: String,
+        val conversationId: String,
+        val toolCallId: String,
+        val selectedOptionIds: List<String>,
+        val customText: String,
+    )
+
+    fun questionAnswerBundle(request: QuestionAnswerRequest): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, request.runId)
+        putString("conversation_id", request.conversationId)
+        putString(KEY_TOOL_CALL_ID, request.toolCallId)
+        putStringArrayList("selected_option_ids", ArrayList(request.selectedOptionIds))
+        putString("custom_text", request.customText)
+    }
+
+    fun questionAnswerFromBundle(bundle: Bundle): QuestionAnswerRequest = QuestionAnswerRequest(
+        runId = runIdFromBundle(bundle),
+        conversationId = bundle.getString("conversation_id").orEmpty(),
+        toolCallId = toolCallIdFromBundle(bundle),
+        selectedOptionIds = bundle.getStringArrayList("selected_option_ids").orEmpty(),
+        customText = bundle.getString("custom_text").orEmpty(),
+    )
+
+    fun questionAnswerResponseBundle(runId: String, toolCallId: String, receipt: QuestionAnswerReceipt): Bundle =
+        backgroundSubagentBundle(runId, toolCallId).apply {
+            putString("answer_status", receipt.status.name)
+            putString("question_snapshot", receipt.snapshot?.encode())
+        }
+
+    fun questionAnswerReceiptFromBundle(bundle: Bundle): QuestionAnswerReceipt = QuestionAnswerReceipt(
+        status = runCatching { QuestionAnswerStatus.valueOf(bundle.getString("answer_status").orEmpty()) }
+            .getOrDefault(QuestionAnswerStatus.Unavailable),
+        snapshot = UserQuestionSnapshot.decode(bundle.getString("question_snapshot")),
+    )
+
     fun activeRunsToBundle(runs: List<ActiveRunSnapshot>): Bundle = Bundle().apply {
         putParcelableArrayList("active_runs", ArrayList(runs.map { run ->
             Bundle().apply {
@@ -918,6 +963,8 @@ internal object AgentRuntimeWire {
                     val safeCommand = if (event.name == AgentSubagentToolCatalog.TOOL_NAME) {
                         SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
                             ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
+                    } else if (event.name == UserQuestion.TOOL_NAME) {
+                        UserQuestionSnapshot.decode(raw)?.encode() ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
                     } else {
                         raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
                     }

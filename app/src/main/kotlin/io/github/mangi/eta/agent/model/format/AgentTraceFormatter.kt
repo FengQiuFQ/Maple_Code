@@ -17,11 +17,14 @@ import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 
 /** 工具摘要面向用户展示，不包含敏感参数；终端命令通过独立字段提供给用户核对。 */
 internal class AgentTraceFormatter {
     fun summarizeArguments(toolCall: AgentModelClient.ToolCall): String =
         when (toolCall.name) {
+            UserQuestion.TOOL_NAME -> AppStrings.get(R.string.maple_question_tool_name, "询问用户")
             "tool_search" -> AppStrings.get(R.string.maple_tool_search, "查找工具")
             "tool_invoke" -> AppStrings.get(R.string.maple_tool_invoke, "调用工具")
             BROWSER_TOOL_NAME -> summarizeBrowserArguments(toolCall.argumentsJson)
@@ -175,7 +178,9 @@ internal class AgentTraceFormatter {
 
     /** 命令以脱敏后的用户可见投影进入运行轨迹；日志仍只记录长度。 */
     fun displayCommand(toolCall: AgentModelClient.ToolCall): String? =
-        if (toolCall.name == AgentSubagentToolCatalog.TOOL_NAME) {
+        if (toolCall.name == UserQuestion.TOOL_NAME) {
+            UserQuestionSnapshot.initial(toolCall.argumentsJson)?.encode()
+        } else if (toolCall.name == AgentSubagentToolCatalog.TOOL_NAME) {
             SubagentActivitySnapshot.initialFromArguments(toolCall.argumentsJson)?.encodeForWire()
         } else if (toolCall.name == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()

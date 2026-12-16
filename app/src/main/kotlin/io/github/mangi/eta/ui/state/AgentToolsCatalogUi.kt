@@ -27,6 +27,7 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 id = "text",
                 title = context.getString(R.string.state_text_and_clipboard_3a7340),
                 tools = listOf(
+                    ToolItemUi("ask_user", context.getString(R.string.maple_question_tool_name), context.getString(R.string.maple_question_tool_description)),
                     ToolItemUi("type_text", context.getString(R.string.tool_ui_enter_text_ae47ab), context.getString(R.string.tool_ui_type_text_summary)),
                     ToolItemUi("wait_for_text", context.getString(R.string.tool_ui_wait_for_text_9e9a54), context.getString(R.string.tool_ui_wait_for_the_specified_text_to_appear_on_the_scr_43f9b0)),
                     ToolItemUi("set_clipboard", context.getString(R.string.tool_set_clipboard), context.getString(R.string.ui_misc_tool_set_clipboard_desc)),

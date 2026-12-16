@@ -19,6 +19,8 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
+import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentModelRetry
@@ -464,6 +466,16 @@ internal class AgentLoop(
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
+                outcomes.filter { it.call.name == UserQuestion.TOOL_NAME }.forEach { outcome ->
+                    UserQuestionSnapshot.decode(outcome.result.command)?.answer?.let { answer ->
+                        appendMessageBeforePendingObservation(
+                            AgentConversationCodec.userTextMessage(answer.message).put(
+                                "_eta_message_id", UserQuestion.answerMessageId(operationId, outcome.call.id),
+                            ),
+                        )
+                        context.userAppended(supplement = false)
+                    }
+                }
                 publishTranscript()
                 round += 1
                 continue

@@ -6,6 +6,8 @@ import io.github.mangi.eta.ui.components.chat.BalancePromptAction
 import io.github.mangi.eta.ui.components.chat.LocalBalancePromptAction
 import io.github.mangi.eta.ui.components.chat.LocalSubagentBackgroundAction
 import io.github.mangi.eta.ui.components.chat.LocalSubagentShelfItems
+import io.github.mangi.eta.ui.components.chat.LocalUserQuestionActions
+import io.github.mangi.eta.ui.components.chat.UserQuestionActions
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -90,6 +92,15 @@ internal fun AgentHomeScreen(
             val balancePromptAction = remember(balanceMapleAi) {
                 BalancePromptAction(mapleAi = balanceMapleAi) { currentOnAction(AgentHomeAction.OpenBalancePrompt) }
             }
+            val questionActions = remember(state.questionDrafts, state.isStreaming, state.messageEdit) {
+                UserQuestionActions(
+                    drafts = state.questionDrafts,
+                    interactive = state.isStreaming && state.messageEdit == null,
+                    onToggle = { id, option -> currentOnAction(AgentHomeAction.QuestionOptionToggled(id, option)) },
+                    onCustomText = { id, text -> currentOnAction(AgentHomeAction.QuestionCustomTextChanged(id, text)) },
+                    onConfirm = { id, text -> currentOnAction(AgentHomeAction.SubmitQuestionAnswer(id, text)) },
+                )
+            }
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
@@ -97,6 +108,7 @@ internal fun AgentHomeScreen(
                 LocalSubagentShelfItems provides subagentItems,
                 LocalSubagentBackgroundAction provides moveSubagentToBackground,
                 LocalBalancePromptAction provides balancePromptAction,
+                LocalUserQuestionActions provides questionActions,
             ) {
                 AgentChatBody(
                     messages = remember(state.messages, state.replyVersions) { ReplyVersionReducer.displayMessages(state) },

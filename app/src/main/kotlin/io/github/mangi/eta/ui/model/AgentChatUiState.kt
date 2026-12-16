@@ -24,6 +24,7 @@ internal data class AgentChatUiState(
     val pendingImages: List<PendingImageUi> = emptyList(),
     val pendingFileReferences: List<PendingFileReferenceUi> = emptyList(),
     val queuedMessages: List<QueuedMessageUi> = emptyList(),
+    val questionDrafts: Map<String, UserQuestionDraftUi> = emptyMap(),
     val inputSyncVersion: Int = 0,
     val focusInputOnSync: Boolean = true,
     val appliedRuntimeRunIds: List<String> = emptyList(),
@@ -257,6 +258,14 @@ enum class ToolActivityStatusUi {
     Failed,
     Unknown,
 }
+
+@Immutable
+internal data class UserQuestionDraftUi(
+    val selectedOptionIds: List<String> = emptyList(),
+    val customText: String = "",
+    val submitting: Boolean = false,
+    val error: io.github.mangi.eta.agent.question.QuestionAnswerStatus? = null,
+)
 
 /**
  * 建议语 chip 行。

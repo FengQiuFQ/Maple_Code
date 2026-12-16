@@ -9,6 +9,7 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 internal class AgentRunController {
+    val userQuestions = io.github.mangi.eta.agent.question.UserQuestionSession(this)
     private val resources = CopyOnWriteArraySet<CancellableResource>()
 
     @Volatile

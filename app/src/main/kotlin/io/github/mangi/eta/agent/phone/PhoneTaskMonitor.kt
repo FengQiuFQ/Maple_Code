@@ -112,7 +112,8 @@ internal object PhoneTaskMonitor {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             tasks.values.filter { it.ended == null }.forEach { task ->
-                val waitingOnUser = ApprovalCenter.hasPendingFor(task.runId)
+                val waitingOnUser = ApprovalCenter.hasPendingFor(task.runId) ||
+                    controllers[task.runId]?.userQuestions?.hasPending == true
                 // 虚拟屏空闲时同一轮可能仍在编写代码或等待子代理，不能据此取消整个 run。
                 if (!task.onVirtualDisplay && !waitingOnUser && now - task.lastActionElapsedMs >= INACTIVITY_LIMIT_MS) {
                     stop(task.runId, PhoneTaskEnd.INACTIVE)

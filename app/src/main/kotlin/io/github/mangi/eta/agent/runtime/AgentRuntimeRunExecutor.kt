@@ -43,6 +43,8 @@ import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
+import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
@@ -487,6 +489,8 @@ internal class AgentRuntimeRunExecutor(
                 },
                 runController = runController,
             )
+            val questionToolEnabled = uiPayload != null && scheduledRunContext == null &&
+                request.operation == AgentRuntimeWire.OP_CHAT
             val runTools = buildRunTools(
                 mcpTools = mcpTools,
                 subagentAllowed = subagentAllowed(),
@@ -498,6 +502,7 @@ internal class AgentRuntimeRunExecutor(
                 includeImageGenTool = imageGenEnabled,
                 includeTaskTools = taskToolExecutor != null,
                 includeGoalTools = goalToolsEnabled,
+                includeQuestionTool = questionToolEnabled,
             )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
@@ -516,7 +521,19 @@ internal class AgentRuntimeRunExecutor(
                     null
                 }
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
-                if (call.name in ImageGenToolCatalog.names) {
+                if (call.name == UserQuestion.TOOL_NAME) {
+                    if (!questionToolEnabled || !Prefs.isToolEnabled(call.name)) {
+                        AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "TOOL_NOT_AVAILABLE")
+                            .put("message", "ask_user is not available in this run").toString())
+                    } else {
+                        guiRun?.release()
+                        try {
+                            session.userQuestions.execute(call)
+                        } finally {
+                            io.github.mangi.eta.agent.phone.PhoneTaskMonitor.touch(request.runId)
+                        }
+                    }
+                } else if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
                         AgentModelClient.ToolResult(
                             JSONObject()
@@ -833,9 +850,11 @@ internal class AgentRuntimeRunExecutor(
             includeImageGenTool: Boolean = false,
             includeTaskTools: Boolean = false,
             includeGoalTools: Boolean = false,
+            includeQuestionTool: Boolean = false,
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
             if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
+            if (includeQuestionTool && isToolEnabled(UserQuestion.TOOL_NAME)) tools.put(AgentQuestionToolCatalog.schema())
             if (includeTaskTools) AgentTaskToolCatalog.appendPlanTool(tools)
             if (includeTaskTools && includeGoalTools) AgentTaskToolCatalog.appendGoalTools(tools)
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)

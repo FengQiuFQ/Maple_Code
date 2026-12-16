@@ -161,6 +161,7 @@ internal class AgentToolDiscovery(
             "terminal", "terminal_job", "web_search", "fetch_url", "browser_use",
             "skills_list", "skills_read", "skills_read_resource", "memory_get", "memory_write", "character_memory_get", "character_memory_write",
             "subagent", "update_plan", "get_goal", "create_goal", "update_goal", "generate_image",
+            "ask_user",
             "set_alarm", "set_timer", "media_control", AgentConversationToolCatalog.READ_HISTORY,
             ScheduledTaskToolCatalog.TOOL_MANAGE, ScheduledTaskToolCatalog.TOOL_REPORT, ScheduledTaskToolCatalog.TOOL_UPDATE_MEMO,
             ReaMcpCatalog.SEARCH, ReaMcpCatalog.CALL,

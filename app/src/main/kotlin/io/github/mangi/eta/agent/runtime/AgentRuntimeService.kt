@@ -58,6 +58,8 @@ import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.archive.AgentRunArchiveStore
 import io.github.mangi.eta.agent.runtime.archive.AgentRuntimeResultStore
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.question.QuestionAnswerReceipt
+import io.github.mangi.eta.agent.question.QuestionAnswerStatus
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeImageTransfer
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
@@ -241,6 +243,23 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
                 AgentRuntimeWire.MSG_STEER -> {
                     steerRun(msg.data, msg.replyTo)
+                }
+
+                AgentRuntimeWire.MSG_ANSWER_QUESTION -> {
+                    val request = AgentRuntimeWire.questionAnswerFromBundle(msg.data ?: return)
+                    val run = runs.get(request.runId)
+                    val receipt = if (run != null && run.conversationId == request.conversationId &&
+                        !run.session.isTerminal && !run.session.isCommitting
+                    ) {
+                        run.session.userQuestions.submit(request.toolCallId, request.selectedOptionIds, request.customText)
+                    } else {
+                        QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
+                    }
+                    runCatching {
+                        msg.replyTo?.send(Message.obtain(null, AgentRuntimeWire.MSG_ANSWER_QUESTION_RESPONSE).apply {
+                            data = AgentRuntimeWire.questionAnswerResponseBundle(request.runId, request.toolCallId, receipt)
+                        })
+                    }
                 }
 
                 AgentRuntimeWire.MSG_BACKGROUND_SUBAGENT -> {

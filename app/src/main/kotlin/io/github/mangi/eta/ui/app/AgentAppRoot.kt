@@ -676,6 +676,12 @@ fun AgentAppRoot(
                                             agentState.updateDraftGoalMaxContinuations(action.limit)
                                         is AgentHomeAction.MoveSubagentToBackground ->
                                             agentState.moveSubagentToBackground(action.messageId)
+                                        is AgentHomeAction.QuestionOptionToggled ->
+                                            agentState.toggleQuestionOption(action.messageId, action.optionId)
+                                        is AgentHomeAction.QuestionCustomTextChanged ->
+                                            agentState.updateQuestionCustomText(action.messageId, action.text)
+                                        is AgentHomeAction.SubmitQuestionAnswer ->
+                                            agentState.submitQuestionAnswer(action.messageId, action.customText)
                                         AgentHomeAction.OpenBalancePrompt -> agentState.reopenBalancePrompt(null)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()

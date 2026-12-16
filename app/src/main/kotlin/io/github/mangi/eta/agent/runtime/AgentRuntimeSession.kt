@@ -30,6 +30,7 @@ internal class AgentRuntimeSession(
     }
 
     private val lock = ReentrantLock()
+    val userQuestions get() = controller.userQuestions
     private var latestTranscript: List<AgentModelClient.ConversationMessage> = emptyList()
     val transcript: List<AgentModelClient.ConversationMessage>
         get() = lock.withLock { latestTranscript }

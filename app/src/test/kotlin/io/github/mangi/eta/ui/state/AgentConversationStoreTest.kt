@@ -41,6 +41,23 @@ import org.robolectric.annotation.Config
 class AgentConversationStoreTest {
     private lateinit var context: Context
 
+    @Test
+    fun questionCardAndConfirmedReplyRoundTripWithoutDatabaseSchemaChanges() = runBlocking {
+        val question = io.github.mangi.eta.agent.question.questionFixture()
+        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question, question.answer(listOf("web"), "仅存本地"))
+        val id = io.github.mangi.eta.agent.question.UserQuestion.answerMessageId("run", "call")
+        val messages = listOf(
+            ToolActivityMessageUi("run-tool-1-call", "ask_user", ToolActivityStatusUi.Success, "", command = snapshot.encode()),
+            UserMessageUi(id, snapshot.answer!!.message),
+        )
+        AgentConversationStore.save(context, "questions", mapOf("questions" to AgentChatHomeUiState(
+            messages = messages, input = "", isStreaming = false, thinkingEnabled = false,
+        )), mapOf("questions" to "技术路线"), mapOf("questions" to 1L))
+        val restored = AgentConversationStore.loadAsync(context).conversationsById.getValue("questions").messages
+        assertEquals(messages, restored)
+        assertEquals(snapshot, io.github.mangi.eta.agent.question.UserQuestionSnapshot.decode((restored.first() as ToolActivityMessageUi).command))
+    }
+
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()

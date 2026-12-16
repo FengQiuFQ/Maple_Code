@@ -93,6 +93,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
         Icons.Rounded.Psychology
     "release_gui" -> Icons.Rounded.Smartphone
     "update_plan" -> Icons.Rounded.TaskAlt
+    "ask_user" -> Icons.Rounded.ChatBubble
     "get_goal", "create_goal", "update_goal" -> Icons.Rounded.Flag
     "present_to_user" -> Icons.AutoMirrored.Rounded.OpenInNew
     "press_key" -> Icons.Rounded.KeyboardCommandKey

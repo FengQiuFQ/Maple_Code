@@ -116,6 +116,7 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
             phase = when {
                 session.isCommitting -> AgentRuntimeWire.RunPhase.Committing
                 preparing -> AgentRuntimeWire.RunPhase.Preparing
+                session.userQuestions.hasPending -> AgentRuntimeWire.RunPhase.WaitingForUser
                 guiStatus == GuiControlStatus.Waiting -> AgentRuntimeWire.RunPhase.WaitingForGui
                 session.controller.isPaused -> AgentRuntimeWire.RunPhase.Paused
                 else -> AgentRuntimeWire.RunPhase.Running

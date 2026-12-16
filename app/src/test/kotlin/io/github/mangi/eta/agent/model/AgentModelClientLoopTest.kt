@@ -36,9 +36,71 @@ import io.github.mangi.eta.agent.model.provider.openai.ResponsesRequestBuilder
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import io.github.mangi.eta.ui.model.UserMessageUi
 import io.github.mangi.eta.ui.state.AgentRunMessageProjector
 
 class AgentModelClientLoopTest {
+    @Test
+    fun questionWaitsForConfirmationThenFeedsPresetReplyBackToTheModelAndChat() {
+        val controller = AgentRunController()
+        val questions = controller.userQuestions
+        val question = io.github.mangi.eta.agent.question.questionFixture(multiSelect = true)
+        val arguments = io.github.mangi.eta.agent.question.UserQuestion.json.encodeToString(
+            io.github.mangi.eta.agent.question.UserQuestion.serializer(), question,
+        )
+        val projector = AgentRunMessageProjector { 1_000L }
+        var ui = emptyList<AgentChatMessageUi>()
+        val provider = ScriptedProvider(listOf(
+            { request, _ ->
+                assertTrue(request.tools.toString().contains("ask_user"))
+                assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("choice-1", "ask_user", arguments)))
+            },
+            { request, _ ->
+                assertEquals(listOf("tool", "user"), request.messages.roleSuffix(2))
+                val result = JSONObject(request.messages.getJSONObjectFromEnd(2).getString("content"))
+                assertEquals(listOf("web", "native"), (0 until result.getJSONArray("selected_options").length()).map {
+                    result.getJSONArray("selected_options").getJSONObject(it).getString("id")
+                })
+                val expected = question.answer(listOf("web", "native"), "先实现离线功能").message
+                assertEquals(expected, request.messages.getJSONObjectFromEnd(1).getString("content"))
+                assertEquals(expected, (ui.last() as UserMessageUi).content)
+                assertTrue(OpenAiRequestMessages.forChatCompletions(request.messages).toString().contains("先实现离线功能"))
+                assistant(content = "按你的选择继续实现。", finishReason = "stop")
+            },
+        ))
+        val workers = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val pending = workers.submit<AgentModelClient.ModelResponse.Text> {
+                AgentModelClient.complete(
+                    config = modelConfig(), prompt = "帮我确定技术路线", provider = provider,
+                    operationId = "question-run", runController = controller,
+                    additionalTools = JSONArray().put(io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog.schema()),
+                    toolExecutor = AgentModelClient.ToolExecutor(questions::execute),
+                    onEvent = { event -> ui = projector.applyEvent("question-run", event, ui) },
+                )
+            }
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+            while (!questions.hasPending && System.nanoTime() < deadline) Thread.sleep(1)
+            assertTrue(questions.hasPending)
+            assertFalse(pending.isDone)
+            val card = ui.filterIsInstance<ToolActivityMessageUi>().single()
+            assertEquals("ask_user", card.toolName)
+            assertEquals(ToolActivityStatusUi.Running, card.status)
+            assertEquals(question, io.github.mangi.eta.agent.question.UserQuestionSnapshot.decode(card.command)!!.request)
+            questions.submit("choice-1", listOf("native", "web"), "先实现离线功能")
+            val completed = pending.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("按你的选择继续实现。", completed.content)
+            assertEquals(2, provider.requests.size)
+            assertEquals(1, completed.transcript.count {
+                io.github.mangi.eta.agent.question.UserQuestion.isAnswerMessageId(it.messageId)
+            })
+            assertEquals(1, ui.filterIsInstance<UserMessageUi>().size)
+        } finally {
+            controller.cancel()
+            workers.shutdownNow()
+        }
+    }
+
     @Test
     fun toolPreparationReachesTheUiBeforeTheCompleteCallIsExecuted() {
         var executions = 0

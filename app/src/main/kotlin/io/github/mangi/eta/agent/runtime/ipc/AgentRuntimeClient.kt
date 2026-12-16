@@ -15,6 +15,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import io.github.mangi.eta.agent.runtime.archive.AgentResultMailbox
+import io.github.mangi.eta.agent.question.QuestionAnswerReceipt
+import io.github.mangi.eta.agent.question.QuestionAnswerStatus
 
 /**
  * 入口进程侧的 Runtime 客户端。
@@ -214,6 +216,43 @@ internal class AgentRuntimeClient(
         } catch (throwable: Throwable) {
             logger.warn("Agent runtime steer failed: type=${throwable.safeLogType()}")
             SteerOutcome.Unavailable
+        } finally {
+            runCatching { lease.binder.unlinkToDeath(deathRecipient, 0) }
+            lease.close()
+        }
+    }
+
+    /** 与运行事件流分别确认；超时只报告连接状态，重试仍由 Runtime 按同一调用去重。 */
+    fun answerQuestion(request: AgentRuntimeWire.QuestionAnswerRequest): QuestionAnswerReceipt {
+        val unavailable = QuestionAnswerReceipt(QuestionAnswerStatus.Unavailable)
+        val latch = CountDownLatch(1)
+        val receipt = AtomicReference<QuestionAnswerReceipt?>(null)
+        val reply = Messenger(object : Handler(Looper.getMainLooper()) {
+            override fun handleMessage(msg: Message) {
+                if (msg.what != AgentRuntimeWire.MSG_ANSWER_QUESTION_RESPONSE) return
+                val data = msg.data ?: return
+                if (AgentRuntimeWire.runIdFromBundle(data) != request.runId ||
+                    AgentRuntimeWire.toolCallIdFromBundle(data) != request.toolCallId
+                ) return
+                receipt.set(AgentRuntimeWire.questionAnswerReceiptFromBundle(data))
+                latch.countDown()
+            }
+        })
+        val lease = AgentRuntimeConnection.acquire(context, logger) ?: return unavailable
+        val deathRecipient = IBinder.DeathRecipient { latch.countDown() }
+        return try {
+            lease.binder.linkToDeath(deathRecipient, 0)
+            lease.messenger.send(Message.obtain(null, AgentRuntimeWire.MSG_ANSWER_QUESTION).apply {
+                replyTo = reply
+                data = AgentRuntimeWire.questionAnswerBundle(request)
+            })
+            if (latch.await(RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) receipt.get() ?: unavailable else unavailable
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            unavailable
+        } catch (throwable: Throwable) {
+            logger.warn("Agent runtime question answer failed: type=${throwable.safeLogType()}")
+            unavailable
         } finally {
             runCatching { lease.binder.unlinkToDeath(deathRecipient, 0) }
             lease.close()

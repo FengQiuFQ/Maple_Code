@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_question_tool_name">詢問使用者</string>
+    <string name="maple_question_tool_description">在對話中提出單選或多選問題，使用者確認回答後繼續執行。</string>
+    <string name="maple_question_single_select">單選</string>
+    <string name="maple_question_multi_select">多選</string>
+    <string name="maple_question_recommended">推薦</string>
+    <string name="maple_question_custom_answer">填寫自己的回答或補充說明（選填）</string>
+    <string name="maple_question_preview">將傳送的訊息</string>
+    <string name="maple_question_expand_preview">展開完整訊息</string>
+    <string name="maple_question_collapse_preview">收合訊息</string>
+    <string name="maple_question_confirm_send">確認並傳送</string>
+    <string name="maple_question_sent">回答已傳送</string>
+    <string name="maple_question_waiting">等待你的回答</string>
+    <string name="maple_question_ended">這個問題已結束</string>
+    <string name="maple_question_invalid_answer">請選擇選項或填寫回答；單選問題只接受一個選項。</string>
+    <string name="maple_question_not_pending">這個問題已結束等待，請查看對話中的最新訊息。</string>
+    <string name="maple_question_already_answered">這個問題已有確認的回答。</string>
+    <string name="maple_question_connection_failed">執行服務尚未確認收到回答。已保留選擇，點擊確認可重試。</string>
+</resources>

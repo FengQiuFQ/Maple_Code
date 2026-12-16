@@ -1,0 +1,70 @@
+package io.github.mangi.eta.agent.question
+
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
+import io.github.mangi.eta.agent.runtime.AgentRunController
+import java.util.concurrent.CountDownLatch
+
+/** 一次 Runtime run 内的问答。等待只占工作线程，取消通过原有 controller 立即唤醒。 */
+internal class UserQuestionSession(private val controller: AgentRunController) {
+    private class Entry(val request: UserQuestion) {
+        val ready = CountDownLatch(1)
+        var answer: UserQuestionAnswer? = null
+    }
+
+    private val lock = Any()
+    private val entries = mutableMapOf<String, Entry>()
+    private var pendingId: String? = null
+
+    val hasPending: Boolean get() = synchronized(lock) { pendingId != null }
+
+    fun execute(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+        require(call.name == UserQuestion.TOOL_NAME && call.id.isNotBlank()) { "Invalid question invocation" }
+        val request = UserQuestion.fromArguments(call.argumentsJson)
+        controller.throwIfCancelled()
+        val entry = synchronized(lock) {
+            if (controller.isCancelled) throw AgentRunCancelledException()
+            entries[call.id]?.also { require(it.request == request) { "Question invocation changed" } }
+                ?: Entry(request).also {
+                    check(pendingId == null) { "Another question is pending" }
+                    entries[call.id] = it
+                    pendingId = call.id
+                }
+        }
+        val cancellation = controller.register(entry.ready::countDown)
+        try {
+            entry.ready.await()
+            controller.throwIfCancelled()
+            val snapshot = synchronized(lock) {
+                UserQuestionSnapshot(entry.request, checkNotNull(entry.answer))
+            }
+            return AgentModelClient.ToolResult(content = snapshot.resultJson(), command = snapshot.encode())
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw AgentRunCancelledException()
+        } finally {
+            cancellation.close()
+            synchronized(lock) { if (pendingId == call.id) pendingId = null }
+        }
+    }
+
+    fun submit(toolCallId: String, selectedOptionIds: List<String>, customText: String): QuestionAnswerReceipt =
+        synchronized(lock) {
+            if (controller.isCancelled) return QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
+            val entry = entries[toolCallId] ?: return QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
+            val answer = runCatching { entry.request.answer(selectedOptionIds, customText) }.getOrNull()
+                ?: return QuestionAnswerReceipt(QuestionAnswerStatus.InvalidAnswer)
+            val previous = entry.answer
+            if (previous != null) {
+                return QuestionAnswerReceipt(
+                    if (previous == answer) QuestionAnswerStatus.Accepted else QuestionAnswerStatus.AlreadyAnswered,
+                    UserQuestionSnapshot(entry.request, previous),
+                )
+            }
+            if (pendingId != toolCallId) return QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
+            entry.answer = answer
+            pendingId = null
+            entry.ready.countDown()
+            QuestionAnswerReceipt(QuestionAnswerStatus.Accepted, UserQuestionSnapshot(entry.request, answer))
+        }
+}

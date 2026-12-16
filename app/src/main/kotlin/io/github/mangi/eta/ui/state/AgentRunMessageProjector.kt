@@ -18,6 +18,8 @@ import io.github.mangi.eta.ui.model.TokenUsageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import io.github.mangi.eta.ui.model.ToolPreparationUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 
 internal class AgentRunMessageProjector(
     private val nowElapsedRealtime: () -> Long = { SystemClock.elapsedRealtime() },
@@ -197,12 +199,14 @@ internal class AgentRunMessageProjector(
         runId: String,
         messages: List<AgentChatMessageUi>,
         replaySupplementIndexes: Set<Int> = emptySet(),
+        replayQuestionCallIds: Set<String> = emptySet(),
     ): List<AgentChatMessageUi> {
         if (runId.isBlank()) return messages
         clearRun(runId)
         val replaySupplementIds = replaySupplementIndexes.mapTo(mutableSetOf()) { index ->
             AgentPendingResultRecovery.supplementMessageId(runId, index)
         }
+        val replayQuestionIds = replayQuestionCallIds.mapTo(mutableSetOf()) { UserQuestion.answerMessageId(runId, it) }
         return messages.filterNot { message ->
             when (message) {
                 is AgentMessageUi -> isAssistantMessageForRun(message.id, runId)
@@ -210,7 +214,7 @@ internal class AgentRunMessageProjector(
                 is ToolActivityMessageUi -> message.id.startsWith("$runId-tool-")
                 is SystemNoticeMessageUi ->
                     isAssistantMessageForRun(message.id, runId) || message.id == "interrupted-$runId"
-                is UserMessageUi -> message.id in replaySupplementIds
+                is UserMessageUi -> message.id in replaySupplementIds || message.id in replayQuestionIds
                 else -> false
             }
         }
@@ -703,12 +707,21 @@ internal class AgentRunMessageProjector(
         } else {
             event.command ?: message.command
         }
-        return messages.replacing(targetIndex, message.copy(
+        val updated = messages.replacing(targetIndex, message.copy(
             status = status,
             command = nextCommand,
             resultSummary = event.resultSummary,
             imageCount = event.imageCount,
         ))
+        if (event.name == UserQuestion.TOOL_NAME && status == ToolActivityStatusUi.Success) {
+            val answer = UserQuestionSnapshot.decode(nextCommand)?.answer ?: return updated
+            val answerId = UserQuestion.answerMessageId(runId, event.toolCallId)
+            if (updated.any { it.id == answerId }) return updated
+            return updated.toMutableList().apply {
+                add(targetIndex + 1, UserMessageUi(id = answerId, content = answer.message))
+            }
+        }
+        return updated
     }
 
     fun updateSubagentProgress(
@@ -979,7 +992,7 @@ internal class AgentRunMessageProjector(
     companion object {
         private const val GOAL_NOTICE_MARKER = "-goal-"
         private const val BACKGROUND_NOTICE_MARKER = "-background-"
-        private val toolActivityIdPattern = Regex("^(.+?)-tool-\\d+-(.+)$")
+        private val toolActivityIdPattern = Regex("^(.+?)-tool-(\\d+)-(.+)$")
 
         fun backgroundReturnNoticeId(runId: String, index: Int, count: Int): String =
             "assistant-$runId$BACKGROUND_NOTICE_MARKER$index-$count"
@@ -993,8 +1006,11 @@ internal class AgentRunMessageProjector(
         /** 工具行 id（`<runId>-tool-<round>-<toolCallId>`）拆出运行与调用 id；格式不符时返回 null。 */
         fun toolActivityRunAndCall(messageId: String): Pair<String, String>? =
             toolActivityIdPattern.matchEntire(messageId)?.let { match ->
-                match.groupValues[1] to match.groupValues[2]
+                match.groupValues[1] to match.groupValues[3]
             }
+
+        fun toolActivityRound(messageId: String): Int? =
+            toolActivityIdPattern.matchEntire(messageId)?.groupValues?.get(2)?.toIntOrNull()
 
         /** 转到后台、仍在运行的子代理：父级工具调用已返回，状态以快照为准。 */
         fun ToolActivityMessageUi.isBackgroundSubagentRunning(): Boolean =
