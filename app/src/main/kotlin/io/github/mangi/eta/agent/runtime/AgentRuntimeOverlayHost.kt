@@ -31,6 +31,7 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayCapsule
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
+import io.github.mangi.eta.agent.overlay.ui.AgentGestureOverlayLayer
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
 import io.github.mangi.eta.agent.overlay.ui.ScreenCornerRadii
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
@@ -266,12 +267,15 @@ internal class AgentRuntimeOverlayHost(
 
         // ── 氛围光窗口：全屏触摸穿透，彩虹光圈（后台虚拟屏运行时隐藏流光，仅承载全屏破壁动画） ─
         val glow = createOverlayComposeView {
-            AgentOverlayGlow(
-                state = state.value,
-                corners = screenCornerRadii(),
-                virtualDisplay = virtualDisplayState.value,
-                edgeBeam = phoneSettings.value.edgeGlow,
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                AgentOverlayGlow(
+                    state = state.value,
+                    corners = screenCornerRadii(),
+                    virtualDisplay = virtualDisplayState.value,
+                    edgeBeam = phoneSettings.value.edgeGlow,
+                )
+                AgentGestureOverlayLayer()
+            }
         }
         val glowLp = glowLayoutParams()
         runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
