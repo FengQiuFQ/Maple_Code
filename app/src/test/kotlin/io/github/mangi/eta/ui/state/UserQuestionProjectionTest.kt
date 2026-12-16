@@ -107,4 +107,30 @@ class UserQuestionProjectionTest {
         assertEquals(messages, projector.applyEvent("run", finished, messages))
         assertEquals(messages, projector.applyEvent("run", secondFinished, messages))
     }
+
+    @Test
+    fun streamedQuestionBlockIsReplacedInPlaceEvenWhenMoreTextHasAlreadyArrived() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        var messages = emptyList<AgentChatMessageUi>()
+        fun event(event: AgentEvent) { messages = projector.applyEvent("run", event, messages) }
+        fun textBlock(index: Int, text: String) {
+            event(AgentEvent.AssistantBlockStart(1, AgentEvent.AssistantBlockKind.TEXT, index))
+            event(AgentEvent.AssistantBlockDelta(1, AgentEvent.AssistantBlockKind.TEXT, index, text.length, text))
+            event(AgentEvent.AssistantBlockEnd(1, AgentEvent.AssistantBlockKind.TEXT, index, contentChars = text.length))
+        }
+        textBlock(0, "提问前的正文")
+        event(AgentEvent.AssistantBlockStart(1, AgentEvent.AssistantBlockKind.TOOL_CALL, 1, "call-choice", UserQuestion.TOOL_NAME))
+        event(AgentEvent.AssistantBlockEnd(1, AgentEvent.AssistantBlockKind.TOOL_CALL, 1, "call-choice", UserQuestion.TOOL_NAME,
+            contentChars = UserQuestion.json.encodeToString(question).length))
+        textBlock(2, "提问后的说明")
+        event(started)
+        assertEquals("提问前的正文", (messages[0] as AgentMessageUi).content)
+        assertEquals(UserQuestion.TOOL_NAME, (messages[1] as ToolActivityMessageUi).toolName)
+        assertEquals("提问后的说明", (messages[2] as AgentMessageUi).content)
+        assertTrue(messages.toTimelineEntries().all { it is AgentTimelineEntry.Message })
+        event(finished)
+        assertEquals(UserQuestion.answerMessageId("run", "call-choice"), (messages[2] as UserMessageUi).id)
+        assertEquals("提问后的说明", (messages[3] as AgentMessageUi).content)
+        assertEquals(1, messages.filterIsInstance<UserMessageUi>().size)
+    }
 }

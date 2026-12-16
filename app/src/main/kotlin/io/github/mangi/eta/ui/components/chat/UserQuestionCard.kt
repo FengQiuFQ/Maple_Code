@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,12 +35,18 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.question.QuestionAnswerStatus
 import io.github.mangi.eta.agent.question.UserQuestion
@@ -130,8 +138,6 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
     val completeAnswer = remember(request, replies) { runCatching { request.answer(replies) }.getOrNull() }
     val customTooLong = replies.sumOf { it.customText.length } > UserQuestionnaire.MAX_TOTAL_CUSTOM_CHARS
     val lastQuestion = activeIndex == request.questions.lastIndex
-    val preview = if (lastQuestion) completeAnswer?.message else validReplies[activeQuestion.id]?.let(activeQuestion::answerMessage)
-    var previewExpanded by rememberSaveable(message.id, activeQuestion.id) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val canBrowse = !draft.submitting && LocalChatSelection.current?.active != true
@@ -152,13 +158,20 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
             modifier = Modifier.fillMaxWidth().mapleAnimateContentSize().padding(MapleDimens.GroupSpacing),
             verticalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
         ) {
-            if (request.questions.size > 1) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.maple_question_position, activeIndex + 1, request.questions.size),
-                        style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Row(
+                modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapleCrossfade(state = activeQuestion.multiSelect) { multiSelect ->
+                    QuestionBadge(stringResource(if (multiSelect) R.string.maple_question_multi_select else R.string.maple_question_single_select),
+                        tone = MapleTone.Accent)
+                }
+                if (request.questions.size > 1) {
                     Text(stringResource(R.string.maple_question_answered_count, validReplies.size, request.questions.size),
                         style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
+            }
+            if (request.questions.size > 1) {
                 QuestionPages(
                     count = request.questions.size, activeIndex = activeIndex,
                     answered = request.questions.map { it.id in validReplies }, enabled = canBrowse, onNavigate = navigate,
@@ -170,12 +183,11 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
                 val selected = reply.selectedOptionIds
                 val editable = interactive && !draft.submitting && questionId == activeQuestion.id
                 Column(verticalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding), verticalAlignment = Alignment.Top) {
-                        Text(question.question, style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold),
-                            color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                        QuestionBadge(stringResource(if (question.multiSelect) R.string.maple_question_multi_select else R.string.maple_question_single_select),
-                            tone = MapleTone.Accent)
-                    }
+                    Text(
+                        question.question, modifier = Modifier.fillMaxWidth(), autoSize = QuestionTitleAutoSize,
+                        style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold, lineHeight = 1.4.em),
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
                     Column(
                         modifier = if (question.multiSelect) Modifier else Modifier.selectableGroup(),
                         verticalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
@@ -200,17 +212,6 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
                         )
                     } else if (reply.customText.isNotBlank()) {
                         Text(reply.customText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-            MapleExpand(visible = interactive && preview != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding)) {
-                    MapleSecondaryButton(
-                        text = stringResource(if (previewExpanded) R.string.maple_question_collapse_preview else R.string.maple_question_expand_preview),
-                        enabled = !draft.submitting, onClick = { previewExpanded = !previewExpanded },
-                    )
-                    MapleExpand(visible = previewExpanded) {
-                        Text(preview.orEmpty(), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -241,7 +242,7 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
                     text = stringResource(R.string.maple_question_confirm_send),
                     enabled = completeAnswer != null && !draft.submitting, loading = draft.submitting,
                     onClick = {
-                        // 只有最后的显式确认才发送整组；点击选项、切页、展开预览都不发送。
+                        // 只有最后的显式确认才发送整组；点击选项、切页都不发送。
                         actions?.onConfirm?.invoke(message.id, activeQuestion.id, customInputs.getValue(activeQuestion.id).text.toString())
                         focusManager.clearFocus()
                         keyboard?.hide()
@@ -286,10 +287,12 @@ private fun QuestionPages(
     ) {
         repeat(count) { index ->
             val description = stringResource(if (answered[index]) R.string.maple_question_answered else R.string.maple_question_unanswered)
+            val position = stringResource(R.string.maple_question_position, index + 1, count)
             Button(
                 onClick = { haptics.tick(); onNavigate(index) }, enabled = enabled,
                 modifier = Modifier.width(MapleDimens.ButtonHeight).semantics {
                     selected = index == activeIndex
+                    contentDescription = position
                     stateDescription = description
                 },
                 minWidth = MapleDimens.ButtonHeight, minHeight = MapleDimens.ButtonHeight,
@@ -300,6 +303,17 @@ private fun QuestionPages(
                     style = MiuixTheme.textStyles.body2)
             }
         }
+    }
+}
+
+/** 优先两行，按实际宽度在 20–17sp 间逐级缩小；到下限仍很长时完整换行，不截题目。 */
+private object QuestionTitleAutoSize : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        for (size in 20 downTo 18) {
+            val layout = performLayout(constraints, text, size.sp)
+            if (layout.lineCount <= 2 && !layout.hasVisualOverflow) return size.sp
+        }
+        return 17.sp
     }
 }
 

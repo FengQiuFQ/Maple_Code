@@ -7,6 +7,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      question_screenshots:
+        description: 输出对话问答卡片的真实 Compose 渲染图
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +44,22 @@ jobs:
         run: >-
           ./gradlew --no-daemon --no-configuration-cache --continue
           :app:lintDebug :app:testDebugUnitTest
+
+      - name: 渲染问答卡片
+        if: inputs.question_screenshots == true
+        run: >-
+          ./gradlew --no-daemon --no-configuration-cache
+          :app:testDebugUnitTest --tests '*UserQuestionCardTest*'
+          -Pmaple.screenshots.dir="${{ runner.temp }}/question-screenshots"
+
+      - name: 上传问答效果图
+        if: always() && inputs.question_screenshots == true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: question-screenshots
+          path: ${{ runner.temp }}/question-screenshots/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: 上传检查报告
         if: failure()

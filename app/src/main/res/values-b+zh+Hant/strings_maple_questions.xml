@@ -6,8 +6,6 @@
     <string name="maple_question_multi_select">多選</string>
     <string name="maple_question_recommended">推薦</string>
     <string name="maple_question_custom_answer">填寫自己的回答或補充說明（選填）</string>
-    <string name="maple_question_expand_preview">查看傳送內容</string>
-    <string name="maple_question_collapse_preview">收合傳送內容</string>
     <string name="maple_question_position">第 %1$d / %2$d 題</string>
     <string name="maple_question_answered_count">已答 %1$d/%2$d 題</string>
     <string name="maple_question_tab_number">%1$d</string>
