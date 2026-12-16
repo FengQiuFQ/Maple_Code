@@ -11,6 +11,7 @@
     <string name="maple_question_collapse_preview">Collapse message</string>
     <string name="maple_question_confirm_send">Confirm and send</string>
     <string name="maple_question_sent">Answer sent</string>
+    <string name="maple_question_sending">Sending your answer…</string>
     <string name="maple_question_waiting">Waiting for your answer</string>
     <string name="maple_question_ended">This question has ended</string>
     <string name="maple_question_invalid_answer">Select an option or enter an answer. Single-choice questions accept one option.</string>

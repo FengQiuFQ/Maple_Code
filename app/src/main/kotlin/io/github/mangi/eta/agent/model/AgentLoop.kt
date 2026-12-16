@@ -119,6 +119,7 @@ internal class AgentLoop(
     private var backgroundResultIndex = 0
     /** 当前目标回合（上一条用户、补充或续跑消息之后）调用过的工具，供续跑判断有没有实质进展。 */
     private val turnToolNames = mutableListOf<String>()
+    private val deliveredQuestionAnswers = mutableSetOf<String>()
 
     /** 角色设定与世界书 / 正则只投影到请求；主请求与压缩摘要请求用同一投影，保持相同前缀。 */
     private fun projectRequestMessages(source: JSONArray): JSONArray {
@@ -468,6 +469,7 @@ internal class AgentLoop(
                 appendToolImages(round, outcomes)
                 outcomes.filter { it.call.name == UserQuestion.TOOL_NAME }.forEach { outcome ->
                     UserQuestionSnapshot.decode(outcome.result.command)?.answer?.let { answer ->
+                        if (!deliveredQuestionAnswers.add(outcome.call.id)) return@let
                         appendMessageBeforePendingObservation(
                             AgentConversationCodec.userTextMessage(answer.message).put(
                                 "_eta_message_id", UserQuestion.answerMessageId(operationId, outcome.call.id),

@@ -11,6 +11,7 @@
     <string name="maple_question_collapse_preview">收起消息</string>
     <string name="maple_question_confirm_send">确认并发送</string>
     <string name="maple_question_sent">回答已发送</string>
+    <string name="maple_question_sending">正在发送回答…</string>
     <string name="maple_question_waiting">等待你的回答</string>
     <string name="maple_question_ended">这个问题已结束</string>
     <string name="maple_question_invalid_answer">请选择选项或填写回答；单选问题只接受一个选项。</string>

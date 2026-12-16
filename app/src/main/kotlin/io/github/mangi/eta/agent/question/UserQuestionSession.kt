@@ -44,7 +44,10 @@ internal class UserQuestionSession(private val controller: AgentRunController) {
             throw AgentRunCancelledException()
         } finally {
             cancellation.close()
-            synchronized(lock) { if (pendingId == call.id) pendingId = null }
+            synchronized(lock) {
+                if (pendingId == call.id) pendingId = null
+                if (entry.answer == null) entries.remove(call.id)
+            }
         }
     }
 

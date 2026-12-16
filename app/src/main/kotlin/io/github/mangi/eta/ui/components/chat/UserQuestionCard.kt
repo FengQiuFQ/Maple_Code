@@ -61,6 +61,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class UserQuestionActions(
@@ -116,10 +117,9 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
                     color = MiuixTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
+                QuestionBadge(
                     text = stringResource(if (request.multiSelect) R.string.maple_question_multi_select else R.string.maple_question_single_select),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MapleTone.Accent.color(),
+                    tone = MapleTone.Accent,
                 )
             }
             Column(
@@ -177,6 +177,7 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
             }
             MapleCrossfade(state = when {
                 snapshot.answer != null -> R.string.maple_question_sent
+                draft.submitting && interactive -> R.string.maple_question_sending
                 pending -> R.string.maple_question_waiting
                 else -> R.string.maple_question_ended
             }) { status ->
@@ -225,10 +226,17 @@ private fun QuestionOption(
                 color = MiuixTheme.colorScheme.onSurface)
             if (option.description.isNotBlank()) Text(option.description, style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            if (option.recommended) Text(stringResource(R.string.maple_question_recommended),
-                style = MiuixTheme.textStyles.footnote2, color = MapleTone.Positive.color())
+            if (option.recommended) QuestionBadge(stringResource(R.string.maple_question_recommended), MapleTone.Positive)
         }
     }
+}
+
+@Composable
+private fun QuestionBadge(text: String, tone: MapleTone) {
+    val color = tone.color()
+    Text(text, style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium), color = color,
+        modifier = Modifier.squircleSurface(color.copy(alpha = 0.1f), cornerRadius = MapleDimens.ButtonCorner)
+            .padding(horizontal = MapleDimens.IconEndPadding, vertical = MapleDimens.PageTopSpacing / 2))
 }
 
 private fun QuestionAnswerStatus.questionErrorResource(): Int = when (this) {

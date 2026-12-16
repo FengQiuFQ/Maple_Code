@@ -41,6 +41,25 @@ import io.github.mangi.eta.ui.state.AgentRunMessageProjector
 
 class AgentModelClientLoopTest {
     @Test
+    fun replayedQuestionCallDoesNotDuplicateTheConfirmedUserMessage() {
+        val question = io.github.mangi.eta.agent.question.questionFixture()
+        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question, question.answer(listOf("web"), ""))
+        val arguments = io.github.mangi.eta.agent.question.UserQuestion.json.encodeToString(
+            io.github.mangi.eta.agent.question.UserQuestion.serializer(), question,
+        )
+        val ask = assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("repeated-choice", "ask_user", arguments)))
+        val result = AgentModelClient.complete(
+            config = modelConfig(), prompt = "确定技术路线", operationId = "question-replay",
+            additionalTools = JSONArray().put(io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog.schema()),
+            provider = ScriptedProvider(ask, ask, assistant(content = "已采用 PWA", finishReason = "stop")),
+            toolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult(snapshot.resultJson(), command = snapshot.encode()) },
+        )
+        assertEquals(1, result.transcript.count {
+            io.github.mangi.eta.agent.question.UserQuestion.isAnswerMessageId(it.messageId)
+        })
+    }
+
+    @Test
     fun questionWaitsForConfirmationThenFeedsPresetReplyBackToTheModelAndChat() {
         val controller = AgentRunController()
         val questions = controller.userQuestions
