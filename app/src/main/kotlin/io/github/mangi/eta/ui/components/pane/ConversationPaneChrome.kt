@@ -75,8 +75,6 @@ import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.SearchCleanup
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -417,7 +415,7 @@ internal fun ConversationPaneBottomDock(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
-                                                imageVector = MiuixIcons.Basic.SearchCleanup,
+                                                imageVector = MapleIcons.SearchBoxClear,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                                 tint = colors.onSurfaceVariantActions,

@@ -232,6 +232,12 @@ internal fun AboutScreen(
         ) {
             BasicComponent(title = stringResource(R.string.maple_settings_about_credit_eta))
             BasicComponent(title = stringResource(R.string.maple_settings_about_credit_dsh_go))
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_artseek_credit),
+                summary = stringResource(R.string.maple_artseek_license),
+                icon = Icons.Rounded.Code,
+                onClick = { openUrl(context, io.github.mangi.eta.agent.artseek.ArtseekRuntime.SOURCE_URL) },
+            )
         }
     }
 }

@@ -29,6 +29,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Recent
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Reply
 import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
 import top.yukonga.miuix.kmp.icon.symbol.SecurityStatus
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Sidebar
@@ -67,6 +68,7 @@ internal object MapleIcons {
     val Refresh by lazy { MiuixIcons.Symbol.Refresh.toImageVector() }
     val Reply by lazy { MiuixIcons.Symbol.Reply.toImageVector() }
     val Search by lazy { MiuixIcons.Symbol.Search.toImageVector() }
+    val SearchBoxClear by lazy { MiuixIcons.Symbol.SearchBoxClear.toImageVector() }
     val SecurityStatus by lazy { MiuixIcons.Symbol.SecurityStatus.toImageVector() }
     val SettingsFill by lazy { MiuixIcons.Symbol.Settings.toImageVector() }
     val Sidebar by lazy { MiuixIcons.Symbol.Sidebar.toImageVector() }

@@ -121,9 +121,9 @@ internal fun UserTerminalScreen(
     val scope = rememberCoroutineScope()
     var followTrigger by remember { mutableIntStateOf(0) }
     LifecycleStartEffect(store) {
-        store.refreshLinuxReady()
+        val refresh = scope.launch { store.refreshLinuxReady() }
         store.refreshDaemonTasks()
-        onStopOrDispose { }
+        onStopOrDispose { refresh.cancel() }
     }
     val showLinuxGuide = state.environment.isLinux && !state.linuxReady
 

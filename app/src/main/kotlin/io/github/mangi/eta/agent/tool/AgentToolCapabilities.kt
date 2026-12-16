@@ -34,8 +34,10 @@ internal data class AgentToolCapabilities(
     val nfcAvailable: Boolean = true,
     val nightLightAvailable: Boolean = true,
     val phoneControlEnabled: Boolean = true,
+    val runtimeInspectionEnabled: Boolean = false,
 ) {
     fun unavailableCode(name: String): String? {
+        if (name == "runtime_inspect" && !runtimeInspectionEnabled) return "RUNTIME_INSPECTION_OFF"
         if (!phoneControlEnabled && (AgentToolRequirements.requiresGuiControl(name) || name == "android_shell")) {
             return "PHONE_CONTROL_OFF"
         }
@@ -107,6 +109,7 @@ internal data class AgentToolCapabilities(
                 nfcAvailable = context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC),
                 nightLightAvailable = context.resources.getIdentifier("config_nightDisplayAvailable", "bool", "android").let { it != 0 && context.resources.getBoolean(it) },
                 phoneControlEnabled = PhoneControlSettingsStore.current(context).enabled,
+                runtimeInspectionEnabled = PhoneControlSettingsStore.current(context).runtimeInspectionEnabled,
             )
         }
     }

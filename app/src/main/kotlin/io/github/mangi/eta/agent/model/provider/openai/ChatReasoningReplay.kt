@@ -37,9 +37,11 @@ internal object ChatReasoningReplay {
             when {
                 state.optBoolean("structured") && reasoning.isNotBlank() -> {
                     val text = message.opt("content") as? String ?: ""
-                    message.put("content", JSONArray().put(JSONObject().put("type", "thinking")
-                        .put("thinking", JSONArray().put(JSONObject().put("type", "text").put("text", reasoning))))
-                    if (text.isNotEmpty()) message.getJSONArray("content").put(JSONObject().put("type", "text").put("text", text))
+                    val thinking = JSONObject().put("type", "thinking")
+                        .put("thinking", JSONArray().put(JSONObject().put("type", "text").put("text", reasoning)))
+                    val parts = JSONArray().put(thinking)
+                    if (text.isNotEmpty()) parts.put(JSONObject().put("type", "text").put("text", text))
+                    message.put("content", parts)
                 }
                 details != null && details.length() > 0 -> message.put("reasoning_details", JSONArray(details.toString()))
                 state.optString("field") in fields && reasoning.isNotBlank() -> message.put(state.getString("field"), reasoning)

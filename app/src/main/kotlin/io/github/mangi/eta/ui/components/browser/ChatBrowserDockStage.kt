@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,7 +63,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.browser.BrowserViewportMode
-import io.github.mangi.eta.ui.components.pane.rememberGlassShadowOutsets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -285,7 +285,17 @@ internal fun ChatBrowserDockStage(
     )
 
     val shadow = GlassShadows.Regular
-    val shadowOutsets = rememberGlassShadowOutsets(shadow)
+    val shadowOutsets = remember(shadow) {
+        val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
+        val offsetX = (shadow.offsetX / GlassDefaults.SourceDensity).dp
+        val offsetY = (shadow.offsetY / GlassDefaults.SourceDensity).dp
+        LayerOutsets(
+            left = (reach - offsetX).coerceAtLeast(0.dp),
+            top = (reach - offsetY).coerceAtLeast(0.dp),
+            right = (reach + offsetX).coerceAtLeast(0.dp),
+            bottom = (reach + offsetY).coerceAtLeast(0.dp),
+        )
+    }
 
     Box(
         modifier = modifier.fillMaxWidth(),

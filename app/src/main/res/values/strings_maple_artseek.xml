@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_artseek_title">App runtime inspection</string>
+    <string name="maple_artseek_summary">Use Root to read native View trees and live ART objects without injecting into the target app. Sparse screen observations include a native View fallback.</string>
+    <string name="maple_artseek_check">Check runtime inspection</string>
+    <string name="maple_artseek_checking">Checking the executable and calibrating this device</string>
+    <string name="maple_artseek_idle">Ready to check</string>
+    <string name="maple_artseek_ready">Connected · %1$s · device calibration verified</string>
+    <string name="maple_artseek_root">Root access is required. Connect Root in phone control settings.</string>
+    <string name="maple_artseek_off">Turn on app runtime inspection in phone control settings.</string>
+    <string name="maple_artseek_missing">The runtime inspection executable is missing. Reinstall the app.</string>
+    <string name="maple_artseek_timeout">The runtime query timed out. Narrow the query and retry.</string>
+    <string name="maple_artseek_output_limit">The runtime result is too large. Reduce the limit or select fewer fields.</string>
+    <string name="maple_artseek_input_limit">The runtime query is too large. Split the batch or select fewer fields.</string>
+    <string name="maple_artseek_process_failed">The runtime inspection process exited: %1$s</string>
+    <string name="maple_artseek_invalid_response">The runtime process returned an invalid response. Retry the connection check.</string>
+    <string name="maple_artseek_not_running">The target process is not running. Open the app and retry.</string>
+    <string name="maple_artseek_stale">The object reference expired. Query the target again.</string>
+    <string name="maple_artseek_calibration_failed">Device ART calibration failed. Run the connection check again.</string>
+    <string name="maple_artseek_invalid_query">The runtime query is invalid. Check the action and its parameters.</string>
+    <string name="maple_artseek_failed">Runtime inspection failed. Check the target process and retry.</string>
+    <string name="maple_artseek_credit">Artseek · std-microblock and contributors</string>
+    <string name="maple_artseek_license">App runtime inspection · MIT License · view project</string>
+</resources>

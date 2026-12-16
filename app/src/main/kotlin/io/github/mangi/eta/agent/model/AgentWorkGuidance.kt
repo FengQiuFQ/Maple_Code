@@ -80,6 +80,7 @@ internal object AgentWorkGuidance {
                     if ("release_gui" in tools) appendLine("完成界面操作后 release_gui。")
                 } else appendPhone(tools)
             }
+            if ("runtime_inspect" in tools) appendRuntimeInspection()
             if (tools.any { it in AgentFileToolCatalog.names || it in AgentTerminalToolCatalog.names || it == "read_image" }) {
                 if (dynamicTools) {
                     appendLine("文件与终端必须区分 environment=android 与 linux，按实际工作区选 cwd；两端挂载映射是同一物理目录，不重复复制。查阅项目 AGENTS.md，保留已有改动，长输出沿游标续读。")
@@ -100,7 +101,7 @@ internal object AgentWorkGuidance {
             if (dynamicTools) {
                 appendLine("需要核对原文、实时事实或用户要求联网时查证，优先原始来源并就近引用。")
                 if ("fetch_url" in tools) appendLine("静态正文用 fetch_url。")
-                if ("browser_use" in tools) appendLine("登录、交互或页面渲染用 browser_use。")
+                if ("browser_use" in tools) appendLine("登录、交互或页面渲染用 browser_use；navigate 后优先 snapshot，用返回的 ref 与 snapshot_id 点击或填表。复杂画面用 screenshot(annotate=true)，多轮复用当前页面；用户接管时等交还。")
                 if (config.usesHostedWebSearch) appendLine("网页搜索使用当前 Provider 托管的 ${config.hostedWebSearchToolName}，不是本地函数；保留服务返回的来源。")
                 else if ("web_search" in tools) appendLine("使用本地 web_search 查找公开网页。")
             } else appendWeb(config, tools)
@@ -129,8 +130,15 @@ internal object AgentWorkGuidance {
         if (tools.any { it in setOf("observe_screen", "launch_app", "open_uri", "type_text", "input_text", "replace_text", "paste_text", "tap", "tap_element", "scroll") }) {
             appendPhone(tools)
         }
+        if ("runtime_inspect" in tools) appendRuntimeInspection()
         if (tools.any { it in setOf("web_search", "fetch_url", "browser_use") }) appendWeb(config, tools)
     }.trim()
+
+    private fun StringBuilder.appendRuntimeInspection() {
+        appendLine("\n## 应用运行时透视")
+        appendLine("runtime_inspect 只读正在运行的应用原生 View 树与 ART 对象，需要 Root 和运行时透视开关。界面任务先 observe_screen；节点稀少时结果中的 runtime_view 已补充原生 View，保留原截图与 observation_id。读取对象时先 roots/tree 或 instances 确认目标，再用 query 的 field/select/dump 等步骤投影所需字段；多个独立查询可合并 batch。")
+        appendLine("示例：runtime_inspect(action=tree,package_name=目标包名,params={onlyFocused:true})；对象查询使用 params={root:{kind:activity,which:current},steps:[{op:field,name:字段名},{op:dump,depth:1}]}。原生 addr 和 a11yViewId 不是 tap_element 的 index；原生 bounds 使用 screen 坐标，先与当前画面核对。进程重启、页面变化或 STALE_REF 后重新查询；失败保留常规屏幕观察，不重复读取无关对象。")
+    }
 
     private fun StringBuilder.appendWorkspace(
         tools: Set<String>,
@@ -178,7 +186,7 @@ internal object AgentWorkGuidance {
             appendLine("使用本地 web_search 查找公开网页，先筛选相关来源再核对正文。")
         }
         if ("fetch_url" in tools) appendLine("fetch_url 读取静态 HTTP(S)，不执行 JavaScript，不继承浏览器登录状态。续页沿用 document_id，把上次的 next_offset_chars 传给 offset_chars，不重复请求 URL。")
-        if ("browser_use" in tools) appendLine("依赖脚本、登录、交互或截图时用 browser_use。复用当前会话页面，每次一个 action；navigate 后按需 get_readable 或 find_elements。用户接管时等待交还。")
+        if ("browser_use" in tools) appendLine("依赖脚本、登录、交互或截图时用 browser_use。默认桌面视口，复用当前会话页面，每次一个 action。navigate 后优先 snapshot 获取短 ref 和 snapshot_id；click/fill/select_option/set_checked 复用同次引用，引用过期重新 snapshot；get_readable 提取正文。复杂画面用 screenshot(annotate=true)，有弹窗用 handle_dialog；原生点击和输入无需 Root。仅在需要移动端排版时 set_viewport_mode(mode=mobile)。用户接管时等待交还。")
         appendLine("限流或验证码不等于没有结果；truncated、source_truncated、has_more 仅描述已取得的范围。")
     }
 

@@ -201,6 +201,7 @@ private fun PhoneControlMainPage(
         }
 
         settingsGroup(key = "phone_ready", titleRes = R.string.maple_phone_ui_group_ready) {
+            RuntimeInspectionPreference(context)
             val items = permissionState.items.filter { it.id in READINESS_IDS }
             items.forEach { item ->
                 MapleArrowPreference(

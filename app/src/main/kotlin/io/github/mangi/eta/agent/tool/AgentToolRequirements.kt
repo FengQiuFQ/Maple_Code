@@ -57,6 +57,7 @@ internal object AgentToolRequirements {
         )
         register(
             RootRequirement.REQUIRED,
+            "runtime_inspect",
             "top_memory_apps", "top_storage_apps", "wifi_credentials", "read_sms_code",
             "get_logcat", "set_setting", "set_device_state", "app_state_control",
             "list_alarms", "list_active_timers", "get_health_summary", "search_clipboard_history",
@@ -87,6 +88,7 @@ internal object AgentToolRequirements {
         ).forEach { name -> put(name, getValue(name).copy(rootGuiFallback = true)) }
         listOf(
             "observe_screen", "launch_app", "present_to_user", "open_uri", "open_system_panel",
+            "runtime_inspect",
             "wait", "wait_for_text", "wait_for_package", "set_clipboard", "get_clipboard",
         ).forEach { name -> put(name, getValue(name).copy(gui = true)) }
         listOf(

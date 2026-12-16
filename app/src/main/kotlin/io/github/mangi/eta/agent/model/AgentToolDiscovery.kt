@@ -183,6 +183,7 @@ internal class AgentToolDiscovery(
         private val categoryNames = categoryKeywords.keys
 
         private fun categoryOf(name: String): String = when {
+            name == "runtime_inspect" -> "phone"
             name.startsWith("mcp_") || name.startsWith("rea_") -> "mcp"
             name.startsWith("skills_") -> "skills"
             name.startsWith("memory_") || name.startsWith("character_memory_") || name == AgentConversationToolCatalog.READ_HISTORY -> "memory"

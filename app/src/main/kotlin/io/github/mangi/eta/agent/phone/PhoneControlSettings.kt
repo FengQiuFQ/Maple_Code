@@ -35,6 +35,7 @@ internal data class PhoneControlSettings(
     val androidShellEnabled: Boolean = false,
     val learningEnabled: Boolean = true,
     val autoRestoreAccessibility: Boolean = false,
+    val runtimeInspectionEnabled: Boolean = false,
 )
 
 internal object PhoneControlSettingsStore {
@@ -64,6 +65,7 @@ internal object PhoneControlSettingsStore {
                 androidShellEnabled = prefs.getBoolean("android_shell", false),
                 learningEnabled = prefs.getBoolean("learning", true),
                 autoRestoreAccessibility = prefs.getBoolean("auto_restore_a11y", false),
+                runtimeInspectionEnabled = prefs.getBoolean("runtime_inspection", false),
             )
             preferences = prefs
         }
@@ -97,6 +99,7 @@ internal object PhoneControlSettingsStore {
                 .putBoolean("android_shell", next.androidShellEnabled)
                 .putBoolean("learning", next.learningEnabled)
                 .putBoolean("auto_restore_a11y", next.autoRestoreAccessibility)
+                .putBoolean("runtime_inspection", next.runtimeInspectionEnabled)
                 .apply()
             state.value = next
             if (previous.enabled && !next.enabled) PhoneTaskMonitor.stopAll(PhoneTaskEnd.USER_STOPPED)

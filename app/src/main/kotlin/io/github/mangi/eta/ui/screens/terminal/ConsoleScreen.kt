@@ -35,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -279,6 +278,7 @@ private const val RESIZE_SETTLE_MS = 120L
 private fun LiveConsoleGrid(
     store: ConsoleStore,
     composing: String,
+    followTrigger: Int,
     onGridSize: (cols: Int, rows: Int) -> Unit,
     onReconnect: () -> Unit,
     onOpenEnvironment: () -> Unit,
@@ -288,6 +288,7 @@ private fun LiveConsoleGrid(
     ConsoleGrid(
         state = state,
         composing = composing,
+        followTrigger = followTrigger,
         onGridSize = onGridSize,
         onReconnect = onReconnect,
         onOpenEnvironment = onOpenEnvironment,

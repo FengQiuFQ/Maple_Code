@@ -267,6 +267,7 @@ internal fun BrowserCompanionPane(
                 BrowserStageActionPill(
                     label = stringResource(
                         if (snapshot.isUserControlling) R.string.browser_stage_resume_ai else R.string.browser_stage_takeover,
+                        stringResource(R.string.maple_brand_app_name),
                     ),
                     highlighted = snapshot.isUserControlling || snapshot.needsUserAttention,
                     onClick = {

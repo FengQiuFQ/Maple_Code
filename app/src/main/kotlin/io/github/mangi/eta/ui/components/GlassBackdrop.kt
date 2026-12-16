@@ -65,7 +65,6 @@ internal fun rememberGlassBackdrop(
         } else {
             drawRect(containerColor)
         }
-        drawContent()
     }
     self[0] = backdrop
     return backdrop

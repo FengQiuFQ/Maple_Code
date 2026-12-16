@@ -24,6 +24,7 @@ import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 internal class AgentTraceFormatter {
     fun summarizeArguments(toolCall: AgentModelClient.ToolCall): String =
         when (toolCall.name) {
+            "runtime_inspect" -> AppStrings.get(R.string.maple_artseek_title, "应用运行时透视")
             UserQuestion.TOOL_NAME -> AppStrings.get(R.string.maple_question_tool_name, "询问用户")
             "tool_search" -> AppStrings.get(R.string.maple_tool_search, "查找工具")
             "tool_invoke" -> AppStrings.get(R.string.maple_tool_invoke, "调用工具")

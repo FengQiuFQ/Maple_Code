@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.artseek.ArtseekRuntime
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
@@ -276,6 +277,9 @@ internal class AgentLocalTools(
             phoneControlPermissionError(toolCall.name)?.let { return@runCatching it }
             when (toolCall.name) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context))
+                "runtime_inspect" -> if (PhoneControlSettingsStore.current(context).runtimeInspectionEnabled) {
+                    AgentModelClient.ToolResult(ArtseekRuntime.execute(context, rootCommandExecutor, args).toString(), sensitive = true)
+                } else textResult(errorResult("RUNTIME_INSPECTION_OFF", context.getString(R.string.maple_artseek_off)))
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
                 "launch_app" -> {
                     guiTools.clearObservation()
@@ -294,7 +298,7 @@ internal class AgentLocalTools(
                     if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
                     else textResult(webTools.execute(toolCall.name, args))
                 }
-                "observe_screen" -> guiTools.observeScreen(args, guiGeneration)
+                "observe_screen" -> observeWithRuntime(args, guiGeneration)
                 "release_gui" -> {
                     guiTools.clearObservation()
                     guiControl?.release()
@@ -381,6 +385,30 @@ internal class AgentLocalTools(
                 result.copy(sensitive = true)
             }
         }
+
+    private fun observeWithRuntime(args: JSONObject, generation: Long?): AgentModelClient.ToolResult {
+        val observed = guiTools.observeScreen(args, generation)
+        if (!AgentScreenObservationContract.resolve(args).includeUiTree || !rootAvailable() ||
+            !PhoneControlSettingsStore.current(context).runtimeInspectionEnabled || !isToolEnabled("runtime_inspect")) return observed
+        val content = runCatching { JSONObject(observed.content) }.getOrNull() ?: return observed
+        if ((content.optJSONArray("ui_nodes")?.length() ?: 0) >= 8) return observed
+        val pkg = content.optJSONObject("focus")?.optString("package")?.takeIf(String::isNotBlank)
+            ?: content.optJSONObject("accessibility")?.optString("package")?.takeIf(String::isNotBlank) ?: return observed
+        checkCancellation()
+        val native = try {
+            ArtseekRuntime.execute(context, rootCommandExecutor, JSONObject()
+                .put("action", "tree").put("package_name", pkg).put("max_nodes", 128)
+                .put("params", JSONObject().put("onlyFocused", true)))
+        } catch (failure: Exception) {
+            if (failure is AgentRunCancelledException) throw failure
+            JSONObject().put("ok", false).put("error", JSONObject()
+                .put("message", context.getString(R.string.maple_artseek_failed))
+                .put("detail", failure.message ?: failure.javaClass.simpleName))
+        }
+        checkCancellation()
+        content.put("runtime_view", native)
+        return observed.copy(content = content.toString(), sensitive = true)
+    }
 
     private fun executeForegroundIntent(toolName: String, action: () -> JSONObject): JSONObject {
         if (closed.get()) throw AgentRunCancelledException()

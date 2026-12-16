@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_artseek_title">应用运行时透视</string>
+    <string name="maple_artseek_summary">通过 Root 只读原生 View 树和 ART 活跃对象，零注入。屏幕节点不足时自动补充原生 View 观察。</string>
+    <string name="maple_artseek_check">检查运行时透视</string>
+    <string name="maple_artseek_checking">正在检查程序并校准当前设备</string>
+    <string name="maple_artseek_idle">等待连接检查</string>
+    <string name="maple_artseek_ready">已连接 · %1$s · 设备校准通过</string>
+    <string name="maple_artseek_root">需要 Root，请在手机操控的连接方式中连接 Root。</string>
+    <string name="maple_artseek_off">请先在手机操控中开启应用运行时透视。</string>
+    <string name="maple_artseek_missing">运行时透视程序缺失，请重新安装应用。</string>
+    <string name="maple_artseek_timeout">运行时查询超时，请缩小查询范围后重试。</string>
+    <string name="maple_artseek_output_limit">运行时结果过大，请减少条数或使用字段投影。</string>
+    <string name="maple_artseek_input_limit">运行时查询过大，请拆分批次或减少查询字段。</string>
+    <string name="maple_artseek_process_failed">运行时透视进程已退出：%1$s</string>
+    <string name="maple_artseek_invalid_response">运行时进程返回格式异常，请重新检查连接。</string>
+    <string name="maple_artseek_not_running">目标应用进程尚未运行，请打开应用后重试。</string>
+    <string name="maple_artseek_stale">对象引用已过期，请重新查询目标对象。</string>
+    <string name="maple_artseek_calibration_failed">当前设备 ART 校准失败，请重新检查连接。</string>
+    <string name="maple_artseek_invalid_query">运行时查询参数有误，请检查动作和参数。</string>
+    <string name="maple_artseek_failed">运行时透视失败，请确认目标进程后重试。</string>
+    <string name="maple_artseek_credit">Artseek · std-microblock 及贡献者</string>
+    <string name="maple_artseek_license">应用运行时透视 · MIT 许可证 · 查看项目</string>
+</resources>
