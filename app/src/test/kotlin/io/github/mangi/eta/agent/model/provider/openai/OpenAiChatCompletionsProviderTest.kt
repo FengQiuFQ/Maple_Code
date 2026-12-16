@@ -550,6 +550,33 @@ class OpenAiChatCompletionsProviderTest {
         }
     }
 
+    @Test
+    fun structuredThinkingStreamsAndReplaysWithoutLeakingToAnotherModel() {
+        val chunks = JSONArray()
+            .put(JSONObject().put("type", "thinking").put("thinking", JSONArray().put(JSONObject().put("type", "text").put("text", "Plan"))))
+            .put(JSONObject().put("type", "text").put("text", "Answer"))
+        val body = sseChunk(JSONObject().put("content", chunks), "stop") + "data: [DONE]\n\n"
+        withSseServer(body) { baseUrl ->
+            val request = providerRequest(baseUrl) { it.copy(providerSourceType = "mistral") }
+            val events = mutableListOf<ProviderEvent>()
+            val response = OpenAiChatCompletionsProvider.complete(request, AgentRunController(), events::add)
+            assertEquals("Plan", response.assistantMessage.getString("reasoning_content"))
+            assertEquals("Answer", response.assistantMessage.getString("content"))
+            assertEquals("Plan", events.filterIsInstance<ProviderEvent.BlockDelta>()
+                .filter { it.kind == AssistantBlockKind.THINKING }.joinToString("") { it.delta })
+            val history = io.github.mangi.eta.agent.model.AgentConversationCodec.assistantHistoryMessage(response.assistantMessage, emptyList())
+            val messages = JSONArray().put(history)
+            val same = OpenAiChatCompletionsProvider.buildRequestJson(request.config, messages, JSONArray())
+                .getJSONArray("messages").getJSONObject(0)
+            assertEquals("thinking", same.getJSONArray("content").getJSONObject(0).getString("type"))
+            assertFalse(same.has("reasoning_content"))
+            val switched = OpenAiChatCompletionsProvider.buildRequestJson(request.config.copy(model = "other"), messages, JSONArray())
+                .getJSONArray("messages").getJSONObject(0)
+            assertEquals("Answer", switched.getString("content"))
+            assertFalse(switched.keys().asSequence().any { it.startsWith("_eta_") })
+        }
+    }
+
     private fun providerRequest(
         baseUrl: String,
         configTransform: (AgentModelClient.ModelConfig) -> AgentModelClient.ModelConfig = { it }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="browser_stage_running">%1$s 正在瀏覽</string>
+  <string name="browser_stage_user_controlling">你正在接管瀏覽器</string>
+  <string name="browser_stage_takeover">接管</string>
+  <string name="browser_stage_resume_ai">交還 %1$s</string>
+  <string name="browser_stage_expand">展開瀏覽器舞台</string>
+  <string name="browser_stage_collapse">收合為微縮膠囊</string>
+  <string name="browser_stage_fullscreen">全螢幕開啟瀏覽器</string>
+  <string name="browser_stage_dismiss">隱藏瀏覽器預覽</string>
+  <string name="browser_stage_desktop_mode">桌面版檢視</string>
+  <string name="browser_stage_mobile_mode">行動版檢視</string>
+  <string name="browser_stage_dialog_confirm">確定</string>
+  <string name="browser_stage_dialog_cancel">取消</string>
+  <string name="browser_stage_dialog_title">網頁彈窗</string>
+  <string name="browser_stage_receipt_strip">操作軌跡回執</string>
+  <string name="browser_stage_sensitive_hidden">隱私輸入已隱藏</string>
+  <string name="browser_stage_companion_title">伴隨瀏覽器</string>
+</resources>

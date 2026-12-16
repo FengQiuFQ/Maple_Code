@@ -1375,6 +1375,7 @@ internal class AgentBrowserSession(
         )
     }
 
+    @SuppressLint("ThreadConstraint")
     private fun screenshot(args: JSONObject): BrowserToolResult {
         val view = requirePage()
         val annotate = args.optBoolean("annotate", false)

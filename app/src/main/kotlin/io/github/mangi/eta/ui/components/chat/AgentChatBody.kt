@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -92,6 +93,8 @@ import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.ui.components.browser.BrowserCompanionPane
 import io.github.mangi.eta.ui.components.browser.ChatBrowserDockStage
 import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
+import io.github.mangi.eta.ui.layout.MaxChatContentWidth
+import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.layout.rememberWindowWidthDp
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.data.model.ReasoningEffort

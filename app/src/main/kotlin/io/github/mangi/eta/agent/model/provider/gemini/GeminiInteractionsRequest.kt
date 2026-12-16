@@ -99,13 +99,7 @@ internal object GeminiInteractionsRequest {
 /** 缺少签名的持久历史只作为明确标注的记录，不伪造原生工具调用链。 */
 internal object GeminiInteractionHistory {
     fun input(messages: JSONArray): JSONArray {
-        val start = (0 until messages.length()).firstOrNull {
-            messages.optJSONObject(it)?.let(GeminiEphemeralState::isRunStart) == true
-        } ?: (messages.length() - 1 downTo 0).firstOrNull {
-            messages.optJSONObject(it)?.let { message ->
-                message.optString("role") == "user" && !message.optBoolean("_eta_observation")
-            } == true
-        } ?: messages.length()
+        val start = GeminiEphemeralState.findRunStartIndex(messages) { GeminiEphemeralState.steps(it) != null }
         val input = JSONArray()
         val history = mutableListOf<String>()
         val liveCalls = mutableMapOf<String, String>()

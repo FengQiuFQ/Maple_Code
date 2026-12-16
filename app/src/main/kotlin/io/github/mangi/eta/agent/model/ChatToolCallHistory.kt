@@ -5,6 +5,38 @@ import org.json.JSONObject
 
 /** Chat 请求副本中的 ID 修复不回写持久历史，只接受完整且无歧义的工具交换。 */
 internal object ChatToolCallHistory {
+    fun normalizeAlnum9Ids(messages: JSONArray) {
+        val reserved = referencedIds(messages).filter { it.matches(Regex("[a-zA-Z0-9]{9}")) }.toMutableSet()
+        val mapping = mutableMapOf<String, String>()
+        fun normalized(id: String): String = mapping.getOrPut(id) {
+            if (id.matches(Regex("[a-zA-Z0-9]{9}"))) return@getOrPut id
+            var attempt = 0
+            while (true) {
+                val input = if (attempt == 0) id else "$id#$attempt"
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+                val alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                val candidate = buildString(9) {
+                    for (index in 0 until 9) append(alphabet[(digest[index].toInt() and 0xff) % alphabet.length])
+                }
+                if (reserved.add(candidate)) return@getOrPut candidate
+                attempt++
+            }
+            @Suppress("UNREACHABLE_CODE")
+            error("Unreachable")
+        }
+        for (index in 0 until messages.length()) {
+            val message = messages.optJSONObject(index) ?: continue
+            if (message.optString("role") == "tool") {
+                message.nonBlankString("tool_call_id")?.let { message.put("tool_call_id", normalized(it)) }
+            }
+            val calls = message.optJSONArray("tool_calls") ?: continue
+            for (callIndex in 0 until calls.length()) {
+                val call = calls.optJSONObject(callIndex) ?: continue
+                call.nonBlankString("id")?.let { call.put("id", normalized(it)) }
+            }
+        }
+    }
+
     fun referencedIds(messages: JSONArray): Set<String> = buildSet {
         for (index in 0 until messages.length()) {
             val message = messages.optJSONObject(index) ?: continue

@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-class GrokToolSchemaTest {
+class OpenAiToolSchemaTest {
     @Test
     fun requiredBranchesInheritObjectConstraintsWithoutMutatingTheSource() {
         for (union in listOf("oneOf", "anyOf")) {
@@ -16,7 +16,7 @@ class GrokToolSchemaTest {
               "$union":[{"required":["a"]},{"required":["b"]}]
             }""")
             val original = source.toString()
-            val projected = GrokToolSchema.project(source)
+            val projected = OpenAiToolSchema.normalize(source)
             val branches = projected.getJSONArray(union)
             for (index in 0 until branches.length()) {
                 val branch = branches.getJSONObject(index)
@@ -41,7 +41,7 @@ class GrokToolSchemaTest {
         )
         for (fixture in fixtures) {
             assertEquals(Json.parseToJsonElement(fixture),
-                Json.parseToJsonElement(GrokToolSchema.project(JSONObject(fixture)).toString()))
+                Json.parseToJsonElement(OpenAiToolSchema.normalize(JSONObject(fixture)).toString()))
         }
     }
 }

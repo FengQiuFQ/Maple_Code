@@ -32,6 +32,30 @@ internal object GeminiEphemeralState {
 
     fun isRunStart(message: JSONObject): Boolean = message.optBoolean(RUN_START)
 
+    fun findRunStartIndex(messages: JSONArray, hasNativeReplay: (JSONObject) -> Boolean): Int {
+        (0 until messages.length()).firstOrNull { index ->
+            messages.optJSONObject(index)?.let { it.optString("role") == "user" && isRunStart(it) } == true
+        }?.let { return it }
+
+        val lastHistoryAssistant = (messages.length() - 1 downTo 0).firstOrNull { index ->
+            messages.optJSONObject(index)?.let { it.optString("role") == "assistant" && !hasNativeReplay(it) } == true
+        } ?: -1
+        val searchFrom = lastHistoryAssistant + 1
+        val firstNativeAssistant = (searchFrom until messages.length()).firstOrNull { index ->
+            messages.optJSONObject(index)?.let { it.optString("role") == "assistant" && hasNativeReplay(it) } == true
+        }
+        if (firstNativeAssistant != null) {
+            for (index in firstNativeAssistant - 1 downTo searchFrom) {
+                val message = messages.optJSONObject(index) ?: continue
+                if (message.optString("role") == "user" && !message.optBoolean("_eta_observation")) return index
+            }
+            if (lastHistoryAssistant >= 0) return firstNativeAssistant
+        }
+        return (messages.length() - 1 downTo 0).firstOrNull { index ->
+            messages.optJSONObject(index)?.let { it.optString("role") == "user" && !it.optBoolean("_eta_observation") } == true
+        } ?: messages.length()
+    }
+
     fun hasPendingToolResponse(messages: JSONArray): Boolean {
         for (index in messages.length() - 1 downTo 0) {
             val message = messages.optJSONObject(index) ?: continue

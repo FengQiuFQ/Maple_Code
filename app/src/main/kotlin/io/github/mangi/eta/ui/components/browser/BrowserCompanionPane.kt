@@ -30,8 +30,8 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.browser.BrowserViewportMode
-import io.github.mangi.eta.ui.components.StatusRunning
-import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.maple.MapleTone
+import io.github.mangi.eta.ui.components.maple.color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -253,7 +253,7 @@ internal fun BrowserCompanionPane(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (snapshot.isAgentActive || snapshot.isLoading) StatusRunning else StatusSuccess),
+                        .background(if (snapshot.isAgentActive || snapshot.isLoading) MapleTone.Accent.color() else MapleTone.Positive.color()),
                 )
                 Text(
                     text = resolveStageStatusLine(snapshot),

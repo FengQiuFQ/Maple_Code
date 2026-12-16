@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_stage_running">%1$s is browsing</string>
+    <string name="browser_stage_user_controlling">You are in control</string>
+    <string name="browser_stage_takeover">Take over</string>
+    <string name="browser_stage_resume_ai">Hand back to %1$s</string>
+    <string name="browser_stage_expand">Expand browser preview</string>
+    <string name="browser_stage_collapse">Collapse browser preview</string>
+    <string name="browser_stage_fullscreen">Open full browser</string>
+    <string name="browser_stage_dismiss">Hide browser preview</string>
+    <string name="browser_stage_desktop_mode">Desktop site</string>
+    <string name="browser_stage_mobile_mode">Mobile site</string>
+    <string name="browser_stage_dialog_confirm">Confirm</string>
+    <string name="browser_stage_dialog_cancel">Cancel</string>
+    <string name="browser_stage_dialog_title">Webpage dialog</string>
+    <string name="browser_stage_receipt_strip">Recent browser actions</string>
+    <string name="browser_stage_sensitive_hidden">Sensitive input hidden</string>
+    <string name="browser_stage_companion_title">Browser workspace</string>
+</resources>

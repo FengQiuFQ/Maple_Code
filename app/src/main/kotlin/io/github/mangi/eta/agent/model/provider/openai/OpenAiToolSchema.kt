@@ -3,9 +3,20 @@ package io.github.mangi.eta.agent.model.provider.openai
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 订阅接口独立编译根联合的对象分支；仅展开依赖外层字段的 required 分支。 */
-internal object GrokToolSchema {
-    fun project(parameters: JSONObject): JSONObject {
+/** Normalizes shorthand root unions at the OpenAI request boundary without changing referenced schemas. */
+internal object OpenAiToolSchema {
+    fun normalizeChatTools(request: JSONObject) {
+        val tools = request.optJSONArray("tools") ?: return
+        val copied = JSONArray(tools.toString())
+        for (index in 0 until copied.length()) {
+            val function = copied.optJSONObject(index)?.optJSONObject("function") ?: continue
+            val parameters = function.optJSONObject("parameters") ?: continue
+            function.put("parameters", normalize(parameters))
+        }
+        request.put("tools", copied)
+    }
+
+    fun normalize(parameters: JSONObject): JSONObject {
         val result = JSONObject(parameters.toString())
         if (result.optString("type") != "object" || hasReferences(result)) return result
         val union = listOf("oneOf", "anyOf").singleOrNull(result::has) ?: return result

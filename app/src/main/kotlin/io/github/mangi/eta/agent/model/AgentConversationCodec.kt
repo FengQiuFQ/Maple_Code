@@ -156,6 +156,7 @@ internal object AgentConversationCodec {
                 ResponsesEphemeralState.copyOutputItems(source, message)
                 AnthropicEphemeralState.copyContentBlocks(source, message)
                 GeminiEphemeralState.copyAssistantState(source, message)
+                io.github.mangi.eta.agent.model.provider.openai.ChatReasoningReplay.copy(source, message)
             }
 
     fun toolResultMessage(

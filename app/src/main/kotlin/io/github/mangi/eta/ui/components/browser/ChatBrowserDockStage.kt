@@ -6,12 +6,10 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -49,10 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MapleTone
+import io.github.mangi.eta.ui.components.maple.color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,8 +62,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.browser.BrowserViewportMode
-import io.github.mangi.eta.ui.components.StatusRunning
-import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.pane.rememberGlassShadowOutsets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -182,7 +180,7 @@ internal fun ChatBrowserDockStage(
     onOpenFullBrowser: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberMapleHaptics()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -295,25 +293,25 @@ internal fun ChatBrowserDockStage(
     ) {
         AnimatedVisibility(
             visible = mode != BrowserDockMode.Hidden,
-            enter = fadeIn(tween(220)) +
+            enter = fadeIn(MapleMotion.standard()) +
                 scaleIn(
                     initialScale = 0.88f,
                     transformOrigin = TransformOrigin(0.5f, 1f),
-                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 380f),
+                    animationSpec = MapleMotion.spatial(),
                 ) +
                 expandVertically(
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+                    animationSpec = MapleMotion.spatial(),
                     expandFrom = Alignment.Bottom,
                     clip = false,
                 ),
-            exit = fadeOut(tween(180)) +
+            exit = fadeOut(MapleMotion.exit()) +
                 scaleOut(
                     targetScale = 0.90f,
                     transformOrigin = TransformOrigin(0.5f, 1f),
-                    animationSpec = tween(180),
+                    animationSpec = MapleMotion.exit(),
                 ) +
                 shrinkVertically(
-                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 440f),
+                    animationSpec = MapleMotion.spatial(),
                     shrinkTowards = Alignment.Bottom,
                     clip = false,
                 ),
@@ -323,11 +321,7 @@ internal fun ChatBrowserDockStage(
             val collapseThresholdPx = with(density) { 32.dp.toPx() }
             val colors = MiuixTheme.colorScheme
             val isDark = colors.surface.luminance() < 0.5f
-            val fallbackBg = if (!isDark && colors.surfaceContainer == colors.surface) {
-                Color(0xFFF5F6F8)
-            } else {
-                colors.surfaceContainer
-            }
+            val fallbackBg = colors.surfaceContainer
             val fallbackBorder = if (snapshot.needsUserAttention) {
                 colors.primary.copy(alpha = 0.48f)
             } else {
@@ -389,28 +383,28 @@ internal fun ChatBrowserDockStage(
                                 scope.launch {
                                     dragOffsetY.animateTo(
                                         0f,
-                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 460f),
+                                        MapleMotion.spatial(),
                                     )
                                 }
                                 if (isExpanded && current > collapseThresholdPx) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptic.threshold()
                                     userPreference = BrowserDockUserPreference.Collapsed
                                 } else if (!isExpanded && current < -collapseThresholdPx * 0.65f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptic.threshold()
                                     userPreference = BrowserDockUserPreference.Expanded
                                 } else if (!isExpanded && current > collapseThresholdPx) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptic.threshold()
                                     userPreference = BrowserDockUserPreference.Dismissed
                                     if (!isStreaming && !snapshot.isAgentActive) {
                                         session.releaseIdlePageAsync()
                                     }
                                 } else if (isExpanded && current < -collapseThresholdPx) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptic.longPress()
                                     onOpenFullBrowser()
                                 }
                             },
                             onDragCancel = {
-                                scope.launch { dragOffsetY.animateTo(0f, spring(stiffness = 460f)) }
+                                scope.launch { dragOffsetY.animateTo(0f, MapleMotion.spatial()) }
                             },
                         )
                     },
@@ -420,11 +414,11 @@ internal fun ChatBrowserDockStage(
                     targetState = isExpanded,
                     contentAlignment = Alignment.BottomCenter,
                     transitionSpec = {
-                        (fadeIn(tween(180, delayMillis = 45)) + scaleIn(
+                        (fadeIn(MapleMotion.standard()) + scaleIn(
                             initialScale = 0.96f,
-                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f),
-                        )) togetherWith fadeOut(tween(110)) using SizeTransform(clip = false) { _, _ ->
-                            spring(dampingRatio = 0.82f, stiffness = 360f)
+                            animationSpec = MapleMotion.spatial(),
+                        )) togetherWith fadeOut(MapleMotion.exit()) using SizeTransform(clip = false) { _, _ ->
+                            MapleMotion.spatial()
                         }
                     },
                     label = "browser_dock_morph",
@@ -528,7 +522,7 @@ private fun ExpandedBrowserStageContent(
             }
             val canvasHeight by animateDpAsState(
                 targetValue = targetCanvasHeight,
-                animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+                animationSpec = MapleMotion.spatial(),
                 label = "browser_stage_canvas_height",
             )
             // 同心 18dp 圆角画廊内衬（外玻璃壳 24dp - 6dp 留白），轻描边托住纯白网页边缘。
@@ -623,7 +617,7 @@ private fun BrowserStatusDot(
     active: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val color = if (active) StatusRunning else StatusSuccess
+    val color = if (active) MapleTone.Accent.color() else MapleTone.Positive.color()
     val haloProgress = if (active) {
         val infinite = rememberInfiniteTransition(label = "browser_status_dot")
         val progress by infinite.animateFloat(
@@ -658,7 +652,7 @@ internal fun resolveStageStatusLine(snapshot: BrowserSessionSnapshot): String = 
     snapshot.isUserControlling -> stringResource(R.string.browser_stage_user_controlling)
     !snapshot.activeActionLabel.isNullOrBlank() -> snapshot.activeActionLabel
     snapshot.isLoading -> stringResource(R.string.tool_browser_loading, snapshot.progress)
-    snapshot.isAgentActive -> stringResource(R.string.browser_stage_running)
+    snapshot.isAgentActive -> stringResource(R.string.browser_stage_running, stringResource(R.string.maple_brand_app_name))
     snapshot.title.isNotBlank() -> snapshot.title
     else -> snapshot.host.ifBlank { stringResource(R.string.tool_browser_use) }
 }

@@ -132,6 +132,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                     response.body.byteStream(), runController, existingToolCallIds, onEvent,
                     providerId = config.providerId,
                     speculativeThinking = speculativeThinking,
+                    config = config,
                 )
                 onEvent(ProviderEvent.Completed(assistantMessage.optString("finish_reason").ifBlank { null }))
                 ProviderResponse(assistantMessage)
@@ -174,7 +175,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                 COMPACTION_FORBIDDEN_FIELDS.forEach(request::remove)
                 request.put("model", config.model)
                 request.put("stream", true)
-                request.put("messages", OpenAiRequestMessages.forChatCompletions(messages))
+                request.put("messages", OpenAiRequestMessages.forChatCompletions(messages, config))
                 if (tools.length() > 0) {
                     request.put("tools", tools)
                     request.put("tool_choice", "none")
@@ -182,25 +183,29 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                     request.remove("tools")
                     request.remove("tool_choice")
                 }
-                if (sourceType != ProviderSourceTypes.OPENROUTER) {
+                if (sourceType !in setOf(ProviderSourceTypes.OPENROUTER, ProviderSourceTypes.MISTRAL)) {
                     request.put("stream_options", JSONObject().put("include_usage", true))
                 }
                 ProviderReasoning.applyOpenAiCompatibleRequest(request, config)
+                OpenAiToolSchema.normalizeChatTools(request)
+                if (sourceType == ProviderSourceTypes.MISTRAL) request.remove("stream_options")
             }
         }
         return JSONObject()
             .put("model", config.model)
             .put("stream", true)
-            .put("messages", OpenAiRequestMessages.forChatCompletions(messages))
+            .put("messages", OpenAiRequestMessages.forChatCompletions(messages, config))
             .put("tools", tools)
             .put("tool_choice", "auto")
             .also { request ->
-                if (sourceType != ProviderSourceTypes.OPENROUTER) {
+                if (sourceType !in setOf(ProviderSourceTypes.OPENROUTER, ProviderSourceTypes.MISTRAL)) {
                     request.put("stream_options", JSONObject().put("include_usage", true))
                 }
                 mergeExtraBody(request, config.extraBodyJson)
                 RequestBodyMerge.mergeCustomBody(request, config.customBody)
                 ProviderReasoning.applyOpenAiCompatibleRequest(request, config)
+                OpenAiToolSchema.normalizeChatTools(request)
+                if (sourceType == ProviderSourceTypes.MISTRAL) request.remove("stream_options")
             }
     }
 
@@ -211,10 +216,14 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         onEvent: (ProviderEvent) -> Unit,
         providerId: String,
         speculativeThinking: StreamingVisibleBlock? = null,
+        config: AgentModelClient.ModelConfig,
     ): JSONObject {
         if (stream == null) error(AppStrings.get(R.string.provider_err_no_response_stream, "模型接口未返回响应流"))
         val content = StringBuilder()
         val reasoningContent = StringBuilder()
+        var streamedReasoningField: String? = null
+        var sawStructuredThinking = false
+        val reasoningDetails = JSONArray()
         val toolCalls = linkedMapOf<Int, StreamingToolCall>()
         var usage: AgentTokenUsage? = null
         var sawStreamData = false
@@ -301,6 +310,10 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                 )
             }
             val delta = choice.optJSONObject("delta") ?: JSONObject()
+            listOf("reasoning_content", "reasoning", "thinking").firstOrNull {
+                (delta.opt(it) as? String)?.isNotEmpty() == true
+            }?.let { streamedReasoningField = it }
+            ChatReasoningReplay.collectDetails(delta.optJSONArray("reasoning_details"), reasoningDetails)
             val reasoningParts = visibleReasoningParts(delta)
             if (reasoningParts.isNotEmpty()) {
                 fieldReasoningSeen = true
@@ -315,8 +328,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                 }
                 appendVisibleDelta(AssistantBlockKind.THINKING, displayDelta)
             }
-            if (delta.has("content") && !delta.isNull("content")) {
-                val text = delta.optString("content")
+            fun consumeText(text: String) {
                 if (text.isNotEmpty()) {
                     if (fieldReasoningSeen) {
                         flushInlineThinking()
@@ -324,6 +336,32 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                         appendVisibleDelta(AssistantBlockKind.TEXT, text)
                     } else {
                         routeContent(inlineThinking.accept(text))
+                    }
+                }
+            }
+            when (val rawContent = delta.opt("content")) {
+                is String -> consumeText(rawContent)
+                is JSONArray -> for (index in 0 until rawContent.length()) {
+                    when (val part = rawContent.opt(index)) {
+                        is String -> consumeText(part)
+                        is JSONObject -> when (part.optString("type")) {
+                            "text" -> consumeText((part.opt("text") as? String).orEmpty())
+                            "thinking" -> {
+                                val nested = part.optJSONArray("thinking")
+                                val thinking = if (nested == null) (part.opt("text") as? String).orEmpty() else buildString {
+                                    for (partIndex in 0 until nested.length()) {
+                                        append((nested.optJSONObject(partIndex)?.opt("text") as? String).orEmpty())
+                                    }
+                                }
+                                if (thinking.isNotEmpty()) {
+                                    flushInlineThinking()
+                                    sawStructuredThinking = true
+                                    fieldReasoningSeen = true
+                                    reasoningContent.append(thinking)
+                                    appendVisibleDelta(AssistantBlockKind.THINKING, thinking)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -406,6 +444,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
             .put("finish_reason", finishReason.orEmpty())
             .also { message ->
                 usage?.let { message.put("usage", it.toJson()) }
+                ChatReasoningReplay.attach(message, config, streamedReasoningField, reasoningDetails, sawStructuredThinking)
             }
             .also { message ->
                 if (toolCalls.isNotEmpty()) {

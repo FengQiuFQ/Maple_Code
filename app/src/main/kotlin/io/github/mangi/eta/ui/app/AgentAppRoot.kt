@@ -739,6 +739,9 @@ fun AgentAppRoot(
                                 conversationLoadFailed = home.loadFailed,
                                 historyLoadState = home.history,
                                 isDrawerOpen = conversationPaneOpen,
+                                onBrowserCompanionVisibilityChanged = { visible ->
+                                    if (visible) conversationPaneOpen = false
+                                },
                                 onOpenPhoneSkills = { pushRoute(AppRoute.PhoneControl(PhonePages.SKILLS)) },
                                 recentConversations = home.pane.conversations,
                             )
