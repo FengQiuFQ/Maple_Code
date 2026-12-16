@@ -12,6 +12,10 @@ on:
         description: 输出对话问答卡片的真实 Compose 渲染图
         type: boolean
         default: false
+      plain_version:
+        description: 使用纯版本号打包（不创建标签或 Release）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -110,10 +114,11 @@ jobs:
           ETA_RELEASE_STORE_PASSWORD: ${{ secrets.ETA_RELEASE_STORE_PASSWORD }}
           ETA_RELEASE_KEY_ALIAS: ${{ secrets.ETA_RELEASE_KEY_ALIAS }}
           ETA_RELEASE_KEY_PASSWORD: ${{ secrets.ETA_RELEASE_KEY_PASSWORD }}
-        # 发版标签保持纯净版本名；其余构建追加 +<短提交号>，与已发布版本区分
+          PLAIN_VERSION: ${{ inputs.plain_version }}
+        # 发版标签和手动纯版本打包保持版本名；普通 CI 构建追加 +<短提交号>
         run: |
           metadata_arg=()
-          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+          if [[ "$GITHUB_REF_TYPE" != "tag" && "$PLAIN_VERSION" != "true" ]]; then
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
           ./gradlew --no-daemon --no-configuration-cache "${metadata_arg[@]}" \
