@@ -136,6 +136,7 @@ internal object AgentRuntimeWire {
     private const val KEY_MODEL = "model"
     private const val KEY_MODEL_DISPLAY_NAME = "model_display_name"
     private const val KEY_IS_IMAGE_GENERATION = "is_image_generation"
+    private const val KEY_SUPPORTS_IMAGE_INPUT = "supports_image_input"
     private const val KEY_CONTEXT_WINDOW = "context_window"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
@@ -374,6 +375,7 @@ internal object AgentRuntimeWire {
         putString(KEY_MODEL, request.config.model)
         putString(KEY_MODEL_DISPLAY_NAME, request.config.modelDisplayName)
         putBoolean(KEY_IS_IMAGE_GENERATION, request.config.isImageGeneration)
+        putBoolean(KEY_SUPPORTS_IMAGE_INPUT, request.config.supportsImageInput)
         putString("operation", request.operation)
         request.rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         request.config.contextWindow?.let { putInt(KEY_CONTEXT_WINDOW, it) }
@@ -517,6 +519,7 @@ internal object AgentRuntimeWire {
                 model = bundle.getString(KEY_MODEL).orEmpty(),
                 modelDisplayName = bundle.getString(KEY_MODEL_DISPLAY_NAME).orEmpty(),
                 isImageGeneration = bundle.getBoolean(KEY_IS_IMAGE_GENERATION, false),
+                supportsImageInput = bundle.getBoolean(KEY_SUPPORTS_IMAGE_INPUT, false),
                 contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),
                 autoCompactionEnabled = bundle.getBoolean(
                     KEY_AUTO_COMPACTION_ENABLED,

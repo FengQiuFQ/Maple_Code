@@ -33,10 +33,12 @@ Maple Code 使用 Artseek 的官方原生协议读取 Android 应用的原生 Vi
 
 压缩树保留原生地址、类名、文字、描述、可点/可滚动状态和屏幕边界。原生地址与 `a11yViewId` 不作为无障碍节点 index 使用，返回值显式标记 `accessibility_node_ids=false`、`coordinate_space=screen`。普通 Compose 页面仍可能主要依赖其无障碍语义树，原生 View 查询用于补充。
 
-工具输出沿用敏感手机工具策略，不写入持久会话工具正文；操作记录仅显示本地化工具标题。关于页保留 Artseek 致谢与项目链接，开源许可页枚举完整 MIT 文件，第三方声明另记录版本和资产摘要。
+工具输出沿用敏感手机工具策略，不写入持久会话工具正文；操作记录仅显示本地化工具标题。MCP 服务将其归入现有 PERSONAL 分级，默认关闭，沿用个人数据工具的调用确认及 Root 开关。关于页保留 Artseek 致谢与项目链接，开源许可页枚举完整 MIT 文件，第三方声明另记录版本和资产摘要。
 
 ## 升级与验证
 
 升级时先固定官方 tag 的实际源码 SHA，再下载官方 Release 资产，对比 GitHub digest、本地 SHA-256、ELF 架构与 LOAD 段对齐，随后替换程序和许可证，更新本文件中的固定值。构建后重新核对 APK 内二进制与许可证。
 
 自动检查覆盖原生参数保留、目标校验、资源边界、View 树截断、坐标语义、Root/手机总开关/透视开关的能力投影，以及观察类审批。真实设备还需通过自检、原生树查询、开关关闭和普通观察回退验证；本轮验证结果在 `ETA_UPSTREAM_20261216.md` 更新。
+
+2026-12-16，在 V2505A（Android API 37，ARM64，Root）对 Maple Code 自身进程完成官方程序的首次冷校准：7 项自检全部通过，耗时 431 ms；`roots` 返回主 Activity 与 1 个窗口，`tree` 返回 8 个原生 View，`query` 成功读取当前 Activity 引用。测试使用 `freeze=false/madvise=false`，证据保留在工作目录 `work/artseek-release/verify-*.json`。这组结果验证官方程序与设备 ART；应用内开关、APK 内程序路径和模型工具链另以构建后实测为准。

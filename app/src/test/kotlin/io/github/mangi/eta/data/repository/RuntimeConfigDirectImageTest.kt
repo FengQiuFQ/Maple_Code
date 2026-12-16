@@ -85,6 +85,14 @@ class RuntimeConfigDirectImageTest {
     }
 
     @Test
+    fun screenshotFallbackUsesTheSelectedModelsImageInputCapability() {
+        assertFalse(RuntimeConfigRepository.buildRuntimeConfig(provider, text).supportsImageInput)
+        assertTrue(RuntimeConfigRepository.buildRuntimeConfig(provider, text.copy(attachment = true)).supportsImageInput)
+        assertTrue(RuntimeConfigRepository.buildRuntimeConfig(provider,
+            text.copy(inputModalities = listOf(Model.TEXT_MODALITY, Model.IMAGE_MODALITY))).supportsImageInput)
+    }
+
+    @Test
     fun imageFromRemoteCatalogCanBeSelectedInChatAndKeepsSelectedProviderConnection() = runBlocking {
         ProviderRepository.addProvider(provider)
         val storedProvider = requireNotNull(ProviderRepository.providerById(provider.id))

@@ -458,6 +458,7 @@ internal object AgentModelClient {
         /** 本轮按 Ultra 编排：最高思考强度、开放子代理委派，并在系统上下文追加编排指引。 */
         val ultraMode: Boolean = false,
         val isImageGeneration: Boolean = false,
+        val supportsImageInput: Boolean = false,
     ) {
         val usesHostedWebSearch: Boolean
             get() = hostedWebSearchEnabled && when (providerType) {

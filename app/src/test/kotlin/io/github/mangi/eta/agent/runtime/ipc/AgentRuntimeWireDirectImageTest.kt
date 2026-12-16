@@ -62,6 +62,20 @@ class AgentRuntimeWireDirectImageTest {
     }
 
     @Test
+    fun screenshotFallbackCapabilitySurvivesIpcAndDefaultsOffForOlderSenders() {
+        for (supportsImages in listOf(false, true)) {
+            val request = AgentRuntimeWire.RunRequest(
+                runId = "vision-capability-wire", prompt = "observe", images = emptyList(),
+                config = config.copy(supportsImageInput = supportsImages),
+            )
+            val bundle = AgentRuntimeWire.toLegacyBundle(request)
+            assertEquals(supportsImages, AgentRuntimeWire.runRequestFromBundle(bundle).config.supportsImageInput)
+            bundle.remove("supports_image_input")
+            assertFalse(AgentRuntimeWire.runRequestFromBundle(bundle).config.supportsImageInput)
+        }
+    }
+
+    @Test
     fun imageResultSurvivesFullAndLegacyBundlesIncludingDerivedMarker() {
         val message = AgentModelClient.ConversationMessage(
             role = "assistant",
