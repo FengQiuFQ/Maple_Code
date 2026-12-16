@@ -29,7 +29,9 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.question.UserQuestion
@@ -160,10 +162,18 @@ class UserQuestionCardTest {
                 } finally { bitmap.recycle() }
             }
             settle()
+            capture("single")
             val layouts = mutableListOf<TextLayoutResult>()
             assertTrue(withText(title).config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts))
             val layout = layouts.single()
-            assertEquals(if (longTitle) 17f else 20f, layout.layoutInput.style.fontSize.value, 0.01f)
+            // Compose 的语义结果保留原始样式；用实际字形尺寸验证 AutoSize 的最终字号。
+            val reference = TextMeasurer(layout.layoutInput.fontFamilyResolver, layout.layoutInput.density, layout.layoutInput.layoutDirection).measure(
+                text = title, style = layout.layoutInput.style.copy(fontSize = if (longTitle) 17.sp else 20.sp),
+                constraints = layout.layoutInput.constraints,
+            )
+            assertEquals(reference.lineCount, layout.lineCount)
+            assertEquals(reference.getBoundingBox(0).width, layout.getBoundingBox(0).width, 0.01f)
+            assertEquals(reference.multiParagraph.height, layout.multiParagraph.height, 1f)
             assertEquals(fontScale, layout.layoutInput.density.fontScale, 0.01f)
             assertFalse("The full question must be visible", layout.hasVisualOverflow)
             assertEquals(title.length, layout.getLineEnd(layout.lineCount - 1))
@@ -172,7 +182,6 @@ class UserQuestionCardTest {
             assertTrue(draft.answers.isEmpty())
             assertTrue(withText("网页应用 / PWA").boundsInRoot.height >= metrics.density * 48)
             assertTrue(withText("网页应用 / PWA").boundsInRoot.top >= withText(title).boundsInRoot.bottom)
-            capture("single")
             click("网页应用 / PWA")
             click(activity.getString(R.string.maple_question_next))
             assertEquals("features", draft.activeQuestionId)
