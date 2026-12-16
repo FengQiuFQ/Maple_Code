@@ -20,8 +20,6 @@
   <string name="browser_clear_shared_data">清除所有瀏覽器資料</string>
   <string name="browser_clear_shared_data_message">將關閉所有頁面，清除 Cookie、快取和網站資料，包括登入狀態。</string>
   <string name="browser_user_action_failed">瀏覽器操作未完成，請重試。</string>
-  <string name="permission_local_network_title">區域網路存取</string>
-  <string name="permission_local_network_summary">用於模型、MCP、內建瀏覽器和終端機存取區域網路，請按需授權；未授權仍可存取網際網路。</string>
   <string name="permission_local_network_title">區域網路</string>
   <string name="permission_local_network_summary">存取本機模型、MCP 與區域網路服務</string>
   <string name="permission_local_network_denied">尚未授予區域網路存取權限。需要連線至本機服務時，可前往系統應用程式權限設定，允許「附近的裝置」；網際網路連線不受影響。</string>
