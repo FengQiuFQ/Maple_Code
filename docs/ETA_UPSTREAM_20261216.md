@@ -28,4 +28,22 @@ Eta 新模型层已经切换为强类型消息，Maple 当前仍采用 `JSONObje
 
 ## 验证记录
 
-本轮构建、Lint、单元测试与 APK 打包统一在 GitHub Actions 执行。当前处于集成验证阶段；先前正式版的构建结果不计作本轮验证。通过后在此追加对应提交、Actions run 与实际设备结果。
+本轮构建、Lint、单元测试与 APK 打包统一在 GitHub Actions 执行，验证源码提交为 `4c607aa1029845320d3d328a96045f75be5364b3`。
+
+| 检查 | 结果 |
+| --- | --- |
+| [PR Check 49772647879](https://github.com/FengQiuFQ/Maple_Code/actions/runs/49772647879) | 成功；Lint、全量单测、Debug 编译与 APK 构建通过 |
+| 单元测试报告 | 551 个 suite，3793 项测试，0 失败、0 错误、6 跳过 |
+| Lint 报告 | 0 Error/Fatal；仍有 717 条非阻断提示，本轮没有扩大清理范围 |
+| [打包 49772696612](https://github.com/FengQiuFQ/Maple_Code/actions/runs/49772696612) | 成功；Debug、签名 Release、混淆映射均已保存为 Actions Artifact |
+| 问答卡片 | 真实 Compose 测试通过，生成 11 张浅色、深色、长题目、放大字体与多题切换截图 |
+| APK 内 Artseek | Debug 与 Release 中程序 SHA-256 均与官方资产一致，4 个 ELF LOAD 段均为 16 KB 对齐 |
+| APK 许可 | 完整 Artseek MIT 与上游原文一致；GPL-3.0 和第三方来源声明均在包内 |
+| Release 签名 | 验签通过，证书 SHA-256 与现有正式版一致：`30bafb57e3604afe93da13a1285516e043feb82b56a861a157b53ccaa27c3506` |
+| 设备安装 | V2505A 覆盖安装成功，系统确认 `versionName=3.0.6`、`versionCode=2026121602` |
+
+交付版本为 **3.0.6**。本次仅打包与设备安装，没有创建版本标签、Release 草稿或正式 Release。现有 `v3.0.5` 的线上附件和更新清单未替换。
+
+Release APK 为 `MapleCode-v3.0.6.apk`，34,317,355 字节，SHA-256：`266c3c1ad6091f9cf1a7845806d5e9b9fc8ee6a62245b8e7fde429e57d0f63dd`。Debug APK 为 `MapleCode-v3.0.6-debug.apk`，SHA-256：`24cd47a7605d6fc20fd27ab3605e889a353a8802f88df3627570a1328f00f53a`。
+
+官方程序在设备上的冷校准、7 项自检、roots、tree 与 query 已通过，详见 Artseek 记录。候选 APK 提取路径中的程序也成功响应 ping。设备后续处于用户前台操作中，故未继续浏览器接管、应用内自检开关和模型网络请求的人工端到端复测；这些交互的自动回归结果不替代该项设备验证。

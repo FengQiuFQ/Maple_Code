@@ -42,3 +42,5 @@ Maple Code 使用 Artseek 的官方原生协议读取 Android 应用的原生 Vi
 自动检查覆盖原生参数保留、目标校验、资源边界、View 树截断、坐标语义、Root/手机总开关/透视开关的能力投影，以及观察类审批。真实设备还需通过自检、原生树查询、开关关闭和普通观察回退验证；本轮验证结果在 `ETA_UPSTREAM_20261216.md` 更新。
 
 2026-12-16，在 V2505A（Android API 37，ARM64，Root）对 Maple Code 自身进程完成官方程序的首次冷校准：7 项自检全部通过，耗时 431 ms；`roots` 返回主 Activity 与 1 个窗口，`tree` 返回 8 个原生 View，`query` 成功读取当前 Activity 引用。测试使用 `freeze=false/madvise=false`，证据保留在工作目录 `work/artseek-release/verify-*.json`。这组结果验证官方程序与设备 ART；应用内开关、APK 内程序路径和模型工具链另以构建后实测为准。
+
+3.0.6 的 Debug 与签名 Release 均已通过包内核对：程序保持上述官方 SHA-256，完整 MIT、GPL 与第三方声明均存在。候选 APK 的 `applicationInfo.nativeLibraryDir` 对应提取路径已实际执行并响应 `ping`；最终 3.0.6 Release 已覆盖安装到同一设备。应用内开关与完整模型调用尚待设备前台空闲后实测，未计作已完成验证。
