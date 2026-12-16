@@ -31,6 +31,7 @@ import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.browser.BrowserViewportMode
 import io.github.mangi.eta.ui.components.maple.MapleTone
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,47 +85,48 @@ internal fun BrowserCompanionPane(
                 .weight(1f)
                 .fillMaxHeight()
                 .background(colors.surface)
-                .padding(top = topInset + 8.dp, start = 12.dp, end = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(top = topInset + MapleDimens.IconEndPadding, start = MapleDimens.PageHorizontal,
+                    end = MapleDimens.PageHorizontal, bottom = MapleDimens.PageHorizontal),
+            verticalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
         ) {
             // 伴随顶栏：导航 + 地址胶囊 + 桌面/移动模式 + 接管/全屏/收起
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(MapleDimens.Browser.CompactGap),
             ) {
                 IconButton(
                     onClick = { scope.launch(Dispatchers.IO) { session.goBackFromUser() } },
                     enabled = snapshot.canGoBack,
-                    minWidth = 32.dp,
-                    minHeight = 32.dp,
+                    minWidth = MapleDimens.InlineButtonHeight,
+                    minHeight = MapleDimens.InlineButtonHeight,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
                         contentDescription = stringResource(R.string.browser_back),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(MapleDimens.Browser.ControlIcon),
                         tint = if (snapshot.canGoBack) colors.onSurface else colors.disabledOnSecondaryVariant,
                     )
                 }
                 IconButton(
                     onClick = { scope.launch(Dispatchers.IO) { session.goForwardFromUser() } },
                     enabled = snapshot.canGoForward,
-                    minWidth = 32.dp,
-                    minHeight = 32.dp,
+                    minWidth = MapleDimens.InlineButtonHeight,
+                    minHeight = MapleDimens.InlineButtonHeight,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.NextForward),
                         contentDescription = stringResource(R.string.browser_forward),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(MapleDimens.Browser.ControlIcon),
                         tint = if (snapshot.canGoForward) colors.onSurface else colors.disabledOnSecondaryVariant,
                     )
                 }
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
-                        .squircleSurface(color = colors.surfaceContainerHigh, cornerRadius = 17.dp)
-                        .padding(horizontal = 10.dp),
+                        .height(MapleDimens.Browser.ToolbarHeight)
+                        .squircleSurface(color = colors.surfaceContainerHigh, cornerRadius = MapleDimens.Browser.AddressCorner)
+                        .padding(horizontal = MapleDimens.Browser.AddressInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -135,7 +137,7 @@ internal fun BrowserCompanionPane(
                         modifier = Modifier.size(13.dp),
                         tint = colors.onSurfaceVariantSummary,
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(MapleDimens.Browser.ContentInset))
                     Text(
                         text = snapshot.host.ifBlank { snapshot.title.ifBlank { stringResource(R.string.browser_stage_companion_title) } },
                         style = MiuixTheme.textStyles.footnote1,
@@ -150,13 +152,13 @@ internal fun BrowserCompanionPane(
                             if (snapshot.isLoading) session.stopFromUser() else session.reloadFromUser()
                         }
                     },
-                    minWidth = 32.dp,
-                    minHeight = 32.dp,
+                    minWidth = MapleDimens.InlineButtonHeight,
+                    minHeight = MapleDimens.InlineButtonHeight,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(if (snapshot.isLoading) MiuixIcons.Symbol.Close1 else MiuixIcons.Symbol.Refresh),
                         contentDescription = stringResource(if (snapshot.isLoading) R.string.browser_stop_loading else R.string.browser_refresh),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(MapleDimens.Browser.ControlIcon),
                         tint = colors.onSurface,
                     )
                 }
@@ -167,34 +169,34 @@ internal fun BrowserCompanionPane(
                             session.setViewportModeFromUser(context.applicationContext, next)
                         }
                     },
-                    minWidth = 32.dp,
-                    minHeight = 32.dp,
+                    minWidth = MapleDimens.InlineButtonHeight,
+                    minHeight = MapleDimens.InlineButtonHeight,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(if (isDesktop) MiuixIcons.Symbol.Computer else MiuixIcons.Symbol.MyDevice),
                         contentDescription = stringResource(
                             if (isDesktop) R.string.browser_stage_mobile_mode else R.string.browser_stage_desktop_mode,
                         ),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(MapleDimens.Browser.ControlIcon),
                         tint = if (isDesktop) colors.primary else colors.onSurfaceVariantActions,
                     )
                 }
                 IconButton(
                     onClick = onOpenFullBrowser,
-                    minWidth = 32.dp,
-                    minHeight = 32.dp,
+                    minWidth = MapleDimens.InlineButtonHeight,
+                    minHeight = MapleDimens.InlineButtonHeight,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.FullScreen),
                         contentDescription = stringResource(R.string.browser_stage_fullscreen),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(MapleDimens.Browser.ControlIcon),
                         tint = colors.onSurfaceVariantActions,
                     )
                 }
                 IconButton(
                     onClick = onDismiss,
-                    minWidth = 32.dp,
-                    minHeight = 32.dp,
+                    minWidth = MapleDimens.InlineButtonHeight,
+                    minHeight = MapleDimens.InlineButtonHeight,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
@@ -217,13 +219,13 @@ internal fun BrowserCompanionPane(
                         } else {
                             colors.outline.copy(alpha = 0.24f)
                         },
-                        cornerRadius = 18.dp,
+                        cornerRadius = MapleDimens.Browser.CanvasCorner,
                     ),
             ) {
                 BrowserLiveCanvas(
                     session = session,
                     snapshot = snapshot,
-                    cornerRadius = 18.dp,
+                    cornerRadius = MapleDimens.Browser.CanvasCorner,
                     useLiveSurface = true,
                     allowInlineTouch = true,
                     clipToViewport = false,
@@ -232,6 +234,11 @@ internal fun BrowserCompanionPane(
                 )
             }
 
+            BrowserErrorBanner(
+                error = snapshot.error,
+                loading = snapshot.isLoading,
+                onRetry = { scope.launch(Dispatchers.IO) { session.reloadFromUser() } },
+            )
             snapshot.pendingDialog?.let { dialog ->
                 BrowserPendingDialogBanner(
                     dialog = dialog,
@@ -244,14 +251,14 @@ internal fun BrowserCompanionPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .squircleSurface(color = colors.surfaceContainerHigh, cornerRadius = 14.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .squircleSurface(color = colors.surfaceContainerHigh, cornerRadius = MapleDimens.Browser.ControlCorner)
+                    .padding(horizontal = MapleDimens.PageHorizontal, vertical = MapleDimens.IconEndPadding),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(MapleDimens.Browser.StatusDot)
                         .clip(CircleShape)
                         .background(if (snapshot.isAgentActive || snapshot.isLoading) MapleTone.Accent.color() else MapleTone.Positive.color()),
                 )

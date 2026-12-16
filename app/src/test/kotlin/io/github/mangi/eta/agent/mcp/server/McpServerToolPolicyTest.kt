@@ -51,4 +51,11 @@ class McpServerToolPolicyTest {
         val ok = McpServerToolBridge.toCallToolResult(AgentModelClient.ToolResult("{\"ok\":true}"))
         assertFalse(ok.getBoolean("isError"))
     }
+
+    @Test
+    fun runtimeInspectionUsesTheExistingPersonalDataExposureTier() {
+        assertEquals(McpExposureTier.PERSONAL, McpServerToolPolicy.tierOf("runtime_inspect"))
+        assertTrue(McpExposureTier.PERSONAL.requiresConfirmation)
+        assertFalse(McpExposureTier.PERSONAL.defaultEnabled)
+    }
 }

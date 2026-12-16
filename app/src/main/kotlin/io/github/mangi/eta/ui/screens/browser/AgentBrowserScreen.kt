@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.agent.browser.BrowserViewportMode
 import io.github.mangi.eta.ui.components.browser.BrowserPendingDialogBanner
+import io.github.mangi.eta.ui.components.browser.BrowserErrorBanner
 import io.github.mangi.eta.ui.components.browser.BrowserStageActionPill
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -47,6 +48,7 @@ import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -174,12 +176,17 @@ internal fun AgentBrowserScreen(
             },
             onClearData = { showClearDataDialog = true },
         )
+        BrowserErrorBanner(
+            error = snapshot.error,
+            loading = snapshot.isLoading || actionPending,
+            onRetry = { launchBrowserAction { session.reloadFromUser() } },
+        )
         snapshot.pendingDialog?.let { dialog ->
             BrowserPendingDialogBanner(
                 dialog = dialog,
                 onConfirm = { launchBrowserAction { session.resolvePendingDialogFromUser(accept = true) } },
                 onCancel = { launchBrowserAction { session.resolvePendingDialogFromUser(accept = false) } },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal, vertical = MapleDimens.Browser.ContentInset),
             )
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -192,7 +199,7 @@ internal fun AgentBrowserScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BrowserStageActionPill(
-                        label = stringResource(R.string.browser_stage_resume_ai),
+                        label = stringResource(R.string.browser_stage_resume_ai, stringResource(R.string.maple_brand_app_name)),
                         highlighted = true,
                         onClick = onBack,
                     )

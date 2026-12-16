@@ -2,9 +2,7 @@ package io.github.mangi.eta.ui.components.browser
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -17,7 +15,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.color
 import androidx.compose.ui.res.stringResource
@@ -328,7 +326,7 @@ internal fun ChatBrowserDockStage(
         ) {
             val isExpanded = mode == BrowserDockMode.ExpandedStage
             val dragOffsetY = remember { Animatable(0f) }
-            val collapseThresholdPx = with(density) { 32.dp.toPx() }
+            val collapseThresholdPx = with(density) { MapleDimens.InlineButtonHeight.toPx() }
             val colors = MiuixTheme.colorScheme
             val isDark = colors.surface.luminance() < 0.5f
             val fallbackBg = colors.surfaceContainer
@@ -338,12 +336,12 @@ internal fun ChatBrowserDockStage(
                 colors.outline.copy(alpha = 0.45f)
             }
             // 24dp 连续圆角在 40dp 胶囊态自动贴合为 20dp 正胶囊，展开态与下方输入胶囊同径，变形零着色器重建。
-            val dockShape = remember { GlassShape(24.dp) }
+            val dockShape = remember { GlassShape(MapleDimens.Browser.StageCorner) }
             val glassActive = glassBackdrop != null && isRuntimeShaderSupported()
 
             Box(
                 modifier = Modifier
-                    .padding(top = 4.dp)
+                    .padding(top = MapleDimens.Browser.CompactGap)
                     .graphicsLayer {
                         val dy = dragOffsetY.value
                         translationY = dy
@@ -367,12 +365,12 @@ internal fun ChatBrowserDockStage(
                         fallback = Modifier
                             .squircleSurface(
                                 color = fallbackBg,
-                                cornerRadius = 24.dp,
+                                cornerRadius = MapleDimens.Browser.StageCorner,
                             )
                             .squircleBorder(
                                 width = if (snapshot.needsUserAttention) 1.dp else 0.5.dp,
                                 color = fallbackBorder,
-                                cornerRadius = 24.dp,
+                                cornerRadius = MapleDimens.Browser.StageCorner,
                             ),
                     )
                     .then(
@@ -423,14 +421,7 @@ internal fun ChatBrowserDockStage(
                 AnimatedContent(
                     targetState = isExpanded,
                     contentAlignment = Alignment.BottomCenter,
-                    transitionSpec = {
-                        (fadeIn(MapleMotion.standard()) + scaleIn(
-                            initialScale = 0.96f,
-                            animationSpec = MapleMotion.spatial(),
-                        )) togetherWith fadeOut(MapleMotion.exit()) using SizeTransform(clip = false) { _, _ ->
-                            MapleMotion.spatial()
-                        }
-                    },
+                    transitionSpec = { MapleMotion.CrossFade },
                     label = "browser_dock_morph",
                 ) { expanded ->
                     if (expanded) {
@@ -470,8 +461,8 @@ private fun MicroBrowserCapsuleContent(
 
     Row(
         modifier = Modifier
-            .widthIn(min = 168.dp, max = 264.dp)
-            .height(40.dp)
+            .widthIn(min = MapleDimens.Browser.CapsuleMinWidth, max = MapleDimens.Browser.CapsuleMaxWidth)
+            .height(MapleDimens.CommandRowHeight)
             .glassPress(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -513,6 +504,7 @@ private fun ExpandedBrowserStageContent(
     onResolveDialog: (Boolean) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val scope = rememberCoroutineScope()
     val isDark = colors.surface.luminance() < 0.5f
     val statusText = resolveStageStatusLine(snapshot)
     val hostHint = snapshot.host.takeIf { it.isNotBlank() && !statusText.contains(it, ignoreCase = true) }
@@ -520,15 +512,15 @@ private fun ExpandedBrowserStageContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(MapleDimens.Browser.ContentInset),
+        verticalArrangement = Arrangement.spacedBy(MapleDimens.Browser.ContentInset),
     ) {
         // 桌面模式按 16:10 完整比例微缩呈现整块 1280×800 桌面屏，移动模式保持克制高度配合智能运镜。
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val targetCanvasHeight = if (snapshot.viewportMode == BrowserViewportMode.DESKTOP) {
-                (maxWidth / DESKTOP_STAGE_ASPECT).coerceIn(STAGE_MIN_CANVAS_HEIGHT, STAGE_DESKTOP_MAX_HEIGHT)
+                (maxWidth / DESKTOP_STAGE_ASPECT).coerceIn(MapleDimens.Browser.StageMinHeight, MapleDimens.Browser.StageDesktopMaxHeight)
             } else {
-                STAGE_MOBILE_CANVAS_HEIGHT
+                MapleDimens.Browser.StageMobileHeight
             }
             val canvasHeight by animateDpAsState(
                 targetValue = targetCanvasHeight,
@@ -539,7 +531,7 @@ private fun ExpandedBrowserStageContent(
             BrowserLiveCanvas(
                 session = session,
                 snapshot = snapshot,
-                cornerRadius = 18.dp,
+                cornerRadius = MapleDimens.Browser.CanvasCorner,
                 useLiveSurface = true,
                 allowInlineTouch = false,
                 clipToViewport = true,
@@ -551,11 +543,16 @@ private fun ExpandedBrowserStageContent(
                     .squircleBorder(
                         width = 0.5.dp,
                         color = colors.outline.copy(alpha = if (isDark) 0.22f else 0.16f),
-                        cornerRadius = 18.dp,
+                        cornerRadius = MapleDimens.Browser.CanvasCorner,
                     ),
             )
         }
 
+        BrowserErrorBanner(
+            error = snapshot.error,
+            loading = snapshot.isLoading,
+            onRetry = { scope.launch(Dispatchers.IO) { session.reloadFromUser() } },
+        )
         snapshot.pendingDialog?.let { dialog ->
             BrowserPendingDialogBanner(
                 dialog = dialog,
@@ -569,10 +566,10 @@ private fun ExpandedBrowserStageContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(MapleDimens.Browser.ToolbarHeight)
                 .padding(start = 6.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(MapleDimens.Browser.ContentInset),
         ) {
             BrowserStatusDot(active = snapshot.isAgentActive || snapshot.isLoading)
             Row(
@@ -606,14 +603,14 @@ private fun ExpandedBrowserStageContent(
             )
             IconButton(
                 onClick = onCollapse,
-                minWidth = 30.dp,
-                minHeight = 30.dp,
+                minWidth = MapleDimens.Browser.CollapseControl,
+                minHeight = MapleDimens.Browser.CollapseControl,
             ) {
                 Icon(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
                     contentDescription = stringResource(R.string.browser_stage_collapse),
                     modifier = Modifier
-                        .size(14.dp)
+                        .size(MapleDimens.Browser.CollapseIcon)
                         .graphicsLayer { rotationZ = 90f },
                     tint = colors.onSurfaceVariantActions,
                 )
@@ -634,7 +631,7 @@ private fun BrowserStatusDot(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(1_350, easing = FastOutSlowInEasing),
+                animation = tween(1_350, easing = MapleMotion.Standard),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "browser_status_halo",
@@ -668,9 +665,6 @@ internal fun resolveStageStatusLine(snapshot: BrowserSessionSnapshot): String = 
 }
 
 private const val DESKTOP_STAGE_ASPECT = 1.6f
-private val STAGE_MIN_CANVAS_HEIGHT = 168.dp
-private val STAGE_MOBILE_CANVAS_HEIGHT = 176.dp
-private val STAGE_DESKTOP_MAX_HEIGHT = 224.dp
 private const val REPLY_YIELD_DELAY_MS = 1_200L
 private const val POST_TURN_SETTLE_DELAY_MS = 900L
 private const val EXIT_CLEANUP_DELAY_MS = 280L

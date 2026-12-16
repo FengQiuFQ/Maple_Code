@@ -73,7 +73,7 @@ internal object McpServerToolPolicy {
                 PersonalSearchTools.names +
                     AgentPhoneToolCatalog.entries.filter { it.personal }.map { it.name } +
                     listOf(
-                        "read_personal_item", "summarize_bills", "get_clipboard", "get_setting", "get_logcat",
+                        "runtime_inspect", "read_personal_item", "summarize_bills", "get_clipboard", "get_setting", "get_logcat",
                         "recent_notifications", "search_notification_history", "recent_app_activity",
                         "app_usage_summary", "get_current_location", "get_device_environment",
                         "search_clipboard_history", "get_health_summary", "search_media", "search_audio",

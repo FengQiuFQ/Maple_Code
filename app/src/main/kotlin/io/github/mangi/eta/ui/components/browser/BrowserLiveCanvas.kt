@@ -4,15 +4,12 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,12 +76,17 @@ import io.github.mangi.eta.agent.browser.BrowserPendingDialogState
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.browser.BrowserViewportMode
 import io.github.mangi.eta.agent.browser.BrowserWebViewController
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
@@ -117,6 +119,7 @@ internal fun BrowserLiveCanvas(
     val liveFrame by session.liveFrames.collectAsStateWithLifecycle()
     val accent = MiuixTheme.colorScheme.primary
     val shape = RoundedCornerShape(cornerRadius)
+    val latestUserControl by rememberUpdatedState(snapshot.isUserControlling)
     var liveSurfaceReady by remember(session) { mutableStateOf(false) }
     var liveSurfaceUnavailable by remember(session) { mutableStateOf(false) }
 
@@ -131,50 +134,44 @@ internal fun BrowserLiveCanvas(
     }
 
     val touchModifier = if (allowInlineTouch) {
-        Modifier.pointerInput(session, snapshot.isUserControlling) {
+        Modifier.pointerInput(session) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val downTime = SystemClock.uptimeMillis()
                 val w = size.width.toFloat().coerceAtLeast(1f)
                 val h = size.height.toFloat().coerceAtLeast(1f)
-                if (!snapshot.isUserControlling) {
+                if (!latestUserControl) {
                     session.setInlineUserControl(true)
                 }
-                session.forwardInlineTouch(
-                    action = MotionEvent.ACTION_DOWN,
-                    normalizedX = (down.position.x / w).coerceIn(0f, 1f),
-                    normalizedY = (down.position.y / h).coerceIn(0f, 1f),
-                    downTime = downTime,
-                    eventTime = downTime,
-                )
+                fun forward(action: Int, position: Offset) {
+                    session.forwardInlineTouch(
+                        action = action,
+                        normalizedX = (position.x / w).coerceIn(0f, 1f),
+                        normalizedY = (position.y / h).coerceIn(0f, 1f),
+                        downTime = downTime,
+                        eventTime = SystemClock.uptimeMillis(),
+                    )
+                }
+                forward(MotionEvent.ACTION_DOWN, down.position)
                 down.consume()
 
                 var lastPos = down.position
-                do {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                    if (change != null) {
+                var completed = false
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                         lastPos = change.position
-                        if (change.pressed) {
-                            session.forwardInlineTouch(
-                                action = MotionEvent.ACTION_MOVE,
-                                normalizedX = (lastPos.x / w).coerceIn(0f, 1f),
-                                normalizedY = (lastPos.y / h).coerceIn(0f, 1f),
-                                downTime = downTime,
-                                eventTime = SystemClock.uptimeMillis(),
-                            )
-                        }
                         change.consume()
+                        if (!change.pressed) {
+                            forward(MotionEvent.ACTION_UP, lastPos)
+                            completed = true
+                            break
+                        }
+                        forward(MotionEvent.ACTION_MOVE, lastPos)
                     }
-                } while (event.changes.any { it.pressed })
-
-                session.forwardInlineTouch(
-                    action = MotionEvent.ACTION_UP,
-                    normalizedX = (lastPos.x / w).coerceIn(0f, 1f),
-                    normalizedY = (lastPos.y / h).coerceIn(0f, 1f),
-                    downTime = downTime,
-                    eventTime = SystemClock.uptimeMillis(),
-                )
+                } finally {
+                    if (!completed) forward(MotionEvent.ACTION_CANCEL, lastPos)
+                }
             }
         }
     } else if (onCanvasClick != null) {
@@ -186,7 +183,7 @@ internal fun BrowserLiveCanvas(
     BoxWithConstraints(
         modifier = modifier
             .clip(shape)
-            .background(Color.White)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
             .then(touchModifier),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -230,7 +227,7 @@ internal fun BrowserLiveCanvas(
             if (maxCameraScrollPx <= 1f) {
                 cameraOffsetY.snapTo(0f)
             } else {
-                cameraOffsetY.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 260f))
+                cameraOffsetY.animateTo(0f, MapleMotion.spatial())
             }
         }
 
@@ -241,7 +238,7 @@ internal fun BrowserLiveCanvas(
                 .coerceIn(0f, maxCameraScrollPx)
             cameraOffsetY.animateTo(
                 targetValue = desired,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 240f),
+                animationSpec = MapleMotion.spatial(),
             )
         }
 
@@ -394,20 +391,20 @@ internal fun BrowserMicroLens(
 
     LaunchedEffect(snapshot.lastVisualEffect?.sequence) {
         if (snapshot.lastVisualEffect != null) {
-            pulse.snapTo(1f)
-            pulse.animateTo(0f, tween(durationMillis = 440, easing = FastOutSlowInEasing))
+            pulse.animateTo(1f, MapleMotion.fast())
+            pulse.animateTo(0f, MapleMotion.standard())
         }
     }
 
     val isDesktop = snapshot.viewportMode == BrowserViewportMode.DESKTOP
     val lensWidth by animateDpAsState(
         targetValue = if (isDesktop) 28.dp else 20.dp,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 400f),
+        animationSpec = MapleMotion.spatial(),
         label = "browser_micro_lens_w",
     )
     val lensHeight by animateDpAsState(
         targetValue = if (isDesktop) 18.dp else 26.dp,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 400f),
+        animationSpec = MapleMotion.spatial(),
         label = "browser_micro_lens_h",
     )
     val shape = RoundedCornerShape(if (isDesktop) 5.dp else 6.dp)
@@ -480,6 +477,7 @@ private fun BrowserPageTrajectoryOverlay(
     modifier: Modifier = Modifier,
 ) {
     val effect = snapshot.lastVisualEffect
+    val cursorOutline = MiuixTheme.colorScheme.surface
     val cursorPos = remember { Animatable(Offset(0.5f, 0.35f), Offset.VectorConverter) }
     val cursorAlpha = remember { Animatable(0f) }
     val highlightAlpha = remember { Animatable(0f) }
@@ -495,44 +493,41 @@ private fun BrowserPageTrajectoryOverlay(
         when (effect) {
             is BrowserLiveVisualEffect.CursorMove -> {
                 activeRect = effect.rect
-                launch { cursorAlpha.animateTo(1f, tween(140)) }
+                launch { cursorAlpha.animateTo(1f, MapleMotion.fast()) }
                 launch {
                     cursorPos.animateTo(
                         targetValue = Offset(effect.target.x, effect.target.y),
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                        animationSpec = MapleMotion.spatial(),
                     )
                 }
                 if (effect.rect != null) {
                     launch {
-                        highlightAlpha.snapTo(1f)
+                        highlightAlpha.animateTo(1f, MapleMotion.fast())
                         delay(520)
-                        highlightAlpha.animateTo(0f, tween(260))
+                        highlightAlpha.animateTo(0f, MapleMotion.standard())
                     }
                 }
             }
             is BrowserLiveVisualEffect.TapRipple -> {
                 activeTap = effect
                 if (effect.rect != null) activeRect = effect.rect
-                launch { cursorAlpha.animateTo(1f, tween(100)) }
+                launch { cursorAlpha.animateTo(1f, MapleMotion.fast()) }
                 launch {
                     cursorPos.animateTo(
                         targetValue = Offset(effect.point.x, effect.point.y),
-                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f),
+                        animationSpec = MapleMotion.spatial(),
                     )
                 }
                 launch {
                     rippleProgress.snapTo(0f)
                     rippleProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = if (effect.longPress) 580 else 420,
-                            easing = FastOutSlowInEasing,
-                        ),
+                        animationSpec = MapleMotion.Progress,
                     )
                 }
                 launch {
                     delay(1_100)
-                    cursorAlpha.animateTo(0f, tween(320))
+                    cursorAlpha.animateTo(0f, MapleMotion.exit())
                 }
             }
             is BrowserLiveVisualEffect.SwipeTrail -> {
@@ -541,41 +536,38 @@ private fun BrowserPageTrajectoryOverlay(
                     swipeProgress.snapTo(0f)
                     swipeProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = effect.durationMs.coerceIn(220, 900),
-                            easing = LinearEasing,
-                        ),
+                        animationSpec = MapleMotion.Progress,
                     )
                 }
             }
             is BrowserLiveVisualEffect.InputPulse -> {
                 activeRect = effect.rect
                 effect.point?.let { pt ->
-                    launch { cursorAlpha.animateTo(1f, tween(120)) }
+                    launch { cursorAlpha.animateTo(1f, MapleMotion.fast()) }
                     launch {
                         cursorPos.animateTo(
                             Offset(pt.x, pt.y),
-                            spring(dampingRatio = 0.86f, stiffness = 400f),
+                            MapleMotion.spatial(),
                         )
                     }
                 }
                 if (effect.rect != null) {
                     launch {
-                        highlightAlpha.snapTo(1f)
+                        highlightAlpha.animateTo(1f, MapleMotion.fast())
                         delay(760)
-                        highlightAlpha.animateTo(0f, tween(320))
+                        highlightAlpha.animateTo(0f, MapleMotion.exit())
                     }
                 }
                 launch {
                     delay(1_300)
-                    cursorAlpha.animateTo(0f, tween(320))
+                    cursorAlpha.animateTo(0f, MapleMotion.exit())
                 }
             }
             is BrowserLiveVisualEffect.TargetHighlight -> {
                 activeRect = effect.rect
-                highlightAlpha.snapTo(1f)
+                highlightAlpha.animateTo(1f, MapleMotion.fast())
                 delay(600)
-                highlightAlpha.animateTo(0f, tween(280))
+                highlightAlpha.animateTo(0f, MapleMotion.standard())
             }
             is BrowserLiveVisualEffect.ScanBeam -> Unit
         }
@@ -583,8 +575,8 @@ private fun BrowserPageTrajectoryOverlay(
 
     LaunchedEffect(snapshot.isUserControlling) {
         if (snapshot.isUserControlling) {
-            cursorAlpha.snapTo(0f)
-            highlightAlpha.snapTo(0f)
+            launch { cursorAlpha.animateTo(0f, MapleMotion.exit()) }
+            launch { highlightAlpha.animateTo(0f, MapleMotion.exit()) }
         }
     }
 
@@ -598,8 +590,8 @@ private fun BrowserPageTrajectoryOverlay(
         if (rect != null && hlAlpha > 0.01f) {
             val left = (rect.x * w).coerceIn(0f, w)
             val top = (rect.y * h).coerceIn(0f, h)
-            val rw = (rect.width * w).coerceIn(4f, w - left)
-            val rh = (rect.height * h).coerceIn(4f, h - top)
+            val rw = (rect.width * w).coerceIn(0f, w - left)
+            val rh = (rect.height * h).coerceIn(0f, h - top)
             val r = CornerRadius(6.dp.toPx(), 6.dp.toPx())
             drawRoundRect(
                 color = accent.copy(alpha = 0.14f * hlAlpha),
@@ -681,7 +673,7 @@ private fun BrowserPageTrajectoryOverlay(
 
         // 4. 游走 AI 矢量光标
         val cAlpha = cursorAlpha.value
-        if (cAlpha > 0.02f) {
+        if (cAlpha > 0.02f && w >= 8f && h >= 8f) {
             val px = (cursorPos.value.x * w).coerceIn(4f, w - 4f)
             val py = (cursorPos.value.y * h).coerceIn(4f, h - 4f)
             val s = 13.dp.toPx()
@@ -697,7 +689,7 @@ private fun BrowserPageTrajectoryOverlay(
             }
             drawPath(
                 path = pointerPath,
-                color = Color.White.copy(alpha = 0.95f * cAlpha),
+                color = cursorOutline.copy(alpha = 0.95f * cAlpha),
                 style = Stroke(width = 2.2.dp.toPx()),
             )
             drawPath(path = pointerPath, color = accent.copy(alpha = 0.96f * cAlpha))
@@ -727,7 +719,7 @@ private fun BrowserViewportChromeOverlay(
             initialValue = 0.20f,
             targetValue = 0.55f,
             animationSpec = infiniteRepeatable(
-                animation = tween(1_600, easing = FastOutSlowInEasing),
+                animation = tween(1_600, easing = MapleMotion.Standard),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "browser_ai_glow_alpha",
@@ -749,7 +741,7 @@ private fun BrowserViewportChromeOverlay(
         }
         if (effect is BrowserLiveVisualEffect.ScanBeam) {
             scanProgress.snapTo(0f)
-            scanProgress.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
+            scanProgress.animateTo(1f, MapleMotion.Progress)
         }
     }
 
@@ -813,8 +805,8 @@ private fun BrowserViewportChromeOverlay(
         if (showFloatingActionLabel) {
             AnimatedVisibility(
                 visible = snapshot.isAgentActive && pointerTag.isNotBlank() && !snapshot.isUserControlling,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(180)),
+                enter = fadeIn(MapleMotion.fast()),
+                exit = fadeOut(MapleMotion.exit()),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 8.dp),
@@ -842,8 +834,28 @@ private fun BrowserViewportChromeOverlay(
 }
 
 /**
- * 网页挂起 JS 弹窗的内联处理条（供手机舞台、平板分屏与全屏接管页复用）。
+ * 手机舞台、平板分屏与全屏接管页共用的加载错误与重试入口。
  */
+@Composable
+internal fun BrowserErrorBanner(
+    error: String?,
+    loading: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    MapleExpand(visible = !error.isNullOrBlank(), modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MapleInlineError(message = error, modifier = Modifier.weight(1f))
+            TextButton(
+                text = stringResource(R.string.browser_refresh),
+                onClick = onRetry,
+                enabled = !loading,
+                modifier = Modifier.padding(end = MapleDimens.PageHorizontal),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun BrowserPendingDialogBanner(
     dialog: BrowserPendingDialogState,

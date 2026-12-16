@@ -68,8 +68,6 @@ import org.robolectric.shadows.ShadowLooper
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
@@ -232,7 +230,7 @@ class GlassComponentsTest {
             mount(activity, scope, recomposer) {
                 AgentAppTheme(appearance = AppearanceSettings()) {
                     TopBarActionButton(
-                        icon = MiuixIcons.Glass.Refresh,
+                        icon = MapleIcons.Refresh,
                         contentDescription = "刷新",
                         enabled = enabled,
                         onClick = { clickCount++ },

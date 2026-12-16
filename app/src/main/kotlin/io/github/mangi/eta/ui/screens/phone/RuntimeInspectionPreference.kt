@@ -49,6 +49,7 @@ internal fun RuntimeInspectionPreference(context: Context) {
             },
             icon = Icons.Rounded.Visibility,
             loading = status is ArtseekStatus.Checking,
+            enabled = settings.enabled && root.isGranted,
             onClick = { ArtseekRuntime.probe(context) },
         )
     }
