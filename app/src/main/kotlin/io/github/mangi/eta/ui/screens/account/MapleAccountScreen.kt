@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.account
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -30,8 +31,6 @@ import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.state.MapleBalanceRecovery
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 
 /** 页面整体处于哪种账户状态；只按种类切换，已登录内部的数据变化不触发整页切换。 */
 private enum class MapleAccountKind { Restoring, SignedOut, SignedIn }
@@ -162,7 +161,7 @@ internal fun MapleAccountScreen(
             MapleCrossfade(state = kind == MapleAccountKind.SignedIn, contentAlignment = Alignment.CenterEnd) { shown ->
                 if (shown) {
                     TopBarActionButton(
-                        icon = MiuixIcons.Glass.Refresh,
+                        icon = MapleIcons.Refresh,
                         contentDescription = stringResource(R.string.maple_action_refresh),
                         onClick = {
                             overviewStore.refresh()

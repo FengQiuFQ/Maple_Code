@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.subagent
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,8 +72,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -338,7 +337,7 @@ internal fun SubagentSettingsScreen(
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Add,
+                icon = MapleIcons.Add,
                 contentDescription = stringResource(R.string.subagent_settings_create),
                 onClick = {
                     editorError = null

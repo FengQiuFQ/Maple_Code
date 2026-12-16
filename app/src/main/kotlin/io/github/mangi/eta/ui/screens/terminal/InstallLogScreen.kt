@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.terminal
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.ClipData
 import android.text.format.DateFormat
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -49,8 +50,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Copy
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 每个可选中文本块的行数：整份日志放进一个 Text 会让几千行一次排版，逐行又无法跨行选中。 */
@@ -104,7 +103,7 @@ internal fun InstallLogScreen(targetId: String, onBack: () -> Unit) {
         listState = listState,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Copy,
+                icon = MapleIcons.Copy,
                 contentDescription = stringResource(R.string.maple_action_copy),
                 enabled = lines.isNotEmpty(),
                 onClick = {

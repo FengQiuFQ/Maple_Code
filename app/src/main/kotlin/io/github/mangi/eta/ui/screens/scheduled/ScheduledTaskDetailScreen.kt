@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.scheduled
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -62,8 +63,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Edit
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -187,7 +186,7 @@ internal fun ScheduledTaskDetailScreen(
         actions = {
             if (currentTask != null) {
                 TopBarActionButton(
-                    icon = MiuixIcons.Glass.Edit,
+                    icon = MapleIcons.Edit,
                     contentDescription = stringResource(R.string.route_scheduled_task_edit),
                     onClick = { onNavigate(AppRoute.ScheduledTaskEditor(taskId = taskId)) },
                 )

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.account
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,8 +60,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 
 /** 首屏的读取结果；翻页有自己的进行中与失败状态，不影响已显示的订单。 */
 internal sealed interface MapleOrdersLoad {
@@ -249,7 +248,7 @@ internal fun MapleAccountOrdersScreen(onBack: () -> Unit) {
         listState = listState,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Refresh,
+                icon = MapleIcons.Refresh,
                 contentDescription = stringResource(R.string.maple_action_refresh),
                 onClick = { store.reload() },
                 enabled = !store.reloading,

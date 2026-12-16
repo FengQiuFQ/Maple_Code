@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.mcp
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -100,9 +101,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -239,7 +237,7 @@ internal fun McpServersScreen(
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Add,
+                icon = MapleIcons.Add,
                 contentDescription = stringResource(R.string.mcp_add_server),
                 onClick = { showAdd = true },
             )
@@ -628,7 +626,7 @@ internal fun McpServerDetailScreen(
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Refresh,
+                icon = MapleIcons.Refresh,
                 contentDescription = stringResource(R.string.mcp_refresh_tools),
                 enabled = server != null && !working,
                 onClick = onRefresh,

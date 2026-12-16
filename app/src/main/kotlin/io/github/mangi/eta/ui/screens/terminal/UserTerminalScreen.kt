@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.terminal
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.ClipData
 import android.util.LruCache
 import androidx.compose.animation.core.updateTransition
@@ -93,9 +94,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Copy
-import top.yukonga.miuix.kmp.icon.glass.Reply
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -463,7 +461,7 @@ private fun BlockMenu(
         ) {
             GlassPopupItem(
                 text = copyCommandText,
-                icon = MiuixIcons.Glass.Copy,
+                icon = MapleIcons.Copy,
                 onClick = {
                     haptics.click()
                     onDismiss()
@@ -472,7 +470,7 @@ private fun BlockMenu(
             )
             GlassPopupItem(
                 text = copyOutputText,
-                icon = MiuixIcons.Glass.Copy,
+                icon = MapleIcons.Copy,
                 enabled = hasOutput,
                 onClick = {
                     haptics.click()
@@ -482,7 +480,7 @@ private fun BlockMenu(
             )
             GlassPopupItem(
                 text = reinputText,
-                icon = MiuixIcons.Glass.Reply,
+                icon = MapleIcons.Reply,
                 onClick = {
                     haptics.click()
                     onDismiss()

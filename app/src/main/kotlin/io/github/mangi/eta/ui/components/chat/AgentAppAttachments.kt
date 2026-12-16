@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -58,8 +59,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.GridView
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -219,7 +218,7 @@ internal fun InstalledAppIcon(packageName: String, size: Dp, modifier: Modifier 
             Image(bitmap = loaded, contentDescription = null, modifier = Modifier.size(size))
         } else {
             Icon(
-                imageVector = MiuixIcons.Glass.GridView,
+                imageVector = MapleIcons.GridView,
                 contentDescription = null,
                 modifier = Modifier.size(size * 0.6f),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,

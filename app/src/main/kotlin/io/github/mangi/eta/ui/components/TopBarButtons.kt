@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -15,8 +16,6 @@ import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -34,7 +33,7 @@ fun TopBarBackButton(
         modifier = modifier,
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.ChevronBackward,
+            imageVector = MapleIcons.ChevronBackward,
             contentDescription = stringResource(R.string.action_back),
             modifier = Modifier.size(28.dp),
             tint = MiuixTheme.colorScheme.onSurface,

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.app
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,14 +74,6 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Computer
-import top.yukonga.miuix.kmp.icon.glass.GlobalVpn
-import top.yukonga.miuix.kmp.icon.glass.More
-import top.yukonga.miuix.kmp.icon.glass.NewMessage
-import top.yukonga.miuix.kmp.icon.glass.Sidebar
-import top.yukonga.miuix.kmp.icon.glass.VolumeOff
-import top.yukonga.miuix.kmp.icon.glass.VolumeUp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -346,7 +339,7 @@ private fun HomeTopBar(
                 backdrop = buttonBackdrop,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Sidebar,
+                    imageVector = MapleIcons.Sidebar,
                     modifier = Modifier.size(28.dp),
                     tint = MiuixTheme.colorScheme.onSurface,
                     contentDescription = stringResource(R.string.action_conversation_history),
@@ -407,7 +400,7 @@ private fun TopBarOverflowMenu(
         ),
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.More,
+            imageVector = MapleIcons.More,
             modifier = Modifier
                 .size(28.dp)
                 .glassPopupAnchorContent(moreAnchor),
@@ -425,7 +418,7 @@ private fun TopBarOverflowMenu(
                 backdrop = overlayBackdrop,
                 anchorContent = {
                     Icon(
-                        imageVector = MiuixIcons.Glass.More,
+                        imageVector = MapleIcons.More,
                         contentDescription = null,
                         modifier = Modifier.size(28.dp),
                         tint = MiuixTheme.colorScheme.onSurface,
@@ -434,7 +427,7 @@ private fun TopBarOverflowMenu(
             ) {
                 GlassPopupItem(
                     text = newConversationText,
-                    icon = MiuixIcons.Glass.NewMessage,
+                    icon = MapleIcons.NewMessage,
                     onClick = {
                         showMenu = false
                         onNewConversation()
@@ -442,7 +435,7 @@ private fun TopBarOverflowMenu(
                 )
                 GlassPopupItem(
                     text = openTerminalText,
-                    icon = MiuixIcons.Glass.Computer,
+                    icon = MapleIcons.Computer,
                     onClick = {
                         showMenu = false
                         onOpenTerminal()
@@ -450,7 +443,7 @@ private fun TopBarOverflowMenu(
                 )
                 GlassPopupItem(
                     text = openBrowserText,
-                    icon = MiuixIcons.Glass.GlobalVpn,
+                    icon = MapleIcons.GlobalVpn,
                     onClick = {
                         showMenu = false
                         onOpenBrowser()
@@ -459,7 +452,7 @@ private fun TopBarOverflowMenu(
                 if (hasSpeechPlayback) {
                     GlassPopupItem(
                         text = autoReadText,
-                        icon = if (autoReadEnabled) MiuixIcons.Glass.VolumeUp else MiuixIcons.Glass.VolumeOff,
+                        icon = if (autoReadEnabled) MapleIcons.VolumeUp else MapleIcons.VolumeOff,
                         onClick = {
                             showMenu = false
                             speechSettings?.let { current ->

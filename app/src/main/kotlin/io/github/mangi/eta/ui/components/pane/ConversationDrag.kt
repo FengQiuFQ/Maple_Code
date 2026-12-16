@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.pane
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,8 +49,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Link
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -254,7 +253,7 @@ internal fun ConversationDragOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Link,
+                    imageVector = MapleIcons.Link,
                     contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier.size(18.dp),

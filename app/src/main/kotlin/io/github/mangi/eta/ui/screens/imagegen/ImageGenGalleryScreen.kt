@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.imagegen
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,8 +66,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -151,7 +150,7 @@ internal fun ImageGenGalleryScreen(
         actions = {
             if (records.isNotEmpty()) {
                 TopBarActionButton(
-                    icon = MiuixIcons.Glass.Delete,
+                    icon = MapleIcons.Delete,
                     contentDescription = stringResource(R.string.imagegen_gallery_clear_all_desc),
                     onClick = { confirmClearAll = true },
                 )

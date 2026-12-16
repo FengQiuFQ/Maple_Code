@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.pane
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -76,11 +77,6 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.SearchCleanup
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.NewMessage
-import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.icon.glass.SecurityStatus
-import top.yukonga.miuix.kmp.icon.glass.SettingsFill
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -235,7 +231,7 @@ private fun PaneNewChatButton(
         size = GlassTopAppBarDefaults.ButtonSize,
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.NewMessage,
+            imageVector = MapleIcons.NewMessage,
             contentDescription = description,
             modifier = Modifier.size(28.dp),
             tint = colors.onSurface,
@@ -397,7 +393,7 @@ internal fun ConversationPaneBottomDock(
                                     ),
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = MiuixIcons.Glass.Search,
+                                        imageVector = MapleIcons.Search,
                                         contentDescription = null,
                                         modifier = Modifier
                                             .padding(start = 14.dp, end = 8.dp)
@@ -445,7 +441,7 @@ internal fun ConversationPaneBottomDock(
                                     size = ConversationPanelMetrics.DockButtonSize,
                                 ) {
                                     Icon(
-                                        imageVector = MiuixIcons.Glass.Close,
+                                        imageVector = MapleIcons.Close,
                                         contentDescription = cancelText,
                                         modifier = Modifier.size(24.dp),
                                         tint = colors.onSurface,
@@ -555,7 +551,7 @@ private fun PaneDockActionButtons(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         PaneDockCircleButton(
-            icon = MiuixIcons.Glass.SecurityStatus,
+            icon = MapleIcons.SecurityStatus,
             contentDescription = permissionsDesc,
             showBadge = hasPermissionAttention,
             enabled = enabled,
@@ -564,7 +560,7 @@ private fun PaneDockActionButtons(
         )
         Spacer(Modifier.width(ConversationPanelMetrics.BottomDockGap))
         PaneDockCircleButton(
-            icon = MiuixIcons.Glass.SettingsFill,
+            icon = MapleIcons.SettingsFill,
             contentDescription = settingsDesc,
             showBadge = false,
             enabled = enabled,

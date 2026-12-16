@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.scheduled
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -89,8 +90,6 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Ok
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -362,7 +361,7 @@ internal fun ScheduledTaskEditorScreen(
         modifier = Modifier.imePadding(),
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Ok,
+                icon = MapleIcons.Ok,
                 contentDescription = stringResource(R.string.action_save),
                 enabled = canSave,
                 onClick = onSaveClick,

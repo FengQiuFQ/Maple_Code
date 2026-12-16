@@ -2,6 +2,7 @@
 
 package io.github.mangi.eta.ui.screens.providers
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -126,8 +127,6 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -904,7 +903,7 @@ private fun ModelListItem(
                 enabled = enabled,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Tune,
+                    imageVector = MapleIcons.Tune,
                     contentDescription = stringResource(R.string.ui_edit_model_parameters_ba4864),
                     modifier = Modifier.size(22.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

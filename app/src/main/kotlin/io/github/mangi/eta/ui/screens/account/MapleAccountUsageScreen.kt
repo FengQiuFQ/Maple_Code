@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.account
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,8 +50,6 @@ import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 
 /** 距离列表末尾还剩几项时开始加载下一页，滚动到底前数据已经就位。 */
 private const val LOAD_AHEAD = 5
@@ -135,7 +134,7 @@ internal fun MapleAccountUsageScreen(
         listState = listState,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Refresh,
+                icon = MapleIcons.Refresh,
                 contentDescription = stringResource(R.string.maple_action_refresh),
                 onClick = { store.reload() },
                 enabled = !store.reloading,

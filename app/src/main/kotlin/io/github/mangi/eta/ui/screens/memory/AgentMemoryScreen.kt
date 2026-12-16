@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.memory
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,8 +78,6 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -123,7 +122,7 @@ internal fun AgentMemoryScreen(
         onBack = { onAction(AgentMemoryAction.NavigateBack) },
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Delete,
+                icon = MapleIcons.Delete,
                 contentDescription = stringResource(R.string.ui_clear_all_memory_a43bd3),
                 enabled = canClear,
                 onClick = { showClearDialog = true },
