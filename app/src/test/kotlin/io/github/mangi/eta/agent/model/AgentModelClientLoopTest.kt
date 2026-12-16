@@ -42,10 +42,11 @@ import io.github.mangi.eta.ui.state.AgentRunMessageProjector
 class AgentModelClientLoopTest {
     @Test
     fun replayedQuestionCallDoesNotDuplicateTheConfirmedUserMessage() {
-        val question = io.github.mangi.eta.agent.question.questionFixture()
-        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question, question.answer(listOf("web"), ""))
+        val question = io.github.mangi.eta.agent.question.questionnaireFixture()
+        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question,
+            question.answer(listOf(question.questions.single().answer(listOf("web"), ""))))
         val arguments = io.github.mangi.eta.agent.question.UserQuestion.json.encodeToString(
-            io.github.mangi.eta.agent.question.UserQuestion.serializer(), question,
+            io.github.mangi.eta.agent.question.UserQuestionnaire.serializer(), question,
         )
         val ask = assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("repeated-choice", "ask_user", arguments)))
         val result = AgentModelClient.complete(
@@ -63,9 +64,11 @@ class AgentModelClientLoopTest {
     fun questionWaitsForConfirmationThenFeedsPresetReplyBackToTheModelAndChat() {
         val controller = AgentRunController()
         val questions = controller.userQuestions
-        val question = io.github.mangi.eta.agent.question.questionFixture(multiSelect = true)
+        val question = io.github.mangi.eta.agent.question.multipleQuestionsFixture()
+        val replies = listOf(question.questions[0].answer(listOf("web"), "先实现离线功能"),
+            question.questions[1].answer(listOf("sync", "offline"), ""))
         val arguments = io.github.mangi.eta.agent.question.UserQuestion.json.encodeToString(
-            io.github.mangi.eta.agent.question.UserQuestion.serializer(), question,
+            io.github.mangi.eta.agent.question.UserQuestionnaire.serializer(), question,
         )
         val projector = AgentRunMessageProjector { 1_000L }
         var ui = emptyList<AgentChatMessageUi>()
@@ -77,10 +80,12 @@ class AgentModelClientLoopTest {
             { request, _ ->
                 assertEquals(listOf("tool", "user"), request.messages.roleSuffix(2))
                 val result = JSONObject(request.messages.getJSONObjectFromEnd(2).getString("content"))
-                assertEquals(listOf("web", "native"), (0 until result.getJSONArray("selected_options").length()).map {
-                    result.getJSONArray("selected_options").getJSONObject(it).getString("id")
+                val answers = result.getJSONArray("answers")
+                assertEquals(2, answers.length())
+                assertEquals(listOf("offline", "sync"), (0 until answers.getJSONObject(1).getJSONArray("selected_options").length()).map {
+                    answers.getJSONObject(1).getJSONArray("selected_options").getJSONObject(it).getString("id")
                 })
-                val expected = question.answer(listOf("web", "native"), "先实现离线功能").message
+                val expected = question.answer(replies).message
                 assertEquals(expected, request.messages.getJSONObjectFromEnd(1).getString("content"))
                 assertEquals(expected, (ui.last() as UserMessageUi).content)
                 assertTrue(OpenAiRequestMessages.forChatCompletions(request.messages).toString().contains("先实现离线功能"))
@@ -106,7 +111,11 @@ class AgentModelClientLoopTest {
             assertEquals("ask_user", card.toolName)
             assertEquals(ToolActivityStatusUi.Running, card.status)
             assertEquals(question, io.github.mangi.eta.agent.question.UserQuestionSnapshot.decode(card.command)!!.request)
-            questions.submit("choice-1", listOf("native", "web"), "先实现离线功能")
+            assertEquals(io.github.mangi.eta.agent.question.QuestionAnswerStatus.InvalidAnswer,
+                questions.submit("choice-1", replies.take(1)).status)
+            assertEquals(1, provider.requests.size)
+            assertFalse(pending.isDone)
+            questions.submit("choice-1", replies.reversed())
             val completed = pending.get(5, java.util.concurrent.TimeUnit.SECONDS)
             assertEquals("按你的选择继续实现。", completed.content)
             assertEquals(2, provider.requests.size)

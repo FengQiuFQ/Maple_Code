@@ -677,11 +677,13 @@ fun AgentAppRoot(
                                         is AgentHomeAction.MoveSubagentToBackground ->
                                             agentState.moveSubagentToBackground(action.messageId)
                                         is AgentHomeAction.QuestionOptionToggled ->
-                                            agentState.toggleQuestionOption(action.messageId, action.optionId)
+                                            agentState.toggleQuestionOption(action.messageId, action.questionId, action.optionId)
                                         is AgentHomeAction.QuestionCustomTextChanged ->
-                                            agentState.updateQuestionCustomText(action.messageId, action.text)
+                                            agentState.updateQuestionCustomText(action.messageId, action.questionId, action.text)
+                                        is AgentHomeAction.QuestionPageChanged ->
+                                            agentState.navigateQuestion(action.messageId, action.questionId)
                                         is AgentHomeAction.SubmitQuestionAnswer ->
-                                            agentState.submitQuestionAnswer(action.messageId, action.customText)
+                                            agentState.submitQuestionAnswer(action.messageId, action.questionId, action.customText)
                                         AgentHomeAction.OpenBalancePrompt -> agentState.reopenBalancePrompt(null)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()

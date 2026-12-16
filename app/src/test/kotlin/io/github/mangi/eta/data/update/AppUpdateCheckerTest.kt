@@ -112,4 +112,26 @@ class AppUpdateCheckerTest {
         assertFalse(AppUpdateChecker.isNewer("3.0.6", "3.0.6-debug+a1b2c3d"))
         assertTrue(AppUpdateChecker.isNewer("3.0.7", "3.0.6+a1b2c3d"))
     }
+
+    @Test
+    fun sameVersionNameUsesAndroidVersionCodeForIncrementalReleases() {
+        val release = AppUpdateChecker.parseManifest("""{"version":"3.0.5","url":"https://example.invalid/a.apk","version_code":2026121601}""")
+        assertEquals(2026121601L, release.versionCode)
+        assertTrue(AppUpdateChecker.isNewer(release, "3.0.5", 2026121504L))
+        assertTrue(AppUpdateChecker.isNewer(release, "3.0.5+abc1234", 2026121504L))
+        assertFalse(AppUpdateChecker.isNewer(release, "3.0.5", 2026121601L))
+        assertFalse(AppUpdateChecker.isNewer(release, "3.0.5", 2026121602L))
+        assertFalse(AppUpdateChecker.isNewer(release, "3.0.6", 2026121504L))
+        assertFalse(AppUpdateChecker.isNewer(release.copy(versionCode = null), "3.0.5", 2026121504L))
+        assertFalse(AppUpdateChecker.isNewer(release.copy(source = AppUpdateSource.T3), "3.0.5", 2026121504L))
+    }
+
+    @Test
+    fun invalidAndroidVersionCodesDoNotBypassManifestValidation() {
+        listOf("0", "-1", "2100000001", "1.5", "\"abc\"", "true").forEach { value ->
+            assertThrows(IOException::class.java) {
+                AppUpdateChecker.parseManifest("""{"version":"3.0.5","url":"https://example.invalid/a.apk","version_code":$value}""")
+            }
+        }
+    }
 }

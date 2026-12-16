@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="maple_update_err_manifest_version_code">更新清單的 version_code 不是有效的 Android 版本號</string>
     <string name="maple_update_err_manifest_size">更新清單的 size 不是正整數</string>
     <string name="maple_update_err_manifest_sha256">更新清單的 sha256 不是 64 位十六進位</string>
     <string name="maple_update_none_published">還沒有發佈的版本</string>

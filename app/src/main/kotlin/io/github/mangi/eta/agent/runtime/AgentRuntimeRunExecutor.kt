@@ -489,8 +489,10 @@ internal class AgentRuntimeRunExecutor(
                 },
                 runController = runController,
             )
-            val questionToolEnabled = uiPayload != null && scheduledRunContext == null &&
-                request.operation == AgentRuntimeWire.OP_CHAT
+            // 手动压缩保留同一会话的工具前缀；实际问答只在聊天操作中执行。
+            val questionToolInCatalog = uiPayload != null && scheduledRunContext == null &&
+                supportsHistoryTool(request.operation)
+            val questionToolEnabled = questionToolInCatalog && request.operation == AgentRuntimeWire.OP_CHAT
             val runTools = buildRunTools(
                 mcpTools = mcpTools,
                 subagentAllowed = subagentAllowed(),
@@ -502,7 +504,7 @@ internal class AgentRuntimeRunExecutor(
                 includeImageGenTool = imageGenEnabled,
                 includeTaskTools = taskToolExecutor != null,
                 includeGoalTools = goalToolsEnabled,
-                includeQuestionTool = questionToolEnabled,
+                includeQuestionTool = questionToolInCatalog,
             )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {

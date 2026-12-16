@@ -96,9 +96,10 @@ internal fun AgentHomeScreen(
                 UserQuestionActions(
                     drafts = state.questionDrafts,
                     interactive = state.isStreaming && state.messageEdit == null,
-                    onToggle = { id, option -> currentOnAction(AgentHomeAction.QuestionOptionToggled(id, option)) },
-                    onCustomText = { id, text -> currentOnAction(AgentHomeAction.QuestionCustomTextChanged(id, text)) },
-                    onConfirm = { id, text -> currentOnAction(AgentHomeAction.SubmitQuestionAnswer(id, text)) },
+                    onToggle = { id, question, option -> currentOnAction(AgentHomeAction.QuestionOptionToggled(id, question, option)) },
+                    onCustomText = { id, question, text -> currentOnAction(AgentHomeAction.QuestionCustomTextChanged(id, question, text)) },
+                    onNavigate = { id, question -> currentOnAction(AgentHomeAction.QuestionPageChanged(id, question)) },
+                    onConfirm = { id, question, text -> currentOnAction(AgentHomeAction.SubmitQuestionAnswer(id, question, text)) },
                 )
             }
             CompositionLocalProvider(

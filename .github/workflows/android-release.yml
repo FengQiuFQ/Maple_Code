@@ -198,13 +198,20 @@ jobs:
             echo "::error::无法读取 Release APK 的签名证书。"
             exit 1
           fi
+          aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          version_code="$("$aapt_path" dump badging "$APK_PATH" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p")"
+          if [[ ! "$version_code" =~ ^[0-9]+$ ]]; then
+            echo "::error::Release APK 缺少有效的 versionCode。"
+            exit 1
+          fi
           jq -n \
             --arg version "${GITHUB_REF_NAME#v}" \
             --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/MapleCode-${GITHUB_REF_NAME}.apk" \
             --argjson size "$(stat -c %s "$APK_PATH")" \
+            --argjson version_code "$version_code" \
             --arg sha256 "$(sha256sum "$APK_PATH" | cut -d ' ' -f 1)" \
             --arg cert "$cert_sha256" \
-            '{version: $version, url: $url, size: $size, sha256: $sha256, signing_cert_sha256: $cert}' \
+            '{version: $version, version_code: $version_code, url: $url, size: $size, sha256: $sha256, signing_cert_sha256: $cert}' \
             > "$MANIFEST_PATH"
           cat "$MANIFEST_PATH"
 

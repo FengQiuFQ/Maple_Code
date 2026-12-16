@@ -1,21 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="maple_question_tool_name">询问用户</string>
-    <string name="maple_question_tool_description">在对话中提出单选或多选问题，用户确认回答后继续执行。</string>
+    <string name="maple_question_tool_description">在对话中提出一组单选或多选问题，用户完成全部回答并统一确认后继续执行。</string>
     <string name="maple_question_single_select">单选</string>
     <string name="maple_question_multi_select">多选</string>
     <string name="maple_question_recommended">推荐</string>
     <string name="maple_question_custom_answer">填写自己的回答或补充说明（选填）</string>
-    <string name="maple_question_preview">将发送的消息</string>
-    <string name="maple_question_expand_preview">展开完整消息</string>
-    <string name="maple_question_collapse_preview">收起消息</string>
+    <string name="maple_question_expand_preview">查看发送内容</string>
+    <string name="maple_question_collapse_preview">收起发送内容</string>
+    <string name="maple_question_position">第 %1$d / %2$d 题</string>
+    <string name="maple_question_answered_count">已答 %1$d/%2$d 题</string>
+    <string name="maple_question_tab_number">%1$d</string>
+    <string name="maple_question_tab_answered">%1$d ✓</string>
+    <string name="maple_question_answered">已作答</string>
+    <string name="maple_question_unanswered">未作答</string>
+    <string name="maple_question_previous">上一题</string>
+    <string name="maple_question_next">下一题</string>
     <string name="maple_question_confirm_send">确认并发送</string>
     <string name="maple_question_sent">回答已发送</string>
     <string name="maple_question_sending">正在发送回答…</string>
-    <string name="maple_question_waiting">等待你的回答</string>
-    <string name="maple_question_ended">这个问题已结束</string>
-    <string name="maple_question_invalid_answer">请选择选项或填写回答；单选问题只接受一个选项。</string>
-    <string name="maple_question_not_pending">这个问题已结束等待，请查看对话中的最新消息。</string>
-    <string name="maple_question_already_answered">这个问题已有确认的回答。</string>
+    <string name="maple_question_waiting">等待作答，切换题目不会发送回答</string>
+    <string name="maple_question_ready_to_submit">已全部作答，确认后统一发送</string>
+    <string name="maple_question_ended">这组问题已结束</string>
+    <string name="maple_question_invalid_answer">请完成每一题再确认；单选问题只接受一个选项。</string>
+    <string name="maple_question_custom_too_long">补充回答合计最多 %1$d 个字符，请缩短部分内容。</string>
+    <string name="maple_question_not_pending">这组问题已结束等待，请查看对话中的最新消息。</string>
+    <string name="maple_question_already_answered">这组问题已有确认的回答。</string>
     <string name="maple_question_connection_failed">运行服务尚未确认收到回答。已保留选择，点击确认可重试。</string>
 </resources>

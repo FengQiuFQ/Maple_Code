@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import io.github.mangi.eta.agent.goal.ConversationTaskState
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionnaire
+import io.github.mangi.eta.agent.question.UserQuestionReply
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -261,10 +264,43 @@ enum class ToolActivityStatusUi {
 
 @Immutable
 internal data class UserQuestionDraftUi(
-    val selectedOptionIds: List<String> = emptyList(),
-    val customText: String = "",
+    val activeQuestionId: String? = null,
+    val answers: Map<String, UserQuestionAnswerDraftUi> = emptyMap(),
     val submitting: Boolean = false,
     val error: io.github.mangi.eta.agent.question.QuestionAnswerStatus? = null,
+) {
+    fun forQuestion(questionId: String): UserQuestionAnswerDraftUi = answers[questionId] ?: UserQuestionAnswerDraftUi()
+
+    fun navigate(request: UserQuestionnaire, questionId: String): UserQuestionDraftUi =
+        if (submitting || request.questions.none { it.id == questionId }) this else copy(activeQuestionId = questionId)
+
+    fun toggleOption(request: UserQuestionnaire, questionId: String, optionId: String): UserQuestionDraftUi {
+        if (submitting) return this
+        val question = request.questions.find { it.id == questionId } ?: return this
+        if (question.options.none { it.id == optionId }) return this
+        val draft = forQuestion(questionId)
+        return copy(answers = answers + (questionId to draft.copy(
+            selectedOptionIds = question.toggle(draft.selectedOptionIds, optionId),
+        )), error = null)
+    }
+
+    fun withCustomText(request: UserQuestionnaire, questionId: String, text: String): UserQuestionDraftUi {
+        if (submitting || request.questions.none { it.id == questionId && it.allowCustomAnswer }) return this
+        return copy(answers = answers + (questionId to forQuestion(questionId).copy(
+            customText = text.take(UserQuestion.MAX_CUSTOM_CHARS),
+        )), error = null)
+    }
+
+    fun replies(request: UserQuestionnaire): List<UserQuestionReply> = request.questions.map { question ->
+        val draft = forQuestion(question.id)
+        UserQuestionReply(question.id, draft.selectedOptionIds, draft.customText)
+    }
+}
+
+@Immutable
+internal data class UserQuestionAnswerDraftUi(
+    val selectedOptionIds: List<String> = emptyList(),
+    val customText: String = "",
 )
 
 /**

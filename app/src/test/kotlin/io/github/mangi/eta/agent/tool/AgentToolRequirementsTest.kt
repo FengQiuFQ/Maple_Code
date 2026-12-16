@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.tool
 
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,6 +18,7 @@ class AgentToolRequirementsTest {
         val tools = catalog(root = true)
             .also { CharacterMemoryTools.appendSchemas(it) }
             .also { ImageGenToolCatalog.appendTo(it) }
+            .also { it.put(AgentQuestionToolCatalog.schema()) }
         assertEquals(AgentToolRequirements.toolNames, tools.names())
         listOf("input_text", "replace_text", "clear_text", "paste_text").forEach { name ->
             assertTrue("$name 作为独立文本工具向模型暴露", name in tools.names())
@@ -29,6 +31,7 @@ class AgentToolRequirementsTest {
     fun ordinaryCatalogDoesNotExposeCharacterMemoryTools() {
         assertTrue(catalog(root = true).names().none { it in CharacterMemoryTools.NAMES })
         assertTrue(catalog(root = true).names().none { it in ImageGenToolCatalog.names })
+        assertFalse("ask_user" in catalog(root = true).names())
     }
 
     @Test

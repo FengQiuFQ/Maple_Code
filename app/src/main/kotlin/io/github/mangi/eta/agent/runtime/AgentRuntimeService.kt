@@ -251,7 +251,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     val receipt = if (run != null && run.conversationId == request.conversationId &&
                         !run.session.isTerminal && !run.session.isCommitting
                     ) {
-                        run.session.userQuestions.submit(request.toolCallId, request.selectedOptionIds, request.customText)
+                        run.session.userQuestions.submit(request.toolCallId, request.answers)
                     } else {
                         QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
                     }

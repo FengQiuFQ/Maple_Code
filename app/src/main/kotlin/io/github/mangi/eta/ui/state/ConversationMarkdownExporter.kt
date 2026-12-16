@@ -119,7 +119,7 @@ internal object ConversationMarkdownExporter {
         is ToolActivityMessageUi -> buildList {
             add(labels.toolLineFormat.format(toolName, labels.toolStatus(status)))
             if (toolName == io.github.mangi.eta.agent.question.UserQuestion.TOOL_NAME) {
-                io.github.mangi.eta.agent.question.UserQuestionSnapshot.decode(command)?.request?.let { question ->
+                io.github.mangi.eta.agent.question.UserQuestionSnapshot.decode(command)?.request?.questions?.forEach { question ->
                     add(question.question)
                     question.options.forEach { option ->
                         add("- ${option.label}" + option.description.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty())

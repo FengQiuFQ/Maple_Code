@@ -1,21 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="maple_question_tool_name">Ask the user</string>
-    <string name="maple_question_tool_description">Ask a question in the conversation with single or multiple choices. Continue after the user confirms their answer.</string>
+    <string name="maple_question_tool_description">Ask a set of single- or multiple-choice questions in the conversation. Continue only after the user confirms all answers.</string>
     <string name="maple_question_single_select">Single choice</string>
     <string name="maple_question_multi_select">Multiple choices</string>
     <string name="maple_question_recommended">Recommended</string>
     <string name="maple_question_custom_answer">Add your answer or details (optional)</string>
-    <string name="maple_question_preview">Message to send</string>
-    <string name="maple_question_expand_preview">Show full message</string>
-    <string name="maple_question_collapse_preview">Collapse message</string>
+    <string name="maple_question_expand_preview">View message to send</string>
+    <string name="maple_question_collapse_preview">Hide message preview</string>
+    <string name="maple_question_position">Question %1$d of %2$d</string>
+    <string name="maple_question_answered_count">%1$d/%2$d answered</string>
+    <string name="maple_question_tab_number">%1$d</string>
+    <string name="maple_question_tab_answered">%1$d ✓</string>
+    <string name="maple_question_answered">Answered</string>
+    <string name="maple_question_unanswered">Not answered</string>
+    <string name="maple_question_previous">Previous</string>
+    <string name="maple_question_next">Next question</string>
     <string name="maple_question_confirm_send">Confirm and send</string>
     <string name="maple_question_sent">Answer sent</string>
     <string name="maple_question_sending">Sending your answer…</string>
-    <string name="maple_question_waiting">Waiting for your answer</string>
-    <string name="maple_question_ended">This question has ended</string>
-    <string name="maple_question_invalid_answer">Select an option or enter an answer. Single-choice questions accept one option.</string>
-    <string name="maple_question_not_pending">This question is no longer waiting for an answer. Check the latest conversation messages.</string>
-    <string name="maple_question_already_answered">This question already has a confirmed answer.</string>
+    <string name="maple_question_waiting">Waiting for answers. Switching questions does not send them.</string>
+    <string name="maple_question_ready_to_submit">All questions answered. Confirm to send them together.</string>
+    <string name="maple_question_ended">This set of questions has ended</string>
+    <string name="maple_question_invalid_answer">Answer every question before confirming. Single-choice questions accept one option.</string>
+    <string name="maple_question_custom_too_long">Custom answers accept up to %1$d characters in total. Shorten some answers to continue.</string>
+    <string name="maple_question_not_pending">These questions are no longer waiting for answers. Check the latest conversation messages.</string>
+    <string name="maple_question_already_answered">These questions already have confirmed answers.</string>
     <string name="maple_question_connection_failed">The runtime did not confirm receipt. Your selection is kept; tap confirm to retry.</string>
 </resources>

@@ -34,6 +34,7 @@ import io.github.mangi.eta.agent.question.QuestionAnswerReceipt
 import io.github.mangi.eta.agent.question.QuestionAnswerStatus
 import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionReply
 import io.github.mangi.eta.agent.runtime.archive.AgentLegacyConversationProjection
 
 /**
@@ -705,24 +706,33 @@ internal object AgentRuntimeWire {
         val runId: String,
         val conversationId: String,
         val toolCallId: String,
-        val selectedOptionIds: List<String>,
-        val customText: String,
+        val answers: List<UserQuestionReply>,
     )
 
     fun questionAnswerBundle(request: QuestionAnswerRequest): Bundle = Bundle().apply {
         putString(KEY_RUN_ID, request.runId)
         putString("conversation_id", request.conversationId)
         putString(KEY_TOOL_CALL_ID, request.toolCallId)
-        putStringArrayList("selected_option_ids", ArrayList(request.selectedOptionIds))
-        putString("custom_text", request.customText)
+        putParcelableArrayList("question_answers", ArrayList(request.answers.map { answer ->
+            Bundle().apply {
+                putString("question_id", answer.questionId)
+                putStringArrayList("selected_option_ids", ArrayList(answer.selectedOptionIds))
+                putString("custom_text", answer.customText)
+            }
+        }))
     }
 
     fun questionAnswerFromBundle(bundle: Bundle): QuestionAnswerRequest = QuestionAnswerRequest(
         runId = runIdFromBundle(bundle),
         conversationId = bundle.getString("conversation_id").orEmpty(),
         toolCallId = toolCallIdFromBundle(bundle),
-        selectedOptionIds = bundle.getStringArrayList("selected_option_ids").orEmpty(),
-        customText = bundle.getString("custom_text").orEmpty(),
+        answers = bundle.getParcelableArrayList<Bundle>("question_answers").orEmpty().map { answer ->
+            UserQuestionReply(
+                questionId = answer.getString("question_id").orEmpty(),
+                selectedOptionIds = answer.getStringArrayList("selected_option_ids").orEmpty(),
+                customText = answer.getString("custom_text").orEmpty(),
+            )
+        },
     )
 
     fun questionAnswerResponseBundle(runId: String, toolCallId: String, receipt: QuestionAnswerReceipt): Bundle =

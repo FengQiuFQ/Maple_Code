@@ -79,7 +79,6 @@ object MapleDimens {
     val ButtonHeight: Dp = 48.dp
     val ButtonCorner: Dp = 16.dp
     val ButtonIconSize: Dp = 20.dp
-    val SelectionBorderWidth: Dp = 1.dp
 
     /** 行尾的小按钮（安装、重试、日志等）。 */
     val InlineButtonHeight: Dp = 32.dp

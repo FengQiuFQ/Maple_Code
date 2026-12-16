@@ -7,7 +7,7 @@ import java.util.concurrent.CountDownLatch
 
 /** 一次 Runtime run 内的问答。等待只占工作线程，取消通过原有 controller 立即唤醒。 */
 internal class UserQuestionSession(private val controller: AgentRunController) {
-    private class Entry(val request: UserQuestion) {
+    private class Entry(val request: UserQuestionnaire) {
         val ready = CountDownLatch(1)
         var answer: UserQuestionAnswer? = null
     }
@@ -20,7 +20,7 @@ internal class UserQuestionSession(private val controller: AgentRunController) {
 
     fun execute(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         require(call.name == UserQuestion.TOOL_NAME && call.id.isNotBlank()) { "Invalid question invocation" }
-        val request = UserQuestion.fromArguments(call.argumentsJson)
+        val request = UserQuestionnaire.fromArguments(call.argumentsJson)
         controller.throwIfCancelled()
         val entry = synchronized(lock) {
             if (controller.isCancelled) throw AgentRunCancelledException()
@@ -51,11 +51,11 @@ internal class UserQuestionSession(private val controller: AgentRunController) {
         }
     }
 
-    fun submit(toolCallId: String, selectedOptionIds: List<String>, customText: String): QuestionAnswerReceipt =
+    fun submit(toolCallId: String, replies: List<UserQuestionReply>): QuestionAnswerReceipt =
         synchronized(lock) {
             if (controller.isCancelled) return QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
             val entry = entries[toolCallId] ?: return QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
-            val answer = runCatching { entry.request.answer(selectedOptionIds, customText) }.getOrNull()
+            val answer = runCatching { entry.request.answer(replies) }.getOrNull()
                 ?: return QuestionAnswerReceipt(QuestionAnswerStatus.InvalidAnswer)
             val previous = entry.answer
             if (previous != null) {

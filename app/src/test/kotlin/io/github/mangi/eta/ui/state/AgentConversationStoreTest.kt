@@ -43,8 +43,10 @@ class AgentConversationStoreTest {
 
     @Test
     fun questionCardAndConfirmedReplyRoundTripWithoutDatabaseSchemaChanges() = runBlocking {
-        val question = io.github.mangi.eta.agent.question.questionFixture()
-        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question, question.answer(listOf("web"), "仅存本地"))
+        val question = io.github.mangi.eta.agent.question.multipleQuestionsFixture()
+        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question, question.answer(listOf(
+            question.questions[0].answer(listOf("web"), "仅存本地"), question.questions[1].answer(listOf("offline", "sync"), ""),
+        )))
         val id = io.github.mangi.eta.agent.question.UserQuestion.answerMessageId("run", "call")
         val messages = listOf(
             ToolActivityMessageUi("run-tool-1-call", "ask_user", ToolActivityStatusUi.Success, "", command = snapshot.encode()),

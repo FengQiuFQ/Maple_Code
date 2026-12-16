@@ -32,6 +32,7 @@ import io.github.mangi.eta.data.repository.ConversationTaskRepository
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.question.QuestionAnswerStatus
 import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionnaire
 import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity.archiveConversationId
@@ -1258,42 +1259,43 @@ internal class AgentAppState(
         }
     }
 
-    fun toggleQuestionOption(messageId: String, optionId: String) {
-        changeQuestionDraft(messageId) { question, draft ->
-            if (question.options.none { it.id == optionId }) draft else draft.copy(
-                selectedOptionIds = question.toggle(draft.selectedOptionIds, optionId), error = null,
-            )
+    fun toggleQuestionOption(messageId: String, questionId: String, optionId: String) {
+        changeQuestionDraft(messageId) { request, draft ->
+            draft.toggleOption(request, questionId, optionId)
         }
     }
 
-    fun updateQuestionCustomText(messageId: String, text: String) {
-        changeQuestionDraft(messageId) { question, draft ->
-            if (!question.allowCustomAnswer) draft else draft.copy(
-                customText = text.take(UserQuestion.MAX_CUSTOM_CHARS), error = null,
-            )
+    fun updateQuestionCustomText(messageId: String, questionId: String, text: String) {
+        changeQuestionDraft(messageId) { request, draft ->
+            draft.withCustomText(request, questionId, text)
+        }
+    }
+
+    fun navigateQuestion(messageId: String, questionId: String) {
+        changeQuestionDraft(messageId, requirePending = false) { request, draft ->
+            draft.navigate(request, questionId)
         }
     }
 
     private fun changeQuestionDraft(
         messageId: String,
-        transform: (UserQuestion, UserQuestionDraftUi) -> UserQuestionDraftUi,
+        requirePending: Boolean = true,
+        transform: (UserQuestionnaire, UserQuestionDraftUi) -> UserQuestionDraftUi,
     ) {
         val current = homeState
         val (runId, _) = AgentRunMessageProjector.toolActivityRunAndCall(messageId) ?: return
-        if (!current.isStreaming || conversationIdForRun(runId) != selectedConversationId) return
+        if (requirePending && (!current.isStreaming || conversationIdForRun(runId) != selectedConversationId)) return
         val message = current.messages.filterIsInstance<ToolActivityMessageUi>().find { it.id == messageId } ?: return
-        if (message.toolName != UserQuestion.TOOL_NAME ||
-            message.status != ToolActivityStatusUi.Running
-        ) return
+        if (message.toolName != UserQuestion.TOOL_NAME) return
         val snapshot = UserQuestionSnapshot.decode(message.command) ?: return
-        if (snapshot.answer != null) return
+        if (requirePending && (snapshot.answer != null || message.status != ToolActivityStatusUi.Running)) return
         val draft = current.questionDrafts[messageId] ?: UserQuestionDraftUi()
         if (draft.submitting) return
         updateCurrentConversation(current.copy(questionDrafts = current.questionDrafts +
             (messageId to transform(snapshot.request, draft))), updateTimestamp = false)
     }
 
-    fun submitQuestionAnswer(messageId: String, customText: String) {
+    fun submitQuestionAnswer(messageId: String, questionId: String, customText: String) {
         val conversationId = selectedConversationId ?: return
         val (runId, toolCallId) = AgentRunMessageProjector.toolActivityRunAndCall(messageId) ?: return
         if (conversationIdForRun(runId) != conversationId || !homeState.isStreaming) return
@@ -1302,11 +1304,11 @@ internal class AgentAppState(
             message.status != ToolActivityStatusUi.Running
         ) return
         val snapshot = UserQuestionSnapshot.decode(message.command) ?: return
-        if (snapshot.answer != null) return
+        if (snapshot.answer != null || snapshot.request.questions.none { it.id == questionId }) return
         val draft = homeState.questionDrafts[messageId] ?: UserQuestionDraftUi()
         if (draft.submitting) return
-        val confirmedDraft = draft.copy(customText = customText)
-        val answer = runCatching { snapshot.request.answer(draft.selectedOptionIds, customText) }.getOrNull()
+        val confirmedDraft = draft.withCustomText(snapshot.request, questionId, customText)
+        val answer = runCatching { snapshot.request.answer(confirmedDraft.replies(snapshot.request)) }.getOrNull()
         updateCurrentConversation(homeState.copy(questionDrafts = homeState.questionDrafts + (messageId to
             confirmedDraft.copy(submitting = answer != null, error =
                 QuestionAnswerStatus.InvalidAnswer.takeIf { answer == null }))),
@@ -1314,7 +1316,7 @@ internal class AgentAppState(
         if (answer == null) return
         scope.launch(Dispatchers.IO) {
             val receipt = AgentRuntimeClient(appContext, AndroidAgentLogger).answerQuestion(
-                AgentRuntimeWire.QuestionAnswerRequest(runId, conversationId, toolCallId, answer.selectedOptionIds, answer.customText),
+                AgentRuntimeWire.QuestionAnswerRequest(runId, conversationId, toolCallId, answer.answers),
             )
             withContext(Dispatchers.Main) {
                 val current = conversationsById[conversationId] ?: return@withContext
@@ -1335,7 +1337,9 @@ internal class AgentAppState(
                     )
                     updateConversation(conversationId, current.copy(
                         messages = runMessageProjector.finishTool(runId, event, current.messages),
-                        questionDrafts = current.questionDrafts - messageId,
+                        questionDrafts = current.questionDrafts + (messageId to UserQuestionDraftUi(
+                            activeQuestionId = confirmedDraft.activeQuestionId,
+                        )),
                     ))
                     persistConversations()
                 } else if (target.status == ToolActivityStatusUi.Running &&
@@ -3169,7 +3173,9 @@ internal class AgentAppState(
         updateConversation(conversationId, state.copy(
             isStreaming = isStreaming,
             isCompacting = state.isCompacting && isStreaming,
-            questionDrafts = if (isStreaming) state.questionDrafts else state.questionDrafts.filterKeys { !it.startsWith("$runId-tool-") },
+            questionDrafts = if (isStreaming) state.questionDrafts else state.questionDrafts.mapValues { (id, draft) ->
+                if (id.startsWith("$runId-tool-")) UserQuestionDraftUi(activeQuestionId = draft.activeQuestionId) else draft
+            },
         ))
     }
 

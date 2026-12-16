@@ -13,9 +13,10 @@ sealed interface AgentHomeAction {
     data class DraftGoalMaxContinuationsChanged(val limit: Int) : AgentHomeAction
     /** 把子代理工具行 [messageId] 对应的前台子代理转到后台。 */
     data class MoveSubagentToBackground(val messageId: String) : AgentHomeAction
-    data class QuestionOptionToggled(val messageId: String, val optionId: String) : AgentHomeAction
-    data class QuestionCustomTextChanged(val messageId: String, val text: String) : AgentHomeAction
-    data class SubmitQuestionAnswer(val messageId: String, val customText: String) : AgentHomeAction
+    data class QuestionOptionToggled(val messageId: String, val questionId: String, val optionId: String) : AgentHomeAction
+    data class QuestionCustomTextChanged(val messageId: String, val questionId: String, val text: String) : AgentHomeAction
+    data class QuestionPageChanged(val messageId: String, val questionId: String) : AgentHomeAction
+    data class SubmitQuestionAnswer(val messageId: String, val questionId: String, val customText: String) : AgentHomeAction
     /** 余额不足错误卡片上的按钮：重新打开去充值 / 换用 Maple_AI 的提示。 */
     data object OpenBalancePrompt : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
