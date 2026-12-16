@@ -15,8 +15,18 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 
 class GeminiToolSchemaTest {
     @Test
-    fun nativeRequestProjectsWebCatalogWithoutChangingItsExclusiveArgumentContract() {
+    fun nativeRequestPreservesWebSchemaAndProjectsExternalExclusiveArguments() {
+        val external = JSONObject("""{
+            "type":"object","properties":{
+                "url":{"type":"string","minLength":1},
+                "document_id":{"type":"string","minLength":1}
+            },"oneOf":[{"required":["url"]},{"required":["document_id"]}],
+            "additionalProperties":false
+        }""")
         val catalog = JSONArray().also { AgentWebToolCatalog.appendTo(it) }
+            .put(JSONObject().put("type", "function").put("function", JSONObject()
+                .put("name", "mcp_fixture").put("description", "External union fixture")
+                .put("parameters", external)))
         val original = catalog.toString()
         val source = catalog.getJSONObject(1).getJSONObject("function").getJSONObject("parameters")
         val request = GeminiInteractionsRequest.build(
@@ -29,19 +39,12 @@ class GeminiToolSchemaTest {
         )
         val projected = request.getJSONArray("tools").getJSONObject(1).getJSONObject("parameters")
         assertEquals(original, catalog.toString())
+        assertEquals(source.asJson(), projected.asJson())
+        assertFalse(projected.has("oneOf"))
         assertFalse(projected.getBoolean("additionalProperties"))
-        for ((index, name) in listOf("url", "document_id").withIndex()) {
-            val branch = projected.getJSONArray("oneOf").getJSONObject(index)
-            assertEquals(source.getJSONObject("properties").getJSONObject(name).asJson(),
-                branch.getJSONObject("properties").getJSONObject(name).asJson())
-            assertEquals(name, branch.getJSONArray("required").getString(0))
-            assertFalse(branch.has("type"))
-        }
         val cases = listOf(
             """{"url":"https://example.test"}""" to true,
             """{"document_id":"doc-1","offset_chars":12000,"max_chars":1000}""" to true,
-            """{"url":"https://example.test","document_id":"doc-1"}""" to false,
-            "{}" to false,
             """{"url":""}""" to false,
             """{"document_id":7}""" to false,
             """{"url":"https://example.test","unknown":1}""" to false,
@@ -51,6 +54,24 @@ class GeminiToolSchemaTest {
         for ((json, expected) in cases) {
             assertEquals("原始合同：$json", expected, acceptsWebSchema(source, JSONObject(json)))
             assertEquals("投影合同：$json", expected, acceptsWebSchema(projected, JSONObject(json)))
+        }
+
+        val externalProjected = request.getJSONArray("tools").getJSONObject(2).getJSONObject("parameters")
+        for ((index, name) in listOf("url", "document_id").withIndex()) {
+            val branch = externalProjected.getJSONArray("oneOf").getJSONObject(index)
+            assertEquals(external.getJSONObject("properties").getJSONObject(name).asJson(),
+                branch.getJSONObject("properties").getJSONObject(name).asJson())
+            assertEquals(name, branch.getJSONArray("required").getString(0))
+            assertFalse(branch.has("type"))
+        }
+        for ((json, expected) in listOf(
+            """{"url":"https://example.test"}""" to true,
+            """{"document_id":"doc-1"}""" to true,
+            """{"url":"https://example.test","document_id":"doc-1"}""" to false,
+            "{}" to false,
+        )) {
+            assertEquals("原始 MCP 合同：$json", expected, acceptsWebSchema(external, JSONObject(json)))
+            assertEquals("投影 MCP 合同：$json", expected, acceptsWebSchema(externalProjected, JSONObject(json)))
         }
     }
 

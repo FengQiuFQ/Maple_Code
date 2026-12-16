@@ -135,6 +135,7 @@ class AgentWebToolsTest {
 
     @Test fun invalidParametersAndClosedToolsHaveStableErrors() {
         val tools = tools()
+        assertEquals("INVALID_ARGUMENT", call(tools, "fetch_url", JSONObject()).getString("code"))
         assertEquals("INVALID_ARGUMENT", call(tools, "fetch_url", JSONObject().put("url", "https://example.test").put("document_id", "id")).getString("code"))
         tools.close()
         assertEquals("WEB_CANCELLED", call(tools, "fetch_url", JSONObject().put("url", "https://example.test")).getString("code"))

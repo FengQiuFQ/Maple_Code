@@ -15,7 +15,7 @@ import org.junit.Test
 class AgentToolRequirementsTest {
     @Test
     fun everyRegisteredToolHasExactlyOneRequirement() {
-        val tools = catalog(root = true)
+        val tools = catalog(root = true, runtimeInspection = true)
             .also { CharacterMemoryTools.appendSchemas(it) }
             .also { ImageGenToolCatalog.appendTo(it) }
             .also { it.put(AgentQuestionToolCatalog.schema()) }
@@ -135,11 +135,11 @@ class AgentToolRequirementsTest {
             .unavailableCode("search_bills"))
     }
 
-    private fun catalog(root: Boolean) = AgentToolCatalog.build(
+    private fun catalog(root: Boolean, runtimeInspection: Boolean = false) = AgentToolCatalog.build(
         terminalTools = true, browserTools = true, deviceDirectTools = true,
         deviceSensitiveReadTools = true, deviceSensitiveActionTools = true,
         skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = true,
-        capabilities = AgentToolCapabilities(rootAvailable = root),
+        capabilities = AgentToolCapabilities(rootAvailable = root, runtimeInspectionEnabled = runtimeInspection),
     )
 
     private fun JSONArray.names(): Set<String> = (0 until length()).mapTo(linkedSetOf()) {

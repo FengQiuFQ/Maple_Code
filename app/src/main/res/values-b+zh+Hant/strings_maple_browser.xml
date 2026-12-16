@@ -16,4 +16,22 @@
   <string name="browser_stage_receipt_strip">操作軌跡回執</string>
   <string name="browser_stage_sensitive_hidden">隱私輸入已隱藏</string>
   <string name="browser_stage_companion_title">伴隨瀏覽器</string>
+    <string name="trace_browser_act_snapshot">掃描頁面元素</string>
+    <string name="trace_browser_act_fill">填寫表單</string>
+    <string name="trace_browser_act_select_option">選擇下拉項</string>
+    <string name="trace_browser_act_set_checked">切換勾選項</string>
+    <string name="trace_browser_act_press_key">傳送按鍵</string>
+    <string name="trace_browser_act_swipe">滑動網頁</string>
+    <string name="trace_browser_act_wait_for">等待頁面就緒</string>
+    <string name="trace_browser_act_handle_dialog">處理網頁彈窗</string>
+    <string name="trace_browser_act_set_viewport_mode">切換瀏覽視口</string>
+    <string name="trace_browser_res_snapshot">已掃描頁面</string>
+    <string name="trace_browser_res_fill">已填寫表單</string>
+    <string name="trace_browser_res_select_option">已選擇選項</string>
+    <string name="trace_browser_res_set_checked">已切換狀態</string>
+    <string name="trace_browser_res_press_key">已傳送按鍵</string>
+    <string name="trace_browser_res_swipe">已滑動網頁</string>
+    <string name="trace_browser_res_wait_for">條件已滿足</string>
+    <string name="trace_browser_res_handle_dialog">已處理彈窗</string>
+    <string name="trace_browser_res_set_viewport_mode">已切換視口</string>
 </resources>

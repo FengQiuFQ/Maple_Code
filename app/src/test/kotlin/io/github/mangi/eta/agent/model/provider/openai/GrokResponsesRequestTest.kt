@@ -67,7 +67,7 @@ class GrokResponsesRequestTest {
 
     @Test
     fun completeToolCatalogPreservesObjectVariantsAndSelectsOnlyOneSearchImplementation() {
-        val catalog = fullToolCatalog()
+        val catalog = fullToolCatalog().put(externalUnionTool())
         val original = catalog.toString()
         val functions = catalog.objects().map { it.getJSONObject("function") }
 
@@ -88,14 +88,14 @@ class GrokResponsesRequestTest {
                 assertEquals(source.getString("description"), projected.getString("description"))
                 assertFalse(projected.getBoolean("strict"))
                 val parameters = projected.getJSONObject("parameters")
-                if (projected.getString("name") != "fetch_url") {
+                if (projected.getString("name") != "mcp_fixture") {
                     assertJsonEquals(source.getJSONObject("parameters"), parameters)
                 }
                 assertObjectParameters(projected.getString("name"), parameters)
             }
-            val fetch = projectedFunctions.single { it.getString("name") == "fetch_url" }
+            val external = projectedFunctions.single { it.getString("name") == "mcp_fixture" }
                 .getJSONObject("parameters")
-            val variants = fetch.getJSONArray("oneOf").objects()
+            val variants = external.getJSONArray("oneOf").objects()
             assertEquals(
                 setOf("url", "document_id"),
                 variants.map { it.getJSONArray("required").getString(0) }.toSet(),
@@ -103,10 +103,8 @@ class GrokResponsesRequestTest {
             for (variant in variants) {
                 val required = variant.getJSONArray("required").getString(0)
                 assertTrue(variant.getJSONObject("properties").has(required))
-                assertJsonEquals(fetch.getJSONObject("properties"), variant.getJSONObject("properties"))
+                assertJsonEquals(external.getJSONObject("properties"), variant.getJSONObject("properties"))
                 assertFalse(variant.getBoolean("additionalProperties"))
-                assertTrue(variant.getJSONObject("properties").has("offset_chars"))
-                assertTrue(variant.getJSONObject("properties").has("max_chars"))
             }
         }
         assertEquals(original, catalog.toString())
@@ -211,7 +209,7 @@ class GrokResponsesRequestTest {
 
     @Test
     fun grokProjectionDoesNotChangeSharedToolsOrOtherResponsesConnections() {
-        val catalog = fullToolCatalog()
+        val catalog = fullToolCatalog().put(externalUnionTool())
         val original = catalog.toString()
         fun request(mode: String) = OpenAiResponsesProvider.buildHttpRequest(ProviderRequest(
             config().copy(authMode = mode, openAiEndpointMode = OpenAiEndpointMode.RESPONSES),
@@ -227,14 +225,21 @@ class GrokResponsesRequestTest {
             val after = request(mode)
             assertEquals(before.getValue(mode), after.toString())
             for ((source, tool) in catalog.objects().zip(after.objects())) {
-                assertEquals(source.getJSONObject("function").getJSONObject("parameters").toString(),
-                    tool.getJSONObject("parameters").toString())
+                val function = source.getJSONObject("function")
+                val parameters = tool.getJSONObject("parameters")
+                if (function.getString("name") == "mcp_fixture") {
+                    assertObjectParameters("mcp_fixture", parameters)
+                    assertJsonEquals(function.getJSONObject("parameters").getJSONObject("properties"),
+                        parameters.getJSONObject("properties"))
+                } else {
+                    assertJsonEquals(function.getJSONObject("parameters"), parameters)
+                }
             }
         }
-        val fetch = catalog.objects().map { it.getJSONObject("function") }
-            .single { it.getString("name") == "fetch_url" }.getJSONObject("parameters")
-        assertEquals(1, fetch.getJSONArray("oneOf").getJSONObject(0).length())
-        assertFalse(fetch.getJSONArray("oneOf").getJSONObject(0).has("type"))
+        val external = catalog.objects().map { it.getJSONObject("function") }
+            .single { it.getString("name") == "mcp_fixture" }.getJSONObject("parameters")
+        assertEquals(1, external.getJSONArray("oneOf").getJSONObject(0).length())
+        assertFalse(external.getJSONArray("oneOf").getJSONObject(0).has("type"))
     }
 
     private fun config() = AgentModelClient.ModelConfig(
@@ -260,6 +265,13 @@ class GrokResponsesRequestTest {
     )
 
     private fun userMessages(): JSONArray = JSONArray().put(AgentConversationCodec.userTextMessage("测试请求"))
+
+    private fun externalUnionTool() = JSONObject().put("type", "function").put("function", JSONObject()
+        .put("name", "mcp_fixture").put("description", "External union fixture")
+        .put("parameters", JSONObject("""{
+            "type":"object","properties":{"url":{"type":"string"},"document_id":{"type":"string"}},
+            "oneOf":[{"required":["url"]},{"required":["document_id"]}],"additionalProperties":false
+        }""")))
 
     private fun Request.jsonBody(): JSONObject {
         val buffer = Buffer()

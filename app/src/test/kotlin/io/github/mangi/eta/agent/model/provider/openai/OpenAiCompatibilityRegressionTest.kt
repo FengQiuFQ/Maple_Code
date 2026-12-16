@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider.openai
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.data.model.ProviderSourceTypes
+import io.github.mangi.eta.data.model.ReasoningEffort
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -45,8 +46,18 @@ class OpenAiCompatibilityRegressionTest {
             assertFalse(projected.has("reasoning_content"))
             assertEquals("answer", projected.getString("content"))
         }
-        val deepseek = OpenAiRequestMessages.forChatCompletions(source, config.copy(providerSourceType = ProviderSourceTypes.DEEPSEEK))
-        assertTrue(deepseek.getJSONObject(0).has("reasoning_content"))
+        val deepseekConfig = config.copy(
+            baseUrl = "https://api.deepseek.com/v1", providerSourceType = ProviderSourceTypes.DEEPSEEK,
+            reasoningEffort = ReasoningEffort.DEFAULT,
+        )
+        val deepseek = OpenAiRequestMessages.forChatCompletions(source, deepseekConfig).getJSONObject(0)
+        assertEquals("", deepseek.getString("reasoning_content"))
+        assertFalse(deepseek.has("reasoning"))
+        val thinkingOff = OpenAiRequestMessages.forChatCompletions(
+            source, deepseekConfig.copy(reasoningEffort = ReasoningEffort.OFF),
+        ).getJSONObject(0)
+        assertFalse(thinkingOff.has("reasoning_content"))
+        assertEquals("thought", source.getJSONObject(0).getString("reasoning_content"))
     }
 
     @Test

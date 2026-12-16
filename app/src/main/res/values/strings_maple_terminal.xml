@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_launch_mount_failed">Failed to start the Linux environment or mount required directories before package installation. Check Root access, BusyBox, available storage, and /data/local/tmp permissions, then retry.</string>
+    <string name="linux_proot_workspace_failed">Failed to prepare the rootless Linux workspace before package installation. Check available internal storage and retry.</string>
+    <string name="linux_process_start_failed">Unable to start the Linux environment process before package installation. Check current permissions and runtime setup, then retry.</string>
+</resources>
