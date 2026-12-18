@@ -152,6 +152,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         // Robolectric 在高版本 JDK 下需要访问内部 API，参数只作用于测试 JVM。
         unitTests.all {
+            // Thousands of Robolectric cases otherwise accumulate in the default 512 MB worker.
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = 1
+            it.forkEvery = 50
             it.testLogging.events("started", "failed", "skipped")
             it.jvmArgs(
                 "--add-opens=java.base/java.lang=ALL-UNNAMED",
