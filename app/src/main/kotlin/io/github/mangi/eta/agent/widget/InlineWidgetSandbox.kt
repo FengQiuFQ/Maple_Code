@@ -82,7 +82,10 @@ internal object InlineWidgetSandbox {
 
         override fun onPageFinished(view: WebView, url: String?) = onPageReady(view)
 
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            // Some providers route loadDataWithBaseURL's inline document through this callback.
+            // It is local data, not a network load; blocking it replaces the sandbox with an error page.
+            if (request.isForMainFrame && request.url.scheme == "data") return null
             if (media == null || request.isForMainFrame || request.method != "GET") return blocked()
             val range = request.requestHeaders.entries.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
             val stream = try {

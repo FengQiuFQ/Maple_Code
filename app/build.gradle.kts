@@ -66,7 +66,7 @@ android {
         minSdk = 33
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        versionCode = 2026121802
+        versionCode = 2026121803
         versionName = "3.1.0"
         buildConfigField("String", "T3_APP_KEY", "\"${t3AppKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
@@ -152,6 +152,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         // Robolectric 在高版本 JDK 下需要访问内部 API，参数只作用于测试 JVM。
         unitTests.all {
+            // Thousands of Robolectric cases otherwise accumulate in the default 512 MB worker.
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = 1
+            it.forkEvery = 50
             it.testLogging.events("started", "failed", "skipped")
             it.jvmArgs(
                 "--add-opens=java.base/java.lang=ALL-UNNAMED",

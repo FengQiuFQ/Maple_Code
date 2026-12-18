@@ -965,7 +965,8 @@ private fun ConversationHistoryRow(
                             tint = summaryColor,
                         )
                     },
-                    content = menuContent,
+                    // MIUIX probes only eight direct children; measure all actions as one column.
+                    content = { Column(Modifier.fillMaxWidth()) { menuContent() } },
                 )
             } else {
                 GlassPopup(
@@ -974,7 +975,7 @@ private fun ConversationHistoryRow(
                     anchorBounds = rowBounds,
                     backdrop = overlayBackdrop,
                     sizing = GlassPopupSizing(maxHeight = Dp.Infinity),
-                    content = menuContent,
+                    content = { Column(Modifier.fillMaxWidth()) { menuContent() } },
                 )
             }
         }

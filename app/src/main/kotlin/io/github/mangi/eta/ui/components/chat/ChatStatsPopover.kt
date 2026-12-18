@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -38,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -251,6 +256,21 @@ internal fun ContextUsageStatsPopoverPopup(
             title = stringResource(if (stats.hasTokenUsage) R.string.stats_token_usage else R.string.ui_contextual_usage_d12810),
             value = if (stats.hasTokenUsage) "${formatExactTokenCount(stats.totalTokens)} tok" else null,
         )
+        Spacer(Modifier.height(12.dp))
+        TextButton(
+            text = stringResource(R.string.context_compact_action),
+            onClick = {
+                onDismissRequest()
+                onCompact()
+            },
+            enabled = canCompact,
+            minWidth = 0.dp,
+            minHeight = 34.dp,
+            cornerRadius = 17.dp,
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
         StatsSectionDivider()
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (usage.contextTokens != null && usage.contextWindow != null && usage.contextWindow > 0) {
@@ -400,23 +420,6 @@ internal fun ContextUsageStatsPopoverPopup(
             }
         }
 
-        if (canCompact) {
-            Spacer(Modifier.height(12.dp))
-            val compactLabel = stringResource(R.string.context_compact_action)
-            TextButton(
-                text = compactLabel,
-                onClick = {
-                    onDismissRequest()
-                    onCompact()
-                },
-                minWidth = 0.dp,
-                minHeight = 34.dp,
-                cornerRadius = 17.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
     }
     val overlayBackdrop = currentGlassOverlayBackdrop()
     if (anchor != null && anchorContent != null && overlayBackdrop != null) {
@@ -426,11 +429,11 @@ internal fun ContextUsageStatsPopoverPopup(
                 onDismissRequest = onDismissRequest,
                 anchor = anchor,
                 backdrop = overlayBackdrop,
-                sizing = GlassPopupSizing(minWidth = 256.dp, maxWidth = 328.dp),
+                sizing = GlassPopupSizing(minWidth = 256.dp, maxWidth = 328.dp, maxHeight = Dp.Infinity),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 anchorContent = anchorContent,
-                // 弹窗只按前 8 个直接子项估算可视高度；整块包成一项，末尾的“压缩上下文”按钮不会被截掉。
+                // Measure the full statistics column rather than MIUIX's first eight direct children.
                 content = { Column(modifier = Modifier.fillMaxWidth()) { body() } },
             )
         }
@@ -445,6 +448,7 @@ internal fun ChatStatsPopoverPopup(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val maxHeight = (with(density) { LocalWindowInfo.current.containerSize.height.toDp() } - 24.dp).coerceAtLeast(0.dp)
     val positionProvider = remember(density) { StatsPopoverPositionProvider(density) }
 
     Popup(
@@ -469,7 +473,10 @@ internal fun ChatStatsPopoverPopup(
             )
 
         Column(
-            modifier = cardModifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = cardModifier
+                .heightIn(max = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             content = content,
         )
     }
