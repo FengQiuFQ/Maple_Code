@@ -10,6 +10,21 @@ class InlineWidgetDocumentTest {
     private val code = InlineWidgetTest.SAMPLE.trim()
 
     @Test
+    fun optionalMiuixStylesDoNotReplaceFreeformModelContentOrSetAPageHeight() {
+        val custom = """<style>.custom{display:grid;grid-template-columns:1fr 2fr}</style><section class="custom"><canvas></canvas><div>Custom controls</div></section>"""
+        val built = InlineWidgetDocument.build(custom, InlineWidgetTheme.fallback(true), InlineWidgetDocument.Mode.Display)
+        assertTrue(built.html.contains(custom))
+        listOf(".widget{", ".plot{", ".controls{", ".control-head", ".widget .seg>button").forEach {
+            assertTrue("Optional style missing: $it", built.html.contains(it))
+        }
+        assertTrue(built.html.contains("fill:currentColor"))
+        assertTrue(built.html.contains("Math.max(rect.height, root.scrollHeight)"))
+        assertTrue(built.html.contains("JSON.stringify({height:h,width:w})"))
+        assertTrue(built.html.contains("w !== lastWidth"))
+        assertFalse(built.html.contains("#__maple_root{height:"))
+    }
+
+    @Test
     fun offlineCheckStartsAfterDomParsingWithoutWaitingForWindowLoadAndIsIdempotent() {
         val html = InlineWidgetDocument.build(code, InlineWidgetTheme.fallback(false), InlineWidgetDocument.Mode.Check).html
         assertTrue("DOMContentLoaded" in html)

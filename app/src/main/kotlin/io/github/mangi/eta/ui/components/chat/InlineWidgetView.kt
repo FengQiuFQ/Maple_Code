@@ -13,6 +13,7 @@ import io.github.mangi.eta.agent.widget.InlineWidgetDocument
 import io.github.mangi.eta.agent.widget.InlineWidgetSandbox
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.ceil
 
 /**
  * 聊天卡片里的图示 WebView。高度由页面上报后交给 Compose 布局，自身不滚动；
@@ -21,7 +22,7 @@ import org.json.JSONObject
 @SuppressLint("ViewConstructor")
 internal class InlineWidgetView(context: Context) : WebView(context) {
     interface Listener {
-        fun onContentHeight(cssPx: Int)
+        fun onContentHeight(heightPx: Int)
         fun onFirstFrame()
         fun onScriptError(message: String)
         fun onMediaError()
@@ -99,10 +100,11 @@ internal class InlineWidgetView(context: Context) : WebView(context) {
     private inner class Bridge {
         @JavascriptInterface
         fun onSize(value: String) {
-            val height = value.toIntOrNull()?.takeIf { it in 0..MAX_CONTENT_CSS_PX * 4 } ?: return
             post {
-                if (released || height < 2) return@post
-                listener?.onContentHeight(height)
+                if (released) return@post
+                // CSS pixels and Compose dp can differ when WebView scales its viewport.
+                val physicalHeight = widgetContentHeightPx(value, width, resources.displayMetrics.density) ?: return@post
+                listener?.onContentHeight(physicalHeight)
                 // JS 知道布局高度时合成器未必已有画面。首帧可绘制后才让原生层撤下筹备提示。
                 if (!frameRequested) {
                     frameRequested = true
@@ -174,4 +176,16 @@ internal class InlineWidgetView(context: Context) : WebView(context) {
             }
         }
     }
+}
+
+/** Bridge dimensions are CSS pixels; report physical pixels so Compose can apply its own UI scale. */
+internal fun widgetContentHeightPx(report: String, viewWidthPx: Int, fallbackDensity: Float): Int? {
+    val size = runCatching { JSONObject(report) }.getOrNull()
+    val height = (size?.optInt("height") ?: report.toIntOrNull())
+        ?.takeIf { it in 2..InlineWidgetView.MAX_CONTENT_CSS_PX * 4 } ?: return null
+    val viewportWidth = size?.optDouble("width", 0.0) ?: 0.0
+    val scale = if (viewportWidth.isFinite() && viewportWidth > 0 && viewWidthPx > 0) {
+        viewWidthPx / viewportWidth
+    } else fallbackDensity.toDouble()
+    return ceil(height * scale).toInt().takeIf { it > 0 }
 }

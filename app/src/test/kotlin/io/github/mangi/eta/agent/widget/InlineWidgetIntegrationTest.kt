@@ -82,6 +82,12 @@ class InlineWidgetIntegrationTest {
         assertTrue(guidance(setOf(InlineWidget.TOOL_NAME)).contains("不必等用户要求"))
         assertFalse(guidance(setOf("web_search")).contains(InlineWidget.TOOL_NAME))
         assertFalse(guidance(setOf(InlineWidget.TOOL_NAME), roleplay = true).contains("不必等用户要求"))
+        assertTrue(guidance(setOf(InlineWidget.TOOL_NAME)).contains(InlineWidgetDesign.guidance))
+        assertFalse(guidance(setOf("web_search")).contains(InlineWidgetDesign.guidance))
+        assertFalse(guidance(setOf(InlineWidget.TOOL_NAME), roleplay = true).contains(InlineWidgetDesign.guidance))
+        assertTrue("Keep optional design guidance compact", InlineWidgetDesign.guidance.length <= 1_000)
+        assertTrue(InlineWidgetDesign.guidance.contains("not a template"))
+        assertTrue(InlineWidgetDesign.guidance.contains("follow explicit user styling"))
     }
 
     @Test

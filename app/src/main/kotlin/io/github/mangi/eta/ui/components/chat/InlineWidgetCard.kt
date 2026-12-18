@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -128,7 +129,9 @@ private fun WidgetStage(
     val theme = rememberInlineWidgetTheme()
     val slot = message.slotId ?: message.id
     val widthDp = LocalConfiguration.current.screenWidthDp
-    val heightKey = "$slot|${theme.dark}|$widthDp"
+    val density = LocalDensity.current
+    val fontScale = LocalConfiguration.current.fontScale
+    val heightKey = "$slot|${theme.key}|$widthDp|$fontScale|${density.density}|${snapshot?.code?.hashCode()}"
     var runToken by remember(slot) { mutableIntStateOf(0) }
     // 一次“运行”= 同一份代码、主题、宽度下的一个 WebView；任一变化都重建，回调不会写进旧状态。
     val session = "$heightKey|${theme.key}|$runToken|${snapshot?.code?.hashCode()}"
@@ -161,11 +164,13 @@ private fun WidgetStage(
     // 先用页面真实高度；缓存的高度只用于回滚到这里时占位，避免列表跳动。
     val stopped = !webViewAvailable || rendererGone || renderTimedOut
     val shown = firstFrame && !stopped
-    val contentDp = contentHeight.coerceIn(MIN_CONTENT_CSS_PX, InlineWidgetView.MAX_CONTENT_CSS_PX).dp
+    fun heightDp(pixels: Int) = with(density) { pixels.toDp() }
+        .coerceIn(MIN_CONTENT_CSS_PX.dp, InlineWidgetView.MAX_CONTENT_CSS_PX.dp)
+    val contentDp = heightDp(contentHeight)
     val stageHeight = when {
         shown -> contentDp
         !stopped && snapshot != null && cachedHeight != null ->
-            cachedHeight.coerceIn(MIN_CONTENT_CSS_PX, InlineWidgetView.MAX_CONTENT_CSS_PX).dp
+            heightDp(cachedHeight)
         else -> PlaceholderHeight
     }
     val webAlpha by animateFloatAsState(if (shown) 1f else 0f, MapleMotion.standard(), label = "inline_widget_alpha")
@@ -181,9 +186,9 @@ private fun WidgetStage(
                     factory = { ctx ->
                         InlineWidgetView(ctx).apply {
                             listener = object : InlineWidgetView.Listener {
-                                override fun onContentHeight(cssPx: Int) {
-                                    contentHeight = cssPx
-                                    if (firstFrame) WidgetHeights.put(heightKey, cssPx)
+                                override fun onContentHeight(heightPx: Int) {
+                                    contentHeight = heightPx
+                                    if (firstFrame) WidgetHeights.put(heightKey, heightPx)
                                 }
                                 override fun onFirstFrame() {
                                     WidgetHeights.put(heightKey, contentHeight)
@@ -207,9 +212,9 @@ private fun WidgetStage(
                         view.interactive = shown && !selecting
                     },
                     onRelease = { view -> view.release() },
-                    modifier = Modifier.matchParentSize()
+                    modifier = (if (shown) Modifier.fillMaxWidth().height(contentDp) else Modifier.matchParentSize()
                         .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                        .height(if (contentHeight > 0) contentDp else FallbackContentHeight)
+                        .height(if (contentHeight > 0) contentDp else FallbackContentHeight))
                         .graphicsLayer { alpha = webAlpha },
                 )
             }
@@ -375,8 +380,9 @@ internal fun rememberInlineWidgetTheme(): InlineWidgetTheme {
     val accent = colors.primary.toCssHex()
     val text = colors.onSurface.toCssHex()
     val text2 = colors.onSurfaceVariantSummary.toCssHex()
-    return remember(dark, accent, text, text2) {
-        InlineWidgetTheme(dark, InlineWidgetTheme.base(dark, accent = accent, text = text, text2 = text2))
+    val background = colors.surfaceContainer.toCssHex()
+    return remember(dark, accent, text, text2, background) {
+        InlineWidgetTheme(dark, InlineWidgetTheme.base(dark, accent = accent, text = text, text2 = text2, background = background))
     }
 }
 
@@ -386,7 +392,7 @@ private fun Color.toCssHex(): String {
     return if (alpha >= 0.999f) rgb else rgb + String.format(java.util.Locale.ROOT, "%02X", channel(alpha))
 }
 
-/** 每个图示在当前宽度和明暗下最后一次的真实高度；滚出再滚回时直接占位到这个高度。 */
+/** 当前代码、宽度、主题和密度下的物理高度；滚出再滚回时按 Compose 当前密度占位。 */
 private object WidgetHeights {
     private val cache = LruCache<String, Int>(128)
     fun get(key: String): Int? = synchronized(cache) { cache.get(key) }

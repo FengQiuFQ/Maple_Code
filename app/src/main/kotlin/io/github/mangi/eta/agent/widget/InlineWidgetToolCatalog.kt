@@ -26,8 +26,8 @@ Introduce briefly, call show_widget, then explain the controls and conclusion in
     """.trimIndent()
 
     private val CODE_GUIDE = """
-HTML fragment string: optional <style>, visual and controls, inline <script> last. No Markdown. Use responsive SVG viewBox or HiDPI canvas, ~340px wide, <600px tall. Label sliders, update on input. Use data-drag + pointer events + touch-action:none. Use requestAnimationFrame with pause. Call sendPrompt(text) only on a follow-up button click.
-Bare controls styled; .row .seg .panel .stats .stat .label .value .muted .on. Colors: --text --text-2 --text-3 --surface --border --accent --on-accent --accent-soft --blue --teal --green --orange --red --purple --pink --gray (also -soft). Use var(--accent).
-Optional: up to ${InlineWidgetMedia.MAX_LINKS} known public HTTPS direct URLs in literal <img src="..." alt="...">, SVG <image href="...">, <video controls playsinline src="..." poster="..."></video> or <video><source src="..."></video>. No private data or invented URLs. Work without media. No libraries, fetch, dynamic URLs, external JS/CSS, srcset, links, frames, storage, dialogs, forms, fixed or vh.
+HTML fragment, inline JS last, no Markdown. Free responsive SVG viewBox/HiDPI canvas and layout; natural height. Label controls; update on input. data-drag + pointer events + touch-action:none; animation with pause. sendPrompt(text) only on a follow-up button click.
+Prefer host MIUIX controls/classes (see design guidance). Colors: --text --text-2 --text-3 --background --surface --border --accent --on-accent --accent-soft --blue --teal --green --orange --red --purple --pink --gray (also -soft). SVG labels: currentColor. Respect explicit user styling.
+Up to ${InlineWidgetMedia.MAX_LINKS} known public HTTPS direct URLs in literal img src/alt, SVG image href, video src/poster or video>source src; video controls playsinline. No invented URLs; work without media. No libraries, fetch, dynamic URLs, external JS/CSS, srcset, links, frames, storage, dialogs or forms. Avoid fixed/vh page sizing.
     """.trimIndent()
 }

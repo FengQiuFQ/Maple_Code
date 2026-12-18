@@ -53,7 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [36])
+@Config(application = Application::class, sdk = [36], qualifiers = "w360dp-h800dp-xxhdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
 class ConversationPanePanelTest {
 

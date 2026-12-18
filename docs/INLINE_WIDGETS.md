@@ -33,8 +33,10 @@
 
 - **主题**：`--text --text-2 --text-3 --surface --border --accent --on-accent --accent-soft` 取自当前 MIUIX 配色，另有 `--blue --teal --green --orange --red --purple --pink --gray` 及各自的 `-soft` 色板，深浅色各一套；主题变化时重建 WebView。
 - **预置样式**：按钮、滑块（已填充轨道）、下拉、复选、数字输入直接是 MIUIX 风格；`.row .seg .panel .stats .stat .label .value .muted` 辅助类，`button.on`／`aria-pressed` 表示选中。
+- **可选设计基础**：`.widget .widget-header .widget-title .plot .controls .control .control-head` 提供紧凑排版，沿用主题的 `--background`、文字、强调色与表面颜色。模型仍可自由生成 HTML、SVG／Canvas 和 JavaScript；样式类没有必填要求、演示类型枚举或固定卡片高度。仅在工具可用时附加简短设计指引，尊重用户指定风格。
 - **拖动**：带 `data-drag`、`touch-action:none`、滑块或注册了 pointer/touch 事件的元素，位置上报给原生层；手指按在这些区域时聊天列表不抢滚动。
 - **高度**：页面用 ResizeObserver 上报内容高度，卡片用 `mapleAnimateContentSize()` 弹簧过渡，上限 2,400 CSS px；同一条消息、主题、宽度的高度会缓存。筹备提示在原位淡出，大字号和多行提示按内容增高。
+- **尺寸交接**：页面同时上报内容高度与 CSS 视口宽度，包含溢出内容与底部边距；原生按 WebView 实际宽度换算物理像素，再交给 Compose 当前密度布局。应用界面缩放和系统密度各用一次，代码、配色、字号或密度改变时不沿用旧高度。
 - **追问**：`sendPrompt(text)` 需要在用户真实点击追问按钮时同步调用。原生层还要求最近 1.5 秒内有抬手，每次只消费一次，两次之间至少间隔 2 秒；沿用聊天的建议消息入口和发送状态限制。
 
 ## 沙箱

@@ -15,17 +15,18 @@ internal data class InlineWidgetTheme(
     }
 
     companion object {
-        val TOKEN_NAMES = listOf("text", "text-2", "text-3", "surface", "border", "track", "accent", "on-accent", "accent-soft")
+        val TOKEN_NAMES = listOf("text", "text-2", "text-3", "background", "surface", "border", "track", "accent", "on-accent", "accent-soft")
         val PALETTE_NAMES = listOf("blue", "teal", "green", "orange", "red", "purple", "pink", "gray")
 
         fun fallback(dark: Boolean): InlineWidgetTheme = InlineWidgetTheme(dark, base(dark))
 
         /** 中性层次用半透明叠加，落在任何卡片底色上都保持同样的对比度。 */
-        fun base(dark: Boolean, accent: String = "#3482FF", text: String? = null, text2: String? = null): Map<String, String> =
+        fun base(dark: Boolean, accent: String = "#3482FF", text: String? = null, text2: String? = null, background: String? = null): Map<String, String> =
             linkedMapOf(
                 "text" to (text ?: if (dark) "#F2F2F2" else "#1C1C1E"),
                 "text-2" to (text2 ?: if (dark) "#A3A3A8" else "#6E6E73"),
                 "text-3" to if (dark) "#FFFFFF5C" else "#0000005C",
+                "background" to (background ?: if (dark) "#242426" else "#FFFFFF"),
                 "surface" to if (dark) "#FFFFFF14" else "#0000000D",
                 "border" to if (dark) "#FFFFFF24" else "#0000001F",
                 "track" to if (dark) "#FFFFFF2E" else "#0000001A",
@@ -117,7 +118,7 @@ html,body{margin:0;padding:0;background:transparent}
 body{color:var(--text);font:15px/1.5 var(--font);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overflow-wrap:break-word}
 *,*::before,*::after{box-sizing:border-box}
 #__maple_root{display:flow-root;min-height:1px;touch-action:manipulation}
-:where(svg:not([fill])){fill:var(--text)}
+:where(svg:not([fill])){fill:currentColor}
 :where(svg,canvas,img,video){max-width:100%}
 :where(img,video){display:block;height:auto;border-radius:12px;background:var(--surface)}
 :where(video){width:100%;aspect-ratio:16/9;object-fit:contain}
@@ -145,6 +146,17 @@ input[type=range]:disabled{opacity:.4}
 .label{font-size:12px;line-height:1.35;color:var(--text-2)}
 .value{font-size:19px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums}
 .muted{font-size:13px;color:var(--text-2)}
+.widget{display:grid;gap:12px;min-width:0}
+.widget-header,.control-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
+.widget-title{font-size:15px;line-height:1.35;font-weight:600;color:var(--text)}
+.plot{display:grid;place-items:center;min-width:0;border-radius:14px;background:var(--surface);padding:8px}
+.plot>svg{display:block;width:100%;height:auto;max-height:280px}
+.controls{display:grid;gap:8px}
+.control{display:block;min-width:0;font-size:13px;color:var(--text-2)}
+.control-head>output{color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.widget .seg>button{min-height:40px;padding:0 8px}
+.widget .value{display:block;font-size:21px;overflow-wrap:anywhere}
     """.trimIndent()
 
     private val BOOTSTRAP = """
@@ -255,12 +267,17 @@ input[type=range]:disabled{opacity:.4}
     }
     return JSON.stringify(out);
   }
-  var lastHeight = -1, lastRegions = '', pending = false;
+  var lastHeight = -1, lastWidth = -1, lastRegions = '', pending = false;
+  function contentHeight() {
+    var rect = root.getBoundingClientRect(), body = getComputedStyle(document.body);
+    return Math.ceil(Math.max(0, rect.top) + Math.max(rect.height, root.scrollHeight) +
+      (parseFloat(body.paddingBottom) || 0) + (parseFloat(body.marginBottom) || 0));
+  }
   function measure() {
     pending = false;
     if (!root) return;
-    var h = Math.ceil(root.getBoundingClientRect().height);
-    if (h !== lastHeight) { lastHeight = h; call('onSize', String(h)); }
+    var h = contentHeight(), w = innerWidth;
+    if (h !== lastHeight || w !== lastWidth) { lastHeight = h; lastWidth = w; call('onSize', JSON.stringify({height:h,width:w})); }
     var r = regions();
     if (r !== lastRegions) { lastRegions = r; call('onRegions', r); }
   }
@@ -367,7 +384,7 @@ input[type=range]:disabled{opacity:.4}
       add(errors, { message: 'The widget rendered nothing visible (height ' + Math.round(rect.height) + 'px)', line: 0, phase: 'render' }, 9);
     }
     call('onReport', JSON.stringify({
-      errors: errors, warnings: warnings, height: Math.ceil(rect.height), width: Math.ceil(rect.width), prompts: prompts,
+      errors: errors, warnings: warnings, height: contentHeight(), width: Math.ceil(rect.width), prompts: prompts,
       controls: { sliders: ranges.length, buttons: buttons.length, selects: selects.length, toggles: toggles.length, numbers: numbers.length,
         svgs: q('svg').length, canvases: q('canvas').length, images: q('img').length, videos: q('video').length }
     }));
