@@ -60,7 +60,7 @@ import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
     shadows = [SoftwareRuntimeShaderSupportShadow::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class SlashMenuTest {
-    private fun tapMenuItem(title: String) {
+    private fun findMenuItem(title: String): Pair<ViewRootForTest, SemanticsNode>? {
         fun root(view: View): ViewRootForTest? {
             if (view is ViewRootForTest) return view
             if (view is ViewGroup) repeat(view.childCount) { root(view.getChildAt(it))?.let { found -> return found } }
@@ -70,12 +70,15 @@ class SlashMenuTest {
             if (node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == title } == true) return node
             return node.children.firstNotNullOfOrNull(::find)
         }
-        val (owner, node) = requireNotNull(WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull { window ->
+        return WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull { window ->
             val owner = root(window) ?: return@firstNotNullOfOrNull null
             owner.measureAndLayoutForTest()
-            find(owner.semanticsOwner.unmergedRootSemanticsNode)?.let { owner to it }
-        }) { "Missing visible menu item: $title" }
-        assertFalse(node.boundsInRoot.isEmpty)
+            find(owner.semanticsOwner.unmergedRootSemanticsNode)?.takeUnless { it.boundsInRoot.isEmpty }?.let { owner to it }
+        }
+    }
+
+    private fun tapMenuItem(item: Pair<ViewRootForTest, SemanticsNode>) {
+        val (owner, node) = item
         val center = node.boundsInRoot.center
         val time = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
@@ -140,6 +143,15 @@ class SlashMenuTest {
                 decor.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
             }
         }
+        // The catalogs load on Dispatchers.IO, independently of Robolectric's frame clock.
+        fun awaitMenuItem(title: String): Pair<ViewRootForTest, SemanticsNode> {
+            val start = System.nanoTime()
+            do {
+                settle()
+                findMenuItem(title)?.let { return it }
+            } while (System.nanoTime() - start < Duration.ofSeconds(5).toNanos())
+            error("Missing visible menu item: $title for ${input.token}")
+        }
         fun press(key: Int = KeyEvent.KEYCODE_ENTER) {
             val event = androidx.compose.ui.input.key.KeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
             val handler = requireNotNull(input.onKey) { "No popup for ${input.token}, dismissed=${input.dismissed}" }
@@ -177,8 +189,7 @@ class SlashMenuTest {
             assertEquals("/mcp:", field.text.toString())
             assertEquals("Opening MCP must stay in the composer", listOf(SlashAction.Chat.Compact), actions)
             field.setTextAndPlaceCursorAtEnd("/mcp:Fixture")
-            settle()
-            tapMenuItem("Fixture MCP")
+            tapMenuItem(awaitMenuItem("Fixture MCP"))
             settle()
             assertEquals("[mcp:fixture-menu-mcp] ", field.text.toString())
             assertEquals(listOf(SlashAction.Chat.Compact), actions)
@@ -187,14 +198,12 @@ class SlashMenuTest {
             press()
             assertEquals("/skill:", field.text.toString())
             field.setTextAndPlaceCursorAtEnd("/skill:${skill.id}")
-            settle()
-            tapMenuItem(skill.name.ifBlank { skill.id })
+            tapMenuItem(awaitMenuItem(skill.name.ifBlank { skill.id }))
             settle()
             assertEquals("[skill:${skill.id}] ", field.text.toString())
             assertEquals(listOf(SlashAction.Chat.Compact), actions)
             field.setTextAndPlaceCursorAtEnd("/phone")
-            settle()
-            tapMenuItem(activity.getString(R.string.maple_phone_ui_title))
+            tapMenuItem(awaitMenuItem(activity.getString(R.string.maple_phone_ui_title)))
             settle()
             assertEquals(SlashAction.Chat.Phone, actions.last())
             field.setTextAndPlaceCursorAtEnd("/ref")
@@ -207,8 +216,11 @@ class SlashMenuTest {
             settle()
             press(KeyEvent.KEYCODE_TAB)
             assertEquals("draft hello world", field.text.toString())
+            val readFileTitle = host.tools.groups.asSequence().flatMap { it.tools }
+                .firstOrNull { it.id == "read_file" }?.title
+                ?: io.github.mangi.eta.agent.overlay.toolDisplayName(activity.resources, "read_file")
             field.setTextAndPlaceCursorAtEnd("/tool:read_file")
-            settle()
+            awaitMenuItem(readFileTitle)
             press()
             assertEquals("[tool:read_file] ", field.text.toString())
             field.setTextAndPlaceCursorAtEnd("/model")
