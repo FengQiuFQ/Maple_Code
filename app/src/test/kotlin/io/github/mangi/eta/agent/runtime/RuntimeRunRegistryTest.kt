@@ -1,6 +1,10 @@
 package io.github.mangi.eta.agent.runtime
 
 import android.app.Application
+import android.content.res.Configuration
+import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AppStrings
+import java.util.Locale
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -15,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
@@ -23,6 +28,38 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class RuntimeRunRegistryTest {
+    @Test
+    fun admissionErrorsUseTheCurrentApplicationLanguageWithoutChangingTheirCodes() {
+        val context = RuntimeEnvironment.getApplication()
+        val resources = context.resources
+        val original = Configuration(resources.configuration)
+        AppStrings.init(context)
+        try {
+            for (locale in listOf("en-US", "zh-CN", "zh-TW")) {
+                val config = Configuration(original).apply { setLocale(Locale.forLanguageTag(locale)) }
+                @Suppress("DEPRECATION")
+                resources.updateConfiguration(config, resources.displayMetrics)
+                val registry = RuntimeRunRegistry(capacity = 1)
+                registry.accept("same-run", "first")
+                val cases = listOf(
+                    Triple(request("same-run", "second"), "RUN_ID_CONFLICT", R.string.maple_runtime_run_id_conflict),
+                    Triple(request("other-run", "first"), "CONVERSATION_BUSY", R.string.maple_runtime_conversation_busy),
+                    Triple(request("other-run", "second"), "RUN_CAPACITY_REACHED", R.string.maple_runtime_capacity_reached),
+                )
+                for ((request, code, resource) in cases) {
+                    val rejected = registry.admit(request) { error("Rejected requests must not create a run") } as RuntimeRunRegistry.Admission.Rejected
+                    assertEquals(code, rejected.code)
+                    assertEquals(context.getString(resource), rejected.message)
+                    if (locale == "en-US") assertFalse(rejected.message.any { it in '\u3400'..'\u9fff' })
+                }
+            }
+        } finally {
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(original, resources.displayMetrics)
+            AppStrings.resetForTest()
+        }
+    }
+
     @Test
     fun pendingRequestsCountTowardCapacityAndDuplicatesDoNotCreateAnotherRun() {
         val registry = RuntimeRunRegistry(capacity = 2)

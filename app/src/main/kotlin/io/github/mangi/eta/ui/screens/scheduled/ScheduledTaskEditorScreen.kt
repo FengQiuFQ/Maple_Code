@@ -63,6 +63,7 @@ import io.github.mangi.eta.data.model.ScheduledTaskQuietHours
 import io.github.mangi.eta.data.model.ScheduledTaskSchedule
 import io.github.mangi.eta.data.model.ScheduledTaskSessionMode
 import io.github.mangi.eta.data.model.ScheduledTaskTriggerKind
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
@@ -228,7 +229,11 @@ internal fun ScheduledTaskEditorScreen(
         stringResource(R.string.scheduled_model_use_global_default)
     }
     val modelSummary = when {
-        resolvedCustom != null -> "${resolvedCustom.provider.name} / ${resolvedCustom.model.displayName}"
+        resolvedCustom != null -> {
+            val providerName = BuiltinProviders.defaultNameRes(resolvedCustom.provider.id, resolvedCustom.provider.name)
+                ?.let { stringResource(it) } ?: resolvedCustom.provider.name
+            "$providerName / ${resolvedCustom.model.displayName}"
+        }
         !primaryModelName.isNullOrBlank() ->
             stringResource(R.string.scheduled_model_follow_default_named, primaryModelName)
         else -> followTitle

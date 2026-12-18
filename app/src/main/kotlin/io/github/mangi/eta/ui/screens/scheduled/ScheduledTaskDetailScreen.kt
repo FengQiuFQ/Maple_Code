@@ -37,6 +37,7 @@ import io.github.mangi.eta.data.model.ScheduledTask
 import io.github.mangi.eta.data.model.ScheduledTaskRun
 import io.github.mangi.eta.data.model.ScheduledTaskRunStatus
 import io.github.mangi.eta.data.model.enabledModel
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
 import io.github.mangi.eta.ui.components.DialogActions
@@ -96,7 +97,11 @@ internal fun ScheduledTaskDetailScreen(
     }
     val modelDisplay = when {
         customModelId == null -> stringResource(R.string.scheduled_model_follow_default)
-        resolvedModel != null -> "${resolvedModel.provider.name} / ${resolvedModel.model.displayName}"
+        resolvedModel != null -> {
+            val providerName = BuiltinProviders.defaultNameRes(resolvedModel.provider.id, resolvedModel.provider.name)
+                ?.let { stringResource(it) } ?: resolvedModel.provider.name
+            "$providerName / ${resolvedModel.model.displayName}"
+        }
         else -> stringResource(R.string.scheduled_model_unavailable_fallback)
     }
 

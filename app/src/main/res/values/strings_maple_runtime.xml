@@ -26,4 +26,7 @@
     <string name="context_compaction_completed">Context compacted. Usage updates after the next model response.</string>
     <string name="context_compaction_completed_archive">Context compacted (%1$s). Usage updates after the next model response.</string>
     <string name="context_compaction_failed_kept">Context compaction failed; the original context is kept.</string>
+    <string name="maple_runtime_run_id_conflict">The run ID belongs to another conversation. Start the task again.</string>
+    <string name="maple_runtime_conversation_busy">A task is still running in this conversation. Wait for it to finish or stop it, then try again.</string>
+    <string name="maple_runtime_capacity_reached">The concurrent task limit has been reached. Wait for a task to finish, then try again.</string>
 </resources>

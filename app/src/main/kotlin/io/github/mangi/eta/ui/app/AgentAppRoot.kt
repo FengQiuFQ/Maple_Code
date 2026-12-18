@@ -224,6 +224,9 @@ fun AgentAppRoot(
     val permissionHealth = appViewModel.permissionHealth
     val configuration = LocalConfiguration.current
     val toolsState = remember(configuration) { buildToolsState(context) }
+    LaunchedEffect(agentState, configuration.locales.toLanguageTags()) {
+        agentState.refreshConversationSummaries()
+    }
     val characterStore = viewModel<CharacterLibraryViewModel>().store
     val communityCatalogStore = viewModel<CommunityCatalogViewModel>().store
     val requestExecutionNotifications = rememberExecutionNotificationRequest()

@@ -3186,7 +3186,7 @@ internal class AgentAppState(
         return conversationsById[conversationId] ?: emptyChatState(defaultReasoningEffort())
     }
 
-    private fun refreshConversationSummaries() {
+    fun refreshConversationSummaries() {
         conversationPaneState = conversationPaneState.copy(
             selectedConversationId = selectedConversationId,
             conversations = summaryProjector.project(
