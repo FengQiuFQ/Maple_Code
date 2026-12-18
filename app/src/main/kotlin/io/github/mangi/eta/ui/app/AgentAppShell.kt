@@ -39,6 +39,7 @@ import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.AdaptiveTopAppBar
 import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
+import io.github.mangi.eta.ui.components.FloatingGlassIconButton
 import io.github.mangi.eta.ui.components.pane.ConversationSidePaneScaffold
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.RoleplayChatUi
@@ -67,7 +68,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
@@ -334,7 +334,7 @@ private fun HomeTopBar(
                 .padding(horizontal = GlassTopAppBarDefaults.HorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(
+            FloatingGlassIconButton(
                 onClick = rememberHapticClick(onOpenConversationPane),
                 backdrop = buttonBackdrop,
             ) {
@@ -390,7 +390,7 @@ private fun TopBarOverflowMenu(
     val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
     val openMenu = rememberHapticClick { showMenu = true }
 
-    GlassIconButton(
+    FloatingGlassIconButton(
         onClick = openMenu,
         backdrop = backdrop,
         modifier = Modifier.glassPopupAnchor(

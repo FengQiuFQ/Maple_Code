@@ -124,6 +124,7 @@ import io.github.mangi.eta.ui.screens.phone.PhoneSkillDraftCard
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import io.github.mangi.eta.ui.components.SpeechAutoReadAloud
+import io.github.mangi.eta.ui.components.FloatingGlassIconButton
 import io.github.mangi.eta.ui.components.SpeechPlaybackHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -139,7 +140,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -1141,7 +1141,7 @@ internal fun AgentConversationMessages(
                         scrollState.animateScrollToItem(bottomItemIndex)
                     }
                 }
-                GlassIconButton(
+                FloatingGlassIconButton(
                     onClick = scrollToBottom,
                     backdrop = if (assistantOverlay) null else messagesGlass,
                     size = 40.dp,

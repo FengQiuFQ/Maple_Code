@@ -109,6 +109,7 @@ import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
+import io.github.mangi.eta.ui.components.mapleGlassDropShadow
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Icon
@@ -119,7 +120,6 @@ import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
-import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -525,6 +525,7 @@ internal fun AgentChatInputBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .mapleGlassDropShadow(inputShape)
                     .glassPanel(
                         backdrop = glassBackdrop,
                         shape = inputShape,
@@ -535,7 +536,7 @@ internal fun AgentChatInputBar(
                             light = GlassEdgeStrokes.SmallLight,
                             dark = GlassEdgeStrokes.SmallDark,
                         ),
-                        shadow = GlassShadows.Regular,
+                        shadow = null,
                         shading = false,
                         fallback = Modifier
                             .squircleSurface(
