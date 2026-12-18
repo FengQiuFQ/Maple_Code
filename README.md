@@ -10,13 +10,13 @@
   </picture>
 </p>
 
-![minSdk 34](https://img.shields.io/badge/minSdk-34-3DDC84?logo=android&logoColor=white)
+![minSdk 33](https://img.shields.io/badge/minSdk-33-3DDC84?logo=android&logoColor=white)
 ![ABI arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
 **Maple_Code 是运行在 Android 手机上的 AI Agent。** Agent Loop 在本机运行：它能对话、读写文件、在终端与 Linux 环境里写代码和跑命令，也能操作手机界面、调用系统能力。模型默认由 [Maple_AI](https://mapleai.dev) 提供，也可以接入你自己的模型服务。
 
-支持 Android 14 及以上的 ARM64 设备，基础功能不需要 Root；授予 Root 或启用 LSPosed 后可用后台虚拟屏、更深的个人数据检索和系统入口增强。
+支持 Android 13 及以上的 ARM64 设备，基础功能不需要 Root；授予 Root 或启用 LSPosed 后可用后台虚拟屏、更深的个人数据检索和系统入口增强。
 
 ## 功能
 

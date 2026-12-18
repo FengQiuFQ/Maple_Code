@@ -63,7 +63,7 @@ android {
     defaultConfig {
         // 包名独立于源码命名空间：命名空间保持 Eta 的源码目录结构，安装身份属于 Maple_Code。
         applicationId = "dev.mapleai.code"
-        minSdk = 34
+        minSdk = 33
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
         versionCode = 2026121602

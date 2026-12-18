@@ -10,13 +10,13 @@
   </picture>
 </p>
 
-![minSdk 34](https://img.shields.io/badge/minSdk-34-3DDC84?logo=android&logoColor=white)
+![minSdk 33](https://img.shields.io/badge/minSdk-33-3DDC84?logo=android&logoColor=white)
 ![ABI arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
 **Maple_Code is an AI agent that runs on your Android phone.** The agent loop runs on the device: it chats, reads and writes files, writes code and runs commands in a terminal and a Linux environment, operates the phone's interface and calls system capabilities. Models are provided by [Maple_AI](https://mapleai.dev) by default, and you can connect your own model service.
 
-It supports ARM64 devices on Android 14 and later. The core features need no root; granting root or enabling LSPosed adds the background virtual display, deeper personal-data retrieval and system entry point enhancements.
+It supports ARM64 devices on Android 13 and later. The core features need no root; granting root or enabling LSPosed adds the background virtual display, deeper personal-data retrieval and system entry point enhancements.
 
 ## Features
 
