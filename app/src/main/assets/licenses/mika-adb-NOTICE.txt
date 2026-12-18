@@ -1,0 +1,12 @@
+ADB wireless pairing and transport
+Source: https://github.com/wangzan101/Mika
+Revision: a0869cd22a1d3592603164188a12270f91f717f7
+Copyright 2026 Mika contributors
+Licensed under the Apache License, Version 2.0.
+
+Maple Code adapts the Kotlin ADB transport, TLS identity, SPAKE2 pairing,
+Ed25519 arithmetic and local-address validation. Changes include package
+names, Android AtomicFile persistence and Maple Code certificate branding.
+ADB queue shutdown also uses non-blocking EOF delivery during cancellation.
+The Android integration, UI, lifecycle and virtual-display bridge are
+implemented in Maple Code. No Mika native binaries are bundled.
