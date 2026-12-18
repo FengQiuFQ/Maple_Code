@@ -41,6 +41,7 @@
 
 - CSP：`default-src 'none'`，仅内联脚本与样式、data 字体、data/blob 媒体；有外部媒体的展示页额外允许上述两个内部媒体路径。禁用连接、表单、子页面、Worker 和 base URL 覆写。
 - WebView：离屏检查和无外链页面设置 `blockNetworkLoads`。含媒体的展示页由 `shouldInterceptRequest` 精确匹配槽位，其他请求返回 403。禁止页面导航、DOM Storage、文件与 content 访问、多窗口、缩放、地理位置和长按菜单；视频播放要求用户操作。
+- 部分 WebView 会把 `loadDataWithBaseURL` 的本地内嵌主文档以 `data:` 交给请求拦截器。这一种主框架请求交回 Chromium 解析，避免被 403 替换成错误页、导致自检握手超时；网络主文档、子框架和跳转仍按原规则阻止。
 - `alert`／`confirm`／`prompt`／`open`／`print` 换成空实现并记为提醒；渲染进程崩溃只影响本卡片，显示“图示已停止运行”，点“重新运行”重新载入。
 - 不新增依赖：只用应用已有的系统 WebView 与 `androidx.webkit`。
 

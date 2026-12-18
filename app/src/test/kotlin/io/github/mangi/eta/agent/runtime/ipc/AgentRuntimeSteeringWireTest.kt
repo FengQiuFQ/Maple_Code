@@ -31,7 +31,9 @@ class AgentRuntimeSteeringWireTest {
         val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
-        val previews = listOf(largePreview(), "data:image/png;base64,cHJldmlldw==")
+        // Keep this case about independent image fd ownership. Robolectric dup() reopens paths
+        // and cannot duplicate an unlinked text fd; large previews are covered in the next case.
+        val previews = listOf("data:image/png;base64,aW1hZ2U=", "data:image/png;base64,cHJldmlldw==")
         val images = listOf(
             AgentModelClient.ModelImage(file.absolutePath, "image/png", file.length().toInt()),
             AgentModelClient.ModelImage("https://example.invalid/attachment.png", "image/png", 0),

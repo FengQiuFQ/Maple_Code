@@ -36,7 +36,8 @@ class AdbIdentitySourceTest {
 
     /** 同一把钥匙,但平台给出的是不带 CRT 参数的 RSA 私钥(编码里公开指数写 0)。 */
     private fun nonCrt(key: RSAPrivateCrtKey = crt): RSAPrivateKey =
-        KeyFactory.getInstance("RSA").generatePrivate(RSAPrivateKeySpec(key.modulus, key.privateExponent)) as RSAPrivateKey
+        // Conscrypt cannot encode an intentionally incomplete CRT key; use the JDK fixture encoder.
+        KeyFactory.getInstance("RSA", "SunRsaSign").generatePrivate(RSAPrivateKeySpec(key.modulus, key.privateExponent)) as RSAPrivateKey
 
     @Test
     fun generatedKeyRoundTripsToTheIdenticalPublicKey() {

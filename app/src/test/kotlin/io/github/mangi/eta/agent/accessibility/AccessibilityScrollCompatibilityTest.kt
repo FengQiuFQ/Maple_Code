@@ -4,6 +4,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import io.github.mangi.eta.agent.device.ScrollDirection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +17,9 @@ class AccessibilityScrollCompatibilityTest {
     fun legacyAndDirectionalScrollActionsRemainUsable() {
         val node = AccessibilityNodeInfo.obtain()
         node.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        // Legacy actions alone have no axis; the existing contract needs vertical evidence.
+        assertNull(AccessibilityScrollHeuristics.chooseScrollMethod(node, ScrollDirection.DOWN))
+        node.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
         assertEquals(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
             AccessibilityScrollHeuristics.chooseScrollMethod(node, ScrollDirection.DOWN)?.actionId)
         node.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
