@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+
 import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
@@ -112,6 +114,8 @@ internal class AgentLocalTools(
     private val virtualDisplayEnabled: () -> Boolean = {
         Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)
     },
+    private val phoneScreenMode: io.github.mangi.eta.agent.phone.PhoneScreenMode =
+        io.github.mangi.eta.agent.phone.PhoneScreenMode.AUTO,
     private val isToolEnabled: (String) -> Boolean = {
         Prefs.isToolEnabled(it)
     },
@@ -124,7 +128,10 @@ internal class AgentLocalTools(
     private val closed = AtomicBoolean(false)
 
     @Volatile
-    private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
+    private var activeDisplayId: Int =
+        if (phoneScreenMode == io.github.mangi.eta.agent.phone.PhoneScreenMode.VIRTUAL) VirtualDisplayController.currentDisplayId()
+        else Display.DEFAULT_DISPLAY
+    private var requiresVirtualScreen = phoneScreenMode == io.github.mangi.eta.agent.phone.PhoneScreenMode.VIRTUAL
 
     private val browserSessionRef = lazy { browserSession ?: AgentBrowserSession() }
     private val deviceController = RootShellDeviceController(
@@ -180,6 +187,7 @@ internal class AgentLocalTools(
         setActiveDisplayId = { activeDisplayId = it },
         isClosed = closed::get,
         checkCancellation = ::checkCancellation,
+        requireVirtualDisplay = { requiresVirtualScreen },
     )
     private val appLaunchTools = AppLaunchTools(
         logger = logger,
@@ -190,6 +198,8 @@ internal class AgentLocalTools(
         activeDisplayId = { activeDisplayId },
         setActiveDisplayId = { activeDisplayId = it },
         checkCancellation = ::checkCancellation,
+        screenMode = phoneScreenMode,
+        onHandoffToMain = { requiresVirtualScreen = false },
     )
     private val skillTools = AgentSkillTools(
         skillIndexService = skillIndexService,

@@ -705,15 +705,11 @@ private fun SettingsCategoryRow(
             )
         }
         "virtual_display" -> {
-            SwitchPref(
-                context = host.context,
-                prefs = host.agentPrefs,
+            MapleArrowPreference(
                 title = stringResource(R.string.settings_virtual_display_title),
-                key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
+                summary = stringResource(R.string.maple_virtual_summary),
                 icon = Icons.Rounded.PictureInPictureAlt,
-                history = host.history,
-                writeScope = host.scope,
-                writeMutex = host.writes,
+                onClick = { onNavigate(AppRoute.PhoneControl(io.github.mangi.eta.ui.screens.phone.PhonePages.VIRTUAL_DISPLAY)) },
             )
         }
         "system_entry" -> {

@@ -657,6 +657,7 @@ fun AgentAppRoot(
                                 requestModel = modelRequest,
                                 newConversation = ::createConversation,
                                 branch = { id, draft -> agentState.branchConversation(id, draftText = draft) },
+                                openVirtualDisplaySettings = { pushRoute(AppRoute.PhoneControl(PhonePages.VIRTUAL_DISPLAY)) },
                             )
                         }
                         CompositionLocalProvider(LocalSlashHost provides slashHost) {

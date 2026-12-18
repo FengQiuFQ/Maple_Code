@@ -492,6 +492,7 @@ private fun UserMessageBubble(
         if (appPrompt.phoneControl) {
             PhoneControlChip(
                 onRemove = null,
+                screenMode = appPrompt.screenMode,
                 modifier = Modifier.padding(bottom = if (appPrompt.request.isNotBlank()) 8.dp else 0.dp),
             )
         }

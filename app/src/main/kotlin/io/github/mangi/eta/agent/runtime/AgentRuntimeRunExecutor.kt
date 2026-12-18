@@ -300,6 +300,8 @@ internal class AgentRuntimeRunExecutor(
             val executor = AgentLocalTools(
                 context = appContext,
                 modelConfig = request.config,
+                phoneScreenMode = io.github.mangi.eta.agent.phone.PhoneScreenMode.fromPrompt(request.prompt)
+                    ?: io.github.mangi.eta.agent.phone.PhoneControlSettingsStore.current(appContext).screenMode,
                 logger = AndroidAgentLogger,
                 browserRunId = request.runId,
                 browserSession = BrowserSessionRegistry.get(browserKey),

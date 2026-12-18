@@ -16,6 +16,7 @@ internal class SlashHost(
     val requestModel: MutableState<Boolean>,
     val newConversation: () -> Unit,
     val branch: (String, String) -> Unit,
+    val openVirtualDisplaySettings: (() -> Unit)? = null,
 )
 
 internal val LocalSlashHost = compositionLocalOf<SlashHost?> { null }

@@ -42,6 +42,7 @@ internal class GuiInteractionTools(
     private val setActiveDisplayId: (Int) -> Unit,
     private val isClosed: () -> Boolean,
     private val checkCancellation: () -> Unit,
+    private val requireVirtualDisplay: () -> Boolean = { false },
 ) {
 
     private val publishedObservation = AtomicReference(PublishedObservation())
@@ -58,7 +59,7 @@ internal class GuiInteractionTools(
         val startedAt = SystemClock.elapsedRealtime()
         val options = AgentScreenObservationContract.resolve(args)
         val displayId = currentActiveDisplayId()
-        val observation = screenObservationProvider?.invoke(options)
+        val observation = screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(options)
             ?: deviceController.observe(
                 includeScreenshot = options.includeScreenshot,
                 includeUiTree = options.includeUiTree,
@@ -98,7 +99,7 @@ internal class GuiInteractionTools(
         val before = publishedObservation.get().elements
         val after = runCatching {
             val displayId = currentActiveDisplayId()
-            screenObservationProvider?.invoke(AFTER_ACTION_OPTIONS)
+            screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(AFTER_ACTION_OPTIONS)
                 ?: deviceController.observe(
                     includeScreenshot = false,
                     includeUiTree = true,
@@ -442,6 +443,10 @@ internal class GuiInteractionTools(
         )
 
     fun openSystemPanel(args: JSONObject): String {
+        if (requireVirtualDisplay() || CanvasRoutingPolicy.isVirtualDisplay(activeDisplayId())) {
+            return JSONObject().put("ok", false).put("code", "SYSTEM_ACTION_REQUIRES_MAIN")
+                .put("message", context.getString(io.github.mangi.eta.R.string.maple_virtual_system_action_main)).toString()
+        }
         clearObservation()
         setActiveDisplayId(Display.DEFAULT_DISPLAY)
         return deviceController.openSystemPanel(args.optString("panel"))
@@ -449,9 +454,10 @@ internal class GuiInteractionTools(
 
     private fun currentActiveDisplayId(): Int {
         val id = activeDisplayId()
+        if (requireVirtualDisplay() && !CanvasRoutingPolicy.isVirtualDisplay(id)) throw ActiveDisplayUnavailableException()
         if (!CanvasRoutingPolicy.isVirtualDisplay(id)) return Display.DEFAULT_DISPLAY
         val vd = VirtualDisplayController.snapshots.value
-        return if (vd.active && vd.displayId == id) {
+        return if (vd.active && vd.displayId == id && VirtualDisplayController.isSessionAlive(id)) {
             id
         } else {
             clearObservation()

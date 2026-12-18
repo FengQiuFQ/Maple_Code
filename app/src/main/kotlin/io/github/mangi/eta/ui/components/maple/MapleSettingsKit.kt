@@ -84,6 +84,7 @@ object MapleDimens {
     val InlineButtonHeight: Dp = 32.dp
     val CommandRowHeight: Dp = 40.dp
     val CommandMenuHeight: Dp = 240.dp
+    val PhoneModeDialogMaxHeight: Dp = 500.dp
     val InlineButtonPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 
     /** Small message timestamps sit just below the bubble's trailing edge. */

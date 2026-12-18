@@ -58,16 +58,21 @@ internal object CanvasRoutingPolicy {
             FLAG_OWN_FOCUS or
             FLAG_STEAL_TOP_FOCUS_DISABLED
 
-    fun hasRequiredDisplayFlags(flags: Int): Boolean {
-        val required = DISPLAY_FLAG_TRUSTED or DISPLAY_FLAG_OWN_FOCUS or DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+    fun trustedInteractiveFlags(sdkInt: Int): Int = if (sdkInt >= 34) TRUSTED_INTERACTIVE_FLAGS
+        else TRUSTED_INTERACTIVE_FLAGS and (FLAG_OWN_FOCUS or FLAG_STEAL_TOP_FOCUS_DISABLED).inv()
+
+    fun hasRequiredDisplayFlags(flags: Int, sdkInt: Int = 34): Boolean {
+        val required = if (sdkInt >= 34) {
+            DISPLAY_FLAG_TRUSTED or DISPLAY_FLAG_OWN_FOCUS or DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+        } else DISPLAY_FLAG_TRUSTED
         return flags and required == required
     }
 
-    fun missingDisplayFlagsDescription(flags: Int): String {
+    fun missingDisplayFlagsDescription(flags: Int, sdkInt: Int = 34): String {
         val missing = buildList {
             if ((flags and DISPLAY_FLAG_TRUSTED) == 0) add("TRUSTED")
-            if ((flags and DISPLAY_FLAG_OWN_FOCUS) == 0) add("OWN_FOCUS")
-            if ((flags and DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED) == 0) add("STEAL_TOP_FOCUS_DISABLED")
+            if (sdkInt >= 34 && (flags and DISPLAY_FLAG_OWN_FOCUS) == 0) add("OWN_FOCUS")
+            if (sdkInt >= 34 && (flags and DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED) == 0) add("STEAL_TOP_FOCUS_DISABLED")
         }
         return missing.joinToString(",")
     }

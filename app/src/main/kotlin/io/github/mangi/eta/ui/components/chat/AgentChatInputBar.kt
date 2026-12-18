@@ -221,11 +221,12 @@ internal fun AgentChatInputBar(
     // 附加的应用与“手机操控”只在本地暂存，发送时以尾部块写进请求（见 AppContextPromptCodec）。
     var pendingApps by remember { mutableStateOf(initialDraft.apps) }
     var phoneControl by remember { mutableStateOf(initialDraft.phoneControl) }
+    var phoneScreenMode by remember { mutableStateOf(initialDraft.screenMode) }
     var showPhoneSetup by remember { mutableStateOf(false) }
     // 输入内容实时写入草稿；编辑旧消息时输入框里是那条消息，不覆盖草稿。
     val editingForDraft by rememberUpdatedState(isEditingMessage)
     LaunchedEffect(textFieldState) {
-        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl) }
+        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode) }
             .collect { draft -> if (!editingForDraft) ComposerDraftStore.update(context, draft) }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { ComposerDraftStore.flush() }
@@ -250,7 +251,7 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
-            onSubmit(AppContextPromptCodec.appendForSubmission(context, toSubmit, pendingApps, phoneControl))
+            onSubmit(AppContextPromptCodec.appendForSubmission(context, toSubmit, pendingApps, phoneControl, phoneScreenMode))
             pendingApps = emptyList()
             phoneControl = false
         },
@@ -293,6 +294,7 @@ internal fun AgentChatInputBar(
             textFieldState.setTextAndPlaceCursorAtEnd(parsedInput.request)
             pendingApps = parsedInput.apps
             phoneControl = parsedInput.phoneControl
+            phoneScreenMode = parsedInput.screenMode
         }
         if (isEditingMessage || (versionChanged && input.isNotEmpty() && focusInputOnSync)) {
             focusRequester.requestFocus()
@@ -310,12 +312,7 @@ internal fun AgentChatInputBar(
     val contextPopover = remember { mutableStateOf(false) }
     var attachmentRequest by remember { mutableStateOf<SlashAction.Attach?>(null) }
     val armPhone: () -> Unit = {
-        if (PhoneControlReadiness.ready(context)) {
-            phoneControl = true
-            haptics.confirm()
-        } else {
-            showPhoneSetup = true
-        }
+        showPhoneSetup = true
     }
     val host = LocalSlashHost.current
     val clipboard = LocalClipboard.current
@@ -348,7 +345,7 @@ internal fun AgentChatInputBar(
                 quickMessages = quickMessages,
             ) { command ->
                 // 跳转或新建可能当帧销毁输入器；先把已移除命令的草稿交回原存储。
-                val draft = AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl)
+                val draft = AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode)
                 if (!isEditingMessage) ComposerDraftStore.update(context, draft)
                 if (command != SlashAction.Chat.Phone && command != SlashAction.Chat.CopyId &&
                     command != SlashAction.Chat.Stop && command != SlashAction.Chat.Compact) {
@@ -429,6 +426,7 @@ internal fun AgentChatInputBar(
         ) {
             PhoneControlChip(
                 onRemove = { phoneControl = false },
+                screenMode = phoneScreenMode,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
@@ -719,7 +717,7 @@ internal fun AgentChatInputBar(
                             if (canSend) {
                                 dictation.cancel()
                                 val submittedText = AppContextPromptCodec.appendForSubmission(
-                                    context, textFieldState.text.toString(), pendingApps, phoneControl,
+                                    context, textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode,
                                 )
                                 textFieldState.clearText()
                                 pendingApps = emptyList()
@@ -850,11 +848,16 @@ internal fun AgentChatInputBar(
     PhoneControlSetupDialog(
         show = showPhoneSetup,
         onDismiss = { showPhoneSetup = false },
-        onReady = {
+        onReady = { mode ->
             showPhoneSetup = false
             phoneControl = true
+            phoneScreenMode = mode
             haptics.confirm()
         },
+        onOpenVirtualSettings = LocalSlashHost.current?.openVirtualDisplaySettings?.let { open -> {
+            showPhoneSetup = false
+            open()
+        } },
     )
 
     AgentGoalSheet(
