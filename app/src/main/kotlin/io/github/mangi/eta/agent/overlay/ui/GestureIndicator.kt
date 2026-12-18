@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.overlay.ui
 
+import io.github.mangi.eta.agent.overlay.AgentScreenshotOverlays
+
 import android.content.Context
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.LinearGradient
@@ -365,7 +367,7 @@ object GestureIndicator {
             hostRef?.scheduleIdleDetach()
         }
         val added = try {
-            wm.addView(view, lp)
+            wm.addView(AgentScreenshotOverlays.register(view), lp)
             true
         } catch (_: RuntimeException) {
             false

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.phone.PhoneScreenMode
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleDimens
@@ -103,12 +104,13 @@ internal object AppContextPromptCodec {
         val request: String,
         val apps: List<AttachedApp>,
         val phoneControl: Boolean = false,
+        val screenMode: PhoneScreenMode = PhoneScreenMode.AUTO,
     )
 
-    fun appendForSubmission(context: Context, request: String, apps: List<AttachedApp>, phoneControl: Boolean): String =
-        append(request, apps, phoneControl && PhoneControlSettingsStore.current(context).enabled)
+    fun appendForSubmission(context: Context, request: String, apps: List<AttachedApp>, phoneControl: Boolean, screenMode: PhoneScreenMode = PhoneScreenMode.AUTO): String =
+        append(request, apps, phoneControl && PhoneControlSettingsStore.current(context).enabled, screenMode)
 
-    fun append(request: String, apps: List<AttachedApp>, phoneControl: Boolean = false): String {
+    fun append(request: String, apps: List<AttachedApp>, phoneControl: Boolean = false, screenMode: PhoneScreenMode = PhoneScreenMode.AUTO): String {
         if (apps.isEmpty() && !phoneControl) return request
         return buildString {
             append(request.trimEnd())
@@ -123,7 +125,16 @@ internal object AppContextPromptCodec {
             }
             if (phoneControl) {
                 if (isNotEmpty()) append("\n\n")
-                append(PHONE_OPEN).append('\n').append(PHONE_INSTRUCTION).append('\n').append(PHONE_CLOSE)
+                append(PHONE_OPEN).append('\n')
+                append("screen: ").append(screenMode.wire).append('\n')
+                if (screenMode == PhoneScreenMode.VIRTUAL) {
+                    append("Use the background virtual screen for this turn. First search_apps or launch_app(display=virtual), then observe_screen. ")
+                    append("Do not switch to the phone screen on failure. Use present_to_user only for an explicit handoff.\n")
+                } else if (screenMode == PhoneScreenMode.MAIN) {
+                    append("Use the physical phone screen for this turn; launch_app(display=main).\n")
+                }
+                if (screenMode != PhoneScreenMode.VIRTUAL) append(PHONE_INSTRUCTION)
+                append('\n').append(PHONE_CLOSE)
             }
         }
     }
@@ -161,7 +172,7 @@ internal object AppContextPromptCodec {
             )
             remaining = trimmed.substring(0, start).trimEnd()
         }
-        return Parsed(remaining, apps.asReversed().toList(), phoneControl)
+        return Parsed(remaining, apps.asReversed().toList(), phoneControl, PhoneScreenMode.fromPrompt(text) ?: PhoneScreenMode.AUTO)
     }
 
     private fun String.oneLine(): String = replace('\n', ' ').replace('\r', ' ').trim()

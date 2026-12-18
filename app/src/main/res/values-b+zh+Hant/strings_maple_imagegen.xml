@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="maple_imagegen_default_skipped">生圖設定已有變更，已保留你的設定</string>
     <string name="maple_imagegen_account_title">%1$s 生圖</string>
     <string name="maple_imagegen_account_sign_in">登入後選擇生圖分組與模型。</string>
     <string name="maple_imagegen_group">分組</string>

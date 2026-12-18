@@ -153,7 +153,7 @@ class AgentRuntimePhonePauseProjectionTest {
         val runId = "phone-pause-${System.nanoTime()}"
         try {
             PhoneTaskMonitor.clearEnded()
-            PhoneTaskMonitor.ensureStarted(context, runId, AgentRunController())
+            PhoneTaskMonitor.ensureStarted(runId, AgentRunController())
             host.attach()
             drainUi()
             action(host, manager, runId)

@@ -63,11 +63,11 @@ android {
     defaultConfig {
         // 包名独立于源码命名空间：命名空间保持 Eta 的源码目录结构，安装身份属于 Maple_Code。
         applicationId = "dev.mapleai.code"
-        minSdk = 34
+        minSdk = 33
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        versionCode = 2026121602
-        versionName = "3.0.6"
+        versionCode = 2026121802
+        versionName = "3.1.0"
         buildConfigField("String", "T3_APP_KEY", "\"${t3AppKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
 

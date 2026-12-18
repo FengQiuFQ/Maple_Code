@@ -372,6 +372,7 @@ internal object ScheduledTaskRunner {
             thinkingEnabled = baseModelConfig.thinkingEnabled,
             reasoningEffort = baseModelConfig.effectiveReasoningEffort,
             adapterPayload = runContext.toAdapterPayload(),
+            sentAtMillis = startedAt,
         )
         val request = AgentRuntimeWire.RunRequest(
             runId = runId,

@@ -204,7 +204,7 @@ private fun ToolActivityRowContent(
     val subtitle = browserLine ?: outcome
     // 结果只有一行且已作为结论显示时，展开不会带来新信息，不提供展开入口。
     val resultDetail = message.resultSummary?.trim()?.takeIf { it.isNotEmpty() && it != outcome }
-    val hasDetail = !message.command.isNullOrBlank() ||
+    val hasDetail = (!message.command.isNullOrBlank() && message.toolName != io.github.mangi.eta.agent.widget.InlineWidget.TOOL_NAME) ||
         resultDetail != null ||
         showBrowserShortcut
 
@@ -419,7 +419,7 @@ private fun ToolActivityDetail(
         if (fileReference != null) {
             // 写文件工具：展开后直接给出文件与打开入口，不把内部记录当命令显示。
             AgentFileOpenRow(file = fileReference)
-        } else if (!message.command.isNullOrBlank()) {
+        } else if (!message.command.isNullOrBlank() && message.toolName != io.github.mangi.eta.agent.widget.InlineWidget.TOOL_NAME) {
             ToolCommandBlock(command = message.command, context = message.argumentsSummary)
         }
         val result = message.resultSummary?.takeIf(String::isNotBlank)
@@ -527,9 +527,9 @@ internal fun ToolResultText(
  * 滚出视口再回来时继续计时；它是界面侧的近似值，不写入归档。
  */
 @Composable
-private fun rememberRunningSeconds(id: String, running: Boolean, startedAtElapsedMs: Long? = null): Int? {
+internal fun rememberRunningSeconds(id: String, running: Boolean, startedAtElapsedMs: Long? = null): Int? {
     if (!running) return null
-    val fallbackStart = rememberSaveable(id) { SystemClock.elapsedRealtime() }
+    val fallbackStart = rememberSaveable(id) { startedAtElapsedMs ?: SystemClock.elapsedRealtime() }
     val startedAt = startedAtElapsedMs ?: fallbackStart
     var seconds by remember(id, startedAt) {
         mutableIntStateOf(((SystemClock.elapsedRealtime() - startedAt) / 1_000).toInt().coerceAtLeast(0))

@@ -309,6 +309,11 @@ internal class RootShellDeviceController(
     }
 
     fun tap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY): String {
+        if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+            validatePoint(x, y, displayId)
+            dispatchVirtualInput(displayId, JSONObject().put("action", "tap").put("x", x).put("y", y), "tap")
+                ?.let { return it }
+        }
         if (AgentAccessibilityService.current() == null && !rootAvailable()) return accessibilityUnavailable()
         validatePoint(x, y, displayId)
         AgentAccessibilityService.current()?.let { service ->
@@ -327,6 +332,11 @@ internal class RootShellDeviceController(
     }
 
     fun longPress(x: Int, y: Int, durationMs: Int, displayId: Int = Display.DEFAULT_DISPLAY): String {
+        if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+            validatePoint(x, y, displayId)
+            dispatchVirtualInput(displayId, JSONObject().put("action", "tap").put("x", x).put("y", y)
+                .put("duration_ms", durationMs.coerceIn(300, 3_000)), "long_press")?.let { return it }
+        }
         if (AgentAccessibilityService.current() == null && !rootAvailable()) return accessibilityUnavailable()
         validatePoint(x, y, displayId)
         val duration = durationMs.coerceIn(300, 3_000)
@@ -353,6 +363,13 @@ internal class RootShellDeviceController(
         durationMs: Int,
         displayId: Int = Display.DEFAULT_DISPLAY,
     ): String {
+        if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+            validatePoint(x1, y1, displayId)
+            validatePoint(x2, y2, displayId)
+            dispatchVirtualInput(displayId, JSONObject().put("action", "swipe")
+                .put("x", x1).put("y", y1).put("end_x", x2).put("end_y", y2)
+                .put("duration_ms", durationMs.coerceIn(100, 2_000)), "swipe")?.let { return it }
+        }
         if (AgentAccessibilityService.current() == null && !rootAvailable()) return accessibilityUnavailable()
         validatePoint(x1, y1, displayId)
         validatePoint(x2, y2, displayId)
@@ -594,6 +611,21 @@ internal class RootShellDeviceController(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ): String {
         val normalized = button.uppercase()
+        if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+            val keyCode = when (normalized) {
+                "BACK" -> 4
+                "ENTER" -> 66
+                "PASTE" -> 279
+                else -> return errorJson("SYSTEM_ACTION_REQUIRES_MAIN", io.github.mangi.eta.core.AppStrings.get(
+                    io.github.mangi.eta.R.string.maple_virtual_system_action_main, "Present the app on the phone screen before using a system action",
+                ))
+            }
+            return dispatchVirtualInput(displayId, JSONObject().put("action", "key").put("key_code", keyCode), "press_key")
+                ?.let { JSONObject(it).put("button", normalized).toString() }
+                ?: errorJson("DISPLAY_UNAVAILABLE", io.github.mangi.eta.core.AppStrings.get(
+                    io.github.mangi.eta.R.string.maple_virtual_launch_failed, "Open the target app on the virtual screen first",
+                ))
+        }
         if (normalized == "PASTE" && !rootAvailable()) return rootRequired()
         val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
         AgentAccessibilityService.current()?.let { service ->
@@ -1348,6 +1380,19 @@ internal class RootShellDeviceController(
             "${node.packageName}|${node.className}|${node.viewId}|${node.text}|" +
                 "${node.desc}|${node.bounds.toShortString()}"
         }
+
+    private fun dispatchVirtualInput(displayId: Int, payload: JSONObject, tool: String): String? {
+        val service = AgentAccessibilityService.current()
+        val anchor = service?.currentUiActivitySequence()
+        val result = VirtualDisplayController.helperRequest(displayId, payload) ?: return null
+        if (result.optBoolean("ok")) waitForUiSettle(tool, service, anchor)
+        if (result.optString("code") == "ACTION_OUTCOME_UNKNOWN") {
+            result.put("message", io.github.mangi.eta.core.AppStrings.get(
+                io.github.mangi.eta.R.string.maple_virtual_action_unconfirmed, "The action result is unconfirmed. Open a new screen observation before continuing.",
+            ))
+        }
+        return result.put("tool", tool).toString()
+    }
 
     private fun inputCommand(command: String, tool: String): String {
         if (!rootAvailable()) return rootRequired()

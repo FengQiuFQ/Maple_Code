@@ -26,4 +26,7 @@
     <string name="context_compaction_completed">上下文已壓縮，用量將在下一次模型回應後更新。</string>
     <string name="context_compaction_completed_archive">上下文已壓縮（%1$s），用量將在下一次模型回應後更新。</string>
     <string name="context_compaction_failed_kept">上下文壓縮失敗，原始上下文已保留。</string>
+    <string name="maple_runtime_run_id_conflict">執行識別碼與現有對話不一致，請重新發起任務</string>
+    <string name="maple_runtime_conversation_busy">目前對話仍有任務執行中，請等待完成或停止後再試</string>
+    <string name="maple_runtime_capacity_reached">同時執行的任務已達上限，請等待任務完成後再試</string>
 </resources>

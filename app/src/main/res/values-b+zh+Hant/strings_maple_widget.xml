@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_widget_tool_name">互動圖示</string>
+    <string name="maple_widget_tool_description">在對話中插入可拖動、可播放的圖示、模擬和圖表，講解物理、數學、機構運動和資料。</string>
+    <string name="maple_widget_result_shown">已顯示互動圖示</string>
+    <string name="maple_widget_result_unverified">本機未完成執行檢查，未顯示互動圖示</string>
+    <string name="maple_widget_result_failed">互動圖示執行出錯：%1$s</string>
+    <string name="maple_widget_result_external">外部資源僅支援公開的 HTTPS 圖片和影片直連網址</string>
+    <string name="maple_widget_media_error">圖片或影片載入失敗，點「重新執行」重試。</string>
+    <string name="maple_widget_result_too_large">互動圖示程式碼超過 %1$d 個字元</string>
+    <string name="maple_widget_result_invalid">互動圖示參數無效：%1$s</string>
+    <string name="maple_widget_generating">Agent 正在籌備演示…</string>
+    <string name="maple_widget_load_timeout">演示載入逾時，點「重新執行」重試。</string>
+    <string name="maple_widget_checking">正在檢查互動圖示</string>
+    <string name="maple_widget_loading">正在載入圖示</string>
+    <string name="maple_widget_rerun">重新執行</string>
+    <string name="maple_widget_script_error">圖示腳本出錯：%1$s</string>
+    <string name="maple_widget_renderer_gone">圖示已停止執行，點「重新執行」重新載入。</string>
+    <string name="maple_widget_unavailable">系統 WebView 無法使用，無法顯示這個互動圖示。</string>
+    <string name="maple_widget_static">互動圖示 · %1$s</string>
+</resources>

@@ -39,8 +39,15 @@ internal class PhoneSettingsWriter(context: Context, private val scope: Coroutin
 
 @Composable
 internal fun rememberPhoneSettingsWriter(context: Context): PhoneSettingsWriter {
+    val scope = rememberPhoneOperationScope(context)
+    val appContext = context.applicationContext
+    return remember(appContext, scope) { PhoneSettingsWriter(appContext, scope) }
+}
+
+/** Network pairing and screen startup share the app scope, not the preference-write mutex. */
+@Composable
+internal fun rememberPhoneOperationScope(context: Context): CoroutineScope {
     val pageScope = rememberCoroutineScope()
     val appContext = context.applicationContext
-    val scope = (appContext as? EtaApp)?.container?.applicationScope ?: pageScope
-    return remember(appContext, scope) { PhoneSettingsWriter(appContext, scope) }
+    return (appContext as? EtaApp)?.container?.applicationScope ?: pageScope
 }

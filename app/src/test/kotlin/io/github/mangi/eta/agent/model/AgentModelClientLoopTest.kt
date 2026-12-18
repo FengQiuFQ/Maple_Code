@@ -615,6 +615,44 @@ class AgentModelClientLoopTest {
     }
 
     @Test
+    fun imageSteeringReachesTheNextModelTurnWithOrWithoutText() {
+        val images = listOf(
+            AgentModelClient.ModelImage("data:image/png;base64,aW1hZ2UtMQ==", "image/png", 7),
+            AgentModelClient.ModelImage("data:image/png;base64,aW1hZ2UtMg==", "image/png", 7),
+        )
+        for (text in listOf("", "请对照这两张图")) {
+            val controller = AgentRunController()
+            val provider = ScriptedProvider(responses = listOf(
+                { _, _ ->
+                    assertTrue(controller.steer(AgentRunController.SteeringMessage(text, images)))
+                    assistant(content = "前一轮回答", finishReason = "stop")
+                },
+                { _, _ -> assistant(content = "已处理附图", finishReason = "stop") },
+            ))
+            val result = AgentModelClient.complete(
+                config = modelConfig(), prompt = "开始", operationId = "image-steer",
+                toolExecutor = AgentModelClient.ToolExecutor { error("Unexpected tool call") },
+                provider = provider, runController = controller,
+            )
+
+            assertEquals(2, provider.requests.size)
+            val steered = provider.requests[1].getJSONObjectFromEnd(1)
+            val parts = steered.getJSONArray("content")
+            assertEquals("user", steered.getString("role"))
+            assertTrue(steered.getBoolean("_eta_steering"))
+            assertEquals("user-image-steer-supplement-1", steered.getString("_eta_message_id"))
+            assertEquals(3, parts.length())
+            images.forEachIndexed { index, image ->
+                assertEquals(image.reference, parts.getJSONObject(index + 1).getJSONObject("image_url").getString("url"))
+            }
+            if (text.isNotEmpty()) assertTrue(parts.getJSONObject(0).getString("text").contains(text))
+            assertEquals(listOf("assistant", "user", "assistant"), result.transcript.map { it.role })
+            assertEquals("已处理附图", result.content)
+            assertFalse(controller.steer("after completion"))
+        }
+    }
+
+    @Test
     fun steeringAfterTextResponsePreservesThatAssistantTurn() {
         val controller = AgentRunController()
         val provider = ScriptedProvider(

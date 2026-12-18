@@ -224,6 +224,9 @@ fun AgentAppRoot(
     val permissionHealth = appViewModel.permissionHealth
     val configuration = LocalConfiguration.current
     val toolsState = remember(configuration) { buildToolsState(context) }
+    LaunchedEffect(agentState, configuration.locales.toLanguageTags()) {
+        agentState.refreshConversationSummaries()
+    }
     val characterStore = viewModel<CharacterLibraryViewModel>().store
     val communityCatalogStore = viewModel<CommunityCatalogViewModel>().store
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
@@ -654,6 +657,7 @@ fun AgentAppRoot(
                                 requestModel = modelRequest,
                                 newConversation = ::createConversation,
                                 branch = { id, draft -> agentState.branchConversation(id, draftText = draft) },
+                                openVirtualDisplaySettings = { pushRoute(AppRoute.PhoneControl(PhonePages.VIRTUAL_DISPLAY)) },
                             )
                         }
                         CompositionLocalProvider(LocalSlashHost provides slashHost) {

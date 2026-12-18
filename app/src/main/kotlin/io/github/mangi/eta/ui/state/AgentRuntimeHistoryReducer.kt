@@ -40,15 +40,15 @@ internal object AgentRuntimeHistoryReducer {
             .filter { it.id.startsWith("user-$runId-supplement-") }
             .sortedBy { it.id.substringAfterLast('-').toIntOrNull() ?: 0 }
             .drop(consumedSupplements)
-            .map { AgentModelClient.buildUserHistoryMessage(it.content, emptyList()).copy(messageId = it.id) }
+            .map { it.toHistoryMessage() }
         // 回答回执可能先于工具批次落盘；取消或进程重建仍保留用户已经确认发送的消息。
         val recordedIds = (additions + validSnapshot?.messages.orEmpty()).mapTo(hashSetOf()) { it.messageId }
         val pendingAnswers = state.messages.filterIsInstance<UserMessageUi>()
             .filter { it.id.startsWith("user-$runId-question-") && it.id !in recordedIds }
-            .map { AgentModelClient.buildUserHistoryMessage(it.content, emptyList()).copy(messageId = it.id) }
+            .map { it.toHistoryMessage() }
         val pendingIds = (pendingSupplements + pendingAnswers).mapTo(hashSetOf()) { it.messageId }
         val pendingInputs = state.messages.filterIsInstance<UserMessageUi>().filter { it.id in pendingIds }
-            .map { AgentModelClient.buildUserHistoryMessage(it.content, emptyList()).copy(messageId = it.id) }
+            .map { it.toHistoryMessage() }
         val history = if (validSnapshot != null) {
             val currentTurns = state.history.sumOf { it.compactedUserTurns + if (it.role == "user") 1 else 0 }
             val extra = (currentTurns - validSnapshot.consumedUserTurns).coerceAtLeast(0)
@@ -71,5 +71,24 @@ internal object AgentRuntimeHistoryReducer {
 
     fun wasApplied(state: AgentChatHomeUiState, runId: String): Boolean =
         runId in state.appliedRuntimeRunIds
+
+    private fun UserMessageUi.toHistoryMessage(): AgentModelClient.ConversationMessage =
+        userHistoryMessage(id, content, images)
+
+    internal fun userHistoryMessage(id: String, text: String, images: List<String>): AgentModelClient.ConversationMessage {
+        val modelImages = images.mapNotNull { reference ->
+            val isRemote = reference.startsWith("https://", ignoreCase = true) ||
+                reference.startsWith("http://", ignoreCase = true)
+            val isDataImage = reference.startsWith("data:image/", ignoreCase = true)
+            if (!isRemote && !isDataImage) return@mapNotNull null
+            AgentModelClient.ModelImage(
+                reference = reference,
+                mimeType = if (isDataImage) reference.substringAfter("data:").substringBefore(';') else "image/jpeg",
+                bytes = reference.length,
+                source = reference,
+            )
+        }
+        return AgentModelClient.buildUserHistoryMessage(text, modelImages).copy(messageId = id)
+    }
 
 }

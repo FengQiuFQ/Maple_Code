@@ -129,6 +129,7 @@ internal data class UserQuestionAnswer(
 internal data class UserQuestionSnapshot(
     val request: UserQuestionnaire,
     val answer: UserQuestionAnswer? = null,
+    val answeredAtMillis: Long = 0L,
 ) {
     fun encode(): String = UserQuestion.json.encodeToString(this)
 

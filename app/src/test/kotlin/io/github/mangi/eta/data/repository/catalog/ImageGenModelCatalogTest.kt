@@ -9,6 +9,16 @@ import org.junit.Test
 
 class ImageGenModelCatalogTest {
     @Test
+    fun automaticSelectionUsesOnlyAvailableImageModelsAndNumericVersions() {
+        val old = model("gpt-image-2.9-flare")
+        val latest = model("gpt-image-2.10-flare")
+        val disabled = model("gpt-image-9.0").copy(isEnabled = false)
+        assertEquals(latest, ImageGenModelCatalog.pickLatest(listOf(
+            model("gpt-9.9"), old, disabled, latest, model("gpt-image-1k-th"))))
+        assertEquals(null, ImageGenModelCatalog.pickLatest(listOf(model("gpt-9.9"), disabled)))
+    }
+
+    @Test
     fun mapleFreeImageModelsRemainAvailableWhenTheCatalogOmitsModalities() {
         val ids = listOf(
             "gpt-image-2.5-flare",

@@ -1,8 +1,12 @@
 package io.github.mangi.eta.agent.accessibility
 
 import io.github.mangi.eta.BuildConfig
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 
 /**
  * Maple_Code App 与 system_server 无障碍保护后端之间的最小协议。
@@ -24,6 +28,21 @@ internal object AccessibilityProtectionProtocol {
 
     const val EXTRA_PROTOCOL_VERSION = "protocol_version"
     const val EXTRA_ENABLED = "enabled"
+    const val EXTRA_CALLER_IDENTITY = "caller_identity"
+
+    /** API 33 has no broadcast sender UID; an immutable system-issued token proves its creator. */
+    fun callerIdentity(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent("${BuildConfig.APPLICATION_ID}.action.ACCESSIBILITY_CONTROL_IDENTITY")
+            .setPackage(context.packageName),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    fun legacyCallerUid(intent: Intent): Int = IntentCompat
+        .getParcelableExtra(intent, EXTRA_CALLER_IDENTITY, PendingIntent::class.java)
+        ?.takeIf { it.isImmutable && it.creatorPackage == BuildConfig.APPLICATION_ID }
+        ?.creatorUid ?: -1
 
     const val RESULT_UNAVAILABLE = 0
     const val RESULT_APPLIED = 1

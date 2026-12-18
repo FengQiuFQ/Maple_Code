@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -140,6 +141,7 @@ internal fun AgentChatMessageUi.toSharedMessage(): SharedChatMessage? = when (th
     is UserMessageUi -> SharedChatMessage(
         role = SharedChatMessage.ROLE_USER,
         content = AppContextPromptCodec.parse(AgentFileReferencePromptCodec.parse(content).request).request.trim(),
+        createdAt = sentAtMillis.coerceAtLeast(0L) / 1_000,
     )
     is AgentMessageUi -> SharedChatMessage(role = SharedChatMessage.ROLE_ASSISTANT, content = content.trim())
     else -> null
@@ -336,17 +338,19 @@ internal fun ChatShareSheet(
                             .padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        messages.forEach { message ->
-                            ChatMessageItem(
-                                message = message,
-                                onSuggestionClick = {},
-                                onRunTraceClick = {},
-                                onOpenBrowser = {},
-                                showBrowserShortcut = false,
-                                showCopyAction = false,
-                                showMessageActions = false,
-                                messageActionsEnabled = false,
-                            )
+                        CompositionLocalProvider(LocalInlineWidgetsLive provides false) {
+                            messages.forEach { message ->
+                                ChatMessageItem(
+                                    message = message,
+                                    onSuggestionClick = {},
+                                    onRunTraceClick = {},
+                                    onOpenBrowser = {},
+                                    showBrowserShortcut = false,
+                                    showCopyAction = false,
+                                    showMessageActions = false,
+                                    messageActionsEnabled = false,
+                                )
+                            }
                         }
                         Text(
                             text = stringResource(R.string.data_share_image_footer),

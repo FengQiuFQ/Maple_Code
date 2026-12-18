@@ -11,6 +11,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.safeLogType
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -177,12 +178,19 @@ internal class AgentRuntimeClient(
         }
     }
 
-    fun steerRun(runId: String, text: String): SteerOutcome {
+    fun steerRun(
+        runId: String,
+        text: String,
+        images: List<AgentModelClient.ModelImage> = emptyList(),
+        clientMessageId: String = "",
+        imagePreviews: List<String> = emptyList(),
+    ): SteerOutcome {
         val trimmed = text.trim()
-        if (runId.isBlank() || trimmed.isBlank()) return SteerOutcome.Rejected
+        if (runId.isBlank() || (trimmed.isBlank() && images.isEmpty())) return SteerOutcome.Rejected
         val responseLatch = CountDownLatch(1)
         val acceptedRef = AtomicReference<Boolean?>(null)
         val indexRef = AtomicReference(0)
+        val preparedImagesRef = AtomicReference<AgentRuntimeImageTransfer.PreparedImages?>()
         val clientMessenger = Messenger(
             SteerHandler { accepted, supplementIndex ->
                 acceptedRef.set(accepted)
@@ -199,9 +207,20 @@ internal class AgentRuntimeClient(
             lease.binder.linkToDeath(deathRecipient, 0)
             val msg = Message.obtain(null, AgentRuntimeWire.MSG_STEER)
             msg.replyTo = clientMessenger
-            msg.data = AgentRuntimeWire.steerBundle(runId, trimmed, context.cacheDir)
+            val preparedImages = AgentRuntimeImageTransfer.prepare(context, images)
+            preparedImagesRef.set(preparedImages)
+            msg.data = AgentRuntimeWire.steerBundle(
+                runId = runId,
+                text = trimmed,
+                images = preparedImages.images,
+                clientMessageId = clientMessageId,
+                imagePreviews = imagePreviews,
+                textCacheDir = context.cacheDir,
+            )
             AgentWireText.send(lease.messenger, msg)
-            if (!responseLatch.await(RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            val timeout = if (images.isEmpty()) RESPONSE_TIMEOUT_SECONDS else IMAGE_STEER_TIMEOUT_SECONDS
+            val received = responseLatch.await(timeout, TimeUnit.SECONDS)
+            if (!received) {
                 SteerOutcome.Unavailable
             } else {
                 when (acceptedRef.get()) {
@@ -217,6 +236,7 @@ internal class AgentRuntimeClient(
             logger.warn("Agent runtime steer failed: type=${throwable.safeLogType()}")
             SteerOutcome.Unavailable
         } finally {
+            preparedImagesRef.getAndSet(null)?.close()
             runCatching { lease.binder.unlinkToDeath(deathRecipient, 0) }
             lease.close()
         }
@@ -315,10 +335,10 @@ internal class AgentRuntimeClient(
             mailbox.set(it)
             received.countDown()
         }, onRequestIngested = {}))
-        service.send(Message.obtain(null, AgentRuntimeWire.MSG_READ_CONTEXT_RESULT).apply {
+        AgentWireText.send(service, Message.obtain(null, AgentRuntimeWire.MSG_READ_CONTEXT_RESULT).apply {
             replyTo = receiver
             data = AgentRuntimeWire.ackBundle(completed.result.runId).apply {
-                putString("context_owner", completed.handoff.payload)
+                AgentWireText.put(this, "context_owner", completed.handoff.payload, context.cacheDir)
             }
         })
         if (!received.await(RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) return@use null
@@ -531,5 +551,6 @@ internal class AgentRuntimeClient(
 
     private companion object {
         const val RESPONSE_TIMEOUT_SECONDS = 8L
+        const val IMAGE_STEER_TIMEOUT_SECONDS = 60L
     }
 }

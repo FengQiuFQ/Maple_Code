@@ -44,10 +44,11 @@ internal object AgentPendingResultRecovery {
             retainPendingSupplements = !result.ok || result.contextSnapshot != null,
             additions = listOfNotNull(
                 promptSupplement?.let { supplement ->
-                    AgentModelClient.buildUserHistoryMessage(
+                    AgentRuntimeHistoryReducer.userHistoryMessage(
+                        id = supplementMessageId(runId, supplement.index),
                         text = supplement.text,
-                        images = emptyList(),
-                    ).copy(messageId = supplementMessageId(runId, supplement.index))
+                        images = supplement.imageReferences,
+                    )
                 }
             ) + result.transcript,
         )
@@ -140,8 +141,25 @@ internal object AgentPendingResultRecovery {
         var updated = messages
         supplements.sortedBy { it.index }.forEach { supplement ->
             val id = supplementMessageId(runId, supplement.index)
-            if (updated.any { it.id == id }) return@forEach
-            val userMessage = UserMessageUi(id = id, content = supplement.text)
+            val existingIndex = updated.indexOfFirst { it.id == id }
+            if (existingIndex >= 0) {
+                val existing = updated[existingIndex] as? UserMessageUi ?: return@forEach
+                val restored = existing.copy(
+                    images = supplement.imageReferences.takeIf { it.isNotEmpty() && existing.images.isEmpty() } ?: existing.images,
+                    sentAtMillis = supplement.createdAt.takeIf { it > 0L } ?: existing.sentAtMillis,
+                )
+                if (restored == existing) return@forEach
+                updated = updated.toMutableList().also { messages ->
+                    messages[existingIndex] = restored
+                }
+                return@forEach
+            }
+            val userMessage = UserMessageUi(
+                id = id,
+                content = supplement.text,
+                images = supplement.imageReferences,
+                sentAtMillis = supplement.createdAt,
+            )
             val assistantIndex = updated.indexOfLast {
                 it is AgentMessageUi &&
                     it.isAssistantForRun(runId) &&

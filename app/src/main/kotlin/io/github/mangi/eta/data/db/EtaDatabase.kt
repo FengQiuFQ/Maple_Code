@@ -33,7 +33,7 @@ import io.github.mangi.eta.data.model.ProviderTypes
         ScheduledTaskEntity::class,
         ScheduledTaskRunEntity::class,
     ],
-    version = 35,
+    version = 36,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -86,6 +86,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_32_33,
                         MIGRATION_33_34,
                         MIGRATION_34_35,
+                        MIGRATION_35_36,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
@@ -102,6 +103,11 @@ internal abstract class EtaDatabase : RoomDatabase() {
                 instance?.close()
                 instance = null
             }
+        }
+
+        internal val MIGRATION_35_36 = Migration(35, 36) { database ->
+            // Existing messages have no per-message clock; leave it unknown rather than inventing one.
+            database.execSQL("ALTER TABLE conversation_messages ADD COLUMN sent_at_millis INTEGER NOT NULL DEFAULT 0")
         }
 
         internal val MIGRATION_34_35 = Migration(34, 35) { database ->

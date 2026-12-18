@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="maple_imagegen_default_skipped">Image settings changed. Your settings were kept.</string>
     <string name="maple_imagegen_account_title">%1$s image generation</string>
     <string name="maple_imagegen_account_sign_in">Sign in to choose an image generation group and model.</string>
     <string name="maple_imagegen_group">Group</string>

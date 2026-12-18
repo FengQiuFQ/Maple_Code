@@ -590,6 +590,7 @@ internal object AgentConversationStore {
                 content = content,
                 imagesJson = images.toJsonArrayString(),
                 isEdited = isEdited,
+                sentAtMillis = sentAtMillis,
             )
 
             is AgentMessageUi -> {
@@ -688,6 +689,7 @@ internal object AgentConversationStore {
                 content = content,
                 images = imagesJson.toStringList(),
                 isEdited = isEdited,
+                sentAtMillis = sentAtMillis,
             )
 
             TYPE_ASSISTANT -> AgentMessageUi(

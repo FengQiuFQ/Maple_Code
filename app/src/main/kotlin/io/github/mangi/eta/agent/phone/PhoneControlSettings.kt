@@ -36,6 +36,7 @@ internal data class PhoneControlSettings(
     val learningEnabled: Boolean = true,
     val autoRestoreAccessibility: Boolean = false,
     val runtimeInspectionEnabled: Boolean = false,
+    val screenMode: PhoneScreenMode = PhoneScreenMode.AUTO,
 )
 
 internal object PhoneControlSettingsStore {
@@ -66,6 +67,7 @@ internal object PhoneControlSettingsStore {
                 learningEnabled = prefs.getBoolean("learning", true),
                 autoRestoreAccessibility = prefs.getBoolean("auto_restore_a11y", false),
                 runtimeInspectionEnabled = prefs.getBoolean("runtime_inspection", false),
+                screenMode = PhoneScreenMode.parse(prefs.getString("screen_mode", null)),
             )
             preferences = prefs
         }
@@ -100,9 +102,13 @@ internal object PhoneControlSettingsStore {
                 .putBoolean("learning", next.learningEnabled)
                 .putBoolean("auto_restore_a11y", next.autoRestoreAccessibility)
                 .putBoolean("runtime_inspection", next.runtimeInspectionEnabled)
+                .putString("screen_mode", next.screenMode.wire)
                 .apply()
             state.value = next
-            if (previous.enabled && !next.enabled) PhoneTaskMonitor.stopAll(PhoneTaskEnd.USER_STOPPED)
+            if (previous.enabled && !next.enabled) {
+                PhoneTaskMonitor.stopAll(PhoneTaskEnd.USER_STOPPED)
+                io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController.release(context)
+            }
         }
     }
 

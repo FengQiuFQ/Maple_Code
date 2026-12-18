@@ -1,6 +1,8 @@
 package io.github.mangi.eta.ui.state
 
 import android.content.Context
+import android.content.res.Configuration
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -53,6 +55,68 @@ class AgentAppStateConversationLoadingTest {
         } finally {
             EtaDatabase.closeForTests()
         }
+    }
+
+    @Test
+    fun retainedConversationSummariesRefreshAfterAnApplicationLanguageChange() {
+        val resources = context.resources
+        val original = Configuration(resources.configuration)
+        val conversation = conversation("active").copy(messages = listOf(
+            io.github.mangi.eta.ui.model.ThinkingMessageUi("reasoning", "Stored reasoning", false)))
+        runBlocking {
+            AgentConversationStore.save(context, "active", mapOf("active" to conversation),
+                mapOf("active" to ""), mapOf("active" to System.currentTimeMillis()))
+        }
+        val state = AgentAppState(context, scope)
+        try {
+            for (locale in listOf("zh-Hans", "en-US", "zh-Hant")) {
+                val config = Configuration(original).apply { setLocale(java.util.Locale.forLanguageTag(locale)) }
+                @Suppress("DEPRECATION")
+                resources.updateConfiguration(config, resources.displayMetrics)
+
+                state.refreshConversationSummaries()
+
+                val summary = state.conversationPaneState.conversations.single()
+                assertEquals(context.getString(R.string.conversation_unnamed), summary.title)
+                assertEquals(context.getString(R.string.conversation_preview_reasoning), summary.preview)
+                if (locale == "en-US") assertFalse((summary.title + summary.preview).any { it in '\u3400'..'\u9fff' })
+            }
+            assertEquals("", runBlocking { EtaDatabase.get(context).conversationDao().conversation("active") }!!.title)
+        } finally {
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(original, resources.displayMetrics)
+        }
+    }
+
+    @Test
+    fun sendingANewMessageRecordsItsBubbleTimeInAnOlderConversation() {
+        seed("active" to conversation("active", count = 1))
+        val state = AgentAppState(context, scope)
+        val before = System.currentTimeMillis()
+        state.sendCurrentMessage("New message")
+        val users = state.homeState.messages.filterIsInstance<UserMessageUi>()
+        assertEquals(2, users.size)
+        assertEquals(0L, users.first().sentAtMillis)
+        assertEquals("New message", users.last().content)
+        assertTrue(users.last().sentAtMillis in before..System.currentTimeMillis())
+    }
+
+    @Test
+    fun sharingAndImportPreserveSendTimesWhileMissingTimesRemainUnknown() {
+        val state = AgentAppState(context, scope)
+        val original = UserMessageUi("original", "Sent message", sentAtMillis = 1_798_000_123_456L)
+        val shared = io.github.mangi.eta.ui.components.chat.sharedDocumentFor(listOf(original))
+        val document = shared.copy(messages = shared.messages +
+            io.github.mangi.eta.data.share.SharedChatMessage("user", "Legacy imported message"))
+
+        val id = state.importSharedConversation(document)
+
+        val imported = state.homeState.messages.filterIsInstance<UserMessageUi>()
+        assertEquals(listOf(1_798_000_123_000L, 0L), imported.map { it.sentAtMillis })
+        val flush = scope.async { state.flushConversations() }
+        awaitCondition { flush.isCompleted }
+        runBlocking { flush.await() }
+        assertEquals(imported, runBlocking { AgentConversationStore.loadAllMessages(context, id) })
     }
 
     @Test

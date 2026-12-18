@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -27,6 +26,7 @@ import io.github.mangi.eta.ui.theme.ThemePageWallpaper
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlin.math.ceil
 
@@ -42,7 +42,8 @@ internal fun ChatGlassWallpaper(): ChatWallpaperLayer? {
     val radius = chatBlurRadius(wallpaper.blurDp) * LocalDensity.current.density
     // 包含页面以外的核边距：第一行和最后一行的反射也能读到带遮罩的底色。
     val margin = ceil(radius * 3f).toInt().coerceAtLeast(14)
-    val layer = rememberGraphicsLayer()
+    // MIUIX recreates this layer with its shared graphics-resource generation after a reset.
+    val layer = rememberLayerBackdrop().graphicsLayer
     val cache = remember(layer, margin) { ChatWallpaperLayer(layer, margin) }
     val source = remember(wallpaper, margin) { WallpaperSource(wallpaper, margin) }
     Spacer(

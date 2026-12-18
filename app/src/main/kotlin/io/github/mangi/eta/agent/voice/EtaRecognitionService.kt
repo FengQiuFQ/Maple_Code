@@ -121,7 +121,9 @@ class EtaRecognitionService : RecognitionService() {
         }
 
         override fun onLanguageDetection(results: Bundle) {
-            runCatching { callback.languageDetection(results) }
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                runCatching { callback.languageDetection(results) }
+            }
         }
     }
 }

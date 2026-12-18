@@ -388,6 +388,12 @@ internal fun ChatMessageItem(
         is RunTraceMessageUi -> RunTraceRow(message = message, onClick = onRunTraceClick, modifier = modifier)
         is ToolActivityMessageUi -> if (message.toolName == UserQuestion.TOOL_NAME) {
             UserQuestionCard(message = message, modifier = modifier)
+        } else if (message.isWidgetCard()) {
+            InlineWidgetCard(
+                message = message,
+                onSendPrompt = if (messageActionsEnabled) onSuggestionClick else { _ -> },
+                modifier = modifier,
+            )
         } else if (message.toolName == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageMessageCard(
                 message = message,
@@ -426,6 +432,23 @@ private fun UserMessageBubble(
     val clipboardManager = LocalClipboardManager.current
     val tooltipState = rememberTooltipState(isPersistent = true)
     val haptic = LocalHapticFeedback.current
+    var showSentTime by rememberSaveable(message.id) { mutableStateOf(false) }
+    val timeAction = stringResource(
+        if (showSentTime) R.string.maple_chat_message_time_hide else R.string.maple_chat_message_time_show,
+    )
+    val onExpandItem = LocalOnChatItemExpand.current
+    val timeHaptics = rememberMapleHaptics()
+    val timeClick = if (message.sentAtMillis > 0L && LocalChatSelection.current?.active != true) {
+        Modifier.clickable(
+            interactionSource = remember(message.id) { MutableInteractionSource() },
+            indication = null,
+            onClickLabel = timeAction,
+        ) {
+            if (!showSentTime) onExpandItem()
+            showSentTime = !showSentTime
+            timeHaptics.click()
+        }
+    } else Modifier
     LaunchedEffect(actionsEnabled) {
         if (!actionsEnabled) {
             tooltipState.dismiss()
@@ -469,6 +492,7 @@ private fun UserMessageBubble(
         if (appPrompt.phoneControl) {
             PhoneControlChip(
                 onRemove = null,
+                screenMode = appPrompt.screenMode,
                 modifier = Modifier.padding(bottom = if (appPrompt.request.isNotBlank()) 8.dp else 0.dp),
             )
         }
@@ -494,7 +518,7 @@ private fun UserMessageBubble(
         }
     }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(
@@ -503,7 +527,7 @@ private fun UserMessageBubble(
                 top = if (assistantOverlay) 4.dp else 16.dp,
                 bottom = if (assistantOverlay) 4.dp else 6.dp,
             ),
-        horizontalArrangement = Arrangement.End,
+        horizontalAlignment = Alignment.End,
     ) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
@@ -602,6 +626,7 @@ private fun UserMessageBubble(
                         modifier = Modifier
                             .widthIn(max = 316.dp)
                             .then(bubbleSurface)
+                            .then(timeClick)
                             .padding(
                                 horizontal = if (assistantOverlay) 14.dp else 16.dp,
                                 vertical = if (assistantOverlay) 9.dp else 10.5.dp,
@@ -617,6 +642,12 @@ private fun UserMessageBubble(
                     )
                 }
             }
+        }
+        MapleExpand(visible = showSentTime && message.sentAtMillis > 0L) {
+            MessageSentTime(
+                sentAtMillis = message.sentAtMillis,
+                modifier = Modifier.padding(top = MapleDimens.MessageTimeGap, end = MapleDimens.MessageTimeEndInset),
+            )
         }
     }
 }

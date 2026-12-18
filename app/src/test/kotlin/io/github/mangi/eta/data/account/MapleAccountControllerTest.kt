@@ -1263,6 +1263,94 @@ class MapleAccountControllerTest {
     }
 
     @Test
+    fun automaticImageConnectionUsesTheSameAccountFlowWithoutChangingTheChatConnection() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val chat = state.value as MapleAccountState.SignedIn
+        val chatKey = link.apiKey
+        account.models = IMAGE_MODELS
+
+        val result = controller.connectImageGeneration("default", "gpt-image-2.6-flare",
+            onlyIfUnset = true, expectedIdentity = identity.value) as MapleResult.Success
+
+        assertEquals(chat.connection, (state.value as MapleAccountState.SignedIn).connection)
+        assertEquals(chat.selectedGroup, (state.value as MapleAccountState.SignedIn).selectedGroup)
+        assertEquals(chatKey, link.apiKey)
+        assertEquals("gpt-image-2.6-flare", images.saved.single().model)
+        assertEquals(result.value, (state.value as MapleAccountState.SignedIn).imageConnection)
+    }
+
+    @Test
+    fun automaticImageConnectionHonorsAUserChoiceMadeWhileTheRequestWasInFlight() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        val chat = (state.value as MapleAccountState.SignedIn).connection
+        account.models = IMAGE_MODELS
+        images.userConfigured = true
+
+        assertTrue(controller.connectImageGeneration("default", "gpt-image-2.6-flare", onlyIfUnset = true) is MapleResult.Failure)
+        assertTrue(images.saved.isEmpty())
+        assertEquals(chat, (state.value as MapleAccountState.SignedIn).connection)
+    }
+
+    @Test
+    fun automaticImageSetupDoesNotCancelAnExistingManualImageVerification() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        account.models = IMAGE_MODELS
+        installImageProofRoutes()
+        assertTrue(controller.connectImageGeneration("default", "gpt-image-2.6-flare") is MapleResult.Failure)
+        val verification = (state.value as MapleAccountState.SignedIn).inferenceVerification
+        val requests = server.seen("POST", "/api/app/token/ensure").size
+
+        assertTrue(controller.connectImageGeneration("default", "gpt-image-2.5-flare", onlyIfUnset = true) is MapleResult.Failure)
+
+        assertEquals(verification, (state.value as MapleAccountState.SignedIn).inferenceVerification)
+        assertEquals(requests, server.seen("POST", "/api/app/token/ensure").size)
+        assertTrue(controller.submitInferenceVerification("password", "secret") is MapleResult.Success)
+        assertEquals("gpt-image-2.6-flare", images.saved.single().model)
+    }
+
+    @Test
+    fun automaticImageSetupDoesNotOpenAVerificationPromptAndCanBeConnectedManuallyLater() = runBlocking {
+        controller.start().join()
+        controller.signIn("maple", "secret")
+        controller.connectJob!!.join()
+        account.models = IMAGE_MODELS
+        installImageProofRoutes()
+
+        assertTrue(controller.connectImageGeneration("default", "gpt-image-2.6-flare", onlyIfUnset = true) is MapleResult.Failure)
+        assertNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+        assertTrue(server.seen("POST", "/api/token/prepare-create").isEmpty())
+        assertTrue(images.saved.isEmpty())
+        assertTrue(controller.connectImageGeneration("default", "gpt-image-2.6-flare") is MapleResult.Failure)
+        assertNotNull((state.value as MapleAccountState.SignedIn).inferenceVerification)
+    }
+
+    @Test
+    fun automaticImageSetupAfterLoginDoesNotRequireOrCompleteThePendingChatChoice() = runBlocking {
+        val choosing = choosingController()
+        choosing.start().join()
+        choosing.signIn("maple", "secret")
+        val before = state.value as MapleAccountState.SignedIn
+        assertTrue(before.awaitingChoice)
+        account.models = IMAGE_MODELS
+
+        assertTrue(choosing.connectImageGeneration("default", "gpt-image-2.6-flare",
+            onlyIfUnset = true, expectedIdentity = identity.value) is MapleResult.Success)
+
+        val after = state.value as MapleAccountState.SignedIn
+        assertTrue(after.awaitingChoice)
+        assertEquals(before.connection, after.connection)
+        assertEquals(before.selectedGroup, after.selectedGroup)
+        assertEquals("", link.apiKey)
+        assertEquals("gpt-image-2.6-flare", images.saved.single().model)
+    }
+
+    @Test
     fun missingImageModelOrUnknownGroupDoesNotCreateAKey() = runBlocking {
         val choosing = choosingController()
         choosing.start().join()
@@ -1836,6 +1924,13 @@ class MapleAccountControllerTest {
         val clearedBindings = mutableListOf<Pair<Long, String>>()
         val clearedAccounts = mutableListOf<Long>()
         var failure: Exception? = null
+        var userConfigured = false
+
+        override suspend fun saveIfUnset(accountId: Long, group: String, modelId: String, apiKey: String): Boolean {
+            if (userConfigured) return false
+            save(accountId, group, modelId, apiKey)
+            return true
+        }
 
         override suspend fun save(accountId: Long, group: String, modelId: String, apiKey: String) {
             failure?.let { throw it }

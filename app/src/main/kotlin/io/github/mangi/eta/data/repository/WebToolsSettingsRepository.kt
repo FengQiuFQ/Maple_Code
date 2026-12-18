@@ -5,7 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.web.WebToolsRuntimeConfig
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.DeepSeekWebConfig
 import io.github.mangi.eta.data.model.ProviderSourceTypes
@@ -32,7 +34,16 @@ internal object WebToolsSettingsRepository {
 
     fun settingsFlow(): Flow<WebToolsSettings> = SettingsDataStore.webToolsSettingsFlow()
 
-    suspend fun settings(): WebToolsSettings = SettingsDataStore.webToolsSettings()
+    suspend fun settings(): WebToolsSettings {
+        val saved = SettingsDataStore.webToolsSettings()
+        if (SettingsDataStore.hasWebToolsSettings()) return saved
+        val model = RuntimeConfigRepository.currentRuntimeConfig()
+        return if (MapleToolDefaults.usesMapleDeepSeek(model)) saved.copy(
+            searchBackend = io.github.mangi.eta.data.model.WebToolBackend.DEEPSEEK,
+            fetchBackend = io.github.mangi.eta.data.model.WebToolBackend.DEEPSEEK,
+            deepSeek = DeepSeekWebConfig(model!!.baseUrl, linkedProviderId = MapleBrand.PROVIDER_ID),
+        ) else saved
+    }
 
     suspend fun save(settings: WebToolsSettings) = SettingsDataStore.setWebToolsSettings(settings)
 
@@ -83,10 +94,34 @@ internal object WebToolsSettingsRepository {
         }.getOrNull()
     }
 
-    suspend fun resolveRuntimeConfig(context: Context): WebToolsRuntimeConfig = withContext(Dispatchers.IO) {
-        val settings = runCatching { settings() }.getOrDefault(WebToolsSettings())
-        val credentials = runCatching { credentials(context) }.getOrDefault(WebToolsCredentials())
-        val providerDeepSeek = deepSeekProviderCredentials()
+    private suspend fun configuredDeepSeekCredentials(
+        settings: WebToolsSettings,
+        model: AgentModelClient.ModelConfig?,
+    ): Pair<String, String>? {
+        if (settings.deepSeek.linkedProviderId.isBlank()) return deepSeekProviderCredentials()
+        if (settings.deepSeek.linkedProviderId != MapleBrand.PROVIDER_ID) return null
+        val url = settings.deepSeek.baseUrl.trimEnd('/')
+        if (url != MapleBrand.OPENAI_BASE_URL && url != MapleBrand.API_BASE_URL) return null
+        if (model?.providerId == MapleBrand.PROVIDER_ID && model.baseUrl.trimEnd('/') == url && model.apiKey.isNotBlank()) {
+            return model.apiKey to model.baseUrl
+        }
+        return ProviderRepository.providerById(MapleBrand.PROVIDER_ID)
+            ?.takeIf { it.isEnabled && it.baseUrl.trimEnd('/') == url && it.apiKey.isNotBlank() }
+            ?.let { it.apiKey to it.baseUrl }
+    }
+
+    suspend fun hasDeepSeekProviderCredentials(): Boolean =
+        configuredDeepSeekCredentials(settings(), RuntimeConfigRepository.currentRuntimeConfig()) != null
+
+    suspend fun resolveRuntimeConfig(
+        context: Context,
+        model: AgentModelClient.ModelConfig? = null,
+    ): WebToolsRuntimeConfig = withContext(Dispatchers.IO) {
+        val settings = SettingsDataStore.webToolsSettings()
+        val readCredentials = runCatching { credentials(context) }
+        val credentials = readCredentials.getOrDefault(WebToolsCredentials())
+        val activeModel = model ?: RuntimeConfigRepository.currentRuntimeConfig()
+        val providerDeepSeek = configuredDeepSeekCredentials(settings, activeModel)
         val deepSeekApiKey = credentials.deepSeekApiKey.trim().ifEmpty {
             providerDeepSeek?.first.orEmpty()
         }
@@ -99,7 +134,7 @@ internal object WebToolsSettingsRepository {
             configuredDeepSeekUrl.isNotEmpty() -> configuredDeepSeekUrl
             else -> DeepSeekWebConfig.DEFAULT_BASE_URL
         }
-        WebToolsRuntimeConfig(
+        val resolved = WebToolsRuntimeConfig(
             searchBackend = settings.searchBackend,
             fetchBackend = settings.fetchBackend,
             deepSeekBaseUrl = deepSeekBaseUrl,
@@ -109,6 +144,8 @@ internal object WebToolsSettingsRepository {
             customFetch = settings.customFetch,
             customFetchApiKey = credentials.customFetchApiKey.trim(),
         )
+        MapleToolDefaults.web(resolved, activeModel,
+            SettingsDataStore.hasWebToolsSettings() || readCredentials.isFailure || credentials != WebToolsCredentials())
     }
 
     @Synchronized

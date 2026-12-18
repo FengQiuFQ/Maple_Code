@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
  * 用户在连接页选定一种方式；选定的方式就绪时用它，否则按 Shizuku → Root 取第一个就绪的。
  */
 internal object PrivilegedConnections {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     data class State(
         val selected: PrivilegedKind? = null,
         val shizuku: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
@@ -50,13 +51,27 @@ internal object PrivilegedConnections {
             ShizukuPrivilegedBackend.initSui(app)
             rootBackend = RootPrivilegedBackend(app)
             shizukuBackend = ShizukuPrivilegedBackend(app)
+            runCatching { rikka.shizuku.Shizuku.addBinderDeadListener {
+                scope.launch {
+                    io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController.invalidateBackend(
+                        io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayStartup.SHIZUKU,
+                    )
+                    refresh()
+                }
+            } }
+            runCatching { rikka.shizuku.Shizuku.addBinderReceivedListenerSticky {
+                scope.launch { refresh() }
+            } }
+            runCatching { rikka.shizuku.Shizuku.addRequestPermissionResultListener { _, _ ->
+                scope.launch { refresh() }
+            } }
             val stored = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             prefs = stored
             mutableState.value = mutableState.value.copy(
                 selected = PrivilegedKind.fromWire(stored.getString("selected", null)),
             )
             // Root 授权在别处（系统增强页、check_root、自动复检）变化时同步连接状态，连接页不显示过期结果。
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            scope.launch {
                 RootAccess.state.map { it.isGranted }.distinctUntilChanged().drop(1).collect { refresh() }
             }
         }
@@ -71,6 +86,16 @@ internal object PrivilegedConnections {
     /** 重新读取各方式的真实状态。Shizuku 查询走 Binder，调用方放在后台线程更稳妥。 */
     fun refresh() {
         val shizuku = shizukuBackend?.status() ?: ShizukuStatus.NOT_INSTALLED
+        if (mutableState.value.rootGranted && !RootAccess.isGranted) {
+            io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController.invalidateBackend(
+                io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayStartup.ROOT,
+            )
+        }
+        if (mutableState.value.shizuku == ShizukuStatus.READY && shizuku != ShizukuStatus.READY) {
+            io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController.invalidateBackend(
+                io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayStartup.SHIZUKU,
+            )
+        }
         mutableState.value = mutableState.value.copy(
             shizuku = shizuku,
             rootGranted = RootAccess.isGranted,

@@ -91,6 +91,7 @@ fun SystemEnhanceScreen(
     val context = LocalContext.current
     val capabilities = rememberDeviceCapabilities()
     val root = capabilities.root
+    val virtualScreen by io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController.snapshots.collectAsStateWithLifecycle()
     val systemizer = rememberSystemizerStates(root)
     val selfState = systemizer[SystemizerTarget.MAPLE_CODE] ?: SystemizerState()
     val googleState = systemizer[SystemizerTarget.GOOGLE_APP] ?: SystemizerState()
@@ -237,30 +238,22 @@ fun SystemEnhanceScreen(
                 ),
                 history = history,
             )
-            // 虚拟屏开关只在 设置 › 工具与运行环境 一处；这里只显示后端可用性与当前开关状态。
-            val virtualDisplayBackend = root.isGranted || capabilities.xposedConnected
+            // 开关和连接统一在手机操控的虚拟屏页；此处只展示实际屏幕状态。
             BasicComponent(
                 title = stringResource(R.string.maple_system_feature_virtual_display),
-                summary = stringResource(
-                    when {
-                        root.isGranted -> R.string.maple_system_feature_virtual_display_root
-                        capabilities.xposedConnected -> R.string.maple_system_feature_virtual_display_framework
-                        else -> R.string.maple_system_feature_virtual_display_missing
-                    },
-                ),
+                summary = stringResource(R.string.maple_virtual_summary),
                 startAction = { SettingsIcon(Icons.Rounded.PictureInPictureAlt) },
                 endActions = {
                     StatusText(
                         text = stringResource(
                             when {
-                                !virtualDisplayBackend -> R.string.maple_system_status_unavailable
-                                virtualDisplayOn -> R.string.status_enabled
-                                else -> R.string.status_disabled
+                                !virtualDisplayOn -> R.string.status_disabled
+                                virtualScreen.active -> R.string.maple_virtual_running
+                                else -> R.string.maple_virtual_stopped
                             },
                         ),
                         tone = when {
-                            !virtualDisplayBackend -> MapleTone.Warning
-                            virtualDisplayOn -> MapleTone.Positive
+                            virtualScreen.active && virtualDisplayOn -> MapleTone.Positive
                             else -> MapleTone.Neutral
                         },
                     )

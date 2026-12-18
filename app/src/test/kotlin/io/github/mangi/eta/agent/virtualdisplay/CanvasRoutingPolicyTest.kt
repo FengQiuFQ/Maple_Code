@@ -128,6 +128,21 @@ class CanvasRoutingPolicyTest {
     }
 
     @Test
+    fun android13KeepsTrustedUnlockedTouchCanvasWithoutRequestingUnsupportedFocusBits() {
+        val flags = CanvasRoutingPolicy.trustedInteractiveFlags(33)
+        assertTrue(flags and CanvasRoutingPolicy.FLAG_TRUSTED != 0)
+        assertTrue(flags and CanvasRoutingPolicy.FLAG_ALWAYS_UNLOCKED != 0)
+        assertTrue(flags and CanvasRoutingPolicy.FLAG_SUPPORTS_TOUCH != 0)
+        assertTrue(flags and CanvasRoutingPolicy.FLAG_TOUCH_FEEDBACK_DISABLED != 0)
+        assertEquals(0, flags and (CanvasRoutingPolicy.FLAG_OWN_FOCUS or CanvasRoutingPolicy.FLAG_STEAL_TOP_FOCUS_DISABLED))
+        assertTrue(CanvasRoutingPolicy.hasRequiredDisplayFlags(1 shl 7, 33))
+        assertFalse(CanvasRoutingPolicy.hasRequiredDisplayFlags(0, 33))
+        assertEquals("TRUSTED", CanvasRoutingPolicy.missingDisplayFlagsDescription(0, 33))
+        assertEquals(CanvasRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS, CanvasRoutingPolicy.trustedInteractiveFlags(34))
+        assertEquals(CanvasRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS, CanvasRoutingPolicy.trustedInteractiveFlags(37))
+    }
+
+    @Test
     fun missingDisplayFlagsDescriptionReportsMissingBits() {
         val full = (1 shl 7) or (1 shl 11) or (1 shl 12)
         assertEquals("", CanvasRoutingPolicy.missingDisplayFlagsDescription(full))

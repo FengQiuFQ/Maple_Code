@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.accessibility
 
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Build
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import io.github.mangi.eta.agent.device.RootScrollMotionContract
@@ -107,6 +108,10 @@ internal object AccessibilityScrollHeuristics {
     private const val MAX_SCROLL_SEARCH_NODES = 512
     private const val SCROLL_ANCHOR_NODE_LIMIT = 48
 
+    private val scrollInDirectionId: Int? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id
+    } else null
+
     private val SCROLL_ACTION_IDS = setOf(
         AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id,
         AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id,
@@ -118,8 +123,7 @@ internal object AccessibilityScrollHeuristics {
         AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_DOWN.id,
         AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_LEFT.id,
         AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_RIGHT.id,
-        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id,
-    )
+    ) + listOfNotNull(scrollInDirectionId)
 
     private val VERTICAL_DIRECTION_ACTION_IDS = setOf(
         AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id,
@@ -239,8 +243,8 @@ internal object AccessibilityScrollHeuristics {
                 )
             }
         }
-        val inDirection = AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id
-        if (inDirection in actionIds) {
+        val inDirection = scrollInDirectionId
+        if (inDirection != null && inDirection in actionIds) {
             val args = Bundle().apply {
                 putInt(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_DIRECTION_INT,
@@ -361,7 +365,7 @@ internal object AccessibilityScrollHeuristics {
                 AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in actions ||
                     AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in actions
                 ) -> 2
-            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id in actions -> 1
+            scrollInDirectionId in actions -> 1
             else -> 0
         }
     }

@@ -82,6 +82,7 @@ internal object DirectImageRun {
         val supportsEdit = runtimeConfig(request.config, ImageGenSettings()).capability.supportsEdit
         var previousImageId = lastGeneratedImageId(request.history)
         var prompt = request.prompt
+        var latestUserImages = request.images
         var round = 1
         var supplementIndex = request.handoff
             ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
@@ -93,13 +94,14 @@ internal object DirectImageRun {
                 // The UI already writes the initial user message ahead of the run; only supplements are new transcript entries.
                 if (round > 1) {
                     transcript.put(
-                        AgentConversationCodec.userTextMessage(prompt)
-                            .put("_eta_message_id", "user-${request.runId}-supplement-$supplementIndex"),
+                        AgentConversationCodec.userMessage(prompt, latestUserImages)
+                            .put("_eta_message_id", "user-${request.runId}-supplement-$supplementIndex")
+                            .put("_eta_steering", true),
                     )
                 }
                 val args = JSONObject().put("prompt", prompt).put("count", 1)
                 when {
-                    round == 1 && request.images.isNotEmpty() ->
+                    latestUserImages.isNotEmpty() ->
                         args.put("reference_images", JSONArray().put("latest_user_images"))
                     supportsEdit && previousImageId != null ->
                         args.put("reference_images", JSONArray().put(previousImageId))
@@ -157,8 +159,9 @@ internal object DirectImageRun {
                     return AgentModelClient.ModelResponse.Text(content = completion, transcript = completedTranscript)
                 }
                 supplementIndex += 1
-                onEvent(AgentEvent.UserSupplementReceived(supplementIndex, supplement))
-                prompt = supplement
+                onEvent(AgentEvent.UserSupplementReceived(supplementIndex, supplement.text))
+                prompt = supplement.text.ifBlank { "请结合用户补充的图片继续生成。" }
+                latestUserImages = supplement.images
                 round += 1
             }
         } catch (failure: AgentModelExecutionException) {

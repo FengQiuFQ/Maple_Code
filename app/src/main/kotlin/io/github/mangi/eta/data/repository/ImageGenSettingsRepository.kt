@@ -125,16 +125,40 @@ internal object ImageGenSettingsRepository {
     }
 
     /** URL、模型与凭据是同一个连接，运行读取只能看到保存前或保存后的完整配置。 */
-    suspend fun saveConfiguration(context: Context, settings: ImageGenSettings, credentials: ImageGenCredentials) =
+    suspend fun isConfigured(context: Context): Boolean = withContext(Dispatchers.IO) {
+        withConfiguration { hasUserConfiguration(context) }
+    }
+
+    private suspend fun hasUserConfiguration(context: Context): Boolean =
+        !SettingsDataStore.imageGenSettingsAreAutomatic() &&
+            (SettingsDataStore.hasImageGenSettings() || readCredentials(context) != ImageGenCredentials())
+
+    suspend fun saveConfiguration(
+        context: Context,
+        settings: ImageGenSettings,
+        credentials: ImageGenCredentials,
+        onlyIfUnset: Boolean = false,
+    ) =
         withContext(Dispatchers.IO) {
+            var previousAutomatic = false
+            var previousPresent = false
             saveConfiguration<String?>(
                 settings, encryptCredentials(credentials),
-                readSettings = { SettingsDataStore.imageGenSettings() },
+                readSettings = {
+                    previousPresent = SettingsDataStore.hasImageGenSettings()
+                    previousAutomatic = SettingsDataStore.imageGenSettingsAreAutomatic()
+                    SettingsDataStore.imageGenSettings()
+                },
                 readCredentials = {
                     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_CREDENTIALS, null)
                 },
-                writeSettings = { SettingsDataStore.setImageGenSettings(it) },
+                writeSettings = { SettingsDataStore.setImageGenSettings(it, automatic = onlyIfUnset) },
                 writeCredentials = { writeCredentialBlob(context, it) },
+                canWrite = { !onlyIfUnset || !hasUserConfiguration(context) },
+                restoreSettings = {
+                    if (previousPresent) SettingsDataStore.setImageGenSettings(it, automatic = previousAutomatic)
+                    else SettingsDataStore.clearImageGenSettings()
+                },
             )
         }
 
@@ -160,7 +184,10 @@ internal object ImageGenSettingsRepository {
         readCredentials: suspend () -> C,
         writeSettings: suspend (ImageGenSettings) -> Unit,
         writeCredentials: suspend (C) -> Unit,
+        canWrite: suspend () -> Boolean = { true },
+        restoreSettings: suspend (ImageGenSettings) -> Unit = writeSettings,
     ) = withConfiguration {
+        if (!canWrite()) return@withConfiguration false
         val previousSettings = readSettings()
         val previousCredentials = readCredentials()
         try {
@@ -170,11 +197,12 @@ internal object ImageGenSettingsRepository {
             withContext(NonCancellable) {
                 runCatching { writeCredentials(previousCredentials) }.exceptionOrNull()
                     ?.takeIf { it !== failure }?.let(failure::addSuppressed)
-                runCatching { writeSettings(previousSettings) }.exceptionOrNull()
+                runCatching { restoreSettings(previousSettings) }.exceptionOrNull()
                     ?.takeIf { it !== failure }?.let(failure::addSuppressed)
             }
             throw failure
         }
+        true
     }
 
     /** 返回可用于指定生图服务一键复用的模型服务商列表（过滤掉不支持 API Key 的 OAuth 账号）。 */

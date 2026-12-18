@@ -20,7 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class)
+@Config(sdk = [33, 34, 36], application = Application::class)
 class McpServerForegroundServiceTest {
     private val context = RuntimeEnvironment.getApplication()
 

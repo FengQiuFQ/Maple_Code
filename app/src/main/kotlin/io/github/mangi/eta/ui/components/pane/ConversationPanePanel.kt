@@ -95,6 +95,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
@@ -955,6 +956,7 @@ private fun ConversationHistoryRow(
                     onDismissRequest = { showActionMenu = false },
                     anchor = moreAnchor,
                     backdrop = overlayBackdrop,
+                    sizing = GlassPopupSizing(maxHeight = Dp.Infinity),
                     anchorContent = {
                         Icon(
                             imageVector = MapleIcons.More,
@@ -971,6 +973,7 @@ private fun ConversationHistoryRow(
                     onDismissRequest = { showActionMenu = false },
                     anchorBounds = rowBounds,
                     backdrop = overlayBackdrop,
+                    sizing = GlassPopupSizing(maxHeight = Dp.Infinity),
                     content = menuContent,
                 )
             }

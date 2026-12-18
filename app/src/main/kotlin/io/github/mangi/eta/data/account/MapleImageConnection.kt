@@ -15,12 +15,20 @@ internal interface MapleImageConnection {
     suspend fun save(accountId: Long, group: String, modelId: String, apiKey: String)
     suspend fun clearBoundKey(accountId: Long, group: String) = Unit
     suspend fun clear(accountId: Long) = Unit
+    suspend fun saveIfUnset(accountId: Long, group: String, modelId: String, apiKey: String): Boolean = false
 }
 
 internal class RepositoryMapleImageConnection(context: Context) : MapleImageConnection {
     private val appContext = context.applicationContext
 
     override suspend fun save(accountId: Long, group: String, modelId: String, apiKey: String) {
+        saveConnection(accountId, group, modelId, apiKey, onlyIfUnset = false)
+    }
+
+    override suspend fun saveIfUnset(accountId: Long, group: String, modelId: String, apiKey: String): Boolean =
+        saveConnection(accountId, group, modelId, apiKey, onlyIfUnset = true)
+
+    private suspend fun saveConnection(accountId: Long, group: String, modelId: String, apiKey: String, onlyIfUnset: Boolean): Boolean {
         val (settings, credentials) = ImageGenSettingsRepository.readConfiguration(appContext)
         val next = settings.copy(
             enabled = true,
@@ -34,8 +42,8 @@ internal class RepositoryMapleImageConnection(context: Context) : MapleImageConn
             ),
         )
         currentCoroutineContext().ensureActive()
-        withContext(NonCancellable) {
-            ImageGenSettingsRepository.saveConfiguration(appContext, next, credentials.copy(openAiApiKey = apiKey))
+        return withContext(NonCancellable) {
+            ImageGenSettingsRepository.saveConfiguration(appContext, next, credentials.copy(openAiApiKey = apiKey), onlyIfUnset)
         }
     }
 

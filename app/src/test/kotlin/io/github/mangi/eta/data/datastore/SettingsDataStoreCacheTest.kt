@@ -5,6 +5,8 @@ import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -14,6 +16,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
 class SettingsDataStoreCacheTest {
+    @Test
+    fun savingOrDisablingAnAutomaticImageDefaultMarksItAsAnExplicitUserChoice() = runBlocking {
+        SettingsDataStore.init(RuntimeEnvironment.getApplication())
+        val present = SettingsDataStore.hasImageGenSettings()
+        val automatic = SettingsDataStore.imageGenSettingsAreAutomatic()
+        val previous = SettingsDataStore.imageGenSettings()
+        try {
+            SettingsDataStore.setImageGenSettings(previous.copy(enabled = true), automatic = true)
+            assertTrue(SettingsDataStore.imageGenSettingsAreAutomatic())
+            SettingsDataStore.setImageGenSettings(previous.copy(enabled = false))
+            assertFalse(SettingsDataStore.imageGenSettingsAreAutomatic())
+            assertTrue(SettingsDataStore.hasImageGenSettings())
+        } finally {
+            if (present) SettingsDataStore.setImageGenSettings(previous, automatic)
+            else SettingsDataStore.clearImageGenSettings()
+        }
+    }
     @Test
     fun appearanceOnlyReadRefreshesCachedSelection() = runBlocking {
         SettingsDataStore.init(RuntimeEnvironment.getApplication())

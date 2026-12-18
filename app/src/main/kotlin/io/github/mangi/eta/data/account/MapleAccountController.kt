@@ -67,7 +67,11 @@ internal class MapleAccountController(
         @Volatile var cancelled = false
         var completed = false
     }
-    private class ImageConnectionIntent(val identity: MapleSessionIdentity) {
+    private class ImageConnectionIntent(
+        val identity: MapleSessionIdentity,
+        val onlyIfUnset: Boolean = false,
+        val automaticCaller: Job? = null,
+    ) {
         @Volatile var cancelled = false
     }
     @Volatile private var pendingTokenVerification: PendingVerification? = null
@@ -421,6 +425,7 @@ internal class MapleAccountController(
         }?.cancelled = true
         connectProgress?.takeIf {
             it.purpose == MapleInferencePurpose.IMAGE &&
+                (it.imageIntent?.onlyIfUnset != true || purpose == MapleInferencePurpose.IMAGE) &&
                 (it.group != group || it.purpose != purpose || it.imageModelId != imageModelId)
         }?.imageIntent?.cancelled = true
     }
@@ -437,23 +442,38 @@ internal class MapleAccountController(
             ImageGenModelCatalog.prepare(withSession(lockHeld = false) { api.appModels(it, group) })
         }
 
-    suspend fun connectImageGeneration(group: String, modelId: String): MapleResult<MapleModelConnection> {
+    suspend fun connectImageGeneration(
+        group: String,
+        modelId: String,
+        onlyIfUnset: Boolean = false,
+        expectedIdentity: MapleSessionIdentity? = null,
+    ): MapleResult<MapleModelConnection> {
         val name = group.trim()
         val model = modelId.trim()
-        cancelOtherTarget(name, MapleInferencePurpose.IMAGE, model)
-        return exclusive(onCancelled = { notSignedInFailure() }) {
+        val caller = currentCoroutineContext()[Job].takeIf { onlyIfUnset }
+        if (!onlyIfUnset) cancelOtherTarget(name, MapleInferencePurpose.IMAGE, model)
+        return exclusive(onCancelled = { notSignedInFailure() }, followCaller = onlyIfUnset) {
             val current = session ?: return@exclusive notSignedInFailure()
+            if (onlyIfUnset && (caller?.isActive == false || pendingTokenVerification != null ||
+                    connectProgress != null || expectedIdentity != null && identity.value != expectedIdentity)) {
+                return@exclusive notSignedInFailure()
+            }
             if (name.isEmpty() || (current.groups.isNotEmpty() && current.groups.none { it.name == name })) {
                 return@exclusive MapleResult.Failure(MapleFailureKind.Rejected, MapleAccountMessages.groupUnknown(name))
             }
             pendingVerificationFor(name, MapleInferencePurpose.IMAGE, model)?.let { return@exclusive it }
             clearInferenceVerificationLocked()
+            val intent = ImageConnectionIntent(requireNotNull(identity.value), onlyIfUnset, caller)
             connectProgress = ConnectProgress(
                 current.userId, name, tokenName(), needsSelection = false,
                 purpose = MapleInferencePurpose.IMAGE, imageModelId = model,
-                imageIntent = ImageConnectionIntent(requireNotNull(identity.value)),
+                imageIntent = intent,
             )
-            connectImageLocked(current)
+            try {
+                connectImageLocked(current)
+            } finally {
+                if (onlyIfUnset && connectProgress?.imageIntent === intent) connectProgress = null
+            }
         }
     }
 
@@ -786,7 +806,7 @@ internal class MapleAccountController(
             }
             connectProgress = step.copy(token = null)
             val token = step.token ?: withSession(lockHeld = true) {
-                inferenceToken(it, step.tokenName, step.group, interactive = true)
+                inferenceToken(it, step.tokenName, step.group, interactive = !intent.onlyIfUnset)
             }
             requireImageIntent(intent)
             if (token.group != step.group) {
@@ -795,7 +815,13 @@ internal class MapleAccountController(
             val key = token.plainKey ?: throw MapleApiException(MapleFailureKind.Server, MapleAccountMessages.keyUnusable())
             currentCoroutineContext().ensureActive()
             requireImageIntent(intent)
-            providerStep { target.save(current.userId, step.group, modelId, key) }
+            providerStep {
+                if (intent.onlyIfUnset) {
+                    check(target.saveIfUnset(current.userId, step.group, modelId, key)) {
+                        AppStrings.get(R.string.maple_imagegen_default_skipped, "生图配置已有更改，已保留你的设置")
+                    }
+                } else target.save(current.userId, step.group, modelId, key)
+            }
             MapleModelConnection(
                 providerId = MapleBrand.PROVIDER_ID,
                 group = step.group,
@@ -826,7 +852,7 @@ internal class MapleAccountController(
 
     private fun requireImageIntent(intent: ImageConnectionIntent) {
         requireIdentity(intent.identity)
-        if (intent.cancelled || connectProgress?.imageIntent !== intent) {
+        if (intent.cancelled || intent.automaticCaller?.isActive == false || connectProgress?.imageIntent !== intent) {
             throw MapleApiException(
                 MapleFailureKind.Rejected,
                 AppStrings.get(R.string.maple_account_proof_cancelled, "本次模型接入验证已取消，可重新发起验证"),
@@ -939,6 +965,9 @@ internal class MapleAccountController(
         if (recovery != null) {
             forgetInvalidBinding(group)
             if (!interactive) throw MapleApiException(MapleFailureKind.Rejected, recovery.reason, 409)
+        }
+        if (!interactive && imageIntent?.onlyIfUnset == true) {
+            throw MapleApiException(MapleFailureKind.Rejected, MapleAccountMessages.verifyForModels())
         }
         val prepared = tokenClient.prepare(credentials, recovery?.requestBody ?: body, body.takeIf { recovery != null })
         imageIntent?.let(::requireImageIntent)
@@ -1139,13 +1168,14 @@ internal class MapleAccountController(
      * 在应用级作用域里持锁执行改动会话的操作。调用方被取消时照常传播；
      * 操作被退出登录取消时，调用方拿到 [onCancelled] 给出的结果。
      */
-    private suspend fun <T> exclusive(onCancelled: () -> T, block: suspend () -> T): T {
+    private suspend fun <T> exclusive(onCancelled: () -> T, followCaller: Boolean = false, block: suspend () -> T): T {
         val work = scope.async { mutex.withLock { block() } }
         synchronized(running) { running += work }
         work.invokeOnCompletion { synchronized(running) { running -= work } }
         return try {
             work.await()
         } catch (cancelled: CancellationException) {
+            if (followCaller) work.cancel(cancelled)
             currentCoroutineContext().ensureActive()
             onCancelled()
         }

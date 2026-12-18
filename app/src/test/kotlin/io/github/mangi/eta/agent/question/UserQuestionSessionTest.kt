@@ -24,6 +24,7 @@ class UserQuestionSessionTest {
         assertFalse(result.isDone)
         val accepted = session.submit(call.id, replies("web", "离线运行"))
         assertEquals(QuestionAnswerStatus.Accepted, accepted.status)
+        assertTrue(requireNotNull(accepted.snapshot).answeredAtMillis > 0L)
         val output = result.get(3, TimeUnit.SECONDS)
         assertEquals(accepted.snapshot, UserQuestionSnapshot.decode(output.command))
         assertEquals(accepted.snapshot!!.resultJson(), output.content)

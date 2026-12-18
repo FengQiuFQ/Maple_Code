@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.runtime.ipc
 
+import androidx.core.os.BundleCompat
+
 import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
@@ -193,6 +195,8 @@ internal object AgentRuntimeWire {
     private const val KEY_CREATED_AT = "created_at"
     private const val KEY_RESULTS = "results"
     private const val KEY_STEER_TEXT = "steer_text"
+    private const val KEY_STEER_MESSAGE_ID = "steer_message_id"
+    private const val KEY_STEER_IMAGE_PREVIEWS = "steer_image_previews"
     private const val KEY_SUPPLEMENT_INDEX = "supplement_index"
     private const val MAX_RESULT_CONTENT_CHARS = 64_000
     private const val MAX_RESULT_REASONING_CHARS = 32_000
@@ -282,6 +286,43 @@ internal object AgentRuntimeWire {
         }
     }
 
+    data class SteerRequest(
+        val runId: String,
+        val text: String,
+        val images: List<AgentModelClient.ModelImage>,
+        val clientMessageId: String,
+        val displayImageReferences: List<String> = emptyList(),
+    )
+
+    class IncomingSteerRequest internal constructor(
+        val runId: String,
+        val clientMessageId: String,
+        val images: List<WireImage>,
+        private val textBundle: Bundle,
+    ) : Closeable {
+        private val closed = AtomicBoolean(false)
+
+        fun materializeText(): String {
+            check(!closed.get()) { "Steer request already closed" }
+            return steerTextFromBundle(textBundle)
+        }
+
+        fun materializeImagePreviews(): List<String> {
+            check(!closed.get()) { "Steer request already closed" }
+            return AgentWireText.read(textBundle, KEY_STEER_IMAGE_PREVIEWS)?.let { raw ->
+                val array = org.json.JSONArray(raw)
+                require(array.length() == images.size) { "Steering image preview count mismatch" }
+                (0 until array.length()).map { array.getString(it) }
+            }.orEmpty()
+        }
+
+        override fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            AgentWireText.close(textBundle)
+            images.forEach { image -> runCatching { image.fileDescriptor?.close() } }
+        }
+    }
+
     @Serializable
     data class RunResult(
         val runId: String,
@@ -322,22 +363,23 @@ internal object AgentRuntimeWire {
 
     fun toBundle(request: RunRequest, images: List<WireImage>, payloadDirectory: File? = null): Bundle {
         require(images.size == request.images.size) { "图片传输项与请求图片数量不一致" }
-        val imageBundles = images.map { image ->
-            require((image.remoteUrl == null) xor (image.fileDescriptor == null)) {
-                "图片传输项必须且只能包含远程 URL 或文件描述符"
-            }
-            Bundle().apply {
-                image.remoteUrl?.let { putString(KEY_IMAGE_URL, it) }
-                image.fileDescriptor?.let { putParcelable(KEY_IMAGE_FD, it) }
-                putString(KEY_MIME_TYPE, image.mimeType)
-                putInt(KEY_BYTES, image.bytes)
-                image.width?.let { putInt(KEY_WIDTH, it) }
-                image.height?.let { putInt(KEY_HEIGHT, it) }
-                putString(KEY_SOURCE, image.source)
-                putBoolean(KEY_PRESERVE_ORIGINAL, image.preserveOriginal)
-            }
+        return requestBundle(request, images.map { it.toImageBundle() }, payloadDirectory)
+    }
+
+    private fun WireImage.toImageBundle(): Bundle {
+        require((remoteUrl == null) xor (fileDescriptor == null)) {
+            "图片传输项必须且只能包含远程 URL 或文件描述符"
         }
-        return requestBundle(request, imageBundles, payloadDirectory)
+        return Bundle().apply {
+            remoteUrl?.let { putString(KEY_IMAGE_URL, it) }
+            fileDescriptor?.let { putParcelable(KEY_IMAGE_FD, it) }
+            putString(KEY_MIME_TYPE, mimeType)
+            putInt(KEY_BYTES, bytes)
+            width?.let { putInt(KEY_WIDTH, it) }
+            height?.let { putInt(KEY_HEIGHT, it) }
+            putString(KEY_SOURCE, source)
+            putBoolean(KEY_PRESERVE_ORIGINAL, preserveOriginal)
+        }
     }
 
     /** 兼容旧客户端与协议测试；新请求不得通过 Binder 内联图片正文。 */
@@ -428,26 +470,8 @@ internal object AgentRuntimeWire {
     }
 
     fun incomingRunRequestFromBundle(bundle: Bundle): IncomingRunRequest {
-        val images = mutableListOf<WireImage>()
         try {
-            bundle.getParcelableArrayList(KEY_IMAGES, Bundle::class.java).orEmpty().forEach { image ->
-                val descriptor = image.getParcelable(KEY_IMAGE_FD, ParcelFileDescriptor::class.java)
-                val reference = image.getString(KEY_IMAGE_URL)
-                    ?: image.getString(KEY_DATA_URL) // 兼容升级前仍内联 data URL 的入口进程。
-                require((reference == null) xor (descriptor == null)) {
-                    "图片传输项必须且只能包含引用或文件描述符"
-                }
-                images += WireImage(
-                    remoteUrl = reference,
-                    fileDescriptor = descriptor,
-                    mimeType = image.getString(KEY_MIME_TYPE).orEmpty(),
-                    bytes = image.getInt(KEY_BYTES),
-                    width = image.optionalInt(KEY_WIDTH),
-                    height = image.optionalInt(KEY_HEIGHT),
-                    source = image.getString(KEY_SOURCE).orEmpty(),
-                    preserveOriginal = image.getBoolean(KEY_PRESERVE_ORIGINAL, false),
-                )
-            }
+            val images = imagesFromBundle(bundle)
             return IncomingRunRequest(
                 request = requestFromBundle(bundle, images = emptyList(), readText = false),
                 images = images,
@@ -459,14 +483,43 @@ internal object AgentRuntimeWire {
         }
     }
 
+    fun incomingSteerRequestFromBundle(bundle: Bundle): IncomingSteerRequest {
+        try {
+            return IncomingSteerRequest(
+                runId = bundle.getString(KEY_RUN_ID).orEmpty(),
+                clientMessageId = bundle.getString(KEY_STEER_MESSAGE_ID).orEmpty(),
+                images = imagesFromBundle(bundle),
+                textBundle = bundle,
+            )
+        } catch (throwable: Throwable) {
+            closeImageDescriptors(bundle)
+            throw throwable
+        }
+    }
+
+    private fun imagesFromBundle(bundle: Bundle): List<WireImage> =
+        BundleCompat.getParcelableArrayList(bundle, KEY_IMAGES, Bundle::class.java).orEmpty().map { image ->
+            val descriptor = BundleCompat.getParcelable(image, KEY_IMAGE_FD, ParcelFileDescriptor::class.java)
+            val reference = image.getString(KEY_IMAGE_URL)
+                ?: image.getString(KEY_DATA_URL) // 兼容升级前仍内联 data URL 的入口进程。
+            require((reference == null) xor (descriptor == null)) {
+                "图片传输项必须且只能包含引用或文件描述符"
+            }
+            WireImage(
+                remoteUrl = reference,
+                fileDescriptor = descriptor,
+                mimeType = image.getString(KEY_MIME_TYPE).orEmpty(),
+                bytes = image.getInt(KEY_BYTES),
+                width = image.optionalInt(KEY_WIDTH),
+                height = image.optionalInt(KEY_HEIGHT),
+                source = image.getString(KEY_SOURCE).orEmpty(),
+                preserveOriginal = image.getBoolean(KEY_PRESERVE_ORIGINAL, false),
+            )
+        }
+
     /** 拒绝或解析失败的请求不会进入 [IncomingRunRequest]，需显式释放其中的描述符。 */
     fun closeImageDescriptors(bundle: Bundle?) {
         bundle?.let(AgentWireText::close)
-        runCatching {
-            bundle?.getParcelableArrayList(KEY_IMAGES, Bundle::class.java).orEmpty().forEach { image ->
-                image.getParcelable(KEY_IMAGE_FD, ParcelFileDescriptor::class.java)?.close()
-            }
-        }
     }
 
     /** 只用于无文件描述符的旧协议读取。 */
@@ -572,7 +625,7 @@ internal object AgentRuntimeWire {
                 customBody = decodeCustomBody(bundle.getString(KEY_CUSTOM_BODY_JSON))
             ),
             history = if (!readText) emptyList() else AgentWireText.read(bundle, "history_json")?.let(AgentConversationCodec::decodeTranscript)
-                ?: bundle.getParcelableArrayList(KEY_HISTORY, Bundle::class.java).orEmpty().map { message ->
+                ?: BundleCompat.getParcelableArrayList(bundle, KEY_HISTORY, Bundle::class.java).orEmpty().map { message ->
                 AgentModelClient.ConversationMessage(
                     role = message.getString(KEY_ROLE).orEmpty(),
                     content = message.getString(KEY_CONTENT).orEmpty(),
@@ -586,10 +639,10 @@ internal object AgentRuntimeWire {
             handoff = bundle.getBundle(KEY_HANDOFF)?.let(::entryHandoffFromBundle)
         )
 
-    fun toBundle(handoff: EntryHandoff): Bundle = Bundle().apply {
+    fun toBundle(handoff: EntryHandoff, payloadDirectory: File? = null): Bundle = Bundle().apply {
         putString(KEY_HANDOFF_ID, handoff.id)
         putString(KEY_HANDOFF_SOURCE, handoff.source)
-        putString(KEY_HANDOFF_PAYLOAD, handoff.payload)
+        AgentWireText.put(this, KEY_HANDOFF_PAYLOAD, handoff.payload, payloadDirectory)
         putBoolean(
             KEY_HANDOFF_DISMISS_ENTRY_SURFACE_ON_FOREGROUND_OPERATION,
             handoff.dismissEntrySurfaceOnForegroundOperation
@@ -601,7 +654,7 @@ internal object AgentRuntimeWire {
         return EntryHandoff(
             id = bundle.getString(KEY_HANDOFF_ID).orEmpty(),
             source = source,
-            payload = bundle.getString(KEY_HANDOFF_PAYLOAD).orEmpty(),
+            payload = AgentWireText.read(bundle, KEY_HANDOFF_PAYLOAD).orEmpty(),
             dismissEntrySurfaceOnForegroundOperation = bundle.getBoolean(
                 KEY_HANDOFF_DISMISS_ENTRY_SURFACE_ON_FOREGROUND_OPERATION,
                 false,
@@ -669,8 +722,8 @@ internal object AgentRuntimeWire {
 
     fun toBundle(completedRun: CompletedRun): Bundle = completedRun.toBundle(compactForDrain = false)
 
-    private fun CompletedRun.toBundle(compactForDrain: Boolean): Bundle = Bundle().apply {
-        putBundle(KEY_HANDOFF, toBundle(handoff))
+    private fun CompletedRun.toBundle(compactForDrain: Boolean, payloadDirectory: File? = null): Bundle = Bundle().apply {
+        putBundle(KEY_HANDOFF, toBundle(handoff, payloadDirectory))
         putBundle(KEY_RESULT, result.toBundle(compactForDrain))
         putLong(KEY_CREATED_AT, createdAt)
     }
@@ -682,15 +735,15 @@ internal object AgentRuntimeWire {
             createdAt = bundle.getLong(KEY_CREATED_AT)
         )
 
-    fun completedRunsToBundle(results: List<CompletedRun>): Bundle = Bundle().apply {
+    fun completedRunsToBundle(results: List<CompletedRun>, payloadDirectory: File? = null): Bundle = Bundle().apply {
         putParcelableArrayList(
             KEY_RESULTS,
-            ArrayList(results.map { it.toBundle(compactForDrain = true) }),
+            ArrayList(results.map { it.toBundle(compactForDrain = true, payloadDirectory) }),
         )
     }
 
     fun completedRunsFromBundle(bundle: Bundle): List<CompletedRun> =
-        bundle.getParcelableArrayList(KEY_RESULTS, Bundle::class.java)
+        BundleCompat.getParcelableArrayList(bundle, KEY_RESULTS, Bundle::class.java)
             .orEmpty()
             .map(::completedRunFromBundle)
 
@@ -763,7 +816,7 @@ internal object AgentRuntimeWire {
     }
 
     fun activeRunsFromBundle(bundle: Bundle): List<ActiveRunSnapshot> =
-        bundle.getParcelableArrayList("active_runs", Bundle::class.java).orEmpty().mapNotNull { item ->
+        BundleCompat.getParcelableArrayList(bundle, "active_runs", Bundle::class.java).orEmpty().mapNotNull { item ->
             val runId = runIdFromBundle(item).takeIf(String::isNotBlank) ?: return@mapNotNull null
             ActiveRunSnapshot(
                 runId = runId,
@@ -781,9 +834,25 @@ internal object AgentRuntimeWire {
 
     fun attachRunSucceeded(bundle: Bundle): Boolean = bundle.getBoolean(KEY_OK)
 
-    fun steerBundle(runId: String, text: String, textCacheDir: File? = null): Bundle = Bundle().apply {
+    fun steerBundle(
+        runId: String,
+        text: String,
+        textCacheDir: File? = null,
+        images: List<WireImage> = emptyList(),
+        clientMessageId: String = "",
+        imagePreviews: List<String> = emptyList(),
+    ): Bundle = Bundle().apply {
         putString(KEY_RUN_ID, runId)
+        putString(KEY_STEER_MESSAGE_ID, clientMessageId)
         AgentWireText.put(this, KEY_STEER_TEXT, text, textCacheDir)
+        if (imagePreviews.isNotEmpty()) {
+            require(imagePreviews.size == images.size) { "Steering image preview count mismatch" }
+            AgentWireText.put(this, KEY_STEER_IMAGE_PREVIEWS, org.json.JSONArray(imagePreviews).toString(), textCacheDir)
+        }
+        putParcelableArrayList(
+            KEY_IMAGES,
+            ArrayList(images.map { it.toImageBundle() }),
+        )
     }
 
     fun steerTextFromBundle(bundle: Bundle): String =
@@ -823,7 +892,7 @@ internal object AgentRuntimeWire {
     }
 
     /** 将 [AgentEvent] 打包为可跨进程传递的 [Bundle]。 */
-    fun eventToBundle(event: AgentEvent): Bundle = Bundle().apply {
+    fun eventToBundle(event: AgentEvent, payloadDirectory: File? = null): Bundle = Bundle().apply {
         when (event) {
             is AgentEvent.GuiControlChanged -> {
                 putString(KEY_TYPE, "gui_control_changed")
@@ -931,7 +1000,12 @@ internal object AgentRuntimeWire {
             is AgentEvent.UserSupplementReceived -> {
                 putString(KEY_TYPE, "user_supplement_received")
                 putInt("index", event.index)
-                putString("text", event.text)
+                putLong("sentAtMillis", event.sentAtMillis)
+                AgentWireText.put(this, "text", event.text, payloadDirectory)
+                putString(KEY_STEER_MESSAGE_ID, event.clientMessageId)
+                if (event.images.isNotEmpty()) {
+                    AgentWireText.put(this, KEY_STEER_IMAGE_PREVIEWS, org.json.JSONArray(event.images).toString(), payloadDirectory)
+                }
             }
 
             is AgentEvent.BackgroundSubagentsReturned -> {
@@ -1135,7 +1209,13 @@ internal object AgentRuntimeWire {
 
         "user_supplement_received" -> AgentEvent.UserSupplementReceived(
             index = bundle.getInt("index"),
-            text = bundle.getString("text").orEmpty(),
+            sentAtMillis = bundle.getLong("sentAtMillis"),
+            text = AgentWireText.read(bundle, "text").orEmpty(),
+            images = AgentWireText.read(bundle, KEY_STEER_IMAGE_PREVIEWS)?.let { raw ->
+                val array = org.json.JSONArray(raw)
+                (0 until array.length()).map { array.getString(it) }
+            }.orEmpty(),
+            clientMessageId = bundle.getString(KEY_STEER_MESSAGE_ID).orEmpty(),
         )
 
         "background_subagents_returned" -> AgentEvent.BackgroundSubagentsReturned(
