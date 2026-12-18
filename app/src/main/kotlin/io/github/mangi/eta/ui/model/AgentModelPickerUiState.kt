@@ -29,6 +29,11 @@ internal data class AgentModelPickerUiState(
      * 选择器要把它单独列出来并指向填写 Key，而不是只列其他服务商的模型。
      */
     val selectedKeyMissing: AgentModelSetupTarget? = null,
+    /**
+     * 全部可选的服务商（已启用、有凭据、有已启用模型），不受设置里勾选的服务商限制。
+     * 模型面板据此切换服务商：默认停在当前模型所在的服务商，点别的服务商列出它的模型。
+     */
+    val availableProviderGroups: List<AgentModelProviderGroupUi> = emptyList(),
 ) {
     /** 顶栏显示的模型能否真正发送；false 时顶栏点按去补齐配置而不是弹空列表。 */
     val hasUsableModels: Boolean get() = providerGroups.isNotEmpty()
@@ -131,8 +136,8 @@ internal object AgentModelPickerProjector {
 
     /**
      * [visibleProviderId] 是设置里“模型服务商”勾选的服务商：它可用（已启用、有凭据、有已启用模型）时，
-     * 选择器只列它的模型，其他服务商要在设置里改选后才出现；它不可用或没有勾选时列出全部可用服务商，
-     * 选择器不会因此变空。
+     * providerGroups 只列它的模型；否则列出全部可用服务商。对话和默认模型面板还可通过
+     * availableProviderGroups 预览其他服务商，选定模型后再切换。
      */
     fun project(
         providers: List<ProviderSetting>,
@@ -211,6 +216,7 @@ internal class AgentModelPickerCatalog(
             selectedModel = selectedModel,
             pendingKeyProvider = pendingKeyProvider,
             selectedKeyMissing = selectedKeyMissing,
+            availableProviderGroups = readyGroups,
         )
     }
 

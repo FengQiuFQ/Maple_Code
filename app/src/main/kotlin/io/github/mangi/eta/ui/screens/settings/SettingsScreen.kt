@@ -331,7 +331,9 @@ internal fun SettingsScreen(
                         followOption = null,
                         onSelectModel = onDefaultModelSelect,
                         // 与对话页的模型面板一致：列表里有 Maple_AI 时可在这里切换分组。
-                        header = { MapleGroupSwitcher(providerGroups = pickerState.providerGroups) },
+                        header = { groups -> MapleGroupSwitcher(providerGroups = groups) },
+                        // 与对话页一致：可在面板里切换服务商，默认停在当前模型所在的服务商。
+                        providerTabs = true,
                         onFixKey = { providerId ->
                             showModelSheet = false
                             onNavigate(AppRoute.ModelProviderDetail(providerId))

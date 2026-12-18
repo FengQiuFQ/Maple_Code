@@ -213,6 +213,26 @@ class AgentModelPickerProjectorTest {
     }
 
     @Test
+    fun project_offersEveryReadyProviderForSwitchingRegardlessOfPreferredProvider() {
+        val providers = listOf(
+            provider(id = "maple", models = listOf(model("maple-model"))),
+            provider(id = "other", models = listOf(model("other-model"))),
+            provider(id = "no-key", apiKey = "", models = listOf(model("no-key-model"))),
+            provider(id = "off", enabled = false, models = listOf(model("off-model"))),
+            provider(id = "empty", models = listOf(model("disabled-model", enabled = false))),
+        )
+
+        val fromMaple = AgentModelPickerProjector.project(providers, "maple", "maple-model", visibleProviderId = "maple")
+        val fromOther = AgentModelPickerProjector.project(providers, "other", "other-model", visibleProviderId = "other")
+
+        assertEquals(listOf("maple"), fromMaple.providerGroups.map { it.providerId })
+        assertEquals(listOf("maple", "other"), fromMaple.availableProviderGroups.map { it.providerId })
+        assertEquals(listOf("maple", "other"), fromOther.availableProviderGroups.map { it.providerId })
+        assertEquals("other", fromOther.selectedModel?.providerId)
+        assertEquals(listOf("other-model"), fromOther.availableProviderGroups[1].models.map { it.id })
+    }
+
+    @Test
     fun project_filtersByPreferredProviderAndPreservesConversationSelection() {
         val providers = listOf(
             provider(id = "preferred", models = listOf(model("preferred-model"))),

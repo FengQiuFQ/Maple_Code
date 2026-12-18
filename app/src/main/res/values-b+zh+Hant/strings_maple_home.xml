@@ -9,4 +9,5 @@
     <string name="maple_model_key_missing_row">%1$s 還沒有填寫 API Key · 點一下去填寫</string>
     <string name="maple_model_key_missing_summary">%1$s · %2$s 還沒有填寫 API Key</string>
     <string name="maple_provider_key_missing">未填寫 API Key</string>
+    <string name="maple_model_picker_provider_title">選擇提供商</string>
 </resources>
