@@ -43,6 +43,9 @@ internal interface MapleProviderLink {
     /** 只在符合 [matching] 的模型里挑默认模型并选中；没有符合的模型时不改动，返回 false。 */
     suspend fun selectDefaultModel(matching: (Model) -> Boolean): Boolean = false
 
+    /** 只丢弃当前失效的账户密钥，保留模型列表和其他连接。 */
+    suspend fun clearBoundKey(masked: String) = Unit
+
     /** 清除密钥与账户同步来的模型；用户手动添加的模型保留，内置服务商本身不删除。 */
     suspend fun clear()
 }
@@ -112,6 +115,14 @@ internal class RepositoryMapleProviderLink(context: Context) : MapleProviderLink
         RuntimeConfigRepository.setSelectedModelId(model.id)
         RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
         return true
+    }
+
+    override suspend fun clearBoundKey(masked: String) {
+        if (masked == "****") return
+        val changed = ProviderRepository.clearMatchingApiKey(MapleBrand.PROVIDER_ID) { key ->
+            MapleAccountController.mask(key) == masked
+        }
+        if (changed) RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
     }
 
     override suspend fun clear() {

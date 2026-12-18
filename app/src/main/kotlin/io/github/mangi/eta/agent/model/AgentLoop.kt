@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
+import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.core.AppStrings
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,8 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
+import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentModelRetry
@@ -52,6 +55,8 @@ internal class AgentLoop(
     private val traceFormatter: AgentTraceFormatter,
     private val onEvent: (AgentEvent) -> Unit,
     private val toolsForRound: (() -> JSONArray)? = null,
+    private val executionToolNames: (() -> Set<String>)? = null,
+    private val resolveToolCall: ((AgentModelClient.ToolCall) -> AgentModelClient.ToolCall)? = null,
     private val modelRetry: AgentModelRetry = AgentModelRetry(),
     private val sessionId: String = java.util.UUID.randomUUID().toString(),
     private val transcript: JSONArray = JSONArray(),
@@ -62,6 +67,8 @@ internal class AgentLoop(
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
     private val extensionContext: ContextExtensionsRunContext? = null,
+    private val skillReferences: SkillReferenceProjection? = null,
+    private val mcpReferences: io.github.mangi.eta.agent.mcp.McpReferenceProjection? = null,
     initialSupplementIndex: Int = 0,
     /** 目标模式：模型自然结束一轮后决定是否自动续跑；null 表示本次运行没有目标续跑。 */
     private val goalContinuation: AgentGoalContinuation? = null,
@@ -82,6 +89,15 @@ internal class AgentLoop(
     private var availableToolNames = emptySet<String>()
     private val accumulatedReasoning = StringBuilder()
     private val thinkingBlockStartMs = mutableMapOf<Pair<Int, Int>, Long>()
+
+    /** 写文件工具参数块的行数扫描（按轮次与块序号）；只留计数与路径，块结束即丢弃。 */
+    private val fileWriteScanners =
+        mutableMapOf<Pair<Int, Int>, io.github.mangi.eta.agent.model.format.AgentFileWriteArgumentScanner>()
+    private val streamedInvocationNames = mutableMapOf<Pair<Int, Int>, String>()
+
+    /** 思考块的显示分段（按轮次与块序号）：停顿后再传回的思考另起一行；块结束即丢弃，不影响模型上下文。 */
+    private val thinkingSplitters =
+        mutableMapOf<Pair<Int, Int>, io.github.mangi.eta.agent.model.format.AgentThinkingPauseSplitter>()
     private val sensitiveToolCallIds = linkedSetOf<String>()
     private val toolBatchLock = Any()
     private var pendingToolImageMessage: JSONObject? = null
@@ -103,11 +119,14 @@ internal class AgentLoop(
     private var backgroundResultIndex = 0
     /** 当前目标回合（上一条用户、补充或续跑消息之后）调用过的工具，供续跑判断有没有实质进展。 */
     private val turnToolNames = mutableListOf<String>()
+    private val deliveredQuestionAnswers = mutableSetOf<String>()
 
     /** 角色设定与世界书 / 正则只投影到请求；主请求与压缩摘要请求用同一投影，保持相同前缀。 */
     private fun projectRequestMessages(source: JSONArray): JSONArray {
         val roleplayProjected = roleplayContext?.projectMessages(source) ?: source
-        return extensionContext?.project(roleplayProjected) ?: roleplayProjected
+        val projected = extensionContext?.project(roleplayProjected) ?: roleplayProjected
+        val skills = skillReferences?.project(projected) ?: projected
+        return mcpReferences?.project(skills) ?: skills
     }
 
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
@@ -178,7 +197,7 @@ internal class AgentLoop(
                 JSONArray()
             }
             precedingTools = roundTools
-            availableToolNames = (0 until roundTools.length()).mapNotNullTo(mutableSetOf()) { index ->
+            availableToolNames = executionToolNames?.invoke() ?: (0 until roundTools.length()).mapNotNullTo(mutableSetOf()) { index ->
                 roundTools.optJSONObject(index)?.optJSONObject("function")?.optString("name")
             }
             publishTranscript()
@@ -329,8 +348,17 @@ internal class AgentLoop(
                             lastTextBlockIndex = providerEvent.index
                             lastTextBlockChars = providerEvent.content.length
                         }
+                        if (providerEvent is ProviderEvent.RequestStarted) {
+                            fileWriteScanners.clear()
+                            streamedInvocationNames.clear()
+                            thinkingSplitters.clear()
+                        }
                         if (providerEvent !is ProviderEvent.Usage) {
                             providerEvent.toAgentEvent(attemptRound)?.let(onEvent)
+                        }
+                        if (providerEvent is ProviderEvent.BlockEnd && providerEvent.kind == AssistantBlockKind.TOOL_CALL) {
+                            fileWriteScanners.remove(attemptRound to providerEvent.index)
+                            streamedInvocationNames.remove(attemptRound to providerEvent.index)
                         }
                     },
                     discardAttemptReasoning = { accumulatedReasoning.setLength(reasoningLengthBeforeRound) },
@@ -430,13 +458,26 @@ internal class AgentLoop(
 
             if (toolCalls.isNotEmpty()) {
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
-                toolCalls.mapTo(turnToolNames) { it.name }
+                outcomes.map { it.call.name }
+                    .filterNot { it == AgentToolDiscovery.SEARCH || it == AgentToolDiscovery.INVOKE }
+                    .let(turnToolNames::addAll)
                 outcomes.forEach { outcome ->
                     collectLocalWebSources(outcome)
                     appendMessage(AgentConversationCodec.toolResultMessage(outcome.call, outcome.result))
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
+                outcomes.filter { it.call.name == UserQuestion.TOOL_NAME }.forEach { outcome ->
+                    UserQuestionSnapshot.decode(outcome.result.command)?.answer?.let { answer ->
+                        if (!deliveredQuestionAnswers.add(outcome.call.id)) return@let
+                        appendMessageBeforePendingObservation(
+                            AgentConversationCodec.userTextMessage(answer.message).put(
+                                "_eta_message_id", UserQuestion.answerMessageId(operationId, outcome.call.id),
+                            ),
+                        )
+                        context.userAppended(supplement = false)
+                    }
+                }
                 publishTranscript()
                 round += 1
                 continue
@@ -669,12 +710,18 @@ internal class AgentLoop(
         }
     }
 
-    private fun steeringPrompt(supplement: String): String =
-        "用户补充指令：$supplement\n\n请基于当前任务上下文继续执行，不要从头重复已经完成或已经验证过的操作。"
+    private fun steeringPrompt(supplement: AgentRunController.SteeringMessage): String {
+        val instruction = supplement.text.ifBlank { "请结合附图继续处理。" }
+        return "用户补充指令：$instruction\n\n以这次补充为准。若用户取消、暂停或改变方向，停止不再适用的工作；其余部分复用仍有效的结果，操作状态不明时先核实。"
+    }
 
-    private fun steeringMessage(supplement: String): JSONObject =
-        AgentConversationCodec.userTextMessage(steeringPrompt(supplement))
+    private fun steeringMessage(supplement: AgentRunController.SteeringMessage): JSONObject =
+        AgentConversationCodec.userMessage(steeringPrompt(supplement), supplement.images)
             .put("_eta_message_id", "user-$operationId-supplement-${++supplementIndex}")
+            .also {
+                skillReferences?.bind(it.getString("_eta_message_id"), supplement.text)
+                mcpReferences?.bind(it.getString("_eta_message_id"), supplement.text)
+            }
             .put("_eta_steering", true)
 
     private fun executeToolBatch(
@@ -698,17 +745,22 @@ internal class AgentLoop(
         }
 
         val outcomes = mutableListOf<ToolOutcome>()
+        val resolvedCalls = toolCalls.map { call -> runCatching { resolveToolCall?.invoke(call) ?: call } }
         var index = 0
         while (index < toolCalls.size) {
-            val current = toolCalls[index]
+            val current = resolvedCalls[index].getOrElse { error ->
+                outcomes += rejectedToolOutcome(round, toolCalls[index], "INVALID_TOOL_ARGUMENTS", error.message ?: "Invalid tool invocation")
+                index += 1
+                return@getOrElse null
+            } ?: continue
             if (current.name == AgentSubagentToolCatalog.TOOL_NAME && current.name in availableToolNames) {
                 val parallelBatch = mutableListOf<AgentModelClient.ToolCall>()
                 while (
                     index < toolCalls.size &&
-                    toolCalls[index].name == AgentSubagentToolCatalog.TOOL_NAME &&
-                    toolCalls[index].name in availableToolNames
+                    resolvedCalls[index].getOrNull()?.name == AgentSubagentToolCatalog.TOOL_NAME &&
+                    resolvedCalls[index].getOrNull()?.name in availableToolNames
                 ) {
-                    parallelBatch += toolCalls[index].copy(round = round)
+                    parallelBatch += resolvedCalls[index].getOrThrow().copy(round = round)
                     index += 1
                 }
                 if (parallelBatch.size == 1) {
@@ -875,10 +927,11 @@ internal class AgentLoop(
                 imageCount = result.images.size,
                 imageBytes = result.images.sumOf { it.bytes },
                 success = traceFormatter.isSuccessResult(result),
-                // 写文件工具把解析后的路径带回界面，供“打开”与每轮文件汇总使用。
+                // 写文件工具把解析后的路径与改动摘要带回界面，供工具行的增删统计、预览、
+                // “打开”与每轮文件汇总使用。
                 command = result.command
-                    ?: io.github.mangi.eta.agent.model.format.AgentFileReference
-                        .fromToolResult(toolCall.name, result.content)?.encode(),
+                    ?: io.github.mangi.eta.agent.model.format.AgentFileChange
+                        .command(toolCall.name, toolCall.argumentsJson, result.content),
             )
         )
     }
@@ -932,30 +985,61 @@ internal class AgentLoop(
         when (this) {
             ProviderEvent.RequestStarted -> AgentEvent.ProviderRequestStarted(round)
             is ProviderEvent.ResponseHeaders -> AgentEvent.ProviderResponseStarted(round, httpCode)
-            is ProviderEvent.BlockStart -> AgentEvent.AssistantBlockStart(
-                round = round,
-                kind = kind.toRuntimeKind(),
-                index = index,
-                blockId = blockId,
-                name = name,
-                startedAtEpochMs = if (kind == AssistantBlockKind.THINKING) System.currentTimeMillis() else null,
-            )
-            is ProviderEvent.BlockDelta -> AgentEvent.AssistantBlockDelta(
-                round = round,
-                kind = kind.toRuntimeKind(),
-                index = index,
-                deltaChars = delta.length,
-                delta = delta,
-            )
+            is ProviderEvent.BlockStart -> {
+                // 同一轮重试会重新开块：写文件工具（或还不知道名字的工具块）从零开始数行。
+                if (kind == AssistantBlockKind.TOOL_CALL && (name.isNullOrBlank() || name == AgentToolDiscovery.INVOKE ||
+                        name in io.github.mangi.eta.agent.model.format.AgentFileReference.WRITING_TOOLS)
+                ) {
+                    fileWriteScanners[round to index] =
+                        io.github.mangi.eta.agent.model.format.AgentFileWriteArgumentScanner(wrapped = name == AgentToolDiscovery.INVOKE)
+                } else {
+                    fileWriteScanners.remove(round to index)
+                }
+                streamedInvocationNames.remove(round to index)
+                if (kind == AssistantBlockKind.THINKING) thinkingSplitters.remove(round to index)
+                AgentEvent.AssistantBlockStart(
+                    round = round,
+                    kind = kind.toRuntimeKind(),
+                    index = index,
+                    blockId = blockId,
+                    name = name,
+                    startedAtEpochMs = if (kind != AssistantBlockKind.TEXT) System.currentTimeMillis() else null,
+                )
+            }
+            is ProviderEvent.BlockDelta -> {
+                val scanner = if (kind == AssistantBlockKind.TOOL_CALL) fileWriteScanners[round to index] else null
+                val writeProgress = scanner?.consume(delta)
+                scanner?.toolName?.takeIf { it in availableToolNames && streamedInvocationNames[round to index] != it }?.let { actualName ->
+                    streamedInvocationNames[round to index] = actualName
+                    onEvent(AgentEvent.AssistantBlockStart(round, kind.toRuntimeKind(), index, name = actualName))
+                }
+                // 思考按到达停顿分条显示（见 AgentThinkingPauseSplitter）；模型上下文仍用原始增量。
+                val shown = if (kind == AssistantBlockKind.THINKING) {
+                    thinkingSplitters
+                        .getOrPut(round to index) { io.github.mangi.eta.agent.model.format.AgentThinkingPauseSplitter() }
+                        .accept(delta, monotonicNowMs())
+                } else {
+                    delta
+                }
+                AgentEvent.AssistantBlockDelta(
+                    round = round,
+                    kind = kind.toRuntimeKind(),
+                    index = index,
+                    deltaChars = shown.length,
+                    delta = shown,
+                    writeProgress = writeProgress,
+                )
+            }
             is ProviderEvent.BlockEnd -> AgentEvent.AssistantBlockEnd(
                 round = round,
                 kind = kind.toRuntimeKind(),
                 index = index,
                 blockId = blockId,
-                name = name,
+                name = streamedInvocationNames[round to index] ?: name,
                 contentChars = content.length,
                 replacementContent = content.takeIf { replaceContent },
                 elapsedMs = if (kind == AssistantBlockKind.THINKING) {
+                    thinkingSplitters.remove(round to index)
                     val startedAt = thinkingBlockStartMs.remove(round to index)
                     // 撤下的占位块按 0 秒结束：没有内容又是 0 秒的思考行由投影层移除。
                     if (discarded) {

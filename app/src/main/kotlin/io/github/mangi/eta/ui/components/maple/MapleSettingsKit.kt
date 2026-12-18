@@ -82,7 +82,35 @@ object MapleDimens {
 
     /** 行尾的小按钮（安装、重试、日志等）。 */
     val InlineButtonHeight: Dp = 32.dp
+    val CommandRowHeight: Dp = 40.dp
+    val CommandMenuHeight: Dp = 240.dp
+    val PhoneModeDialogMaxHeight: Dp = 500.dp
     val InlineButtonPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+
+    /** Small message timestamps sit just below the bubble's trailing edge. */
+    val MessageTimeGap: Dp = 4.dp
+    val MessageTimeEndInset: Dp = 4.dp
+
+    /** 聊天内浏览器与分屏工作台共用的布局。 */
+    object Browser {
+        val StageCorner: Dp = 24.dp
+        val CanvasCorner: Dp = 18.dp
+        val AddressCorner: Dp = 17.dp
+        val ControlCorner: Dp = 14.dp
+        val ContentInset: Dp = 6.dp
+        val CompactGap: Dp = 4.dp
+        val AddressInset: Dp = 10.dp
+        val ToolbarHeight: Dp = 34.dp
+        val ControlIcon: Dp = 16.dp
+        val CollapseControl: Dp = 30.dp
+        val CollapseIcon: Dp = 14.dp
+        val StatusDot: Dp = 7.dp
+        val CapsuleMinWidth: Dp = 168.dp
+        val CapsuleMaxWidth: Dp = 264.dp
+        val StageMinHeight: Dp = 168.dp
+        val StageMobileHeight: Dp = 176.dp
+        val StageDesktopMaxHeight: Dp = 224.dp
+    }
 }
 
 /** 状态文字与状态点的语义色。页面只选语义，不直接写颜色。 */

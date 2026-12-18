@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Feedback
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
@@ -213,6 +214,12 @@ internal fun AboutScreen(
                 onClick = { showTelegram = true },
             )
             MapleArrowPreference(
+                title = stringResource(R.string.maple_settings_view_source),
+                summary = MapleBrand.SOURCE_URL.removePrefix("https://github.com/"),
+                icon = Icons.Rounded.Code,
+                onClick = { openUrl(context, MapleBrand.SOURCE_URL) },
+            )
+            MapleArrowPreference(
                 title = stringResource(R.string.maple_route_licenses),
                 icon = Icons.AutoMirrored.Rounded.Article,
                 onClick = { onNavigate(AppRoute.OpenSourceLicenses) },
@@ -223,8 +230,30 @@ internal fun AboutScreen(
             key = "about_acknowledgements",
             titleRes = R.string.maple_settings_about_group_acknowledgements,
         ) {
-            BasicComponent(title = stringResource(R.string.maple_settings_about_credit_eta))
-            BasicComponent(title = stringResource(R.string.maple_settings_about_credit_dsh_go))
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_settings_about_credit_eta),
+                summary = stringResource(R.string.maple_settings_view_source),
+                icon = Icons.Rounded.Code,
+                onClick = { openUrl(context, MapleBrand.ETA_SOURCE_URL) },
+            )
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_settings_about_credit_dsh_go),
+                summary = stringResource(R.string.maple_settings_view_source),
+                icon = Icons.Rounded.Code,
+                onClick = { openUrl(context, MapleBrand.DSH_GO_SOURCE_URL) },
+            )
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_virtual_credit),
+                summary = stringResource(R.string.maple_virtual_credit_summary),
+                icon = Icons.Rounded.Code,
+                onClick = { openUrl(context, MapleBrand.WIRELESS_DEBUGGING_SOURCE_URL) },
+            )
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_artseek_credit),
+                summary = stringResource(R.string.maple_artseek_license),
+                icon = Icons.Rounded.Code,
+                onClick = { openUrl(context, io.github.mangi.eta.agent.artseek.ArtseekRuntime.SOURCE_URL) },
+            )
         }
     }
 }

@@ -157,7 +157,7 @@
     <string name="data_sync_progress">正在同步 %1$s…</string>
     <string name="data_sync_result">上傳 %1$d 筆，下載 %2$d 筆，%3$d 筆兩邊都改過</string>
     <string name="data_sync_now">立即同步</string>
-    <string name="data_sync_now_summary">同步%1$s；兩邊都改過時保留較新的修改</string>
+    <string name="data_sync_now_summary">同步%1$s，兩邊都改過時保留較新的修改。商店主題自動下載，附件和圖片只儲存在本機。</string>
     <string name="data_sync_setup">設定同步密語</string>
     <string name="data_sync_setup_summary">資料在本機用這個密語加密後再上傳，其他裝置需要同一個密語。密語無法找回。</string>
     <string name="data_sync_unlock">輸入同步密語</string>
@@ -180,7 +180,7 @@
     <string name="data_sync_delete_summary">刪除同步到 Maple_AI 的全部資料，本機資料保留</string>
     <string name="data_sync_delete_confirm">Maple_AI 上的同步資料（含密語校驗區塊）將全部刪除，其他裝置在重新設定密語前無法同步。</string>
     <string name="data_sync_delete_action">清除</string>
-    <string name="data_sync_kind_settings">設定</string>
+    <string name="data_sync_kind_settings">設定與主題</string>
     <string name="data_sync_kind_provider">模型服務商</string>
     <string name="data_sync_kind_character">角色</string>
     <string name="data_sync_kind_memory">記憶</string>

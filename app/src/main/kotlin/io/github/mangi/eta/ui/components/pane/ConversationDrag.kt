@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.pane
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,8 +49,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Link
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -181,7 +180,7 @@ internal fun ConversationDragOverlay(
     var shown by remember { mutableStateOf(item) }
     if (item != null && item != shown) shown = item
     val colors = MiuixTheme.colorScheme
-    // 只在“是否悬停在聊天区”翻转时重组；手指移动本身只触发重新布局。
+    // 只在“是否悬停在聊天区”翻转时重组，手指移动只更新胶囊图层。
     val hovering by remember(state) { derivedStateOf { state.hovering } }
     val targetAlpha by animateFloatAsState(
         targetValue = when {
@@ -193,8 +192,8 @@ internal fun ConversationDragOverlay(
         label = "conversation_drop_target",
     )
     Box(modifier = modifier.fillMaxSize()) {
-        // 落点边框画在聊天区范围内。
-        Box(
+        // 平常滑动侧栏不订阅落点边界；退场时保留边框直到淡出结束。
+        if (item != null || targetAlpha > 0f) Box(
             modifier = Modifier
                 .layout { measurable, constraints ->
                     val bounds = state.targetBounds
@@ -231,13 +230,12 @@ internal fun ConversationDragOverlay(
             modifier = Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 layout(constraints.maxWidth, constraints.maxHeight) {
-                    val base = origin()
-                    val lift = 56.dp.roundToPx()
-                    val x = (state.pointer.x - base.x - placeable.width / 2f).fastRoundToInt()
-                        .coerceIn(0, (constraints.maxWidth - placeable.width).coerceAtLeast(0))
-                    val y = (state.pointer.y - base.y - placeable.height - lift).fastRoundToInt()
-                        .coerceAtLeast(0)
-                    placeable.place(x, y)
+                    placeable.placeWithLayer(0, 0) {
+                        val base = origin()
+                        translationX = (state.pointer.x - base.x - size.width / 2f)
+                            .coerceIn(0f, (constraints.maxWidth - size.width).coerceAtLeast(0f))
+                        translationY = (state.pointer.y - base.y - size.height - 56.dp.toPx()).coerceAtLeast(0f)
+                    }
                 }
             },
         ) {
@@ -255,7 +253,7 @@ internal fun ConversationDragOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Link,
+                    imageVector = MapleIcons.Link,
                     contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier.size(18.dp),

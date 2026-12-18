@@ -6,6 +6,8 @@ import io.github.mangi.eta.ui.components.chat.BalancePromptAction
 import io.github.mangi.eta.ui.components.chat.LocalBalancePromptAction
 import io.github.mangi.eta.ui.components.chat.LocalSubagentBackgroundAction
 import io.github.mangi.eta.ui.components.chat.LocalSubagentShelfItems
+import io.github.mangi.eta.ui.components.chat.LocalUserQuestionActions
+import io.github.mangi.eta.ui.components.chat.UserQuestionActions
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,6 +33,7 @@ import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.roleplayChatUi
+import io.github.mangi.eta.ui.state.ReplyVersionReducer
 
 /**
  * AgentChatHome：首屏为聊天主舞台。
@@ -50,6 +53,7 @@ internal fun AgentHomeScreen(
     isDrawerOpen: Boolean = false,
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
+    onBrowserCompanionVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     onOpenPhoneSkills: () -> Unit = {},
     recentConversations: List<ConversationSummaryUi> = emptyList(),
@@ -74,7 +78,6 @@ internal fun AgentHomeScreen(
                     currentConversationId = conversationKey,
                     pendingKeyProvider = modelPickerState.pendingKeyProvider,
                     onOpenConversation = { id -> currentOnAction(AgentHomeAction.OpenRecentConversation(id)) },
-                    onOpenProvider = { id -> currentOnAction(AgentHomeAction.OpenModelProvider(id)) },
                 )
             }
             // 子代理收纳入口与“转到后台”动作：列表只取子代理工具行，结构不变时不让入口重组。
@@ -90,6 +93,16 @@ internal fun AgentHomeScreen(
             val balancePromptAction = remember(balanceMapleAi) {
                 BalancePromptAction(mapleAi = balanceMapleAi) { currentOnAction(AgentHomeAction.OpenBalancePrompt) }
             }
+            val questionActions = remember(state.questionDrafts, state.isStreaming, state.messageEdit) {
+                UserQuestionActions(
+                    drafts = state.questionDrafts,
+                    interactive = state.isStreaming && state.messageEdit == null,
+                    onToggle = { id, question, option -> currentOnAction(AgentHomeAction.QuestionOptionToggled(id, question, option)) },
+                    onCustomText = { id, question, text -> currentOnAction(AgentHomeAction.QuestionCustomTextChanged(id, question, text)) },
+                    onNavigate = { id, question -> currentOnAction(AgentHomeAction.QuestionPageChanged(id, question)) },
+                    onConfirm = { id, question, text -> currentOnAction(AgentHomeAction.SubmitQuestionAnswer(id, question, text)) },
+                )
+            }
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
@@ -97,9 +110,10 @@ internal fun AgentHomeScreen(
                 LocalSubagentShelfItems provides subagentItems,
                 LocalSubagentBackgroundAction provides moveSubagentToBackground,
                 LocalBalancePromptAction provides balancePromptAction,
+                LocalUserQuestionActions provides questionActions,
             ) {
                 AgentChatBody(
-                    messages = state.messages,
+                    messages = remember(state.messages, state.replyVersions) { ReplyVersionReducer.displayMessages(state) },
                     modelPickerState = modelPickerState,
                     topInset = topInset,
                     isCompacting = state.isCompacting,
@@ -143,6 +157,7 @@ internal fun AgentHomeScreen(
                     },
                     onRunTraceClick = { onAction(AgentHomeAction.ExpandRunTrace) },
                     onOpenBrowser = { onAction(AgentHomeAction.OpenBrowser) },
+                    onBrowserCompanionVisibilityChanged = onBrowserCompanionVisibilityChanged,
                     hasEarlierMessages = state.hasEarlierMessages,
                     messageStartIndex = state.messageStartIndex,
                     historyLoadState = historyLoadState,

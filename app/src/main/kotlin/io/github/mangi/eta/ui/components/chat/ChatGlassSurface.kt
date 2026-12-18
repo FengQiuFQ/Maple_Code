@@ -23,7 +23,9 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -41,9 +43,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import io.github.mangi.eta.ui.components.GlassRigidMotion
+import io.github.mangi.eta.ui.components.LocalGlassSourceShift
 import io.github.mangi.eta.ui.theme.LocalThemePageWallpaper
 import io.github.mangi.eta.ui.theme.ThemePageWallpaper
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.glass.glass
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
@@ -128,18 +133,28 @@ internal fun Modifier.chatGlassSurface(
     val measured = this.onSizeChanged { tooTall = it.height > maxHeightPx }
     if (tooTall) return measured then drawn
 
-    val glass = measured.glass(
+    val style = if (darkNeutrals) ChatGlassStyleDark else ChatGlassStyleLight
+    val body = if (darkNeutrals) ChatGlassBodyDark else ChatGlassBodyLight
+    val stroke = if (darkNeutrals) GlassEdgeStrokes.SmallDark else GlassEdgeStrokes.SmallLight
+    val glass = if (backdrop.shared != null) {
+        val pipeline = remember(shape, style, body, material, stroke) {
+            ChatGlassPipeline(shape, style, body, material, stroke)
+        }
+        measured.drawBackdrop(backdrop, pipeline)
+    } else measured.glass(
         backdrop = backdrop,
         shape = shape,
-        style = if (darkNeutrals) ChatGlassStyleDark else ChatGlassStyleLight,
-        tint = if (darkNeutrals) ChatGlassBodyDark else ChatGlassBodyLight,
+        style = style,
+        tint = body,
         material = material,
         // 轻模糊没有明显色带要掩盖，颗粒只会让机身发灰发糊。
         noiseCoefficient = 0f,
-        stroke = if (darkNeutrals) GlassEdgeStrokes.SmallDark else GlassEdgeStrokes.SmallLight,
+        stroke = stroke,
         shading = true,
     )
-    return if (outline.isSpecified) glass.border(1.dp, outline, shape) else glass
+    // 滚动使玻璃按页面坐标重新采样；长回复的文字、公式与代码本身没有变化。
+    val outlined = if (outline.isSpecified) glass.border(1.dp, outline, shape) else glass
+    return outlined.graphicsLayer()
 }
 
 @Composable
@@ -155,18 +170,20 @@ internal fun Modifier.chatGlassSurface(
 private val LiquidGlassMaxHeight = 1200.dp
 
 /**
- * 只取壁纸的 Backdrop：按玻璃在页面里的位置，直接把这一页的壁纸底图（纯色底 → 图片 → 遮罩）画进玻璃的取样层，
- * 不录制任何图层。气泡在消息列表里，取样整个列表会把自己也录进去；只取壁纸没有自引用，每次重画只是一次位图绘制。
+ * 只取壁纸的 Backdrop：按玻璃在页面里的位置截取共享底图。独立预览仍直接绘制原图。
  *
- * - 始终按位置重画：侧栏开合时聊天页在壁纸上横向移动，壁纸不动，不能像页内玻璃那样在平移期间暂停，
- *   否则划回来时玻璃里还是侧栏打开那一刻录下的画面（大半在页面外、只剩左边一条），要等动画落定才更新。
+ * - 转场时壁纸和气泡一起移动，侧栏开合时则按位移单独更新气泡在静止壁纸上的取样点。
  * - 不报告取样边界（[backdropCoordinates] 为 null）：报告后 MIUIX 会在贴近页面边缘的一侧把采样边距裁小，
  *   而玻璃着色器仍按未裁的边距定位轮廓，整块玻璃因此向内偏移、靠边一侧被切掉一截。页面外的边距由
  *   [ThemePageWallpaper.drawPage] 的纯色底与遮罩补齐。
  */
 @Stable
-private class WallpaperGlassBackdrop(private val wallpaper: ThemePageWallpaper) : Backdrop {
-    override val isCoordinatesDependent: Boolean = true
+private class WallpaperGlassBackdrop(
+    private val wallpaper: ThemePageWallpaper,
+    val shared: ChatWallpaperLayer?,
+    private val sourceShift: (() -> Float)?,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean get() = !GlassRigidMotion.isActive
 
     override fun DrawScope.drawBackdrop(
         density: Density,
@@ -174,6 +191,8 @@ private class WallpaperGlassBackdrop(private val wallpaper: ThemePageWallpaper) 
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
         downscaleFactor: Float,
     ) {
+        GlassRigidMotion.observeSettle()
+        sourceShift?.invoke()
         val consumer = coordinates?.takeIf { it.isAttached } ?: return
         val page = wallpaper.pageCoordinates?.takeIf { it.isAttached } ?: return
         val offset = try {
@@ -187,15 +206,22 @@ private class WallpaperGlassBackdrop(private val wallpaper: ThemePageWallpaper) 
             translate(-offset.x * inv, -offset.y * inv)
             if (inv < 1f) scale(inv, inv, Offset.Zero)
         }) {
-            wallpaper.drawPage(this, pageSize)
+            if (shared == null) {
+                wallpaper.drawPage(this, pageSize)
+            } else {
+                val margin = shared.margin.toFloat()
+                withTransform({ translate(-margin, -margin) }) { drawLayer(shared.layer) }
+            }
         }
     }
 }
 
 @Composable
-private fun rememberWallpaperGlassBackdrop(wallpaper: ThemePageWallpaper?): Backdrop? {
-    val backdrop = remember(wallpaper) {
-        if (wallpaper != null && isRuntimeShaderSupported()) WallpaperGlassBackdrop(wallpaper) else null
+private fun rememberWallpaperGlassBackdrop(wallpaper: ThemePageWallpaper?): WallpaperGlassBackdrop? {
+    val shared = LocalChatGlassWallpaper.current
+    val shift = LocalGlassSourceShift.current
+    val backdrop = remember(wallpaper, shared, shift) {
+        if (wallpaper != null && isRuntimeShaderSupported()) WallpaperGlassBackdrop(wallpaper, shared, shift) else null
     }
     return if (wallpaper?.liveVideo == true) null else backdrop
 }
@@ -206,6 +232,8 @@ private fun rememberWallpaperGlassBackdrop(wallpaper: ThemePageWallpaper?): Back
  * 边带收窄到约 10dp、厚度减薄、折射率放缓，40dp 上下的气泡边缘也只是轻轻弯折壁纸，不会整块变形。
  */
 private fun clearChatStyle(base: GlassStyle, bottom: Float, saturation: Float): GlassStyle = base.copy(
+    // 实色 tint 完全替代宽域取色且 colorMix 为零。跳过每像素 25 次取色，实际模糊仍由 material 指定。
+    blur = base.blur.copy(big = 0f),
     blend = base.blend.copy(amount = 0f, saturation = saturation, brightness = 0f, darker = 0f),
     inner = base.inner.copy(
         bottom = bottom,
@@ -242,6 +270,9 @@ private val ChatGlassBodyDark = Color(0.94f, 0.94f, 0.94f)
 private const val GLASS_BLUR_DP = 2f
 private const val GLASS_BLUR_MAX_DP = 48f
 
+internal fun chatBlurRadius(wallpaperBlurDp: Float): Float =
+    max(GLASS_BLUR_DP, wallpaperBlurDp).coerceAtMost(GLASS_BLUR_MAX_DP)
+
 /**
  * 亮度收拢：浅色玻璃把明度向 [LIGHT_GLASS_LUMINANCE] 收、深色玻璃向 [DARK_GLASS_LUMINANCE] 收，
  * 色相与饱和度保持壁纸原样。强度 = 气泡底色不透明度（主题里的“气泡不透明度”）× [LUMINANCE_PER_OPACITY]，
@@ -257,7 +288,7 @@ private const val MAX_LUMINANCE_PULL = 0.8f
 private const val GLASS_TINT_SHARE = 0.15f
 
 private fun chatGlassMaterial(tint: Color, darkNeutrals: Boolean, wallpaperBlurDp: Float): GlassMaterial {
-    val blur = max(GLASS_BLUR_DP, wallpaperBlurDp).coerceAtMost(GLASS_BLUR_MAX_DP).dp
+    val blur = chatBlurRadius(wallpaperBlurDp).dp
     val pull = (tint.alpha * LUMINANCE_PER_OPACITY).coerceIn(MIN_LUMINANCE_PULL, MAX_LUMINANCE_PULL)
     val level = if (darkNeutrals) DARK_GLASS_LUMINANCE else LIGHT_GLASS_LUMINANCE
     return GlassMaterial(

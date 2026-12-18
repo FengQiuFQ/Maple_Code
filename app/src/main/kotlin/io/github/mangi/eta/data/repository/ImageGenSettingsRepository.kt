@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenRuntimeConfig
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.DoubaoImageConfig
@@ -15,6 +16,7 @@ import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.ImageGenBackend
 import io.github.mangi.eta.data.model.ImageGenCredentials
 import io.github.mangi.eta.data.model.ImageGenSettings
+import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.OpenAiImageConfig
 import io.github.mangi.eta.data.model.ProviderAuthModes
@@ -25,6 +27,7 @@ import io.github.mangi.eta.data.model.SiliconFlowImageConfig
 import io.github.mangi.eta.data.model.XaiImageConfig
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
+import io.github.mangi.eta.data.repository.catalog.RemoteModelFetcher
 import java.net.InetAddress
 import java.net.URI
 import java.security.KeyStore
@@ -34,7 +37,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
@@ -57,18 +64,27 @@ internal object ImageGenSettingsRepository {
     private const val KEY_CREDENTIALS = "credentials"
     private const val KEYSTORE_ALIAS = "eta_image_gen_credentials_v1"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val configurationMutex = Mutex()
 
     fun settingsFlow(): Flow<ImageGenSettings> = SettingsDataStore.imageGenSettingsFlow()
 
-    suspend fun settings(): ImageGenSettings = SettingsDataStore.imageGenSettings()
+    suspend fun settings(): ImageGenSettings = withConfiguration { SettingsDataStore.imageGenSettings() }
 
-    suspend fun save(settings: ImageGenSettings) = SettingsDataStore.setImageGenSettings(settings)
+    suspend fun save(settings: ImageGenSettings) = withConfiguration { SettingsDataStore.setImageGenSettings(settings) }
 
     suspend fun credentials(context: Context): ImageGenCredentials = withContext(Dispatchers.IO) {
+        withConfiguration { readCredentials(context) }
+    }
+
+    suspend fun readConfiguration(context: Context): Pair<ImageGenSettings, ImageGenCredentials> = withContext(Dispatchers.IO) {
+        withConfiguration { SettingsDataStore.imageGenSettings() to readCredentials(context) }
+    }
+
+    private fun readCredentials(context: Context): ImageGenCredentials {
         val encoded = context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_CREDENTIALS, null) ?: return@withContext ImageGenCredentials()
-        try {
+            .getString(KEY_CREDENTIALS, null) ?: return ImageGenCredentials()
+        return try {
             val bytes = Base64.getDecoder().decode(encoded)
             require(bytes.size > 12)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -82,18 +98,111 @@ internal object ImageGenSettingsRepository {
     }
 
     suspend fun saveCredentials(context: Context, credentials: ImageGenCredentials) = withContext(Dispatchers.IO) {
+        withConfiguration { writeCredentials(context, credentials) }
+    }
+
+    private fun writeCredentials(context: Context, credentials: ImageGenCredentials) {
+        writeCredentialBlob(context, encryptCredentials(credentials))
+    }
+
+    private fun encryptCredentials(credentials: ImageGenCredentials): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val encrypted = cipher.iv + cipher.doFinal(json.encodeToString(credentials).toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder().encodeToString(encrypted)
+    }
+
+    private fun writeCredentialBlob(context: Context, encoded: String?) {
         check(
             context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_CREDENTIALS, Base64.getEncoder().encodeToString(encrypted))
+                .putString(KEY_CREDENTIALS, encoded)
                 .commit(),
         ) {
             AppStrings.get(R.string.imagegen_error_credentials_save_failed, "AI 生图凭据保存失败")
         }
+    }
+
+    /** URL、模型与凭据是同一个连接，运行读取只能看到保存前或保存后的完整配置。 */
+    suspend fun isConfigured(context: Context): Boolean = withContext(Dispatchers.IO) {
+        withConfiguration { hasUserConfiguration(context) }
+    }
+
+    private suspend fun hasUserConfiguration(context: Context): Boolean =
+        !SettingsDataStore.imageGenSettingsAreAutomatic() &&
+            (SettingsDataStore.hasImageGenSettings() || readCredentials(context) != ImageGenCredentials())
+
+    suspend fun saveConfiguration(
+        context: Context,
+        settings: ImageGenSettings,
+        credentials: ImageGenCredentials,
+        onlyIfUnset: Boolean = false,
+    ) =
+        withContext(Dispatchers.IO) {
+            var previousAutomatic = false
+            var previousPresent = false
+            saveConfiguration<String?>(
+                settings, encryptCredentials(credentials),
+                readSettings = {
+                    previousPresent = SettingsDataStore.hasImageGenSettings()
+                    previousAutomatic = SettingsDataStore.imageGenSettingsAreAutomatic()
+                    SettingsDataStore.imageGenSettings()
+                },
+                readCredentials = {
+                    context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_CREDENTIALS, null)
+                },
+                writeSettings = { SettingsDataStore.setImageGenSettings(it, automatic = onlyIfUnset) },
+                writeCredentials = { writeCredentialBlob(context, it) },
+                canWrite = { !onlyIfUnset || !hasUserConfiguration(context) },
+                restoreSettings = {
+                    if (previousPresent) SettingsDataStore.setImageGenSettings(it, automatic = previousAutomatic)
+                    else SettingsDataStore.clearImageGenSettings()
+                },
+            )
+        }
+
+    suspend fun clearMapleConnectionCredentials(context: Context, accountId: Long, group: String? = null) =
+        withContext(Dispatchers.IO) {
+            withConfiguration {
+                val current = SettingsDataStore.imageGenSettings().openAi
+                if (current.mapleAccountId != accountId || group != null && current.mapleGroup != group ||
+                    current.linkedProviderId != ImageGenSettings.STANDALONE_LINK_ID ||
+                    current.baseUrl != MapleBrand.OPENAI_BASE_URL
+                ) return@withConfiguration
+                val credentials = readCredentials(context)
+                if (credentials.openAiApiKey.isNotBlank()) writeCredentials(context, credentials.copy(openAiApiKey = ""))
+            }
+        }
+
+    internal suspend fun <T> withConfiguration(read: suspend () -> T): T = configurationMutex.withLock { read() }
+
+    internal suspend fun <C> saveConfiguration(
+        settings: ImageGenSettings,
+        credentials: C,
+        readSettings: suspend () -> ImageGenSettings,
+        readCredentials: suspend () -> C,
+        writeSettings: suspend (ImageGenSettings) -> Unit,
+        writeCredentials: suspend (C) -> Unit,
+        canWrite: suspend () -> Boolean = { true },
+        restoreSettings: suspend (ImageGenSettings) -> Unit = writeSettings,
+    ) = withConfiguration {
+        if (!canWrite()) return@withConfiguration false
+        val previousSettings = readSettings()
+        val previousCredentials = readCredentials()
+        try {
+            writeCredentials(credentials)
+            writeSettings(settings)
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) {
+                runCatching { writeCredentials(previousCredentials) }.exceptionOrNull()
+                    ?.takeIf { it !== failure }?.let(failure::addSuppressed)
+                runCatching { restoreSettings(previousSettings) }.exceptionOrNull()
+                    ?.takeIf { it !== failure }?.let(failure::addSuppressed)
+            }
+            throw failure
+        }
+        true
     }
 
     /** 返回可用于指定生图服务一键复用的模型服务商列表（过滤掉不支持 API Key 的 OAuth 账号）。 */
@@ -140,11 +249,58 @@ internal object ImageGenSettingsRepository {
         settingsOverride: ImageGenSettings? = null,
         credentialsOverride: ImageGenCredentials? = null,
     ): ImageGenRuntimeConfig = withContext(Dispatchers.IO) {
-        val settings = settingsOverride ?: runCatching { settings() }.getOrDefault(ImageGenSettings())
-        val credentials = credentialsOverride ?: runCatching { credentials(context) }.getOrDefault(ImageGenCredentials())
+        val (settings, credentials) = withConfiguration {
+            val settings = settingsOverride ?: runCatching { SettingsDataStore.imageGenSettings() }.getOrDefault(ImageGenSettings())
+            val credentials = credentialsOverride ?: runCatching { readCredentials(context) }.getOrDefault(ImageGenCredentials())
+            settings to credentials
+        }
         val allProviders = runCatching { ProviderRepository.allProviders() }.getOrDefault(emptyList())
         resolveRuntimeConfigPure(settings, credentials, allProviders)
     }
+
+    /** 目录读取使用与实际生图相同的连接快照，不修改聊天模型或保存未确认的草稿。 */
+    suspend fun availableModels(
+        context: Context,
+        settingsOverride: ImageGenSettings? = null,
+        credentialsOverride: ImageGenCredentials? = null,
+    ): Result<List<Model>> = withContext(Dispatchers.IO) {
+        try {
+            val config = resolveRuntimeConfig(context, settingsOverride, credentialsOverride)
+            require(config.apiKey.isNotBlank()) {
+                AppStrings.get(R.string.imagegen_error_test_requires_api_key, "请先填写 API Key 或关联已有服务商")
+            }
+            validateEndpointUrl(config.baseUrl)?.let { throw IllegalArgumentException(it) }
+            RemoteModelFetcher.fetchImageModels(catalogProvider(config))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+
+    internal fun catalogProvider(config: ImageGenRuntimeConfig): ProviderSetting =
+        if (config.backend == ImageGenBackend.GEMINI) {
+            GeminiProviderSetting(
+                id = "imagegen-${config.backend.wireValue}",
+                name = config.backend.wireValue,
+                baseUrl = config.baseUrl,
+                apiKey = config.apiKey,
+                customHeaders = config.customHeaders,
+                endpointMode = config.geminiEndpointMode,
+                vertexProject = config.vertexProject,
+                vertexLocation = config.vertexLocation,
+            )
+        } else {
+            OpenAiCompatibleProviderSetting(
+                id = "imagegen-${config.backend.wireValue}",
+                name = config.backend.wireValue,
+                baseUrl = if (config.backend == ImageGenBackend.QWEN) {
+                    "${config.baseUrl.trimEnd('/')}/compatible-mode/v1"
+                } else config.baseUrl,
+                apiKey = config.apiKey,
+                customHeaders = config.customHeaders,
+            )
+        }
 
     /**
      * 凭据与目标地址必须绑定同一连接配置，避免 A 服务商的 Key/Header 误发给 B 主机：
@@ -373,7 +529,7 @@ internal object ImageGenSettingsRepository {
             }
         }
         val baseUrl = if (linked != null) {
-            linked.baseUrl.trim().ifEmpty { SiliconFlowImageConfig.DEFAULT_BASE_URL }
+            normalizeSiliconFlowEndpoint(linked.baseUrl, SiliconFlowImageConfig.DEFAULT_BASE_URL)
         } else {
             cfg.baseUrl.trim().ifEmpty { SiliconFlowImageConfig.DEFAULT_BASE_URL }
         }
@@ -430,17 +586,28 @@ internal object ImageGenSettingsRepository {
         return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
     }
 
-    /** 将阿里百炼 OpenAI 兼容端点规范化为 DashScope 原生接口根域名，保留用户专属业务空间域名。 */
+    /** 将阿里百炼兼容端点规范化为 DashScope 原生接口根域名，保留用户专属业务空间域名。 */
     internal fun normalizeDashScopeEndpoint(raw: String, fallback: String): String {
         val trimmed = raw.trim().trimEnd('/')
         if (trimmed.isEmpty()) return fallback.trimEnd('/')
         val withoutCompat = trimmed
             .removeSuffix("/compatible-mode/v1")
             .removeSuffix("/compatible-mode")
+            .removeSuffix("/apps/anthropic/v1")
+            .removeSuffix("/apps/anthropic")
             .removeSuffix("/api/v1/services/aigc/multimodal-generation/generation")
             .removeSuffix("/api/v1")
             .trimEnd('/')
         return withoutCompat.ifEmpty { fallback.trimEnd('/') }
+    }
+
+    /** 官方硅基流动的裸根域名供生图复用时补齐 /v1，中转路径保持原样。 */
+    internal fun normalizeSiliconFlowEndpoint(raw: String, fallback: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return fallback.trimEnd('/')
+        return if (trimmed.equals("https://api.siliconflow.cn", ignoreCase = true) ||
+            trimmed.equals("https://api.siliconflow.com", ignoreCase = true)
+        ) "$trimmed/v1" else trimmed
     }
 
     @Synchronized

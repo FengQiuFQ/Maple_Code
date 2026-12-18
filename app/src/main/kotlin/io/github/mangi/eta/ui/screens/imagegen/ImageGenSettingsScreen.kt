@@ -35,8 +35,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenModelCapability
+import io.github.mangi.eta.data.account.MapleAccountRepository
+import io.github.mangi.eta.data.account.MapleAccountState
+import io.github.mangi.eta.data.account.MapleInferencePurpose
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.ImageGenAspectRatio
 import io.github.mangi.eta.data.model.ImageGenBackend
@@ -53,6 +57,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleErrorState
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
 import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
@@ -60,6 +65,8 @@ import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroup
+import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.screens.account.MapleTokenVerificationDialog
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -76,17 +83,47 @@ import androidx.compose.runtime.setValue
 internal fun ImageGenSettingsScreen(
     onBack: () -> Unit,
     onOpenGallery: () -> Unit,
+    onOpenAccount: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { ImageGenSettingsStore(context, scope) }
+    val mapleStore = remember { ImageGenMapleStore(scope, onConnected = store::reload) }
+    val account by MapleAccountRepository.state.collectAsStateWithLifecycle()
+    val identity by MapleAccountRepository.sessionIdentity.collectAsStateWithLifecycle()
+    val signedIn = account as? MapleAccountState.SignedIn
     val previewer = LocalChatImagePreviewer.current
+
+    LaunchedEffect(identity) {
+        if (identity != null) MapleAccountRepository.refreshGroups()
+    }
+    LaunchedEffect(identity, signedIn?.groups, store.loading) {
+        if (!store.loading) {
+            val config = store.settings.openAi
+            val savedForAccount = config.mapleAccountId == identity?.accountId
+            mapleStore.prepare(
+                identity,
+                signedIn?.groups.orEmpty(),
+                config.mapleGroup.takeIf { savedForAccount && it.isNotBlank() },
+                config.model.takeIf { savedForAccount },
+            )
+        }
+    }
+    LaunchedEffect(signedIn?.imageConnection, signedIn?.inferenceVerification) {
+        mapleStore.acceptConnection(signedIn?.imageConnection)
+        mapleStore.verificationChanged(signedIn?.inferenceVerification)
+    }
+    MapleTokenVerificationDialog(signedIn?.inferenceVerification?.takeIf { it.purpose == MapleInferencePurpose.IMAGE })
 
     LaunchedEffect(Unit) {
         store.refreshGalleryStats()
     }
     DisposableEffect(store) {
-        onDispose { store.cancelActiveTest() }
+        onDispose {
+            store.cancelActiveTest()
+            store.cancelModelLoad()
+            mapleStore.cancel()
+        }
     }
     // 保存与测试的结果都以消息落地：成功消息出现给确认触感，错误消息出现给拒绝触感。
     val haptics = rememberMapleHaptics()
@@ -109,6 +146,9 @@ internal fun ImageGenSettingsScreen(
     val currentLinkId = store.currentLinkId(backend)
     val currentApiKey = store.currentApiKey(backend)
     val usingLinkedProvider = resolvedLink != null && resolvedLink.hasApiKey && currentApiKey.isBlank()
+    LaunchedEffect(store.loading, backend, currentLinkId) {
+        if (!store.loading && (usingLinkedProvider || currentApiKey.isNotBlank())) store.loadModels()
+    }
 
     val linkChoiceIds = remember(linkedOptions, backend) {
         buildList {
@@ -150,7 +190,9 @@ internal fun ImageGenSettingsScreen(
         }
         when (backend) {
             ImageGenBackend.GEMINI -> store.edit(settings.copy(gemini = settings.gemini.copy(linkedProviderId = id)))
-            ImageGenBackend.OPENAI_COMPATIBLE -> store.edit(settings.copy(openAi = settings.openAi.copy(linkedProviderId = id)))
+            ImageGenBackend.OPENAI_COMPATIBLE -> store.edit(settings.copy(openAi = settings.openAi.copy(
+                linkedProviderId = id, mapleGroup = "", mapleAccountId = null,
+            )))
             ImageGenBackend.XAI -> store.edit(settings.copy(xai = settings.xai.copy(linkedProviderId = id)))
             ImageGenBackend.DOUBAO -> store.edit(settings.copy(doubao = settings.doubao.copy(linkedProviderId = id)))
             ImageGenBackend.QWEN -> store.edit(settings.copy(qwen = settings.qwen.copy(linkedProviderId = id)))
@@ -204,6 +246,9 @@ internal fun ImageGenSettingsScreen(
     }
 
     val onApiKeyChange: (String) -> Unit = { value ->
+        if (backend == ImageGenBackend.OPENAI_COMPATIBLE && value != currentApiKey) {
+            store.edit(store.settings.copy(openAi = store.settings.openAi.copy(mapleGroup = "", mapleAccountId = null)))
+        }
         val c = store.credentials
         store.editCredentials(
             when (backend) {
@@ -269,6 +314,15 @@ internal fun ImageGenSettingsScreen(
                     onCheckedChange = { store.edit(settings.copy(enabled = it)) },
                 )
             }
+        }
+
+        item(key = "maple_image_connection") {
+            ImageGenMapleSection(
+                account = account,
+                store = mapleStore,
+                onOpenAccount = onOpenAccount,
+                enabled = !store.saving && !store.testing,
+            )
         }
 
         item(key = "backend_section") {
@@ -338,6 +392,25 @@ internal fun ImageGenSettingsScreen(
         item(key = "connection_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_connection))
             SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
+                ArrowPreference(
+                    title = stringResource(R.string.maple_imagegen_read_models),
+                    summary = if (store.modelsLoading) stringResource(R.string.maple_imagegen_models_loading) else null,
+                    onClick = store::loadModels,
+                    enabled = !store.modelsLoading && !store.saving && !store.testing,
+                )
+                if (store.modelsLoading) MapleLoadingState(text = stringResource(R.string.maple_imagegen_models_loading))
+                if (store.models.isNotEmpty()) {
+                    ImageGenModelPreference(
+                        models = store.models,
+                        currentModel = currentModel,
+                        enabled = !store.saving && !store.testing,
+                        onSelected = onModelChange,
+                    )
+                }
+                store.modelsError?.let { error -> MapleErrorState(message = error, onAction = store::loadModels) }
+                if (store.modelsLoaded && store.models.isEmpty() && store.modelsError == null) {
+                    ListEmptyState(title = stringResource(R.string.maple_imagegen_models_empty))
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -404,7 +477,7 @@ internal fun ImageGenSettingsScreen(
                             ImageGenBackend.OPENAI_COMPATIBLE -> {
                                 TextField(
                                     state = rememberDraftTextFieldState(settings.openAi.baseUrl) {
-                                        store.edit(settings.copy(openAi = settings.openAi.copy(baseUrl = it)))
+                                        store.edit(settings.copy(openAi = settings.openAi.copy(baseUrl = it, mapleGroup = "", mapleAccountId = null)))
                                     },
                                     lineLimits = TextFieldLineLimits.SingleLine,
                                     label = stringResource(R.string.imagegen_field_openai_base_url),
@@ -565,7 +638,7 @@ internal fun ImageGenSettingsScreen(
                         if (store.testing) R.string.imagegen_action_testing else R.string.imagegen_action_test,
                     ),
                     onClick = store::testGenerate,
-                    enabled = !store.testing && !store.saving,
+                    enabled = !store.testing && !store.saving && !mapleStore.connecting && !mapleStore.awaitingVerification,
                     modifier = Modifier.weight(1f),
                 )
                 MaplePrimaryButton(
@@ -573,7 +646,7 @@ internal fun ImageGenSettingsScreen(
                         if (store.saving) R.string.imagegen_action_saving else R.string.imagegen_action_save_config,
                     ),
                     onClick = store::save,
-                    enabled = !store.saving && !store.testing,
+                    enabled = !store.saving && !store.testing && !mapleStore.connecting && !mapleStore.awaitingVerification,
                     modifier = Modifier.weight(1f),
                 )
             }

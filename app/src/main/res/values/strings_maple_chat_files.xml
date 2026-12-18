@@ -20,4 +20,13 @@
     <string name="maple_chat_files_no_app">No app can open this type of file</string>
     <string name="maple_chat_files_failed">Could not open the file: %1$s</string>
     <string name="maple_chat_files_linux_only">%1$s is inside the Linux environment, which runs in chroot mode; open it from the terminal</string>
+    <string name="maple_chat_file_change_write">Write file</string>
+    <string name="maple_chat_file_change_edit">Edit file</string>
+    <string name="maple_chat_file_change_mark_added">+</string>
+    <string name="maple_chat_file_change_mark_removed">−</string>
+    <string name="maple_chat_file_change_summary">Lines added: %1$d, removed: %2$d</string>
+    <plurals name="maple_chat_file_change_hidden">
+        <item quantity="one">%1$d more changed line not shown</item>
+        <item quantity="other">%1$d more changed lines not shown</item>
+    </plurals>
 </resources>

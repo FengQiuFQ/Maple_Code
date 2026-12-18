@@ -362,6 +362,7 @@ class SkillIndexService(
     private val registryStore = SkillRegistryStore(context.applicationContext)
     private val builtinStore = BuiltinSkillAssetStore(context.applicationContext, skillsRoot)
     private val groupStore = SkillGroupStore(context.applicationContext)
+    private val builtinGroups by lazy { builtinStore.listBuiltins().associate { it.id to it.groupId } }
 
     @Volatile
     private var builtinsSeeded = false
@@ -408,12 +409,21 @@ class SkillIndexService(
     fun listInstalledSkills(): List<SkillIndexEntry> =
         listSkillsForManagement().filter { it.installed && it.enabled }
 
+    internal fun contextForRun(): SkillContext = withMutationLock {
+        val available = listInstalledSkills().filter { SkillCompatibilityChecker.evaluate(it).available }
+        if (available.isEmpty()) return@withMutationLock SkillContext.EMPTY
+        val groups = groupStore.snapshot(available, builtinGroups).groups.map { group ->
+            group.copy(name = group.displayName(context))
+        }
+        SkillContext(available, groups)
+    }
+
     fun listGroupedSkillsForManagement(forceRefresh: Boolean = false): SkillManagementSnapshot =
         withMutationLock {
             synchronized(indexLock) {
                 groupStore.snapshot(
                     skills = listSkillsForManagement(forceRefresh),
-                    builtinGroups = builtinStore.listBuiltins().associate { it.id to it.groupId },
+                    builtinGroups = builtinGroups,
                 )
             }
         }
@@ -469,7 +479,8 @@ class SkillIndexService(
         return withMutationLock {
             synchronized(indexLock) {
                 val entries = listSkillsForManagement().filter { it.installed }
-                val entry = entries.firstOrNull { SkillParser.normalizeSkillLookup(it.id) == normalized }
+                val entry = entries.firstOrNull { it.id == identifier }
+                    ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.id) == normalized }
                     ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.name) == normalized }
                     ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.skillFilePath) == normalized }
                     ?: entries.firstOrNull { SkillParser.normalizeSkillLookup(it.rootPath) == normalized }

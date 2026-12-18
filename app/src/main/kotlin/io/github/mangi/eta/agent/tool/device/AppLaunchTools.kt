@@ -11,6 +11,10 @@ import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.core.AgentLogger
+import io.github.mangi.eta.agent.phone.PhoneScreenMode
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySettingsStore
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayStartup
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayFailureText
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,6 +31,8 @@ internal class AppLaunchTools(
     private val activeDisplayId: () -> Int,
     private val setActiveDisplayId: (Int) -> Unit,
     private val checkCancellation: () -> Unit,
+    private val screenMode: PhoneScreenMode = PhoneScreenMode.AUTO,
+    private val onHandoffToMain: () -> Unit = {},
 ) {
 
     fun searchApps(args: JSONObject): String {
@@ -48,9 +54,14 @@ internal class AppLaunchTools(
     fun launchApp(args: JSONObject): String {
         val packageName = args.optString("package_name").trim().ifBlank { null }
         val appName = args.optString("app_name").trim().ifBlank { null }
-        val requestedDisplay = CanvasRoutingPolicy.RequestedDisplay.parse(
+        val requestedArgument = CanvasRoutingPolicy.RequestedDisplay.parse(
             args.optString("display", "auto"),
         ) ?: return errorResult("INVALID_ARGUMENT", "display 仅支持 auto、virtual 或 main")
+        val requestedDisplay = when (screenMode) {
+            PhoneScreenMode.MAIN -> CanvasRoutingPolicy.RequestedDisplay.MAIN
+            PhoneScreenMode.VIRTUAL -> CanvasRoutingPolicy.RequestedDisplay.VIRTUAL
+            PhoneScreenMode.AUTO -> requestedArgument
+        }
 
         val app = if (packageName != null) {
             findAppByPackage(packageName) ?: AppInfo(packageName = packageName, appName = appName ?: packageName)
@@ -84,13 +95,13 @@ internal class AppLaunchTools(
             )
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
 
-        if (virtualDisplayEnabled() && requestedDisplay != CanvasRoutingPolicy.RequestedDisplay.MAIN && !rootAvailable()) {
+        if (virtualDisplayEnabled() && requestedDisplay != CanvasRoutingPolicy.RequestedDisplay.MAIN && !rootAvailable() && mayRetryRoot(context)) {
             RootAccess.awaitOrRetryIfPreviouslyGranted(context)
         }
         val mainForegroundPkg = AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY)
         val launchPlan = CanvasRoutingPolicy.decideLaunchPlan(
             virtualDisplayEnabled = virtualDisplayEnabled(),
-            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable()),
+            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable(), context),
             requested = requestedDisplay,
             targetPackage = app.packageName,
             foregroundPackageOnMainDisplay = mainForegroundPkg,
@@ -108,6 +119,12 @@ internal class AppLaunchTools(
             )
         } else {
             null
+        }
+        if (requestedDisplay == CanvasRoutingPolicy.RequestedDisplay.VIRTUAL && launchedVirtualId == null) {
+            return errorResult("DISPLAY_UNAVAILABLE", if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY) {
+                context.getString(VirtualDisplayFailureText.launchResource(launchPlan.reason))
+            } else VirtualDisplayController.backendState.value.error
+                ?: context.getString(io.github.mangi.eta.R.string.maple_virtual_launch_failed))
         }
 
         val finalDisplayId = if (launchedVirtualId != null && CanvasRoutingPolicy.isVirtualDisplay(launchedVirtualId)) {
@@ -177,13 +194,18 @@ internal class AppLaunchTools(
         val context = requireContext()
         val reason = args.optString("reason").trim()
         val vdSnapshot = VirtualDisplayController.snapshots.value
-        val wasVirtual = vdSnapshot.active || CanvasRoutingPolicy.isVirtualDisplay(activeDisplayId())
+        val wasVirtual = CanvasRoutingPolicy.isVirtualDisplay(activeDisplayId())
         val presented = if (wasVirtual) {
             VirtualDisplayController.handoffToMainDisplay(context, rootAvailable)
         } else {
             true
         }
+        if (!presented) return errorResult("HANDOFF_FAILED", context.getString(
+            if (VirtualDisplayController.snapshots.value.active) io.github.mangi.eta.R.string.maple_virtual_handoff_failed
+            else io.github.mangi.eta.R.string.maple_virtual_action_unconfirmed,
+        ))
         setActiveDisplayId(Display.DEFAULT_DISPLAY)
+        onHandoffToMain()
         return JSONObject()
             .put("ok", true)
             .put("tool", "present_to_user")
@@ -212,15 +234,19 @@ internal class AppLaunchTools(
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val resolvedActivity = context.packageManager.resolveActivity(intent, 0)
             ?: return errorResult("NO_ACTIVITY", "没有应用可以处理该 URI")
-        if (virtualDisplayEnabled() && !rootAvailable()) {
+        if (virtualDisplayEnabled() && screenMode != PhoneScreenMode.MAIN && !rootAvailable() && mayRetryRoot(context)) {
             RootAccess.awaitOrRetryIfPreviouslyGranted(context)
         }
         val resolvedPkg = resolvedActivity.activityInfo?.packageName
         val mainForegroundPkg = AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY)
         val launchPlan = CanvasRoutingPolicy.decideLaunchPlan(
             virtualDisplayEnabled = virtualDisplayEnabled(),
-            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable()),
-            requested = CanvasRoutingPolicy.RequestedDisplay.AUTO,
+            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable(), context),
+            requested = when (screenMode) {
+                PhoneScreenMode.MAIN -> CanvasRoutingPolicy.RequestedDisplay.MAIN
+                PhoneScreenMode.VIRTUAL -> CanvasRoutingPolicy.RequestedDisplay.VIRTUAL
+                PhoneScreenMode.AUTO -> CanvasRoutingPolicy.RequestedDisplay.AUTO
+            },
             targetPackage = resolvedPkg,
             foregroundPackageOnMainDisplay = mainForegroundPkg,
             ownPackage = context.packageName,
@@ -235,6 +261,12 @@ internal class AppLaunchTools(
             )
         } else {
             null
+        }
+        if (screenMode == PhoneScreenMode.VIRTUAL && virtualId == null) {
+            return errorResult("DISPLAY_UNAVAILABLE", if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY) {
+                context.getString(VirtualDisplayFailureText.launchResource(launchPlan.reason))
+            } else VirtualDisplayController.backendState.value.error
+                ?: context.getString(io.github.mangi.eta.R.string.maple_virtual_launch_failed))
         }
         val finalDisplayId = if (virtualId != null && CanvasRoutingPolicy.isVirtualDisplay(virtualId)) {
             setActiveDisplayId(virtualId)
@@ -344,6 +376,12 @@ internal class AppLaunchTools(
         }
 
     private fun String.normalized(): String = trim().lowercase(Locale.ROOT)
+
+    private fun mayRetryRoot(context: Context): Boolean {
+        if (android.os.Build.VERSION.SDK_INT == 33) return false
+        VirtualDisplaySettingsStore.init(context)
+        return VirtualDisplaySettingsStore.startup.value in setOf(VirtualDisplayStartup.AUTO, VirtualDisplayStartup.ROOT)
+    }
 
     private fun errorResult(code: String, message: String): String =
         JSONObject()

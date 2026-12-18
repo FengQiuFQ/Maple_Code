@@ -1,10 +1,13 @@
 package io.github.mangi.eta.hook.system
 
-import android.hardware.display.VirtualDisplayConfig
 import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.os.IInterface
 import android.view.Display
 import io.github.libxposed.api.XposedModule
 import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayPlatform
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.hook.support.HookInstallation
 import io.github.mangi.eta.hook.support.HookRegistrar
@@ -28,6 +31,9 @@ internal object VirtualDisplaySystemHooks {
 
     private val activeEtaDisplayCreation = ThreadLocal.withInitial { false }
     private val activeEtaDisplayIds = ConcurrentHashMap.newKeySet<Int>()
+    private val activeEtaDisplayTokens = ConcurrentHashMap<IBinder, Int>()
+    @Volatile private var legacyFocusInstalled = false
+    @Volatile private var displayInputInstalled = false
 
     fun install(
         module: XposedModule,
@@ -37,8 +43,10 @@ internal object VirtualDisplaySystemHooks {
         val hooks = HookRegistrar(module, rootLogger, "VirtualDisplay")
         return hooks.install {
             installDisplayManagerHooks(module, hooks, classLoader)
+            if (Build.VERSION.SDK_INT == 33) installLegacyDisplayFocusHooks(hooks, classLoader)
             installCrossAppLaunchHooks(hooks, classLoader)
             installTaskMoveHooks(hooks, classLoader)
+            installDisplayInputHooks(hooks, classLoader)
         }
     }
 
@@ -49,7 +57,7 @@ internal object VirtualDisplaySystemHooks {
             HookSupport.findDeclaredMethods(clazz, makeAccessible = true) { method ->
                 method.name == "createVirtualDisplay" &&
                     method.parameterCount >= 4 &&
-                    method.parameterTypes[0] == VirtualDisplayConfig::class.java &&
+                    method.parameterTypes[0].name == "android.hardware.display.VirtualDisplayConfig" &&
                     method.parameterTypes[3] == String::class.java
             }.firstOrNull()
         }
@@ -74,6 +82,16 @@ internal object VirtualDisplaySystemHooks {
             return
         }
         val releaseInvoker = module.getInvoker(releaseMethod)
+        hooks.intercept(
+            id = "system.virtual-display-release",
+            executable = releaseMethod,
+            description = "DisplayManagerService\$BinderService.releaseVirtualDisplay",
+        ) { chain ->
+            val result = chain.proceed()
+            (chain.args.firstOrNull() as? IInterface)?.asBinder()
+                ?.let { activeEtaDisplayTokens.remove(it) }?.let(activeEtaDisplayIds::remove)
+            result
+        }
 
         hooks.intercept(
             id = "system.virtual-display-create",
@@ -84,15 +102,15 @@ internal object VirtualDisplaySystemHooks {
                 return@intercept chain.proceed()
             }
             val args = chain.args.toMutableList()
-            val config = args.getOrNull(0) as? VirtualDisplayConfig
+            val config = args.getOrNull(0) ?: return@intercept chain.proceed()
             val packageName = args.getOrNull(3) as? String
             val isEta = (packageName == ModuleConfig.ETA_PACKAGE || packageName == "android") &&
-                config != null &&
-                config.name == CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME
+                VirtualDisplayPlatform.configurationName(config) == CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME
             if (!isEta) {
                 return@intercept chain.proceed()
             }
-            val upgraded = upgradeVirtualDisplayConfig(config) ?: config
+            if (Binder.getCallingUid() !in setOf(0, 1000) && !displayInputInstalled) return@intercept Display.INVALID_DISPLAY
+            val upgraded = VirtualDisplayPlatform.upgradeConfiguration(config)
             args[0] = upgraded
             args[3] = "android"
             activeEtaDisplayCreation.set(true)
@@ -100,6 +118,18 @@ internal object VirtualDisplaySystemHooks {
             try {
                 val result = chain.proceed(args.toTypedArray())
                 if (result is Int && CanvasRoutingPolicy.isVirtualDisplay(result)) {
+                    if (Build.VERSION.SDK_INT == 33) {
+                        val compatible = runCatching {
+                            val wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)
+                            val root = HookSupport.getFieldValue(wm, "mRoot") ?: return@runCatching false
+                            val globalLock = HookSupport.getFieldValue(wm, "mGlobalLock") ?: return@runCatching false
+                            synchronized(globalLock) { legacyFocusInstalled && LegacyVirtualDisplayFocus.prepare(root, activeEtaDisplayIds.toSet() + result) != null }
+                        }.getOrDefault(false)
+                        if (!compatible) {
+                            releaseInvoker.invoke(chain.thisObject, args[1])
+                            return@intercept Display.INVALID_DISPLAY
+                        }
+                    }
                     val imeResult = applyDisplayImePolicyHide(result)
                     if (!imeResult.ok) {
                         try {
@@ -115,6 +145,7 @@ internal object VirtualDisplaySystemHooks {
                         return@intercept Display.INVALID_DISPLAY
                     }
                     activeEtaDisplayIds.add(result)
+                    (args.getOrNull(1) as? IInterface)?.asBinder()?.let { activeEtaDisplayTokens[it] = result }
                 }
                 result
             } finally {
@@ -144,6 +175,23 @@ internal object VirtualDisplaySystemHooks {
                 }
             }
         }
+    }
+
+    /** API 33 lacks per-display focus flags; scope the equivalent routing to our registered displays. */
+    private fun installLegacyDisplayFocusHooks(hooks: HookRegistrar, classLoader: ClassLoader) {
+        val rootClass = HookSupport.findClassOrNull(classLoader, "com.android.server.wm.RootWindowContainer") ?: return
+        val updateFocus = HookSupport.findMethod(rootClass, "updateFocusedWindowLocked",
+            Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!) ?: return
+        legacyFocusInstalled = hooks.intercept(
+            id = "system.virtual-display-legacy-top-focus",
+            executable = updateFocus,
+            description = "RootWindowContainer.updateFocusedWindowLocked(API 33)",
+        ) { chain ->
+            val root = chain.thisObject ?: return@intercept chain.proceed()
+            val traversal = LegacyVirtualDisplayFocus.prepare(root, activeEtaDisplayIds.toSet())
+                ?: return@intercept chain.proceed()
+            traversal.update(chain.args[0] as Int, chain.args[1] as Boolean)
+        } != null
     }
 
     /**
@@ -188,25 +236,6 @@ internal object VirtualDisplaySystemHooks {
         }
     }
 
-    @android.annotation.SuppressLint("WrongConstant")
-    private fun upgradeVirtualDisplayConfig(config: VirtualDisplayConfig): VirtualDisplayConfig? {
-        if (config.name != CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME) return null
-        return runCatching {
-            VirtualDisplayConfig.Builder(
-                config.name,
-                config.width,
-                config.height,
-                config.densityDpi,
-            ).apply {
-                config.surface?.let(::setSurface)
-                setFlags(config.flags or CanvasRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS)
-                if (config.requestedRefreshRate > 0f) {
-                    setRequestedRefreshRate(config.requestedRefreshRate)
-                }
-            }.build()
-        }.getOrDefault(config)
-    }
-
     private fun installTaskMoveHooks(hooks: HookRegistrar, classLoader: ClassLoader) {
         val atmsClass = HookSupport.findClassOrNull(classLoader, ATMS_CLASS) ?: return
         val moveMethod = HookSupport.findMethod(
@@ -237,6 +266,32 @@ internal object VirtualDisplaySystemHooks {
             } finally {
                 Binder.restoreCallingIdentity(token)
             }
+        }
+    }
+
+    /** Framework path uses exactly the same display-directed input as a shell helper. */
+    private fun installDisplayInputHooks(hooks: HookRegistrar, classLoader: ClassLoader) {
+        val type = HookSupport.findClassOrNull(classLoader, "com.android.server.input.InputManagerService") ?: return
+        HookSupport.findDeclaredMethods(type, makeAccessible = true) { method ->
+            method.name == "injectInputEventToTarget" && method.parameterCount == 3 &&
+                android.view.InputEvent::class.java.isAssignableFrom(method.parameterTypes[0])
+        }.forEach { method ->
+            val installed = hooks.intercept(
+                id = "system.virtual-display-input-${method.parameterCount}",
+                executable = method,
+                description = "InputManagerService.injectInputEventToTarget",
+            ) { chain ->
+                val event = chain.args.firstOrNull() as? android.view.InputEvent ?: return@intercept chain.proceed()
+                val id = runCatching { event.javaClass.getMethod("getDisplayId").invoke(event) as Int }.getOrNull()
+                if (id == null || id !in activeEtaDisplayIds || !Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)) return@intercept chain.proceed()
+                val context = SystemServerContextResolver.resolve(chain.thisObject)
+                val uid = Binder.getCallingUid()
+                if (context?.packageManager?.getPackagesForUid(uid)?.contains(ModuleConfig.ETA_PACKAGE) != true) return@intercept chain.proceed()
+                if (event is android.view.KeyEvent && event.keyCode !in setOf(4, 66, 279)) return@intercept chain.proceed()
+                val token = Binder.clearCallingIdentity()
+                try { chain.proceed() } finally { Binder.restoreCallingIdentity(token) }
+            }
+            if (installed != null) displayInputInstalled = true
         }
     }
 }

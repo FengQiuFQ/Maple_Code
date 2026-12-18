@@ -5,6 +5,8 @@ import android.util.JsonReader
 import android.util.JsonToken
 import androidx.room.withTransaction
 import io.github.mangi.eta.agent.model.AgentConversationCodec
+import io.github.mangi.eta.agent.model.format.AgentFileChange
+import io.github.mangi.eta.agent.model.format.AgentFileReference
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
@@ -25,6 +27,8 @@ import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.MessageSourceUi
+import io.github.mangi.eta.ui.model.ReplyTail
+import io.github.mangi.eta.ui.model.ReplyVersions
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -40,8 +44,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 internal object AgentConversationStore {
     private val json = Json {
@@ -118,7 +125,11 @@ internal object AgentConversationStore {
                                     reasoningEffort = AgentUltraMode.encodeStored(state.reasoningEffort, state.ultraMode),
                                     appliedRuntimeRunIdsJson = json.encodeToString(state.appliedRuntimeRunIds),
                                     roleplayJson = state.roleplay?.let { json.encodeToString(it) }.orEmpty(),
-                                    revisionsJson = if (state.roleplay == null) "" else json.encodeToString(state.roleplayMessages),
+                                    revisionsJson = when {
+                                        state.roleplay != null -> json.encodeToString(state.roleplayMessages)
+                                        state.replyVersions.isEmpty() -> ""
+                                        else -> encodeReplies(id, state.replyVersions)
+                                    },
                                     createdAt = stored[id]?.createdAt ?: state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     updatedAt = state.updatedAt.takeIf { it != 0L } ?: System.currentTimeMillis(),
                                     modelId = state.modelId,
@@ -267,9 +278,11 @@ internal object AgentConversationStore {
             ) journal else decodeCheckpoint(dao, conversationId, "history", checkpoint?.historyJson)
             val state = AgentChatHomeUiState(
                 roleplay = conversation.roleplayJson.takeIf(String::isNotBlank)?.let { json.decodeFromString<RoleplayBinding>(it) },
-                roleplayMessages = conversation.revisionsJson.takeIf(String::isNotBlank)?.let {
+                roleplayMessages = conversation.revisionsJson.takeIf { conversation.roleplayJson.isNotBlank() && it.isNotBlank() }?.let {
                     json.decodeFromString<RoleplayMessageState>(it)
                 } ?: RoleplayMessageState(),
+                replyVersions = conversation.revisionsJson.takeIf { conversation.roleplayJson.isBlank() && it.isNotBlank() }
+                    ?.let(::decodeReplies).orEmpty(),
                 journal = journal,
                 messages = page.messages,
                 history = history.ifEmpty { loadLegacyHistory(dao, conversationId) },
@@ -314,9 +327,92 @@ internal object AgentConversationStore {
         }
 
     private suspend fun loadMessagePage(dao: ConversationDao, conversationId: String, before: Int): MessagePage {
-        val rows = dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE)
+        val rows = backfillFileChanges(dao, conversationId, dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE))
         val startIndex = rows.firstOrNull()?.sortIndex ?: 0
         return MessagePage(rows.mapNotNull { it.toMessageOrNull() }, startIndex, dao.hasMessagesBefore(conversationId, startIndex))
+    }
+
+    /** 本进程里已经补过、或在历史里找不到原调用的写文件记录，不再为它们重复解码会话历史。 */
+    private val fileChangeBackfillTried: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * 早于改动摘要的写文件记录只有文件这一行，工具行因此没有增删行数与预览。按工具调用 id 从会话的
+     * 上下文日志与模型历史里取回当时的参数和结果，补出摘要并写回；之后各条加载路径读到的都是完整记录。
+     * 历史里已经没有这次调用（例如被压缩掉）的保持原样；补记出错只记日志，不影响加载。
+     */
+    private suspend fun backfillFileChanges(
+        dao: ConversationDao,
+        conversationId: String,
+        rows: List<ConversationMessageEntity>,
+    ): List<ConversationMessageEntity> {
+        val pending = rows.mapNotNull { row ->
+            val callId = row.legacyFileWriteCallId() ?: return@mapNotNull null
+            if (fileChangeBackfillTried.add(row.id)) row.id to callId else null
+        }.toMap()
+        if (pending.isEmpty()) return rows
+        return try {
+            val calls = fileWriteCalls(dao, conversationId, pending.values.toSet())
+            if (calls.isEmpty()) {
+                rows
+            } else {
+                rows.map { row ->
+                    val call = pending[row.id]?.let(calls::get) ?: return@map row
+                    val content = AgentFileChange.backfill(row.content, row.toolName.orEmpty(), call.first, call.second)
+                        ?: return@map row
+                    if (dao.updateMessageContent(conversationId, row.id, content)) row.copy(content = content) else row
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            fileChangeBackfillTried.removeAll(pending.keys)
+            throw cancelled
+        } catch (failure: Throwable) {
+            AndroidAgentLogger.warn("Agent file change backfill skipped: type=${failure.safeLogType()}")
+            rows
+        }
+    }
+
+    /** 写文件工具行的 id 是 “运行-tool-轮次-调用 id”；已带改动摘要或不是写文件记录时返回 null。 */
+    private fun ConversationMessageEntity.legacyFileWriteCallId(): String? {
+        if (type != TYPE_TOOL || toolName?.let { it in AgentFileReference.WRITING_TOOLS } != true) return null
+        if (!content.startsWith(AgentFileReference.PREFIX) || '\n' in content) return null
+        return TOOL_MESSAGE_CALL_ID.find(id)?.groupValues?.get(1)?.takeIf { it != "unknown" }
+    }
+
+    /** 按调用 id 取回写文件调用的参数 JSON 与结果正文（编辑时结果给出替换处数）；先查上下文日志，缺的再查模型历史。 */
+    private suspend fun fileWriteCalls(
+        dao: ConversationDao,
+        conversationId: String,
+        callIds: Set<String>,
+    ): Map<String, Pair<String, String?>> {
+        val checkpoint = dao.contextCheckpointRow(conversationId) ?: return emptyMap()
+        val arguments = HashMap<String, String>()
+        val results = HashMap<String, String>()
+        fun collect(messages: List<AgentModelClient.ConversationMessage>) {
+            for (message in messages) {
+                if (message.role == "tool") {
+                    if (message.toolCallId in callIds) results.putIfAbsent(message.toolCallId, message.content)
+                    continue
+                }
+                if (message.role != "assistant" || message.toolCallsJson.isBlank()) continue
+                val calls = runCatching { JSONArray(message.toolCallsJson) }.getOrNull() ?: continue
+                for (index in 0 until calls.length()) {
+                    val call = calls.optJSONObject(index) ?: continue
+                    val id = call.optString("id")
+                    if (id !in callIds) continue
+                    when (val raw = call.optJSONObject("function")?.opt("arguments")) {
+                        is String -> arguments.putIfAbsent(id, raw)
+                        is JSONObject -> arguments.putIfAbsent(id, raw.toString())
+                    }
+                }
+            }
+        }
+        collect(decodeCheckpoint(dao, conversationId, "journal", checkpoint.journalJson))
+        val historyIsJournal = checkpoint.historyJson == checkpoint.journalJson &&
+            !checkpoint.historyJson.startsWith(io.github.mangi.eta.data.db.ChunkedTextDao.REFERENCE_PREFIX)
+        if (!arguments.keys.containsAll(callIds) && !historyIsJournal) {
+            collect(decodeCheckpoint(dao, conversationId, "history", checkpoint.historyJson))
+        }
+        return arguments.mapValues { (id, json) -> json to results[id] }
     }
 
     suspend fun loadAllMessages(context: Context, conversationId: String): List<AgentChatMessageUi> =
@@ -354,6 +450,7 @@ internal object AgentConversationStore {
             else -> message
         } }),
         history = emptyList(), journal = emptyList(), roleplay = null, roleplayMessages = RoleplayMessageState(),
+        replyVersions = emptyMap(),
         appliedRuntimeRunIds = emptyList(), isConversationLoaded = false, messageStartIndex = 0, hasEarlierMessages = false,
         conversationCharacterId = state.roleplay?.characterId ?: state.conversationCharacterId,
         conversationCharacterName = state.roleplay?.characterName ?: state.conversationCharacterName,
@@ -445,6 +542,41 @@ internal object AgentConversationStore {
     private val ConversationMetadata.reasoningEffortValue: ReasoningEffort
         get() = AgentUltraMode.decodeStored(reasoningEffort).effort
 
+    // 复用 revisions_json 的分块存储和备份路径。未选版本与普通消息使用同一套脱敏和序列化。
+    @Serializable
+    private data class StoredReplies(val replyVersions: Map<String, ReplyVersions<StoredTail>> = emptyMap())
+
+    @Serializable
+    private data class StoredTail(
+        val messages: List<ConversationMessageEntity>,
+        val journal: String,
+        val history: String? = null,
+    )
+
+    private val replyJson = Json { ignoreUnknownKeys = true }
+
+    private fun encodeReplies(id: String, replies: Map<String, ReplyVersions<ReplyTail>>) =
+        replyJson.encodeToString(StoredReplies(replies.mapValues { (_, versions) ->
+            versions.map { tail ->
+                StoredTail(
+                    tail.messages.mapIndexedNotNull { i, message -> message.toEntityOrNull(id, i) },
+                    AgentConversationCodec.encodeTranscriptForStorage(tail.journal),
+                    tail.compactedHistory?.let(AgentConversationCodec::encodeConversationCheckpoint),
+                )
+            }
+        }))
+
+    private fun decodeReplies(raw: String) =
+        replyJson.decodeFromString<StoredReplies>(raw).replyVersions.mapValues { (_, versions) ->
+            versions.map { tail ->
+                ReplyTail(
+                    tail.messages.mapNotNull { it.toMessageOrNull() },
+                    AgentConversationCodec.decodeTranscript(tail.journal),
+                    tail.history?.let { AgentConversationCodec.decodeTranscript(it) },
+                )
+            }
+        }
+
     private fun AgentChatMessageUi.toEntityOrNull(
         conversationId: String,
         sortIndex: Int,
@@ -458,6 +590,7 @@ internal object AgentConversationStore {
                 content = content,
                 imagesJson = images.toJsonArrayString(),
                 isEdited = isEdited,
+                sentAtMillis = sentAtMillis,
             )
 
             is AgentMessageUi -> {
@@ -496,6 +629,8 @@ internal object AgentConversationStore {
                 type = TYPE_SYSTEM_NOTICE,
                 content = code.wireValue,
                 resultSummary = detail,
+                // 系统提示不用工具状态列，借它记下失败类别，重新打开会话后错误框仍有充值入口。
+                toolStatus = NOTICE_BALANCE_EXHAUSTED.takeIf { balanceExhausted },
                 contextTokens = contextTokens ?: tokensBefore,
                 inputTokens = usage?.inputTokens,
                 outputTokens = usage?.outputTokens,
@@ -522,7 +657,7 @@ internal object AgentConversationStore {
                 elapsedSeconds = elapsedSeconds,
             )
 
-            is ToolActivityMessageUi -> ConversationMessageEntity(
+            is ToolActivityMessageUi -> if (preparation != null) null else ConversationMessageEntity(
                 id = id,
                 conversationId = conversationId,
                 sortIndex = sortIndex,
@@ -554,6 +689,7 @@ internal object AgentConversationStore {
                 content = content,
                 images = imagesJson.toStringList(),
                 isEdited = isEdited,
+                sentAtMillis = sentAtMillis,
             )
 
             TYPE_ASSISTANT -> AgentMessageUi(
@@ -608,6 +744,7 @@ internal object AgentConversationStore {
                     usage = noticeUsage,
                     archiveId = compactionArchiveId.orEmpty(),
                     tokensBefore = storedBefore,
+                    balanceExhausted = code == SystemNoticeCode.RuntimeFailed && toolStatus == NOTICE_BALANCE_EXHAUSTED,
                 )
             }
 
@@ -717,6 +854,8 @@ internal object AgentConversationStore {
     private const val TYPE_THINKING = "thinking"
     private const val TYPE_TOOL = "tool"
     private const val TYPE_TOOL_SUMMARY = "tool_summary"
+    private const val NOTICE_BALANCE_EXHAUSTED = "balance_exhausted"
     private const val MESSAGE_LOAD_PAGE_SIZE = 128
     private const val LEGACY_UNNAMED_TITLE = "新对话"
+    private val TOOL_MESSAGE_CALL_ID = Regex("-tool-\\d+-(.+)$")
 }

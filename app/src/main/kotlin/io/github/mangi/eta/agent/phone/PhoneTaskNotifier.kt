@@ -11,7 +11,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.approval.ApprovalActionReceiver
 import io.github.mangi.eta.agent.approval.ApprovalNotifier
 import io.github.mangi.eta.agent.approval.PhoneTexts
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 
 /**
  * 手机任务的两类通知：

@@ -29,6 +29,7 @@ internal class AgentRunCheckpointRecorder private constructor(
                 pendingDelta = pending.copy(
                     deltaChars = pending.deltaChars + checkpointEvent.deltaChars,
                     delta = pending.delta + checkpointEvent.delta,
+                    writeProgress = checkpointEvent.writeProgress ?: pending.writeProgress,
                 )
             } else {
                 flushPendingDelta()
@@ -36,7 +37,7 @@ internal class AgentRunCheckpointRecorder private constructor(
             }
             val elapsed = nanoTime() - lastFlushNanos
             if (
-                pendingDelta.orEmptyChars() >= MAX_BUFFERED_DELTA_CHARS ||
+                pendingDelta.bufferedTextChars() >= MAX_BUFFERED_DELTA_CHARS ||
                 elapsed >= MAX_BUFFERED_DELTA_NANOS
             ) {
                 flushPendingDelta()
@@ -76,7 +77,7 @@ internal class AgentRunCheckpointRecorder private constructor(
         )
     }
 
-    private fun AgentEvent.AssistantBlockDelta?.orEmptyChars(): Int = this?.deltaChars ?: 0
+    private fun AgentEvent.AssistantBlockDelta?.bufferedTextChars(): Int = this?.delta?.length ?: 0
 
     companion object {
         private const val MAX_BUFFERED_DELTA_CHARS = 512

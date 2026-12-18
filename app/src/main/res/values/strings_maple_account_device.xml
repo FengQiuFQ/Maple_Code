@@ -9,6 +9,15 @@
     <string name="maple_account_device_expired">This sign-in has expired. Start browser sign-in again.</string>
     <string name="maple_account_device_invalid">%1$s returned incomplete device sign-in details</string>
     <string name="maple_account_token_verification_title">Verify account</string>
+    <string name="maple_account_token_recovery_summary">%1$s. Verify to create a new key for this device and sync.</string>
+    <string name="maple_account_token_recovery_confirm">Verify and recreate</string>
+    <string name="maple_account_token_deleted">The key for this device was deleted</string>
+    <string name="maple_account_token_changed">The key for this device was reset or moved to another group</string>
+    <string name="maple_account_token_disabled">The key for this device is disabled. Enable it in the console and sync again.</string>
+    <string name="maple_account_token_expired">The key for this device expired. Update its expiration in the console and sync again.</string>
+    <string name="maple_account_token_exhausted">The key for this device is out of quota. Adjust its quota in the console and sync again.</string>
+    <string name="maple_account_token_limit">Key limit reached. Remove unused keys in the console and sync again.</string>
+    <string name="maple_account_token_stale">The key has changed. Sync again.</string>
     <string name="maple_account_token_verification_password_summary">Enter your account password to connect models on this device.</string>
     <string name="maple_account_token_verification_code_summary">Enter an authenticator code or backup code to connect models on this device.</string>
     <string name="maple_account_token_method_password">Password</string>

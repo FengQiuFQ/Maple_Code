@@ -1,22 +1,57 @@
 package io.github.mangi.eta.ui
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Parcel
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
+import io.github.mangi.eta.ui.app.MainActivity
 import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.components.ACTION_SPEECH_SETTINGS
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
 class MainActivityLaunchRequestsTest {
+    @Test
+    @Config(sdk = [33, 34, 35, 36])
+    fun resultHandoffOpensTheRequestedConversationOnSupportedAndroidVersions() {
+        val context = RuntimeEnvironment.getApplication()
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_CONVERSATION_ID)
+            .putExtra(MainActivity.EXTRA_CONVERSATION_ID, "handoff-conversation")
+        val options = conversationHandoffOptions()
+        val pending = PendingIntent.getActivity(context, 732, intent, PendingIntent.FLAG_IMMUTABLE)
+        try {
+            pending.send(context, 0, null, null, null, null, options)
+
+            val launched = shadowOf(context).nextStartedActivity
+            assertEquals("handoff-conversation", MainActivityLaunchRequests().accept(launched).conversationId)
+            if (Build.VERSION.SDK_INT >= 34) {
+                assertEquals(
+                    conversationHandoffStartMode(),
+                    ReflectionHelpers.callStaticMethod<ActivityOptions>(
+                        ActivityOptions::class.java, "fromBundle",
+                        ReflectionHelpers.ClassParameter.from(Bundle::class.java, options),
+                    ).pendingIntentBackgroundActivityStartMode,
+                )
+            }
+        } finally {
+            pending.cancel()
+        }
+    }
+
     @Test
     fun `重建不重新执行已消费的启动会话`() {
         val originalIntent = Intent(EtaAssistantOverlayService.ACTION_OPEN_CONVERSATION)
@@ -47,6 +82,15 @@ class MainActivityLaunchRequestsTest {
         )
 
         assertEquals(pending, restored)
+    }
+
+    @Test
+    fun `桌面入口不覆盖待处理跳转`() {
+        val launcher = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+        val pending = MainActivityLaunchRequests(conversationId = "existing")
+        assertEquals(pending, pending.accept(launcher))
+        assertEquals(pending, MainActivityLaunchRequests.restore(savedState(pending), launcher))
     }
 
     @Test

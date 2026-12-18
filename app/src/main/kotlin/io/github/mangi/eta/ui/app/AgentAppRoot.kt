@@ -84,6 +84,8 @@ import io.github.mangi.eta.ui.components.rememberPageRenderSnapshot
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.model.AgentChatUiState
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.components.chat.LocalSlashHost
+import io.github.mangi.eta.ui.components.chat.SlashHost
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.AgentHomeAction
@@ -178,6 +180,8 @@ fun AgentAppRoot(
     onSharedContentAccepted: () -> Unit = {},
     openSpeechSettings: Boolean = false,
     openTerminal: Boolean = false,
+    openMcpServerHost: Boolean = false,
+    onMcpServerHostOpened: () -> Unit = {},
     onTerminalOpened: () -> Unit = {},
     onSpeechSettingsOpened: () -> Unit = {},
     onAssistantConversationOpened: (Boolean) -> Unit = {},
@@ -186,6 +190,12 @@ fun AgentAppRoot(
     val resources = LocalResources.current
     val uiScope = rememberCoroutineScope()
     val backStack = rememberNavBackStack<AppRoute>(AppRoute.Home)
+    LaunchedEffect(openMcpServerHost) {
+        if (openMcpServerHost) {
+            if (backStack.lastOrNull() != AppRoute.McpServerHost) backStack.add(AppRoute.McpServerHost)
+            onMcpServerHostOpened()
+        }
+    }
     LaunchedEffect(openSpeechSettings) {
         if (openSpeechSettings) {
             if (backStack.lastOrNull() != AppRoute.SpeechSettings) backStack.add(AppRoute.SpeechSettings)
@@ -214,6 +224,9 @@ fun AgentAppRoot(
     val permissionHealth = appViewModel.permissionHealth
     val configuration = LocalConfiguration.current
     val toolsState = remember(configuration) { buildToolsState(context) }
+    LaunchedEffect(agentState, configuration.locales.toLanguageTags()) {
+        agentState.refreshConversationSummaries()
+    }
     val characterStore = viewModel<CharacterLibraryViewModel>().store
     val communityCatalogStore = viewModel<CommunityCatalogViewModel>().store
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
@@ -581,7 +594,8 @@ fun AgentAppRoot(
             }
         }
         LaunchedEffect(previewer, navigationResetKey) {
-            snapshotFlow { backStack.lastOrNull() }.collect {
+            snapshotFlow { backStack.lastOrNull() to agentState.conversationPaneState.selectedConversationId }.collect {
+                io.github.mangi.eta.ui.components.ChatVideoPreviewRequests.dismiss()
                 if (previewer?.request != null) {
                     previewer.closeImmediately()
                 }
@@ -629,6 +643,24 @@ fun AgentAppRoot(
                                     (permissionHealth.permissionHealthState.attentionCountOrNull() ?: 0) > 0,
                             )
                         }
+                        val imageModel = home.picker.selectedModel?.isImageGeneration == true
+                        val changingModel = home.picker.isChanging
+                        val branching = home.branching
+                        val modelRequest = remember { mutableStateOf(false) }
+                        val slashHost = remember(toolsState, conversationPaneOpen, imageModel, changingModel, branching, navigator) {
+                            SlashHost(
+                                tools = toolsState,
+                                drawerOpen = conversationPaneOpen,
+                                imageModel = imageModel,
+                                changingModel = changingModel,
+                                branching = branching,
+                                requestModel = modelRequest,
+                                newConversation = ::createConversation,
+                                branch = { id, draft -> agentState.branchConversation(id, draftText = draft) },
+                                openVirtualDisplaySettings = { pushRoute(AppRoute.PhoneControl(PhonePages.VIRTUAL_DISPLAY)) },
+                            )
+                        }
+                        CompositionLocalProvider(LocalSlashHost provides slashHost) {
                         RoutedShell(route = AppRoute.Home, applyShellPadding = false, home = home) { shellPadding ->
                             AgentHomeScreen(
                                 state = home.chat,
@@ -648,6 +680,14 @@ fun AgentAppRoot(
                                             agentState.updateDraftGoalMaxContinuations(action.limit)
                                         is AgentHomeAction.MoveSubagentToBackground ->
                                             agentState.moveSubagentToBackground(action.messageId)
+                                        is AgentHomeAction.QuestionOptionToggled ->
+                                            agentState.toggleQuestionOption(action.messageId, action.questionId, action.optionId)
+                                        is AgentHomeAction.QuestionCustomTextChanged ->
+                                            agentState.updateQuestionCustomText(action.messageId, action.questionId, action.text)
+                                        is AgentHomeAction.QuestionPageChanged ->
+                                            agentState.navigateQuestion(action.messageId, action.questionId)
+                                        is AgentHomeAction.SubmitQuestionAnswer ->
+                                            agentState.submitQuestionAnswer(action.messageId, action.questionId, action.customText)
                                         AgentHomeAction.OpenBalancePrompt -> agentState.reopenBalancePrompt(null)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()
@@ -675,11 +715,11 @@ fun AgentAppRoot(
                                             }
                                         }
                                         is AgentHomeAction.RegenerateMessage -> {
-                                            val impact = agentState.messageRevisionImpact(action.id)
-                                            if (agentState.homeState.roleplay != null || impact?.laterTurnCount == 0) {
+                                            val impact = agentState.messageRegenerateImpact(action.id)
+                                            if (impact?.laterTurnCount == 0 && !impact.keepsReply) {
                                                 agentState.regenerateMessage(action.id)
                                             } else if (impact != null) {
-                                                messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
+                                                messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount, impact.keepsReply)
                                             }
                                         }
                                         is AgentHomeAction.BranchConversation ->
@@ -703,9 +743,13 @@ fun AgentAppRoot(
                                 conversationLoadFailed = home.loadFailed,
                                 historyLoadState = home.history,
                                 isDrawerOpen = conversationPaneOpen,
+                                onBrowserCompanionVisibilityChanged = { visible ->
+                                    if (visible) conversationPaneOpen = false
+                                },
                                 onOpenPhoneSkills = { pushRoute(AppRoute.PhoneControl(PhonePages.SKILLS)) },
                                 recentConversations = home.pane.conversations,
                             )
+                        }
                         }
                     }
                     glassEntry<AppRoute.Browser> { route ->
@@ -748,6 +792,7 @@ fun AgentAppRoot(
                         ImageGenSettingsScreen(
                             onBack = ::popRoute,
                             onOpenGallery = { pushRoute(AppRoute.ImageGenGallery) },
+                            onOpenAccount = { pushRoute(AppRoute.MapleAccount) },
                         )
                     }
                     glassEntry<AppRoute.ImageGenGallery>(swipeDismiss = activeSwipeDismiss) {
@@ -1085,6 +1130,7 @@ fun AgentAppRoot(
                     }
                     glassEntry<AppRoute.CloudSync>(swipeDismiss = activeSwipeDismiss) {
                         io.github.mangi.eta.ui.screens.sync.CloudSyncScreen(
+                            access = agentState,
                             onBack = ::popRoute,
                             onOpenAccount = { pushRoute(AppRoute.MapleAccount) },
                         )
@@ -1141,6 +1187,12 @@ fun AgentAppRoot(
                             onNavigate = { route -> pushRoute(route) },
                             onBack = ::popRoute,
                         )
+                    }
+                    glassEntry<AppRoute.McpServerHost>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.mcp.McpServerHostScreen(onNavigate = { pushRoute(it) }, onBack = ::popRoute)
+                    }
+                    glassEntry<AppRoute.McpServerCalls>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.mcp.McpServerCallsScreen(onBack = ::popRoute)
                     }
                     glassEntry<AppRoute.McpServerDetail>(swipeDismiss = activeSwipeDismiss) { route ->
                         McpServerDetailScreen(
@@ -1297,6 +1349,7 @@ fun AgentAppRoot(
     // Maple_AI 选择模型与分组：刚登录时自动打开，其他页面通过 MapleModelAccessPrompt 打开同一个面板。
     io.github.mangi.eta.ui.screens.account.MapleModelAccessHost(
         accountPageVisible = backStack.lastOrNull() == AppRoute.MapleAccount,
+        onOpenImageGen = { pushRoute(AppRoute.ImageGenSettings) },
     )
 
     var retainedRename by remember { mutableStateOf<ConversationSummaryUi?>(null) }
@@ -1410,7 +1463,9 @@ fun AgentAppRoot(
     var retainedRegenerate by remember { mutableStateOf<MessageMutationTarget?>(null) }
     messageRegenerateTarget?.let { retainedRegenerate = it }
     val regenerateSummary = retainedRegenerate?.let { target ->
-        if (target.laterTurnCount == 0) {
+        if (target.keepsReply) {
+            stringResource(R.string.maple_reply_regenerate_keep)
+        } else if (target.laterTurnCount == 0) {
             stringResource(R.string.conversation_regenerate_current_turn)
         } else {
             pluralStringResource(
@@ -1430,7 +1485,7 @@ fun AgentAppRoot(
     ) {
         DialogActions(
             confirmText = stringResource(R.string.action_regenerate),
-            destructive = true,
+            destructive = retainedRegenerate?.keepsReply != true,
             onCancel = { messageRegenerateTarget = null },
             onConfirm = {
                 retainedRegenerate?.let { target ->
@@ -1457,4 +1512,5 @@ private data class HomeRouteSnapshot(
 private data class MessageMutationTarget(
     val messageId: String,
     val laterTurnCount: Int,
+    val keepsReply: Boolean = false,
 )

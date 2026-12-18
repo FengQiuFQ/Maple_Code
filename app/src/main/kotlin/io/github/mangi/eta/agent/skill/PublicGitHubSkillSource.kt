@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.skill
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.DownloadSources
 import io.github.mangi.eta.core.MapleBrand
 import java.io.Closeable
 import java.io.File
@@ -12,9 +13,12 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
 import okhttp3.Call
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -238,7 +242,7 @@ internal object GitHubSkillRepositoryParser {
 /**
  * 公共 GitHub Skill 来源。
  *
- * 候选通过 GitHub API tree 发现；安装归档固定到 commit SHA 后从 codeload 下载。客户端不带
+ * 优先通过 GitHub API tree 发现候选；受限时从源码 ZIP 读取目录和提交号。客户端不带
  * Token、不跟随重定向，并对 JSON 与 ZIP 响应分别设置硬上限。
  */
 internal class PublicGitHubSkillSource(
@@ -246,6 +250,8 @@ internal class PublicGitHubSkillSource(
     baseClient: OkHttpClient,
 ) : Closeable {
     private val client = baseClient.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
@@ -264,20 +270,27 @@ internal class PublicGitHubSkillSource(
 
     fun inspect(repository: GitHubSkillRepository): GitHubSkillInspection {
         ensureOpen()
-        val ref = repository.ref ?: resolveDefaultBranch(repository)
-        val commit = resolveCommit(repository, ref)
-        val tree = getJson(
-            apiUrl(
-                "repos",
-                repository.owner,
-                repository.repository,
-                "git",
-                "trees",
-                commit.treeSha,
-                query = "recursive" to "1",
-            ),
-            MAX_TREE_RESPONSE_BYTES,
-        )
+        var ref = repository.ref ?: "HEAD"
+        var sha = ref.takeIf(COMMIT_SHA_PATTERN::matches)
+        val tree = try {
+            if (repository.ref == null) ref = resolveDefaultBranch(repository)
+            val commit = resolveCommit(repository, ref)
+            sha = commit.sha
+            getJson(
+                apiUrl("repos", repository.owner, repository.repository, "git", "trees", commit.treeSha,
+                    query = "recursive" to "1"),
+                MAX_TREE_RESPONSE_BYTES,
+            )
+        } catch (e: GitHubSkillSourceException) {
+            if (!e.canRetryDownload()) throw e
+            return fetchArchive(repository, ref, sha).use { archive ->
+                ZipFile(archive.file).use { zip ->
+                    val paths = zip.entries().asSequence().filterNot { it.isDirectory }
+                        .map { it.name.substringAfter('/', "") }
+                    inspection(repository, ref, archive.commitSha, paths)
+                }
+            }
+        }
         if (tree.optBoolean("truncated", false)) {
             throw GitHubSkillSourceException(
                 "REPOSITORY_TREE_TOO_LARGE",
@@ -287,13 +300,19 @@ internal class PublicGitHubSkillSource(
                 ),
             )
         }
+        val entries = tree.optJSONArray("tree")
+        val paths = (0 until (entries?.length() ?: 0)).asSequence().mapNotNull { index ->
+            entries?.optJSONObject(index)?.takeIf { it.optString("type") == "blob" }?.optString("path")
+        }
+        return inspection(repository, ref, checkNotNull(sha), paths)
+    }
+
+    private fun inspection(
+        repository: GitHubSkillRepository, ref: String, sha: String, paths: Sequence<String>,
+    ): GitHubSkillInspection {
         val prefix = repository.path?.takeUnless { it == "." }?.trimEnd('/')
         val candidates = buildList {
-            val entries = tree.optJSONArray("tree") ?: return@buildList
-            for (index in 0 until entries.length()) {
-                val entry = entries.optJSONObject(index) ?: continue
-                if (entry.optString("type") != "blob") continue
-                val skillFilePath = entry.optString("path")
+            for (skillFilePath in paths) {
                 if (skillFilePath.substringAfterLast('/') != SKILL_FILE_NAME) continue
                 val root = runCatching {
                     GitHubSkillRepositoryParser.normalizeRelativePath(
@@ -323,7 +342,7 @@ internal class PublicGitHubSkillSource(
         return GitHubSkillInspection(
             repository = repository.slug,
             ref = ref,
-            commitSha = commit.sha,
+            commitSha = sha,
             prefix = prefix,
             candidates = candidates,
         )
@@ -331,33 +350,51 @@ internal class PublicGitHubSkillSource(
 
     fun downloadArchive(repository: GitHubSkillRepository): DownloadedGitHubArchive {
         ensureOpen()
-        val ref = repository.ref ?: resolveDefaultBranch(repository)
-        val resolvedCommitSha = resolveCommit(repository, ref).sha
-        if (
-            COMMIT_SHA_PATTERN.matches(ref) &&
-            !resolvedCommitSha.equals(ref, ignoreCase = true)
-        ) {
-            throw GitHubSkillSourceException(
-                "GITHUB_COMMIT_MISMATCH",
-                AppStrings.get(
-                    R.string.skill_i18n_github_commit_mismatch,
-                    "GitHub 返回的 commit 与已检查版本不一致",
-                ),
-            )
+        var ref = repository.ref ?: "HEAD"
+        val sha = try {
+            if (repository.ref == null) ref = resolveDefaultBranch(repository)
+            resolveCommit(repository, ref).sha
+        } catch (e: GitHubSkillSourceException) {
+            if (!e.canRetryDownload()) throw e
+            ref.takeIf(COMMIT_SHA_PATTERN::matches)
         }
-        val commitSha = ref.takeIf(COMMIT_SHA_PATTERN::matches) ?: resolvedCommitSha
+        return fetchArchive(repository, ref, sha)
+    }
+
+    private fun GitHubSkillSourceException.canRetryDownload() =
+        code == "GITHUB_RATE_LIMITED" || code == "GITHUB_NETWORK_ERROR" || code == "GITHUB_REQUEST_FAILED"
+
+    private fun commitMismatch(): Nothing = throw GitHubSkillSourceException(
+        "GITHUB_COMMIT_MISMATCH",
+        AppStrings.get(R.string.skill_i18n_github_commit_mismatch, "GitHub 返回的 commit 与已检查版本不一致"),
+    )
+
+    private fun fetchArchive(repository: GitHubSkillRepository, ref: String, sha: String?): DownloadedGitHubArchive {
+        if (COMMIT_SHA_PATTERN.matches(ref) && !ref.equals(sha, ignoreCase = true)) commitMismatch()
+        val revision = sha ?: ref
+        val direct = codeloadUrl(repository, revision).toString()
+        val routes = DownloadSources.publicFiles(direct, "https://github.com/${repository.slug}/archive/$revision.zip")
         ensureSafeCacheDirectory()
         cleanupStaleArchives()
         val target = File.createTempFile("eta-skill-github-", ".zip", cacheDirectory)
-        return try {
-            val url = codeloadUrl(repository, commitSha)
-            downloadTo(url, target, MAX_ARCHIVE_BYTES)
-            DownloadedGitHubArchive(
-                file = target,
-                repository = repository.slug,
-                ref = ref,
-                commitSha = commitSha,
-            )
+        try {
+            var failure: IOException? = null
+            for (url in routes) {
+                ensureOpen()
+                try {
+                    downloadTo(url.toHttpUrl(), target, MAX_ARCHIVE_BYTES)
+                    // GitHub 源码 ZIP 的注释记录完整提交号；镜像返回 HTML 或其他版本时换源。
+                    val actual = if (url == direct && sha != null) sha else ZipFile(target).use { zip ->
+                        zip.comment?.takeIf(COMMIT_SHA_PATTERN::matches) ?: commitMismatch()
+                    }
+                    if (sha != null && !sha.equals(actual, ignoreCase = true)) commitMismatch()
+                    return DownloadedGitHubArchive(target, repository.slug, ref, actual)
+                } catch (e: IOException) {
+                    if (e is GitHubSkillSourceException && !e.canRetryDownload() && url == direct) throw e
+                    if (failure == null || url == direct) failure = e
+                }
+            }
+            throw checkNotNull(failure)
         } catch (throwable: Throwable) {
             target.delete()
             throw throwable
@@ -545,14 +582,14 @@ internal class PublicGitHubSkillSource(
         .apply { query?.let { addQueryParameter(it.first, it.second) } }
         .build()
 
-    private fun codeloadUrl(repository: GitHubSkillRepository, commitSha: String): HttpUrl =
+    private fun codeloadUrl(repository: GitHubSkillRepository, revision: String): HttpUrl =
         HttpUrl.Builder()
             .scheme("https")
             .host(CODELOAD_HOST)
             .addPathSegment(repository.owner)
             .addPathSegment(repository.repository)
             .addPathSegment("zip")
-            .addPathSegment(commitSha)
+            .addPathSegments(revision)
             .build()
 
     private fun ensureOpen() {

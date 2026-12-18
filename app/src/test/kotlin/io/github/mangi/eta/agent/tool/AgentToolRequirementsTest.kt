@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.tool
 
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,9 +15,11 @@ import org.junit.Test
 class AgentToolRequirementsTest {
     @Test
     fun everyRegisteredToolHasExactlyOneRequirement() {
-        val tools = catalog(root = true)
+        val tools = catalog(root = true, runtimeInspection = true)
             .also { CharacterMemoryTools.appendSchemas(it) }
             .also { ImageGenToolCatalog.appendTo(it) }
+            .also { it.put(AgentQuestionToolCatalog.schema()) }
+            .also { it.put(io.github.mangi.eta.agent.widget.InlineWidgetToolCatalog.schema()) }
         assertEquals(AgentToolRequirements.toolNames, tools.names())
         listOf("input_text", "replace_text", "clear_text", "paste_text").forEach { name ->
             assertTrue("$name 作为独立文本工具向模型暴露", name in tools.names())
@@ -29,6 +32,8 @@ class AgentToolRequirementsTest {
     fun ordinaryCatalogDoesNotExposeCharacterMemoryTools() {
         assertTrue(catalog(root = true).names().none { it in CharacterMemoryTools.NAMES })
         assertTrue(catalog(root = true).names().none { it in ImageGenToolCatalog.names })
+        assertFalse("ask_user" in catalog(root = true).names())
+        assertFalse("show_widget" in catalog(root = true).names())
     }
 
     @Test
@@ -77,6 +82,36 @@ class AgentToolRequirementsTest {
     }
 
     @Test
+    fun rootGuiToolsRemainAvailableWithoutAnAccessibilityOrFrameworkConnection() {
+        val capabilities = AgentToolCapabilities(
+            rootAvailable = true,
+            accessibilityAvailable = false,
+            accessibilityRecoveryAvailable = false,
+            lsposedAvailable = false,
+        )
+        val names = capabilities.project(catalog(root = true)).names()
+
+        listOf("observe_screen", "tap", "tap_element", "scroll", "press_key", "wait_for_text", "wait_for_package", "open_system_panel").forEach { name ->
+            assertEquals(name, null, capabilities.unavailableCode(name))
+            assertTrue("$name has a Root implementation", name in names)
+            assertFalse(name, AgentToolRequirements.requiresAccessibility(name, rootAvailable = true))
+            assertTrue(name, AgentToolRequirements.requiresAccessibility(name, rootAvailable = false))
+        }
+    }
+
+    @Test
+    fun rootDoesNotReplaceTheAccessibilityFocusRequiredForTextEditing() {
+        val capabilities = AgentToolCapabilities(rootAvailable = true, accessibilityAvailable = false)
+        val names = capabilities.project(catalog(root = true)).names()
+
+        listOf("type_text", "input_text", "replace_text", "clear_text", "paste_text").forEach { name ->
+            assertEquals(name, "ACCESSIBILITY_UNAVAILABLE", capabilities.unavailableCode(name))
+            assertFalse(name in names)
+            assertTrue(name, AgentToolRequirements.requiresAccessibility(name, rootAvailable = true))
+        }
+    }
+
+    @Test
     fun rootOnlyToolsAndPrivilegedKeysAreDeniedWithoutRoot() {
         assertTrue(AgentToolRequirements.rootDenied("press_key", JSONObject().put("button", "PASTE"), false))
         assertTrue(AgentToolRequirements.rootDenied("set_setting", JSONObject(), false))
@@ -102,11 +137,11 @@ class AgentToolRequirementsTest {
             .unavailableCode("search_bills"))
     }
 
-    private fun catalog(root: Boolean) = AgentToolCatalog.build(
+    private fun catalog(root: Boolean, runtimeInspection: Boolean = false) = AgentToolCatalog.build(
         terminalTools = true, browserTools = true, deviceDirectTools = true,
         deviceSensitiveReadTools = true, deviceSensitiveActionTools = true,
         skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = true,
-        capabilities = AgentToolCapabilities(rootAvailable = root),
+        capabilities = AgentToolCapabilities(rootAvailable = root, runtimeInspectionEnabled = runtimeInspection),
     )
 
     private fun JSONArray.names(): Set<String> = (0 until length()).mapTo(linkedSetOf()) {

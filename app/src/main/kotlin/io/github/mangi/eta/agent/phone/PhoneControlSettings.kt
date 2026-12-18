@@ -17,7 +17,7 @@ internal enum class OverlayDock(val wire: String) {
 
 /** 手机操控页的全部设置。 */
 internal data class PhoneControlSettings(
-    /** 总开关；第一次打开需要同意说明。关闭时屏幕操作工具不执行。 */
+    /** 手机操控总开关；关闭时不发布或执行读屏、界面操作及 Android Shell。 */
     val enabled: Boolean = false,
     val consentAccepted: Boolean = false,
     /** 小球闲置时的不透明度，30%–100%。 */
@@ -35,6 +35,8 @@ internal data class PhoneControlSettings(
     val androidShellEnabled: Boolean = false,
     val learningEnabled: Boolean = true,
     val autoRestoreAccessibility: Boolean = false,
+    val runtimeInspectionEnabled: Boolean = false,
+    val screenMode: PhoneScreenMode = PhoneScreenMode.AUTO,
 )
 
 internal object PhoneControlSettingsStore {
@@ -64,6 +66,8 @@ internal object PhoneControlSettingsStore {
                 androidShellEnabled = prefs.getBoolean("android_shell", false),
                 learningEnabled = prefs.getBoolean("learning", true),
                 autoRestoreAccessibility = prefs.getBoolean("auto_restore_a11y", false),
+                runtimeInspectionEnabled = prefs.getBoolean("runtime_inspection", false),
+                screenMode = PhoneScreenMode.parse(prefs.getString("screen_mode", null)),
             )
             preferences = prefs
         }
@@ -81,7 +85,8 @@ internal object PhoneControlSettingsStore {
         init(context)
         val prefs = preferences ?: return
         synchronized(this) {
-            val next = transform(state.value).let { it.copy(idleOpacity = it.idleOpacity.coerceIn(MIN_IDLE_OPACITY, 1f)) }
+            val previous = state.value
+            val next = transform(previous).let { it.copy(idleOpacity = it.idleOpacity.coerceIn(MIN_IDLE_OPACITY, 1f)) }
             prefs.edit()
                 .putBoolean("enabled", next.enabled)
                 .putBoolean("consent", next.consentAccepted)
@@ -96,8 +101,14 @@ internal object PhoneControlSettingsStore {
                 .putBoolean("android_shell", next.androidShellEnabled)
                 .putBoolean("learning", next.learningEnabled)
                 .putBoolean("auto_restore_a11y", next.autoRestoreAccessibility)
+                .putBoolean("runtime_inspection", next.runtimeInspectionEnabled)
+                .putString("screen_mode", next.screenMode.wire)
                 .apply()
             state.value = next
+            if (previous.enabled && !next.enabled) {
+                PhoneTaskMonitor.stopAll(PhoneTaskEnd.USER_STOPPED)
+                io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController.release(context)
+            }
         }
     }
 

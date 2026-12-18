@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_media_video_title">视频预览</string>
+    <string name="maple_media_video_loading">正在加载视频…</string>
+    <string name="maple_media_video_play">播放</string>
+    <string name="maple_media_video_pause">暂停</string>
+    <string name="maple_media_video_failed">播放器返回错误 %1$d（%2$d），点重试重新加载视频。</string>
+    <string name="maple_media_video_open_failed">视频加载失败（%1$s），点重试重新加载视频。</string>
+</resources>

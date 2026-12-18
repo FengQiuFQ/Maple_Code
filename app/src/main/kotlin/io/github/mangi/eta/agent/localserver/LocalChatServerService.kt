@@ -7,10 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.IBinder
 import io.github.mangi.eta.R
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.core.startTaskForeground
+import io.github.mangi.eta.ui.app.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +30,7 @@ class LocalChatServerService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, notification(getString(R.string.data_local_server_starting)), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        startTaskForeground(NOTIFICATION_ID, notification(getString(R.string.data_local_server_starting)))
         scope.launch {
             val config = LocalServerSettings.load(this@LocalChatServerService)
             LocalChatServer.start(config)

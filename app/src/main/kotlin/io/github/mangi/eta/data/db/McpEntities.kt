@@ -76,7 +76,7 @@ internal fun McpServerEntity.toDomain(): McpServerSetting = McpServerSetting(
     lastProtocolVersion = lastProtocolVersion,
     toolsExpireAt = toolsExpireAt,
     toolsTruncationReason = McpDiscoveryTruncation.fromWireValue(toolsTruncationReason),
-    transport = if (transport == McpTransport.STDIO) McpTransport.STDIO else McpTransport.HTTP,
+    transport = transport.takeIf { it == McpTransport.STDIO || it == McpTransport.SSE } ?: McpTransport.HTTP,
     stdio = stdioConfigJson?.let { json ->
         runCatching { mcpJson.decodeFromString(McpStdioConfig.serializer(), json) }.getOrNull()
     },

@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.components.MapleIcons
+import android.content.ClipData
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -56,6 +58,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -66,17 +69,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.mangi.eta.ui.state.ComposerDraftStore
+import io.github.mangi.eta.ui.state.AgentUltraMode
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -99,6 +109,7 @@ import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
+import io.github.mangi.eta.ui.components.mapleGlassDropShadow
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import top.yukonga.miuix.kmp.basic.Icon
@@ -106,12 +117,9 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Close
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
-import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -188,12 +196,14 @@ internal fun AgentChatInputBar(
     val haptics = rememberMapleHaptics()
     val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
     // 草稿跟随输入框而不是会话：外部没有指定内容（分支、撤回排队消息、编辑）时，接上一次没发出去的草稿，
     // 切换会话、新建会话或重新打开应用后都还在。
     val initialDraft = remember {
         AppContextPromptCodec.parse(if (isEditingMessage) input else input.ifEmpty { ComposerDraftStore.text(context) })
     }
     val textFieldState = rememberTextFieldState(initialText = initialDraft.request)
+    val slash = remember(textFieldState) { SlashInput(textFieldState) }
     val conversationTitles = LocalConversationReferenceTitles.current
     val unnamedConversation = stringResource(R.string.conversation_unnamed)
     // 粘贴的会话 ID 显示成带下划线的标题；轻点打开预览（见 conversationLinkTaps）。
@@ -211,11 +221,12 @@ internal fun AgentChatInputBar(
     // 附加的应用与“手机操控”只在本地暂存，发送时以尾部块写进请求（见 AppContextPromptCodec）。
     var pendingApps by remember { mutableStateOf(initialDraft.apps) }
     var phoneControl by remember { mutableStateOf(initialDraft.phoneControl) }
+    var phoneScreenMode by remember { mutableStateOf(initialDraft.screenMode) }
     var showPhoneSetup by remember { mutableStateOf(false) }
     // 输入内容实时写入草稿；编辑旧消息时输入框里是那条消息，不覆盖草稿。
     val editingForDraft by rememberUpdatedState(isEditingMessage)
     LaunchedEffect(textFieldState) {
-        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl) }
+        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode) }
             .collect { draft -> if (!editingForDraft) ComposerDraftStore.update(context, draft) }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { ComposerDraftStore.flush() }
@@ -240,7 +251,7 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
-            onSubmit(AppContextPromptCodec.append(toSubmit, pendingApps, phoneControl))
+            onSubmit(AppContextPromptCodec.appendForSubmission(context, toSubmit, pendingApps, phoneControl, phoneScreenMode))
             pendingApps = emptyList()
             phoneControl = false
         },
@@ -283,6 +294,7 @@ internal fun AgentChatInputBar(
             textFieldState.setTextAndPlaceCursorAtEnd(parsedInput.request)
             pendingApps = parsedInput.apps
             phoneControl = parsedInput.phoneControl
+            phoneScreenMode = parsedInput.screenMode
         }
         if (isEditingMessage || (versionChanged && input.isNotEmpty() && focusInputOnSync)) {
             focusRequester.requestFocus()
@@ -295,11 +307,71 @@ internal fun AgentChatInputBar(
     // 目标与任务列表：输入框上方的进度条和控制行的目标按钮共用同一个面板。
     val conversationTasks = rememberConversationTasks(goalMode.conversationId)
     var showGoalSheet by rememberSaveable(goalMode.conversationId) { mutableStateOf(false) }
+    val accessSheet = rememberSaveable { mutableStateOf(false) }
+    val reasoningSheet = rememberSaveable { mutableStateOf(false) }
+    val contextPopover = remember { mutableStateOf(false) }
+    var attachmentRequest by remember { mutableStateOf<SlashAction.Attach?>(null) }
+    val armPhone: () -> Unit = {
+        showPhoneSetup = true
+    }
+    val host = LocalSlashHost.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val hasStatus = showContextUsage && contextUsage.contextTokens != null
+    val canReason = remember(availableReasoningEfforts) {
+        AgentUltraMode.thinkingStops(availableReasoningEfforts.ifEmpty { listOf(ReasoningEffort.DEFAULT) }).size > 1
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth(),
     ) {
+        if (host != null) {
+            val copyIdLabel = stringResource(R.string.maple_chat_copy_conversation_id)
+            SlashMenu(
+                input = slash,
+                host = host,
+                active = inputFocused && !dictationState.active && !showPhoneSetup && !showGoalSheet &&
+                    !accessSheet.value && !reasoningSheet.value && !contextPopover.value,
+                availability = SlashAvailability(
+                    editing = isEditingMessage, running = isStreaming || isCompacting,
+                    compact = canCompactContext && !isStreaming && !isCompacting && !isEditingMessage,
+                    status = hasStatus, reasoning = canReason, hasConversation = goalMode.conversationId != null,
+                    roleplay = !goalMode.available, image = host.imageModel, changingModel = host.changingModel,
+                    branching = host.branching,
+                ),
+                conversationId = goalMode.conversationId,
+                quickMessages = quickMessages,
+            ) { command ->
+                // 跳转或新建可能当帧销毁输入器；先把已移除命令的草稿交回原存储。
+                val draft = AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode)
+                if (!isEditingMessage) ComposerDraftStore.update(context, draft)
+                if (command != SlashAction.Chat.Phone && command != SlashAction.Chat.CopyId &&
+                    command != SlashAction.Chat.Stop && command != SlashAction.Chat.Compact) {
+                    keyboard?.hide()
+                    focus.clearFocus()
+                }
+                when (command) {
+                    SlashAction.Chat.Phone -> armPhone()
+                    SlashAction.Chat.Compact -> onCompactContext()
+                    SlashAction.Chat.Model -> host.requestModel.value = true
+                    SlashAction.Chat.Reasoning -> reasoningSheet.value = true
+                    SlashAction.Chat.Goal -> showGoalSheet = true
+                    SlashAction.Chat.Access -> accessSheet.value = true
+                    SlashAction.Chat.Status -> contextPopover.value = true
+                    SlashAction.Chat.New -> host.newConversation()
+                    SlashAction.Chat.Branch -> goalMode.conversationId?.let { host.branch(it, draft) }
+                    SlashAction.Chat.Stop -> onStop()
+                    SlashAction.Chat.CopyId -> goalMode.conversationId?.let { id ->
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copyIdLabel, id)))
+                        }
+                    }
+                    is SlashAction.Attach -> attachmentRequest = command
+                }
+            }
+        }
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
         AgentTaskStripSlot(
             tasks = conversationTasks,
@@ -354,6 +426,7 @@ internal fun AgentChatInputBar(
         ) {
             PhoneControlChip(
                 onRemove = { phoneControl = false },
+                screenMode = phoneScreenMode,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
@@ -450,6 +523,7 @@ internal fun AgentChatInputBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .mapleGlassDropShadow(inputShape)
                     .glassPanel(
                         backdrop = glassBackdrop,
                         shape = inputShape,
@@ -460,7 +534,7 @@ internal fun AgentChatInputBar(
                             light = GlassEdgeStrokes.SmallLight,
                             dark = GlassEdgeStrokes.SmallDark,
                         ),
-                        shadow = GlassShadows.Regular,
+                        shadow = null,
                         shading = false,
                         fallback = Modifier
                             .squircleSurface(
@@ -535,7 +609,9 @@ internal fun AgentChatInputBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .conversationLinkTaps(textFieldState, inputScrollState, inputLayout)
-                            .focusRequester(focusRequester),
+                            .onPreviewKeyEvent { slash.onKey?.invoke(it) == true }
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { inputFocused = it.isFocused },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
@@ -550,6 +626,11 @@ internal fun AgentChatInputBar(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // 左侧一组只占剩余宽度：右侧的停止与发送先按原尺寸量好，空间不够时由左侧让出，不会被挤压变形。
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (isEditingMessage) {
                             IconButton(
                                 onClick = onCancelMessageEdit,
@@ -557,7 +638,7 @@ internal fun AgentChatInputBar(
                                 minHeight = ChatInputActionSize,
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Glass.Close,
+                                    imageVector = MapleIcons.Close,
                                     contentDescription = stringResource(R.string.ui_cancel_edit_c698df),
                                     modifier = Modifier.size(ChatInputActionIconSize),
                                     tint = MiuixTheme.colorScheme.onSurface,
@@ -565,6 +646,8 @@ internal fun AgentChatInputBar(
                             }
                         } else {
                             AgentAttachmentPickerButton(
+                                requested = attachmentRequest,
+                                onRequestHandled = { attachmentRequest = null },
                                 glassBackdrop = glassBackdrop,
                                 inputContainerTopPx = inputContainerTopPx,
                                 onAttachImage = onAttachImage,
@@ -576,20 +659,13 @@ internal fun AgentChatInputBar(
                                         pendingApps = pendingApps + app
                                     }
                                 },
-                                onPhoneControl = {
-                                    if (PhoneControlReadiness.ready(context)) {
-                                        phoneControl = true
-                                        haptics.confirm()
-                                    } else {
-                                        showPhoneSetup = true
-                                    }
-                                },
+                                onPhoneControl = armPhone,
                             )
 
                             Spacer(modifier = Modifier.width(2.dp))
 
                             // 访问权限与思考强度在任何模型上都显示，不随模型能力消失。
-                            AgentAccessControl()
+                            AgentAccessControl(sheet = accessSheet)
 
                             Spacer(modifier = Modifier.width(6.dp))
 
@@ -603,19 +679,22 @@ internal fun AgentChatInputBar(
                             }
 
                             ThinkingEffortControl(
+                                sheet = reasoningSheet,
                                 effort = reasoningEffort,
                                 ultraMode = ultraMode,
                                 options = availableReasoningEfforts,
                                 enabled = !isStreaming,
                                 onEffortChange = onReasoningEffortChange,
                                 onUltraModeChange = onUltraModeChange,
+                                // 运行中打开输入框（聚焦或已有内容）时右侧会多出停止键：思考胶囊收成图标让出宽度。
+                                compact = isStreaming && (inputFocused || canSend),
                             )
                         }
+                    }
 
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        if (showContextUsage && contextUsage.contextTokens != null) {
+                        if (hasStatus) {
                             AgentContextUsageButton(
+                                popover = contextPopover,
                                 usage = contextUsage,
                                 onCompact = onCompactContext,
                                 canCompact = canCompactContext && !isStreaming,
@@ -637,8 +716,8 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
-                                val submittedText = AppContextPromptCodec.append(
-                                    textFieldState.text.toString(), pendingApps, phoneControl,
+                                val submittedText = AppContextPromptCodec.appendForSubmission(
+                                    context, textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode,
                                 )
                                 textFieldState.clearText()
                                 pendingApps = emptyList()
@@ -769,11 +848,16 @@ internal fun AgentChatInputBar(
     PhoneControlSetupDialog(
         show = showPhoneSetup,
         onDismiss = { showPhoneSetup = false },
-        onReady = {
+        onReady = { mode ->
             showPhoneSetup = false
             phoneControl = true
+            phoneScreenMode = mode
             haptics.confirm()
         },
+        onOpenVirtualSettings = LocalSlashHost.current?.openVirtualDisplaySettings?.let { open -> {
+            showPhoneSetup = false
+            open()
+        } },
     )
 
     AgentGoalSheet(

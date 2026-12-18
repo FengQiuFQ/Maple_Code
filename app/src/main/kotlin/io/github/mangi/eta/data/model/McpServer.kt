@@ -17,6 +17,7 @@ internal object McpAuthorizationType {
 internal object McpTransport {
     const val HTTP = "http"
     const val STDIO = "stdio"
+    const val SSE = "sse"
 }
 
 /** stdio 服务器的启动配置：在所选 Linux 环境的 [workingDirectory]（空为 /workspace）里执行 [command] [args]。 */

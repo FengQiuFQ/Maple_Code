@@ -204,7 +204,9 @@ internal fun SettingsScreen(
     val preferenceSnapshot = host.snapshot
     val defaultThinkingEnabled = preferenceSnapshot.defaultThinkingEnabled
     val savedDefaultEffort = preferenceSnapshot.defaultEffort
-    val modelProjection by rememberSettingsModelProjection(providers, selectedProviderId, selectedModelId)
+    val modelProjection by rememberSettingsModelProjection(
+        providers, selectedProviderId, selectedModelId, includeImageModels = true,
+    )
     val pickerState = modelProjection.picker
     val effectiveCapabilities = modelProjection.pickerCapabilities
     val effortOptions = remember(effectiveCapabilities) {
@@ -270,7 +272,11 @@ internal fun SettingsScreen(
     var modelSheetSession by remember { mutableIntStateOf(0) }
     val hasSelectableModels = pickerState.providerGroups.isNotEmpty() || pickerState.selectedKeyMissing != null
     val defaultModelSummary = pickerState.selectedModel?.displayName?.let { name ->
-        pickerState.selectedKeyMissing?.let { stringResource(R.string.maple_model_key_missing_summary, name, it.providerName) }
+        pickerState.selectedKeyMissing?.let {
+            val providerName = BuiltinProviders.defaultNameRes(it.providerId, it.providerName)
+                ?.let { nameRes -> stringResource(nameRes) } ?: it.providerName
+            stringResource(R.string.maple_model_key_missing_summary, name, providerName)
+        }
             ?: name
     } ?: selectedModel?.displayName?.takeIf { !pickerState.isLoaded } ?: stringResource(R.string.settings_model_not_selected)
     val onDefaultModelSelect: (String?) -> Unit = { modelId ->
@@ -699,15 +705,11 @@ private fun SettingsCategoryRow(
             )
         }
         "virtual_display" -> {
-            SwitchPref(
-                context = host.context,
-                prefs = host.agentPrefs,
+            MapleArrowPreference(
                 title = stringResource(R.string.settings_virtual_display_title),
-                key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
+                summary = stringResource(R.string.maple_virtual_summary),
                 icon = Icons.Rounded.PictureInPictureAlt,
-                history = host.history,
-                writeScope = host.scope,
-                writeMutex = host.writes,
+                onClick = { onNavigate(AppRoute.PhoneControl(io.github.mangi.eta.ui.screens.phone.PhonePages.VIRTUAL_DISPLAY)) },
             )
         }
         "system_entry" -> {

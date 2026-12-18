@@ -19,9 +19,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +62,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 运行中的任务在下一次需要确认时就按新设置判断。
  */
 @Composable
-internal fun AgentAccessControl(modifier: Modifier = Modifier) {
+internal fun AgentAccessControl(sheet: MutableState<Boolean>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     LaunchedEffect(context) {
         withContext(Dispatchers.IO) { ApprovalSettingsStore.init(context) }
@@ -71,7 +70,7 @@ internal fun AgentAccessControl(modifier: Modifier = Modifier) {
     val settings by ApprovalSettingsStore.settings.collectAsStateWithLifecycle()
     val fullAccess = settings.fullAccess
     val haptics = rememberMapleHaptics()
-    var showSheet by rememberSaveable { mutableStateOf(false) }
+    var showSheet by sheet
 
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f

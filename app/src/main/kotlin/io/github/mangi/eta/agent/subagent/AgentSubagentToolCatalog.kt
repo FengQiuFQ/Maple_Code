@@ -29,16 +29,12 @@ internal object AgentSubagentToolCatalog {
             "- ${profile.name}$tag: ${profile.whenToUse} (Tools: ${profile.toolHighlights.joinToString(", ")})"
         }
         val description = buildString {
-            append("Launch a subagent in an isolated context to handle an autonomous subtask and return a concise summary. ")
-            append("You can freely spawn as many specialized ephemeral subagents as needed for the conversation without saving them to disk, ")
-            append("or use one of the preset types below. When multiple independent subtasks can run in parallel, issue multiple `subagent` tool calls in the same turn — the runtime executes them concurrently.\n\n")
-            append("Writing the prompt:\n")
-            append("- A fresh subagent starts with zero conversation history. State the goal clearly and include any known file paths, time ranges, package names, or constraints.\n")
-            append("- Prefer resuming an existing subagent (pass its `resume` id) when continuing earlier work so it retains its prior context.\n")
-            append("- Set `run_in_background` to true for long, independent work you do not need before your next step: the call returns at once with the `subagent_id`, you keep working, and the subagent's final result is delivered to you automatically as a message when it finishes. The user can also move a running subagent to the background; that call then returns with status `background` and the result arrives the same way. Do not spawn the same task again or resume a background subagent before its result arrives.\n")
-            append("- For ad-hoc specialized roles (e.g. `bill-analyzer`, `log-auditor`, `schedule-checker`), pass the role name in `subagent_type` and optionally specify `role` or `tools` — it runs immediately as an ephemeral subagent.\n")
-            append("- The subagent's output is only returned to you; summarize relevant findings for the user in your own reply.\n\n")
-            append("Preset agent types (or pass any custom kebab-case `subagent_type` for an ephemeral subagent):\n")
+            append("Delegate a self-contained subtask. A fresh subagent has no parent chat history but shares the workspace. ")
+            append("Include the goal, relevant facts and paths, scope, constraints and expected evidence.\n")
+            append("- Group independent `subagent` calls consecutively in one turn for parallel execution. Assign disjoint write scopes. Keep dependent steps in order.\n")
+            append("- Use `run_in_background` when you can continue other work. The user can also background a call. Status `background` is not completion: the result arrives automatically. Do not duplicate or resume pending work.\n")
+            append("- To follow up, pass the returned `subagent_id` as `resume` with a new prompt and description, omitting `subagent_type`, `role` and `tools`. Verify and integrate findings before replying.\n\n")
+            append("Presets (or use a new kebab-case `subagent_type` for an ephemeral role):\n")
             append(profileLines)
         }
         val properties = JSONObject()
@@ -180,7 +176,7 @@ internal object AgentSubagentToolCatalog {
             .put("additionalProperties", false)
         return AgentToolSchema.function(
             name = PROFILE_TOOL_NAME,
-            description = "Manage persistent reusable Subagent templates (`agents/<name>.md`). ONLY call `save` or `delete` when the user explicitly asks to save a reusable custom Subagent template for future sessions. For spawning specialized subagents to do work during a conversation, call `subagent` directly with an ad-hoc `subagent_type` and `role` without saving a profile.",
+            description = "Manage reusable subagent templates (`agents/<name>.md`). Use `save` or `delete` only when the user explicitly requests that action. For a one-off role, call `subagent` with a new `subagent_type` instead.",
             parameters = parameters,
         )
     }

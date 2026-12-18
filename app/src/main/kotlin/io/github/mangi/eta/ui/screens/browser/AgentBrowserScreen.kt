@@ -3,7 +3,18 @@ package io.github.mangi.eta.ui.screens.browser
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.agent.browser.BrowserViewportMode
+import io.github.mangi.eta.ui.components.browser.BrowserPendingDialogBanner
+import io.github.mangi.eta.ui.components.browser.BrowserErrorBanner
+import io.github.mangi.eta.ui.components.browser.BrowserStageActionPill
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +48,7 @@ import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -140,6 +152,14 @@ internal fun AgentBrowserScreen(
                     launchBrowserAction { session.reloadFromUser() }
                 }
             },
+            onToggleViewportMode = {
+                val next = if (snapshot.viewportMode == BrowserViewportMode.DESKTOP) {
+                    BrowserViewportMode.MOBILE
+                } else {
+                    BrowserViewportMode.DESKTOP
+                }
+                launchBrowserAction { session.setViewportModeFromUser(context.applicationContext, next) }
+            },
             onOpenExternal = {
                 if (snapshot.url.startsWith("http://") || snapshot.url.startsWith("https://")) {
                     try {
@@ -156,7 +176,36 @@ internal fun AgentBrowserScreen(
             },
             onClearData = { showClearDataDialog = true },
         )
-        BrowserWebViewHost(session = session, modifier = Modifier.weight(1f))
+        BrowserErrorBanner(
+            error = snapshot.error,
+            loading = snapshot.isLoading || actionPending,
+            onRetry = { launchBrowserAction { session.reloadFromUser() } },
+        )
+        snapshot.pendingDialog?.let { dialog ->
+            BrowserPendingDialogBanner(
+                dialog = dialog,
+                onConfirm = { launchBrowserAction { session.resolvePendingDialogFromUser(accept = true) } },
+                onCancel = { launchBrowserAction { session.resolvePendingDialogFromUser(accept = false) } },
+                modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal, vertical = MapleDimens.Browser.ContentInset),
+            )
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            BrowserWebViewHost(session = session, modifier = Modifier.fillMaxSize())
+            if (snapshot.lastAgentRunId != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BrowserStageActionPill(
+                        label = stringResource(R.string.browser_stage_resume_ai, stringResource(R.string.maple_brand_app_name)),
+                        highlighted = true,
+                        onClick = onBack,
+                    )
+                }
+            }
+        }
     }
 
     GlassDialog(

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.account
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -35,8 +36,6 @@ import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import java.net.URLEncoder
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 
 /**
  * 易支付类网关的支付页：把下单得到的表单 POST 到网关，在应用内完成付款。
@@ -88,7 +87,7 @@ internal fun MapleAccountPaymentScreen(
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Refresh,
+                icon = MapleIcons.Refresh,
                 contentDescription = stringResource(R.string.maple_action_refresh),
                 onClick = retry,
             )

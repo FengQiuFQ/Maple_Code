@@ -7,12 +7,21 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.data.model.CustomProviderSetting
+import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelSource
+import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +31,99 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class EtaDatabaseMigrationTest {
+    @Test
+    fun migration35To36PreservesMessagesAndLeavesTheirUnrecordedSendTimeUnknown() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val databaseName = "message-time-migration-${UUID.randomUUID()}.db"
+        val conversation = ConversationEntity("existing-chat", "Existing conversation", false, createdAt = 1L, updatedAt = 2L)
+        val message = ConversationMessageEntity("existing-user", conversation.id, 0, "user", "Stored text",
+            imagesJson = "[\"data:image/png;base64,fixture\"]", isEdited = true)
+        try {
+            val original = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName).build()
+            try {
+                runBlocking(Dispatchers.IO) {
+                    original.conversationDao().insertConversations(listOf(conversation))
+                    original.conversationDao().insertMessages(listOf(message))
+                }
+            } finally { original.close() }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).absolutePath, null,
+                SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("ALTER TABLE conversation_messages DROP COLUMN sent_at_millis")
+                it.version = 35
+            }
+            val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
+                .addMigrations(EtaDatabase.MIGRATION_35_36).build()
+            try {
+                runBlocking(Dispatchers.IO) {
+                    assertEquals(36, upgraded.openHelper.readableDatabase.version)
+                    assertEquals(conversation, upgraded.conversationDao().conversationEntities().single())
+                    assertEquals(message, upgraded.conversationDao().messagesPage(conversation.id, 10, 0).single())
+                }
+            } finally { upgraded.close() }
+        } finally { context.deleteDatabase(databaseName) }
+    }
+
+    @Test
+    fun migration34To35RestoresOnlyLegacyMapleImageOutputsAndPreservesOtherData() {
+        val context = RuntimeEnvironment.getApplication()
+        Prefs.initLocal(context)
+        val legacyIds = listOf(
+            "gpt-image-1k-th", "gpt-image-2", "gpt-image-2.5", "gpt-image-2.5-flare",
+            "gpt-image-2.5-sunburst", "gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
+        )
+        val legacy = legacyIds.mapIndexed { index, id ->
+            legacyImage().copy(id = "legacy-$index", modelId = id)
+        }
+        val disabled = legacyImage().copy(id = "disabled-image", isEnabled = false)
+        val controls = listOf(
+            legacyImage().copy(id = "vision", modelId = "vision-chat",
+                inputModalities = listOf(Model.TEXT_MODALITY, Model.IMAGE_MODALITY)),
+            legacyImage().copy(id = "explicit-image", outputModalities = listOf(Model.IMAGE_MODALITY)),
+            legacyImage().copy(id = "explicit-video", outputModalities = listOf("video")),
+            legacyImage().copy(id = "manual-image", source = ModelSource.MANUAL),
+            legacyImage().copy(id = "catalog-image", source = ModelSource.CATALOG),
+            legacyImage().copy(id = "unknown-image", outputModalities = emptyList()),
+        )
+        val provider = legacyMapleProvider((legacy + disabled + controls).mapIndexed { index, model ->
+            model.copy(sortOrder = index)
+        }).copy(baseUrl = " ${MapleBrand.OPENAI_BASE_URL}/ ")
+
+        val (before, after) = migrateVersion34Provider(provider)
+
+        val repairedIds = (legacy + disabled).mapTo(mutableSetOf()) { it.id }
+        assertEquals(before.provider, after.provider)
+        assertEquals(before.models.map { model ->
+            if (model.id in repairedIds) model.copy(outputModalitiesJson = "[]") else model
+        }, after.models)
+        val domain = after.toDomain()
+        domain.models.filter { it.id in repairedIds }.forEach { model ->
+            assertTrue(model.outputModalities.isEmpty())
+            assertTrue(RuntimeConfigRepository.buildRuntimeConfig(domain, model).isImageGeneration)
+        }
+        assertFalse(domain.models.single { it.id == disabled.id }.isEnabled)
+        val vision = domain.models.single { it.id == "vision" }
+        assertEquals(listOf(Model.TEXT_MODALITY), vision.outputModalities)
+        assertFalse(RuntimeConfigRepository.buildRuntimeConfig(domain, vision).isImageGeneration)
+    }
+
+    @Test
+    fun migration34To35DoesNotRepairOtherProvidersOrModifiedMapleConnections() {
+        val model = legacyImage()
+        val maple = legacyMapleProvider(listOf(model))
+        val providers: List<ProviderSetting> = listOf(
+            maple.copy(id = "other-service"),
+            maple.copy(isBuiltIn = false),
+            maple.copy(baseUrl = "https://third-party.example/v1"),
+            maple.copy(authMode = ProviderAuthModes.OPENAI_CHATGPT),
+            CustomProviderSetting(id = maple.id, name = maple.name, baseUrl = maple.baseUrl,
+                apiKey = maple.apiKey, isBuiltIn = true, models = listOf(model)),
+        )
+        providers.forEach { provider ->
+            val (before, after) = migrateVersion34Provider(provider)
+            assertEquals(before, after)
+        }
+    }
+
     @Test
     fun migration32To33PreservesSkillsAndGroups() {
         val context = RuntimeEnvironment.getApplication() as Context
@@ -41,11 +143,13 @@ class EtaDatabaseMigrationTest {
         ).use { database ->
             database.execSQL("DROP TABLE skill_group_memberships")
             database.execSQL("DROP TABLE skill_groups")
+            database.execSQL("ALTER TABLE conversation_messages DROP COLUMN sent_at_millis")
             database.version = 32
         }
 
         val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
-            .addMigrations(EtaDatabase.MIGRATION_32_33)
+            .addMigrations(EtaDatabase.MIGRATION_32_33, EtaDatabase.MIGRATION_33_34,
+                EtaDatabase.MIGRATION_34_35, EtaDatabase.MIGRATION_35_36)
             .build()
         try {
             runBlocking(Dispatchers.IO) {
@@ -125,6 +229,9 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_30_31,
                 EtaDatabase.MIGRATION_31_32,
                 EtaDatabase.MIGRATION_32_33,
+                EtaDatabase.MIGRATION_33_34,
+                EtaDatabase.MIGRATION_34_35,
+                EtaDatabase.MIGRATION_35_36,
             )
             .build()
         try {
@@ -165,6 +272,9 @@ class EtaDatabaseMigrationTest {
             }
 
             assertEquals("保留的结果", result.content)
+            // 33 → 34：已有结果与归档没有失败类别。
+            assertEquals(null, result.errorCode)
+            assertEquals(null, archive.errorCode)
             assertEquals("[]", result.transcriptJson)
             assertEquals("保留的归档", archive.content)
             assertEquals("[]", archive.transcriptJson)
@@ -239,6 +349,74 @@ class EtaDatabaseMigrationTest {
             )
         } finally {
             database.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    private fun legacyImage(): Model = Model(
+        id = "legacy-image",
+        modelId = "gpt-image-2.6-flare",
+        displayName = "Image fixture",
+        outputModalities = listOf(Model.TEXT_MODALITY),
+        source = ModelSource.REMOTE,
+        createdAt = 1L,
+    )
+
+    private fun legacyMapleProvider(models: List<Model>) = OpenAiCompatibleProviderSetting(
+        id = MapleBrand.PROVIDER_ID,
+        name = MapleBrand.SERVICE_NAME,
+        baseUrl = MapleBrand.OPENAI_BASE_URL,
+        apiKey = "legacy-image-fixture-key",
+        isBuiltIn = true,
+        models = models,
+    )
+
+    private fun migrateVersion34Provider(provider: ProviderSetting): Pair<ProviderWithModels, ProviderWithModels> {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val databaseName = "image-output-migration-${UUID.randomUUID()}.db"
+        val conversation = ConversationEntity(id = "image-bound-chat", title = "Existing conversation",
+            thinkingEnabled = false, modelId = provider.models.first().id, createdAt = 1L, updatedAt = 1L)
+        try {
+            val original = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName).build()
+            val before = try {
+                runBlocking(Dispatchers.IO) {
+                    original.providerDao().replaceProvider(provider.toEntity(), provider.toModelEntities())
+                    original.conversationDao().insertConversations(listOf(conversation))
+                    original.providerDao().providerById(provider.id)!!
+                }
+            } finally {
+                original.close()
+            }
+            // Restore the v34 message layout, then exercise the complete upgrade path.
+            SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).absolutePath, null,
+                SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("ALTER TABLE conversation_messages DROP COLUMN sent_at_millis")
+                it.version = 34
+            }
+
+            val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
+                .addMigrations(EtaDatabase.MIGRATION_34_35, EtaDatabase.MIGRATION_35_36).build()
+            val after = try {
+                runBlocking(Dispatchers.IO) {
+                    val result = upgraded.providerDao().providerById(provider.id)!!
+                    assertEquals(conversation, upgraded.conversationDao().conversationEntities().single())
+                    assertEquals(36, upgraded.openHelper.readableDatabase.version)
+                    result
+                }
+            } finally {
+                upgraded.close()
+            }
+            val reopened = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName).build()
+            try {
+                runBlocking(Dispatchers.IO) {
+                    assertEquals(after, reopened.providerDao().providerById(provider.id))
+                    assertEquals(conversation, reopened.conversationDao().conversationEntities().single())
+                }
+            } finally {
+                reopened.close()
+            }
+            return before to after
+        } finally {
             context.deleteDatabase(databaseName)
         }
     }

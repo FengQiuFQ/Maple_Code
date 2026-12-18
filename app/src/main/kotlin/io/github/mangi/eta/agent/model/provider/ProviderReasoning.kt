@@ -42,6 +42,7 @@ internal object ProviderReasoning {
             ProviderSourceTypes.STEPFUN -> applyStepFun(request, config, effort)
             ProviderSourceTypes.OPENAI -> applyNamedReasoningEffort(request, effort, config)
             ProviderSourceTypes.XAI -> applyNamedReasoningEffort(request, effort)
+            ProviderSourceTypes.MISTRAL -> applyNamedReasoningEffort(request, effort, config)
             ProviderSourceTypes.CUSTOM -> applyNamedReasoningEffort(request, effort, config)
         }
     }

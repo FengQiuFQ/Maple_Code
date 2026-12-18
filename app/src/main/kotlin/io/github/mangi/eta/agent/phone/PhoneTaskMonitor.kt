@@ -1,9 +1,6 @@
 package io.github.mangi.eta.agent.phone
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -56,6 +53,7 @@ internal data class PhoneTaskState(
     val stepCount: Int = 0,
     val acceptedCount: Int = 0,
     val lastActionElapsedMs: Long,
+    val onVirtualDisplay: Boolean = false,
     val recent: List<PhoneStep> = emptyList(),
     val declined: Boolean = false,
     val handedBack: Boolean = false,
@@ -72,7 +70,7 @@ internal interface PhoneTaskHost {
 }
 
 /**
- * 手机任务的生命周期：第一次手机动作时开始；连续 3 分钟没有新的动作、熄屏或锁屏时结束本轮；
+ * 手机任务的生命周期：第一次手机动作时开始；主屏任务连续 3 分钟没有新的动作时结束本轮；
  * 用户停止只结束本轮。所有结束都记下真实原因，供悬浮条、通知与操作记录显示。
  * 操作记录只保存在内存里，App 进程结束即清空。
  */
@@ -103,16 +101,14 @@ internal object PhoneTaskMonitor {
     @Volatile
     var host: PhoneTaskHost? = null
 
-    @Volatile
-    private var screenReceiver: BroadcastReceiver? = null
-    private var appContext: Context? = null
-
     private val watchdog = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             tasks.values.filter { it.ended == null }.forEach { task ->
-                val waitingOnUser = ApprovalCenter.hasPendingFor(task.runId)
-                if (!waitingOnUser && now - task.lastActionElapsedMs >= INACTIVITY_LIMIT_MS) {
+                val waitingOnUser = ApprovalCenter.hasPendingFor(task.runId) ||
+                    controllers[task.runId]?.userQuestions?.hasPending == true
+                // 虚拟屏空闲时同一轮可能仍在编写代码或等待子代理，不能据此取消整个 run。
+                if (!task.onVirtualDisplay && !waitingOnUser && now - task.lastActionElapsedMs >= INACTIVITY_LIMIT_MS) {
                     stop(task.runId, PhoneTaskEnd.INACTIVE)
                 }
             }
@@ -124,18 +120,23 @@ internal object PhoneTaskMonitor {
 
     fun task(runId: String): PhoneTaskState? = tasks[runId]
 
-    /** 第一次手机动作时调用；重复调用只刷新控制器。 */
-    fun ensureStarted(context: Context, runId: String, controller: AgentRunController) {
+    /** 按 run 记住动作所在的屏幕，其他会话打开虚拟屏不影响主屏任务。 */
+    fun ensureStarted(runId: String, controller: AgentRunController) {
         controllers[runId] = controller
-        if (tasks.containsKey(runId)) return
         val now = SystemClock.elapsedRealtime()
-        val state = PhoneTaskState(runId = runId, startedAtElapsedMs = now, lastActionElapsedMs = now)
+        val virtual = VirtualDisplayController.snapshots.value.active
+        val existing = tasks.computeIfPresent(runId) { _, current ->
+            current.copy(lastActionElapsedMs = now, onVirtualDisplay = virtual)
+        }
+        if (existing != null) {
+            if (mutableActive.value?.runId == runId) mutableActive.value = existing
+            return
+        }
+        val state = PhoneTaskState(runId = runId, startedAtElapsedMs = now, lastActionElapsedMs = now, onVirtualDisplay = virtual)
         tasks[runId] = state
         endReasons.remove(runId)
         mutableActive.value = state
-        appContext = context.applicationContext
         mainHandler.post {
-            registerScreenReceiver(context.applicationContext)
             mainHandler.removeCallbacks(watchdog)
             mainHandler.postDelayed(watchdog, WATCH_INTERVAL_MS)
         }
@@ -170,6 +171,8 @@ internal object PhoneTaskMonitor {
                 stepCount = current.stepCount + if (kind.mutates) 1 else 0,
                 acceptedCount = current.acceptedCount + if (kind.mutates && outcome == PhoneStepOutcome.DONE) 1 else 0,
                 lastActionElapsedMs = SystemClock.elapsedRealtime(),
+                // 打开应用这一步本身就可能创建虚拟屏。
+                onVirtualDisplay = VirtualDisplayController.snapshots.value.active,
                 recent = (current.recent + step).takeLast(RECENT_LIMIT),
                 declined = current.declined || outcome == PhoneStepOutcome.DECLINED || outcome == PhoneStepOutcome.TIMED_OUT,
                 handedBack = current.handedBack || outcome == PhoneStepOutcome.HANDED_BACK ||
@@ -209,7 +212,15 @@ internal object PhoneTaskMonitor {
         }
     }
 
-    /** 本轮结束：记录结束原因并清理计时与熄屏监听。返回最终状态。 */
+    /** 关闭手机操控总开关时，撤掉所有手机任务的等待与执行。 */
+    fun stopAll(reason: PhoneTaskEnd) {
+        tasks.values.filter { it.ended == null }.forEach {
+            controllers[it.runId]?.cancel()
+            stop(it.runId, reason)
+        }
+    }
+
+    /** 本轮结束：记录结束原因并清理计时。返回最终状态。 */
     fun finish(runId: String, ok: Boolean, cancelled: Boolean): PhoneTaskState? {
         controllers.remove(runId)
         val task = tasks.remove(runId) ?: return null
@@ -225,7 +236,6 @@ internal object PhoneTaskMonitor {
             mutablePaused.value = false
             mainHandler.post {
                 mainHandler.removeCallbacks(watchdog)
-                unregisterScreenReceiver()
             }
         }
         return ended
@@ -239,28 +249,6 @@ internal object PhoneTaskMonitor {
     /** 手机操控页上“正在操作手机”卡消失后清掉已结束的状态。 */
     fun clearEnded() {
         if (mutableActive.value?.ended != null) mutableActive.value = null
-    }
-
-    private fun registerScreenReceiver(context: Context) {
-        if (screenReceiver != null) return
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action != Intent.ACTION_SCREEN_OFF) return
-                // 后台虚拟屏上的任务不占用户屏幕，熄屏不影响。
-                if (VirtualDisplayController.snapshots.value.active) return
-                tasks.values.filter { it.ended == null }.forEach { stop(it.runId, PhoneTaskEnd.SCREEN_OFF) }
-            }
-        }
-        runCatching {
-            context.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
-            screenReceiver = receiver
-        }
-    }
-
-    private fun unregisterScreenReceiver() {
-        val receiver = screenReceiver ?: return
-        screenReceiver = null
-        runCatching { appContext?.unregisterReceiver(receiver) }
     }
 }
 

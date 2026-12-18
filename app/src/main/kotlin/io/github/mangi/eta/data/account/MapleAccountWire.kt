@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.account
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.model.provider.MapleInferenceErrors
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.MapleBrand
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -20,13 +21,14 @@ import kotlinx.serialization.json.longOrNull
  * 响应统一为 {"success":bool,"message":string,"data":…}；字段名沿用服务端原样。
  */
 
-/** 账户接口失败；[message] 可直接展示，服务端给出原因时就是服务端原文。 */
+/** 账户接口失败；[message] 用于展示，状态和绑定错误码保留服务端原值。 */
 internal class MapleApiException(
     val kind: MapleFailureKind,
     override val message: String,
     /** HTTP 状态码；没拿到响应时为 0。 */
     val httpStatus: Int = 0,
     val paymentOrderId: String? = null,
+    val bindingError: String? = null,
 ) : Exception(message)
 
 /** 账户会话凭据：只发往账户接口，绝不写进模型服务商。 */
@@ -89,13 +91,23 @@ internal class MapleLoginKey(val keyId: String, val publicKeyPem: String) {
     override fun toString(): String = "MapleLoginKey(redacted)"
 }
 
-/** 账户层自己判断出的失败原因；服务端原文优先，这里只在服务端没给原因时兜底。 */
+/** 账户层本地提示，服务端已知错误和客户端检查共用。 */
 internal object MapleAccountMessages {
     fun network(reason: String) =
         AppStrings.get(R.string.maple_account_data_error_network, "无法连接 Maple_AI：%1\$s", reason)
 
-    fun http(status: Int) =
-        AppStrings.get(R.string.maple_account_data_error_http, "Maple_AI 返回 HTTP %1\$d", status)
+    fun http(status: Int) = when (status) {
+        400, 422 -> AppStrings.get(R.string.maple_service_parameters, "请求参数有误")
+        401 -> sessionExpired()
+        403 -> AppStrings.get(R.string.maple_service_forbidden, "当前账户没有此操作权限")
+        404 -> AppStrings.get(R.string.maple_service_not_found, "未找到请求的内容")
+        408, 504 -> AppStrings.get(R.string.maple_service_timeout, "请求超时，请检查网络后重试")
+        409 -> AppStrings.get(R.string.maple_service_conflict, "数据已变化，请刷新后重试")
+        413 -> AppStrings.get(R.string.maple_service_too_large, "请求内容超出服务器大小限制")
+        429 -> rateLimited()
+        in 500..599 -> AppStrings.get(R.string.maple_service_unavailable, "服务暂时不可用，请稍后重试")
+        else -> AppStrings.get(R.string.maple_account_data_error_http, "Maple_AI 返回 HTTP %1\$d", status)
+    }
 
     fun invalidResponse(status: Int) = AppStrings.get(
         R.string.maple_account_data_error_invalid_response, "Maple_AI 返回的内容无法解析（HTTP %1\$d）", status,
@@ -154,6 +166,19 @@ internal object MapleAccountMessages {
 
     fun keyUnusable() =
         AppStrings.get(R.string.maple_account_data_error_key_unusable, "Maple_AI 没有返回可用的密钥")
+
+    fun verifyForModels() = AppStrings.get(R.string.maple_provider_builtin_verification, "完成账户验证后接入模型")
+
+    fun bindingError(code: String?): String? = when (code) {
+        "token_deleted" -> AppStrings.get(R.string.maple_account_token_deleted, "此设备的密钥已删除")
+        "token_credential_changed" -> AppStrings.get(R.string.maple_account_token_changed, "此设备的密钥已重置或移至其他分组")
+        "token_disabled" -> AppStrings.get(R.string.maple_account_token_disabled, "此设备的密钥已停用，请在控制台启用后同步")
+        "token_expired" -> AppStrings.get(R.string.maple_account_token_expired, "此设备的密钥已过期，请在控制台更新有效期后同步")
+        "insufficient_quota" -> AppStrings.get(R.string.maple_account_token_exhausted, "此设备的密钥额度已用完，请在控制台调整额度后同步")
+        "token_limit_reached" -> AppStrings.get(R.string.maple_account_token_limit, "密钥数量已达上限，请在控制台清理后同步")
+        "token_recovery_stale" -> AppStrings.get(R.string.maple_account_token_stale, "密钥状态已变化，请重新同步")
+        else -> null
+    }
 
     fun tokenGroupMismatch() =
         AppStrings.get(R.string.maple_account_data_error_token_group_mismatch, "Maple_AI 返回的密钥未关联到所选分组")
@@ -230,23 +255,25 @@ internal object MapleAccountWire {
         }
     }
 
-    /** 验证错误使用本地动作说明，其余服务端原因保留。 */
-    fun message(root: JsonObject?): String? {
-        val code = root?.text("code")
-        return when (code) {
-            "HUMAN_CHECK_REQUIRED" -> AppStrings.get(R.string.maple_account_native_check_required, "请完成验证后重试本次操作。")
-            "HUMAN_CHECK_FAILED" -> AppStrings.get(R.string.maple_account_native_check_failed, "验证未完成，点击重试重新验证。")
-            "HUMAN_CHECK_UNAVAILABLE" -> AppStrings.get(R.string.maple_account_native_check_unavailable, "验证服务暂未响应，请稍后重试。")
-            else -> root?.text("message")?.trim()?.takeIf { it.isNotEmpty() }?.let(::readable)
-        }
+    /** 账户接口同时存在 message、翻译键和嵌套错误。只有明确的错误字段可用于展示。 */
+    fun message(root: JsonObject?): String? = failureMessage(root, payment = false)
+
+    private fun failureMessage(root: JsonObject?, payment: Boolean): String? {
+        root ?: return null
+        val data = root.child("data")
+        val error = root.child("error") ?: data?.child("error")
+        val code = root.text("code") ?: error?.text("code") ?: data?.text("code")
+        val paramError = root.child("message_params")?.text("error")
+        val paymentReason = if (payment) root.text("data") else null
+        val reasons = listOfNotNull(paymentReason, error?.text("message"), root.text("message"),
+            data?.text("message"), root.text("error_description"), root.text("error"), data?.text("error"))
+        return MapleServiceErrors.translate(code, paramError ?: reasons.firstOrNull())
+            ?: reasons.firstNotNullOfOrNull { MapleServiceErrors.translate(null, it) }
+            ?: MapleServiceErrors.translate(null, root.text("message_key"))
+            ?: reasons.firstNotNullOfOrNull(MapleServiceErrors::readable)
     }
 
-    /**
-     * 服务端偶尔只回一个错误代码（如 xxx_failed）而不是一句话：代码对用户没有意义，换成本机的说明；
-     * 正常的句子原样返回。
-     */
-    fun readable(text: String): String =
-        if (ERROR_CODE_PATTERN.matches(text)) MapleAccountMessages.requestFailed() else text
+    fun readable(text: String): String = MapleServiceErrors.describe(null, text)
 
     fun succeeded(root: JsonObject): Boolean = root.flag("success") ?: false
 
@@ -398,15 +425,7 @@ internal object MapleAccountWire {
         root.flag("success") ?: (root.text("message")?.trim() == PAYMENT_SUCCESS)
 
     /** 支付类接口的失败原因：{"message":"error","data":"原因"}，或 {"success":false,"message":"原因"}。 */
-    fun paymentFailure(root: JsonObject): String? {
-        when (root.text("code")) {
-            "payment_request_failed" -> return MapleAccountMessages.paymentRequestFailed()
-            "payment_creation_unresolved" -> return MapleAccountMessages.paymentCreationUnresolved()
-            "payment_view_unavailable" -> return MapleAccountMessages.paymentViewUnavailable()
-        }
-        (root["data"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return readable(it) }
-        return message(root)?.takeIf { it != PAYMENT_ERROR }
-    }
+    fun paymentFailure(root: JsonObject): String? = failureMessage(root, payment = true)
 
     /** 原 pending 订单不含历史记录的数据库 ID；这里只保留可用于查询的真实交易号。 */
     fun unresolvedPaymentOrderId(root: JsonObject): String? {
@@ -796,17 +815,19 @@ internal object MapleAccountWire {
 
     private fun usageLog(element: JsonElement): MapleUsageLog? {
         val log = element as? JsonObject ?: return null
+        val type = when (log.number("type")?.toInt()) {
+            1 -> MapleUsageType.TopUp
+            2 -> MapleUsageType.Consume
+            3 -> MapleUsageType.Manage
+            4 -> MapleUsageType.System
+            5 -> MapleUsageType.Error
+            else -> MapleUsageType.Other
+        }
+        val content = log.text("content").orEmpty()
         return MapleUsageLog(
             id = log.number("id") ?: 0L,
             createdAtSeconds = log.number("created_at") ?: 0L,
-            type = when (log.number("type")?.toInt()) {
-                1 -> MapleUsageType.TopUp
-                2 -> MapleUsageType.Consume
-                3 -> MapleUsageType.Manage
-                4 -> MapleUsageType.System
-                5 -> MapleUsageType.Error
-                else -> MapleUsageType.Other
-            },
+            type = type,
             modelName = log.text("model_name").orEmpty(),
             tokenName = log.text("token_name").orEmpty(),
             group = log.text("group").orEmpty(),
@@ -815,7 +836,9 @@ internal object MapleAccountWire {
             quota = log.number("quota") ?: 0L,
             durationSeconds = log.number("use_time")?.toInt() ?: 0,
             stream = log.flag("is_stream") ?: false,
-            content = log.text("content").orEmpty(),
+            content = if (type == MapleUsageType.Error && content.isNotBlank()) {
+                MapleInferenceErrors.usageReason(content) ?: readable(content)
+            } else content,
         )
     }
 
@@ -886,9 +909,6 @@ internal object MapleAccountWire {
     private const val HTTP_PREFIX = "http://"
     private const val PAYMENT_SUCCESS = "success"
 
-    /** 只由小写字母、数字与下划线 / 点组成且至少有一个分隔符：服务端的错误代码，不是给人看的句子。 */
-    private val ERROR_CODE_PATTERN = Regex("[a-z][a-z0-9]*(?:[._][a-z0-9]+)+")
-    private const val PAYMENT_ERROR = "error"
     private const val METHOD_STRIPE = "stripe"
     private const val METHOD_WAFFO = "waffo"
     private const val METHOD_WAFFO_PANCAKE = "waffo_pancake"

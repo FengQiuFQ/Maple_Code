@@ -5,10 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -32,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.MapleBrand
+import io.github.mangi.eta.ui.app.MapleAppIcons
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleDimens
@@ -125,34 +123,20 @@ private fun openTelegramChannel(context: Context): Result<Unit> {
 }
 
 /**
- * Maple Code 的启动图标画成圆形头像：底色层 + 图片层，与启动器一样只露出 108dp 画布中间的 72dp，
- * 所以图片层按 108 / 72 放大后再裁成圆形。位图来自 tools/render_app_icons.py，换图标时这里自动跟着变。
+ * Maple Code 当前的桌面图标画成圆形头像：用应用图标选择器的预览图（启动器露出的那 72dp），
+ * 用户换了图标，这里跟着换。
  */
 @Composable
 private fun MapleAppIconAvatar(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.clip(CircleShape)) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_background),
-            contentDescription = null,
-            contentScale = ContentScale.FillBounds,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Image(
-            painter = painterResource(R.mipmap.ic_launcher_picture),
-            contentDescription = stringResource(R.string.maple_brand_app_name),
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = LAUNCHER_VISIBLE_SCALE
-                    scaleY = LAUNCHER_VISIBLE_SCALE
-                },
-        )
-    }
+    val context = LocalContext.current
+    val icon = remember(context) { MapleAppIcons.current(context) }
+    Image(
+        painter = painterResource(icon.previewRes),
+        contentDescription = stringResource(R.string.maple_brand_app_name),
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(CircleShape),
+    )
 }
 
 /** 头像直径：行首图标的三倍。 */
 private val ChannelAvatarSize = MapleDimens.IconSize * 3
-
-/** 自适应图标画布 108dp，启动器露出中间 72dp。 */
-private const val LAUNCHER_VISIBLE_SCALE = 108f / 72f

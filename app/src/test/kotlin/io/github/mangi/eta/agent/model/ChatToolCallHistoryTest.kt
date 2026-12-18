@@ -55,7 +55,16 @@ class ChatToolCallHistoryTest {
             .put(assistant("second"))
             .put(result("second", "另一个结果"))
 
-        assertEquals(source.toString(), OpenAiRequestMessages.forChatCompletions(source).toString())
+        val original = source.toString()
+        val repaired = JSONArray(original)
+        ChatToolCallHistory.repairCompleteBatches(repaired)
+        assertEquals(original, repaired.toString())
+
+        val projected = OpenAiRequestMessages.forChatCompletions(source)
+        val expected = JSONArray(original).also { it.getJSONObject(1).remove("reasoning_content") }
+        assertEquals(expected.toString(), projected.toString())
+        assertEquals(listOf("first", "second"), callIds(projected))
+        assertEquals(original, source.toString())
     }
 
     @Test

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_identity_device_check_failed">设备验证未通过，请重新验证</string>
+    <string name="maple_identity_device_check_unavailable">设备验证服务暂不可用，请稍后重试</string>
+    <string name="maple_identity_device_check_limit">设备验证过于频繁，请稍后重试</string>
+    <string name="maple_identity_device_invalid">设备授权无效或已过期，请重新发起浏览器登录</string>
+
+    <string name="maple_identity_key_inactive">此设备的密钥已停用、过期、额度用尽或已删除，请在控制台查看密钥状态</string>
+    <string name="maple_identity_key_mode">密钥验证设置无效，请在控制台检查验证方式</string>
+    <string name="maple_identity_key_changed">密钥验证设置已变化，请重新同步</string>
+
+    <string name="maple_identity_proof_required">请先验证身份，再继续本次操作</string>
+    <string name="maple_identity_proof_invalid">身份验证已失效，请重新验证</string>
+    <string name="maple_identity_proof_expired">身份验证已过期，请重新验证</string>
+    <string name="maple_identity_proof_consumed">本次验证结果已使用，请重新验证</string>
+    <string name="maple_identity_proof_mismatch">验证结果与本次操作不符，请重新验证</string>
+    <string name="maple_identity_method_mismatch">本次操作不支持该验证方式，请选择其他方式</string>
+    <string name="maple_identity_context_invalid">本次操作的验证信息无效，请重新发起操作</string>
+    <string name="maple_identity_method_unavailable">该验证方式暂不可用，请选择其他方式或稍后重试</string>
+    <string name="maple_identity_login_method">当前登录方式不支持身份验证，请使用其他方式登录</string>
+    <string name="maple_identity_flow_required">请通过该验证方式的专用入口完成验证</string>
+    <string name="maple_identity_verification_failed">身份验证未通过，请重试</string>
+    <string name="maple_identity_two_factor_locked">两步验证已暂时锁定，请稍后重试</string>
+    <string name="maple_identity_two_factor_invalid">身份验证器中的验证码不正确，请重新输入</string>
+    <string name="maple_identity_two_factor_backup">验证码或备用码不正确，请重新输入</string>
+    <string name="maple_identity_two_factor_setup">两步验证设置已过期或变更，请重新设置</string>
+    <string name="maple_identity_two_factor_enabled">该账户已开启两步验证</string>
+    <string name="maple_identity_two_factor_disabled">该账户尚未开启两步验证</string>
+
+    <string name="maple_identity_passkey_missing">该账户尚未设置通行密钥</string>
+    <string name="maple_identity_passkey_disabled">通行密钥验证已停用，请选择其他验证方式</string>
+    <string name="maple_identity_passkey_domain_invalid">通行密钥的域名无效，请选择其他验证方式</string>
+    <string name="maple_identity_passkey_domain">此站点不支持该通行密钥，请在原站点验证或选择其他方式</string>
+    <string name="maple_identity_passkey_invalid">通行密钥验证请求无效，请重新验证</string>
+    <string name="maple_identity_passkey_create">通行密钥创建失败，请重试</string>
+
+    <string name="maple_identity_oauth_mismatch">此次登录的第三方账号与已绑定的账号不一致，请切换账号后重试</string>
+    <string name="maple_identity_oauth_bound">该第三方账号已绑定</string>
+    <string name="maple_identity_oauth_deleted">该账户已删除</string>
+    <string name="maple_identity_oauth_invalid_code">授权码无效，请重新登录</string>
+    <string name="maple_identity_oauth_unknown">找不到该第三方登录方式，请选择其他方式</string>
+    <string name="maple_identity_oauth_denied">第三方登录授权已被拒绝，请重新授权或选择其他方式</string>
+    <string name="maple_identity_oauth_disabled">该第三方登录方式尚未启用，请选择其他方式</string>
+    <string name="maple_identity_oauth_token">未能获取第三方登录凭证，请重新授权</string>
+    <string name="maple_identity_oauth_profile">未能获取第三方账号信息，请重新登录</string>
+    <string name="maple_identity_oauth_connection">暂时连不上第三方登录服务，请稍后重试</string>
+    <string name="maple_identity_oauth_link">该第三方账号未能自动绑定，请用其他方式登录或注册后，在账户设置中绑定</string>
+</resources>

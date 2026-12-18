@@ -1,12 +1,66 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentSensitiveTranscriptTest {
+    private fun invocation(raw: String) = AgentConversationCodec.assistantHistoryMessage(
+        JSONObject(), listOf(AgentModelClient.ToolCall("wrapped", "tool_invoke", raw)),
+    )
+
+    @Test
+    fun interruptedOrMalformedInvocationRemovesArgumentsBeforeRecoveryWithoutRewritingLiveCalls() {
+        for (raw in listOf(
+            """{"name":"memory_write","arguments":{"content":"private-note"}}""",
+            """{"arguments":{"content":"private-note"},"name":"memory_""",
+            """{"arguments":"private-note","name":"memory_write"}""",
+        )) {
+            val live = invocation(raw)
+            val transcript = AgentConversationCodec.transcript(JSONArray().put(live), 0)
+            val interrupted = AgentToolBatchRecovery.completeInterrupted(transcript)
+            val stored = AgentConversationCodec.encodeConversationCheckpoint(interrupted)
+            assertFalse(stored.contains("private-note"))
+            assertTrue(stored.contains("redacted"))
+            assertTrue(stored.contains("TOOL_INTERRUPTED"))
+            assertEquals(raw, AgentConversationCodec.parseToolCalls(live).single().argumentsJson)
+        }
+    }
+
+    @Test
+    fun wrappedSensitiveCallsRedactTheirResultsEvenWithoutAnExecutorFlag() {
+        val assistant = invocation("""{"name":"memory_write","arguments":{"content":"private-note"}}""")
+        val result = JSONObject().put("role", "tool").put("tool_call_id", "wrapped").put("content", "private-result")
+        val transcript = AgentConversationCodec.transcript(JSONArray().put(assistant).put(result), 0)
+        val checkpoint = AgentConversationCodec.encodeConversationCheckpoint(
+            listOf(assistant, result).map(AgentConversationCodec::fromJsonObject),
+        )
+        assertEquals(transcript, AgentConversationCodec.decodeTranscript(checkpoint))
+        assertFalse(checkpoint.contains("private-"))
+        assertTrue(transcript.last().content.contains("未写入持久会话"))
+        assertEquals("wrapped", transcript.last().toolCallId)
+    }
+
+    @Test
+    fun wrappedImagesUseDirectImageRulesAndOrdinaryArgumentsRemainIntact() {
+        val args = """{"reference_images":["data:image/png;base64,abcd","/a.jpg","file:///b.png","https://example.org/c.png"]}"""
+        val raw = """{"name":"generate_image","arguments":$args}"""
+        val stored = AgentConversationCodec.durableMessage(invocation(raw))
+        val call = AgentConversationCodec.parseToolCalls(AgentConversationCodec.toJsonObject(stored)).single()
+        val refs = JSONObject(call.argumentsJson).getJSONObject("arguments").getJSONArray("reference_images")
+        assertEquals("<redacted_inline_image>", refs.getString(0))
+        assertEquals("<redacted_local_path>", refs.getString(1))
+        assertEquals("<redacted_local_path>", refs.getString(2))
+        assertEquals("https://example.org/c.png", refs.getString(3))
+
+        val ordinary = invocation("""{ "name":"read_file", "arguments":{"path":"a.txt"} }""")
+        assertEquals(AgentConversationCodec.fromJsonObject(ordinary), AgentConversationCodec.durableMessage(ordinary))
+    }
+
     @Test
     fun memoryToolArgumentsAndResultsAreAlwaysSensitive() {
         assertTrue(AgentSensitiveToolPolicy.isSensitive("memory_get"))

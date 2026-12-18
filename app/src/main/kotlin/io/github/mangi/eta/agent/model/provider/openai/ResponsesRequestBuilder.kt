@@ -127,7 +127,7 @@ internal object ResponsesRequestBuilder {
                         .put("type", "function")
                         .put("name", function.optString("name"))
                         .put("description", function.optString("description"))
-                        .put("parameters", deepCopy(function.opt("parameters") ?: JSONObject()))
+                        .put("parameters", OpenAiToolSchema.normalize(function.optJSONObject("parameters") ?: JSONObject()))
                         .put("strict", false),
                 )
             }

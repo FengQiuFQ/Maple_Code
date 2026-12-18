@@ -32,7 +32,7 @@ internal object AgentMessageQueueReducer {
         )
     }
 
-    /** 将条目置顶到队首并清除插话标记，用于不支持运行时 Steer（如含图片）时等待当前 Run 结束后优先发送。 */
+    /** 将条目置顶到队首并清除插话标记，等待当前 Run 结束后优先发送。 */
     fun promoteToQueueHead(
         state: AgentChatUiState,
         id: String,
@@ -65,7 +65,7 @@ internal object AgentMessageQueueReducer {
     /**
      * 将队列中的指定消息提升为立即插话。
      *
-     * - 若当前仍在流式运行（非压缩）：将其移至队首并标记 [QueuedMessageUi.immediateInterrupt]，等待当前运行取消后自动发出。
+     * - 若当前仍在流式运行（非压缩）：将其移至队首并标记 [QueuedMessageUi.immediateInterrupt]，等待 Runtime 接纳插话。
      * - 若当前已空闲：直接从队列弹出并返回，由调用方立即发起新运行。
      */
     fun promoteToInterrupt(

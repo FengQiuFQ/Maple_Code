@@ -44,7 +44,7 @@ java {
     }
 }
 
-// CI 对非发版构建传入提交号，按 SemVer 构建元数据追加为 +<sha>，不影响版本先后；本地与发版构建不传
+// CI 默认传入提交号，按 SemVer 构建元数据追加为 +<sha>；发版与手动纯版本打包不传
 val buildMetadata = providers.gradleProperty("eta.buildMetadata").orNull?.takeIf { it.isNotBlank() }
 require(buildMetadata == null || buildMetadata.matches(Regex("[0-9A-Za-z.-]+"))) {
     "eta.buildMetadata 只能包含字母、数字、点和连字符"
@@ -63,11 +63,11 @@ android {
     defaultConfig {
         // 包名独立于源码命名空间：命名空间保持 Eta 的源码目录结构，安装身份属于 Maple_Code。
         applicationId = "dev.mapleai.code"
-        minSdk = 34
+        minSdk = 33
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        versionCode = 2026121002
-        versionName = "3.0.0"
+        versionCode = 2026121804
+        versionName = "3.1.0"
         buildConfigField("String", "T3_APP_KEY", "\"${t3AppKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
 
@@ -129,6 +129,7 @@ android {
         jniLibs {
             useLegacyPackaging = true
             keepDebugSymbols += setOf("**/libproot_exec.so", "**/libproot_loader.so", "**/libeta_pty.so")
+            keepDebugSymbols += "**/libartseek_exec.so"
         }
         resources {
             // 合并 Xposed 模块声明，避免 release 裁剪后模块入口失效
@@ -151,6 +152,11 @@ android {
         unitTests.isIncludeAndroidResources = true
         // Robolectric 在高版本 JDK 下需要访问内部 API，参数只作用于测试 JVM。
         unitTests.all {
+            // Thousands of Robolectric cases otherwise accumulate in the default 512 MB worker.
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = 1
+            it.forkEvery = 50
+            it.testLogging.events("started", "failed", "skipped")
             it.jvmArgs(
                 "--add-opens=java.base/java.lang=ALL-UNNAMED",
                 "--add-opens=java.base/java.util=ALL-UNNAMED",
@@ -209,7 +215,7 @@ dependencies {
     implementation(libs.miuix.ui)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.glass)
-    implementation(libs.miuix.glass.icons)
+    implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.material)
     implementation(libs.miuix.nav)
     implementation(libs.miuix.preference)

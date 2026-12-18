@@ -127,6 +127,12 @@ object MapleMotion {
         stiffness = SPATIAL_STIFFNESS,
         visibilityThreshold = IntOffset.VisibilityThreshold,
     )
+    /** 数字逐位翻动的位移：比 [SpatialOffset] 稍快，连续跳数时上一位还没停稳也不拖沓。 */
+    internal val RollOffset: FiniteAnimationSpec<IntOffset> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = COLLAPSE_STIFFNESS,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
     internal val Progress: FiniteAnimationSpec<Float> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = PROGRESS_STIFFNESS,
@@ -161,6 +167,26 @@ object MapleMotion {
         sizeTransform = SizeTransform(clip = false) { _, _ -> SpatialSize },
     )
 
+    /**
+     * 数值变大时逐位上翻：新数字从下方升起、旧数字向上退出；配合裁切（见 MapleRollingNumber）
+     * 像滚轮一样换位。位宽变化走弹簧。
+     */
+    val RollUp: ContentTransform = roll(up = true)
+
+    /** 数值变小时逐位下翻，与 [RollUp] 方向相反。 */
+    val RollDown: ContentTransform = roll(up = false)
+
+    private fun roll(up: Boolean): ContentTransform {
+        val direction = if (up) 1 else -1
+        return ContentTransform(
+            targetContentEnter = slideInVertically(animationSpec = RollOffset) { it * direction } +
+                fadeIn(animationSpec = fast()),
+            initialContentExit = slideOutVertically(animationSpec = RollOffset) { -it * direction } +
+                fadeOut(animationSpec = exit()),
+            sizeTransform = SizeTransform(clip = false) { _, _ -> SpatialSize },
+        )
+    }
+
     /** 页面级状态切换（加载 → 内容 → 错误）：淡出后新内容轻微上移淡入，带尺寸过渡。 */
     val StateSwap: ContentTransform = ContentTransform(
         targetContentEnter =
@@ -188,13 +214,18 @@ fun MapleExpand(
     }
 }
 
-/** 同位内容切换的统一过渡；[state] 相同则不触发动画。 */
+/**
+ * 同位内容切换的统一过渡；[state] 相同则不触发动画。
+ * [contentKey] 相同的状态视为同一内容、原地更新不过渡（例如只在阶段变化时切换，阶段内的数值照常刷新）；
+ * 退场中的内容拿到的是它自己的旧状态。
+ */
 @Composable
 fun <T> MapleCrossfade(
     state: T,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.CenterStart,
     transform: ContentTransform = MapleMotion.CrossFade,
+    contentKey: (T) -> Any? = { it },
     content: @Composable (T) -> Unit,
 ) {
     AnimatedContent(
@@ -203,6 +234,7 @@ fun <T> MapleCrossfade(
         transitionSpec = { transform },
         contentAlignment = contentAlignment,
         label = "MapleCrossfade",
+        contentKey = contentKey,
     ) { target ->
         content(target)
     }

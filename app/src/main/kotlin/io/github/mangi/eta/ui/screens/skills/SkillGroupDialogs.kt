@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.skills
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,8 +59,6 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -110,7 +109,7 @@ internal fun SkillGroupHeader(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.More,
+                    imageVector = MapleIcons.More,
                     contentDescription = stringResource(R.string.skills_more_named, group.name),
                     modifier = Modifier
                         .size(MapleDimens.ButtonIconSize)
@@ -137,7 +136,7 @@ internal fun SkillGroupHeader(
             backdrop = backdrop,
             anchorContent = {
                 Icon(
-                    imageVector = MiuixIcons.Glass.More,
+                    imageVector = MapleIcons.More,
                     contentDescription = null,
                     modifier = Modifier.size(MapleDimens.ButtonIconSize),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

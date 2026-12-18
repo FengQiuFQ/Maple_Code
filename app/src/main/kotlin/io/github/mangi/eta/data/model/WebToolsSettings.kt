@@ -18,6 +18,7 @@ internal enum class WebHttpMethod {
 @Serializable
 internal data class DeepSeekWebConfig(
     val baseUrl: String = DEFAULT_BASE_URL,
+    val linkedProviderId: String = "",
 ) {
     companion object {
         const val DEFAULT_BASE_URL = "https://api.deepseek.com"

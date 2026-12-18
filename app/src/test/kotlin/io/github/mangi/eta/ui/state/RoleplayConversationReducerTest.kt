@@ -179,6 +179,30 @@ class RoleplayConversationReducerTest {
         assertTrue(rewritten.roleplayMessages.pendingRewrites.isEmpty())
     }
 
+    @Test fun resendDropsMappingsFromTheRestartedTurnAndKeepsEarlierOnes() {
+        val edited = requireNotNull(RoleplayConversationReducer.edit(conversation(), "user-r2", "多谢"))
+        // 窗口外的早期消息不在消息列表里，它的链接不能被重发清掉。
+        val state = edited.copy(roleplayMessages = edited.roleplayMessages.copy(
+            links = edited.roleplayMessages.links + ("earlier-0" to RoleplayMessageLink("earlier", 0)),
+        ))
+
+        // 重新生成第二轮：用户消息留在界面上，但它的记录随本轮重建，旧链接与改写都不沿用。
+        val regenerated = RoleplayConversationReducer.pruneForResend(state, state.messages, "user-r2")
+        assertEquals(setOf("greeting", "user-r1", "assistant-r1-2-0", "earlier-0"), regenerated.roleplayMessages.links.keys)
+        assertTrue(regenerated.roleplayMessages.revisions.isEmpty())
+
+        // 编辑第一轮后重发：这一轮及之后的消息全部裁掉，开场白与窗口外的链接保留。
+        val resent = RoleplayConversationReducer.pruneForResend(state, state.messages.take(1), "user-r1")
+        assertEquals(setOf("greeting", "earlier-0"), resent.roleplayMessages.links.keys)
+        assertTrue(resent.roleplayMessages.revisions.isEmpty())
+    }
+
+    @Test fun resendLeavesOrdinaryConversationsUntouched() {
+        val ordinary = conversation().copy(roleplay = null)
+
+        assertSame(ordinary, RoleplayConversationReducer.pruneForResend(ordinary, emptyList(), "user-r1"))
+    }
+
     private fun pagedConversation(): AgentChatUiState {
         val journal = listOf(ConversationMessage("assistant", "第一段\n\n第二段", messageId = "reply"))
         return AgentChatUiState(

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.terminal
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,8 +60,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -177,7 +176,7 @@ internal fun CustomLinuxToolsScreen(onBack: () -> Unit) {
         actions = {
             if (draft == null && storageAvailable == true) {
                 TopBarActionButton(
-                    icon = MiuixIcons.Glass.Add,
+                    icon = MapleIcons.Add,
                     contentDescription = stringResource(R.string.maple_custom_tools_add),
                     enabled = currentTools.size < CustomLinuxTools.MAX_TOOLS,
                     onClick = { openEditor(ToolDraft(id = UUID.randomUUID().toString(), isNew = true)) },

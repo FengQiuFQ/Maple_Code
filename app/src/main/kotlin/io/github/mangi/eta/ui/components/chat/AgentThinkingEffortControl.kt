@@ -1,6 +1,12 @@
 package io.github.mangi.eta.ui.components.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +79,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 internal fun ThinkingEffortControl(
+    sheet: MutableState<Boolean>,
     effort: ReasoningEffort,
     ultraMode: Boolean,
     options: List<ReasoningEffort>,
@@ -80,9 +87,11 @@ internal fun ThinkingEffortControl(
     onEffortChange: (ReasoningEffort) -> Unit,
     onUltraModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** 只显示图标：运行中打开输入框时给停止与发送让出宽度，档位文字收起。 */
+    compact: Boolean = false,
 ) {
     val haptics = rememberMapleHaptics()
-    var showSheet by rememberSaveable { mutableStateOf(false) }
+    var showSheet by sheet
     val stops = remember(options) {
         AgentUltraMode.thinkingStops(options.ifEmpty { listOf(ReasoningEffort.DEFAULT) })
     }
@@ -130,6 +139,12 @@ internal fun ThinkingEffortControl(
     val currentStop = ThinkingStop(effort, ultraMode)
     val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, thinkingStopName(currentStop))
     val interactionSource = remember { MutableInteractionSource() }
+    // 只剩图标时边距收窄，胶囊接近圆形；与文字收起同一套空间弹簧。
+    val horizontalPadding by animateDpAsState(
+        targetValue = if (compact) 8.dp else 10.dp,
+        animationSpec = MapleMotion.spatial(),
+        label = "thinking_padding",
+    )
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -150,7 +165,7 @@ internal fun ThinkingEffortControl(
                 },
             )
             .semantics { contentDescription = accessibilityLabel }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = horizontalPadding, vertical = 5.dp),
     ) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_atom),
@@ -158,33 +173,43 @@ internal fun ThinkingEffortControl(
             modifier = Modifier.size(14.5.dp),
             tint = contentColor,
         )
-        Spacer(modifier = Modifier.width(5.dp))
-        // 档位变化时文字交叉淡入，胶囊宽度随文字长度弹簧过渡。
-        MapleCrossfade(state = currentStop) { stop ->
-            val label = thinkingChipLabel(stop)
-            val labelStyle = MiuixTheme.textStyles.footnote1.copy(
-                fontSize = 12.5.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            if (stop.ultra) {
-                // MIUIX Text 会用颜色盖掉渐变，Ultra 字样与面板标题一样用 BasicText 画渐变。
-                BasicText(
-                    text = label,
-                    style = labelStyle.copy(
-                        brush = palette.wordBrush,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.4.sp,
-                    ),
-                    maxLines = 1,
-                )
-            } else {
-                Text(
-                    text = label,
-                    style = labelStyle,
-                    color = contentColor,
-                    maxLines = 1,
-                )
+        AnimatedVisibility(
+            visible = !compact,
+            enter = fadeIn(MapleMotion.fast()) +
+                expandHorizontally(MapleMotion.spatial(), expandFrom = Alignment.Start),
+            exit = fadeOut(MapleMotion.exit()) +
+                shrinkHorizontally(MapleMotion.spatial(), shrinkTowards = Alignment.Start),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.width(5.dp))
+                // 档位变化时文字交叉淡入，胶囊宽度随文字长度弹簧过渡。
+                MapleCrossfade(state = currentStop) { stop ->
+                    val label = thinkingChipLabel(stop)
+                    val labelStyle = MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (stop.ultra) {
+                        // MIUIX Text 会用颜色盖掉渐变，Ultra 字样与面板标题一样用 BasicText 画渐变。
+                        BasicText(
+                            text = label,
+                            style = labelStyle.copy(
+                                brush = palette.wordBrush,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                    } else {
+                        Text(
+                            text = label,
+                            style = labelStyle,
+                            color = contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }

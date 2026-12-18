@@ -148,6 +148,10 @@ sealed interface AppRoute : NavKey {
 
     @Serializable
     data object McpServers : AppRoute
+    @Serializable
+    data object McpServerHost : AppRoute
+    @Serializable
+    data object McpServerCalls : AppRoute
 
     @Serializable
     data class McpServerDetail(val serverId: String) : AppRoute

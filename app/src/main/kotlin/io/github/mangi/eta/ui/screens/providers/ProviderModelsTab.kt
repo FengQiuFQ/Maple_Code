@@ -2,6 +2,7 @@
 
 package io.github.mangi.eta.ui.screens.providers
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -75,6 +76,7 @@ import io.github.mangi.eta.ui.components.PageDataKey
 import io.github.mangi.eta.agent.auth.ProviderAuthException
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.model.isUserSelectable
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -125,8 +127,6 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -190,7 +190,7 @@ internal fun filterProviderModels(models: List<Model>, query: String): List<Mode
 
 private fun filterSortedProviderModels(models: List<Model>, query: String): List<Model> {
     val search = ModelSearchQuery(query)
-    return models.filter { model -> search.matches(model.displayName, model.modelId) }
+    return models.filter { model -> model.isUserSelectable && search.matches(model.displayName, model.modelId) }
 }
 
 @Composable
@@ -903,7 +903,7 @@ private fun ModelListItem(
                 enabled = enabled,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Tune,
+                    imageVector = MapleIcons.Tune,
                     contentDescription = stringResource(R.string.ui_edit_model_parameters_ba4864),
                     modifier = Modifier.size(22.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

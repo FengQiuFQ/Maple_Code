@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import io.github.mangi.eta.agent.model.provider.gemini.GeminiInteractionsStream
 import io.github.mangi.eta.agent.model.provider.gemini.VertexGenerateContentStream
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.data.model.ProviderTypes
 import java.net.InetSocketAddress
 import org.json.JSONArray
@@ -171,6 +172,48 @@ class AgentModelBalanceContractTest {
                 assertFalse(events.any { it is ProviderEvent.Completed })
             } finally {
                 server.stop(0)
+            }
+        }
+    }
+
+    @Test
+    fun balanceDiagnosticsSurviveModelLoopAndNeverEnterRetryBackoff() {
+        val errors = listOf(
+            JSONObject().put("code", "INSUFFICIENT_BALANCE").put("type", "insufficient_quota").put("message", "Insufficient balance"),
+            JSONObject().put("code", "INSUFFICIENT_BALANCE").put("type", "permission_error").put("message", "Insufficient balance"),
+            geminiError(),
+        )
+        for (error in errors) {
+            for (streaming in listOf(false, true)) {
+                val events = mutableListOf<AgentEvent>()
+                val provider = object : AgentProviderClient {
+                    override val id = "balance-contract"
+                    override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, true, false, false, false)
+                    override fun complete(
+                        request: ProviderRequest,
+                        runController: AgentRunController,
+                        onEvent: (ProviderEvent) -> Unit,
+                    ): ProviderResponse = throw if (streaming) {
+                        AgentModelFailure.stream(error, "Stream failed")
+                    } else {
+                        AgentModelFailure.http(403, JSONObject().put("error", error).toString())
+                    }
+                }
+                val failure = assertThrows(AgentModelExecutionException::class.java) {
+                    AgentModelClient.complete(
+                        config = AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "key", model = "test", systemPrompt = ""),
+                        prompt = "hello",
+                        toolExecutor = AgentModelClient.ToolExecutor { error("Balance failure must not execute tools") },
+                        provider = provider,
+                        onEvent = events::add,
+                    )
+                }
+                val classified = failure.cause as AgentModelFailure
+                assertTrue(classified.balanceExhausted)
+                assertFalse(classified.keyQuotaExhausted)
+                assertTrue(failure.message.orEmpty().contains("INSUFFICIENT_BALANCE"))
+                assertTrue(failure.message.orEmpty().contains("Insufficient balance"))
+                assertTrue(events.none { it is AgentEvent.ModelRetryScheduled })
             }
         }
     }

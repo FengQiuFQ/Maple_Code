@@ -3,6 +3,9 @@ package io.github.mangi.eta.data.theme
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.sync.SettingsSyncSource
+import io.github.mangi.eta.data.sync.syncWireJson
 import java.io.File
 import java.util.ArrayDeque
 import kotlin.coroutines.CoroutineContext
@@ -11,12 +14,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,6 +39,178 @@ import org.robolectric.annotation.Config
 class ThemeDownloadQueueTest {
     @get:Rule
     val temporary = TemporaryFolder()
+
+    @Test
+    fun cloudRestoreResolvesLegacyKeyFromCachedRepositoryEntry() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val old = theme("old-key").copy(id = "leaf")
+        var requests = 0
+        try {
+            val repo = service(scope, cached = listOf(old), responseCode = { requests++; 200 }, catalog = """
+                [{"id":"leaf","name":"Leaf","version":"2","download_url":"https://example.test/leaf.fpt"}]
+            """.trimIndent())
+
+            val installed = repo.ensureInstalled(ThemeSource.FINASU_ID, old.key, null)
+
+            assertEquals("leaf", installed.manifest.storeEntryId)
+            assertEquals("2", installed.manifest.version)
+            assertEquals(2, requests)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cloudRestoreMigratesLegacyInstalledThemeBeforeReusingIt() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val old = theme("old-key").copy(id = "leaf")
+        try {
+            val repo = service(scope, cached = listOf(old), legacyInstalled = old,
+                responseCode = { error("An installed theme must not need a network request") })
+
+            val installed = repo.ensureInstalled(ThemeSource.FINASU_ID, old.key, null)
+            assertEquals("leaf", installed.manifest.storeEntryId)
+            SettingsDataStore.init(RuntimeEnvironment.getApplication())
+            repo.apply(installed.id, setOf(ThemePart.WALLPAPER))
+            assertEquals("leaf", repo.active.value?.manifest?.storeEntryId)
+            val persisted = ThemeJson.decodeFromString(ThemeManifest.serializer(),
+                File(installed.directory, ThemeInstaller.MANIFEST).readText())
+            assertEquals("leaf", persisted.storeEntryId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cloudSnapshotBackfillsTheFixedIdWithoutDownloadingOrChangingTheTheme() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val old = theme(ThemeCatalogParser.storeKey(ThemeSource.FINASU_ID, "leaf", "1", null)).copy(id = "leaf")
+        var requests = 0
+        try {
+            val repo = service(scope, legacyInstalled = old, responseCode = { requests++; 200 }, catalog = """
+                [{"id":"leaf","name":"Renamed Leaf","version":"2","download_url":"https://example.test/leaf.fpt"}]
+            """.trimIndent())
+            val context = RuntimeEnvironment.getApplication() as Context
+            SettingsDataStore.init(context)
+            repo.apply(old.key, setOf(ThemePart.WALLPAPER))
+            repo.updateAdjustments { it.copy(blurDp = 17f) }
+            val before = requireNotNull(repo.active.value)
+
+            val payload = SettingsSyncSource(context, repo).snapshot().getValue("appearance")
+
+            assertTrue(payload.contains("\"entryId\":\"leaf\""))
+            assertEquals(before.copy(manifest = before.manifest.copy(storeEntryId = "leaf")), repo.active.value)
+            assertEquals(1, requests)
+            assertTrue(repo.downloads.value.isEmpty())
+            assertEquals(repo.active.value, repo.activeForSync())
+            assertEquals("Stable IDs must avoid further requests", 1, requests)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun fixedIdTakesPriorityOverAnOldKeyFromAnotherEntry() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val alphaKey = ThemeCatalogParser.storeKey(ThemeSource.FINASU_ID, "alpha", "1", null)
+        val alpha = theme(alphaKey).copy(id = "alpha")
+        try {
+            val repo = service(scope, cached = listOf(alpha), legacyInstalled = alpha, catalog = """
+                [{"id":"alpha","name":"Alpha","version":"1","download_url":"https://example.test/alpha.fpt"},
+                 {"id":"beta","name":"Beta","version":"1","download_url":"https://example.test/beta.fpt"}]
+            """.trimIndent())
+
+            val installed = repo.ensureInstalled(ThemeSource.FINASU_ID, alpha.key, "beta")
+
+            assertEquals("beta", installed.manifest.storeEntryId)
+            assertTrue(installed.id != alpha.key)
+            assertEquals(2, repo.installed.value.size)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun anUnknownLegacyKeyDoesNotSelectASimilarlyNamedTheme() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var requests = 0
+        try {
+            val repo = service(scope, responseCode = { requests++; 200 }, catalog = """
+                [{"id":"leaf","name":"Leaf","version":"2","download_url":"https://example.test/leaf.fpt"}]
+            """.trimIndent())
+            val failure = runCatching { repo.ensureInstalled(ThemeSource.FINASU_ID, "unknown-key", null) }.exceptionOrNull()
+
+            assertEquals(ThemeFailureReason.NOT_FOUND, (failure as? ThemeStoreException)?.reason)
+            assertEquals(1, requests)
+            assertTrue(repo.installed.value.isEmpty())
+            assertNull(repo.active.value)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun anUnresolvableLocalIdentityDoesNotBlockAValidCloudTheme() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val old = theme("unknown-key")
+        try {
+            val repo = service(scope, legacyInstalled = old, catalog = """
+                [{"id":"leaf","name":"Leaf","version":"2","download_url":"https://example.test/leaf.fpt"}]
+            """.trimIndent())
+            val context = RuntimeEnvironment.getApplication() as Context
+            SettingsDataStore.init(context)
+            repo.apply(old.key, setOf(ThemePart.WALLPAPER))
+            val settings = SettingsSyncSource(context, repo)
+            val snapshot = settings.snapshot().getValue("appearance")
+            val local = syncWireJson.parseToJsonElement(snapshot).jsonObject
+            val remote = JsonObject(local + ("theme" to JsonObject(local.getValue("theme").jsonObject +
+                ("entryId" to JsonPrimitive("leaf")))))
+
+            settings.apply("appearance", remote.toString())
+
+            assertEquals("leaf", repo.active.value?.manifest?.storeEntryId)
+            assertEquals("2", repo.active.value?.manifest?.version)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aFailedIdentityLookupPreservesLocalAppearanceAndItsTheme() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val old = theme("unknown-key")
+        try {
+            val repo = service(scope, legacyInstalled = old, responseCode = { 503 })
+            SettingsDataStore.init(RuntimeEnvironment.getApplication())
+            repo.apply(old.key, setOf(ThemePart.WALLPAPER))
+            val before = repo.active.value
+
+            assertEquals(before, repo.activeForSync())
+            assertEquals(before, repo.active.value)
+            assertEquals(1, repo.installed.value.size)
+            assertTrue(repo.downloads.value.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cloudRestoreFindsANewVersionByRepositoryIdAndReusesIt() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var requests = 0
+        try {
+            val repo = service(scope, responseCode = { requests++; 200 }, catalog = """
+                [{"id":"leaf","name":"Leaf","version":"2","download_url":"https://example.test/leaf.fpt"}]
+            """.trimIndent())
+            val installed = repo.ensureInstalled(ThemeSource.FINASU_ID, "old-key", "leaf")
+            assertEquals("leaf", installed.manifest.storeEntryId)
+            assertEquals(2, requests)
+            assertEquals(installed, repo.ensureInstalled(ThemeSource.FINASU_ID, installed.id, "leaf"))
+            assertEquals(2, requests)
+        } finally {
+            scope.cancel()
+        }
+    }
 
     @Test
     fun completedDownloadReleasesWorker() {
@@ -112,6 +292,9 @@ class ThemeDownloadQueueTest {
         scope: CoroutineScope,
         media: ThemeMediaProbe = FakeThemeMedia(),
         responseCode: () -> Int = { 200 },
+        catalog: String? = null,
+        cached: List<StoreTheme> = emptyList(),
+        legacyInstalled: StoreTheme? = null,
     ): DefaultThemeStoreService {
         val app = RuntimeEnvironment.getApplication() as Context
         val files = temporary.newFolder("f")
@@ -128,13 +311,27 @@ class ThemeDownloadQueueTest {
                 ),
             ),
         )
+        val root = File(files, "themes")
+        if (cached.isNotEmpty()) {
+            val source = ThemeSource.FINASU_ID
+            ThemeFiles.writeTextAtomically(File(root, "catalogs/${ThemeHash.short(source)}.json"),
+                ThemeJson.encodeToString(ThemeCatalogCache.serializer(), ThemeCatalogCache(source, 1, cached)))
+        }
+        legacyInstalled?.let { theme ->
+            val packageFile = File(cache, "legacy.fpt").apply { writeBytes(bytes) }
+            ThemeInstaller(root, media).install(packageFile, ThemeInstallRequest(
+                id = theme.key, sourceId = theme.sourceId, storeKey = theme.key, version = theme.version,
+            ))
+        }
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder()
                 .request(chain.request())
                 .protocol(Protocol.HTTP_1_1)
                 .code(responseCode())
                 .message("test")
-                .body(bytes.toResponseBody())
+                .body(if (catalog != null && chain.request().url.toString() == ThemeSources.FINASU_CATALOG) {
+                    catalog.toResponseBody()
+                } else bytes.toResponseBody())
                 .build()
         }.build()
         return DefaultThemeStoreService(context, scope, media, networkClient = client)

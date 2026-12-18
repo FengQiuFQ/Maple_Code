@@ -1,0 +1,19 @@
+<resources>
+    <string name="maple_slash_reference">Reference conversation</string>
+    <string name="maple_slash_skill">Use a Skill</string>
+    <string name="maple_slash_tools">Use a tool</string>
+    <string name="maple_slash_quick">Insert quick message</string>
+    <string name="maple_slash_status">Context usage</string>
+    <string name="maple_slash_no_others">No other conversations</string>
+    <string name="maple_slash_no_skills">No enabled Skills</string>
+    <string name="maple_slash_no_quick">No quick messages</string>
+    <string name="maple_slash_retry">Reload list</string>
+    <string name="maple_slash_missing">No matches</string>
+    <string name="maple_slash_ready">Available after a reply</string>
+    <string name="maple_slash_configure">Open %1$s</string>
+    <string name="maple_slash_phone_settings">Phone control settings</string>
+    <string name="maple_slash_back">All commands</string>
+    <string name="maple_slash_image_only">Select a chat model to use tools and Skills</string>
+    <string name="maple_slash_mcp">Reference MCP</string>
+    <string name="maple_slash_no_mcp">No enabled MCP servers</string>
+</resources>

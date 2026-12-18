@@ -30,6 +30,54 @@ import org.junit.Test
 
 class GeminiModelCatalogHttpTest {
     @Test
+    fun nativeCatalogOnlyKeepsImageModelsWithAnImplementedGenerationMethod() {
+        val body = """{"models":[
+            {"name":"models/gemini-3.1-flash-image","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-nano-banana-2.1","supportedGenerationMethods":["interactions"]},
+            {"name":"models/imagen-4.0-generate-001","supportedGenerationMethods":["predict"],"outputModalities":["image"]},
+            {"name":"models/future-renderer","supportedGenerationMethods":["generateImages"],"outputModalities":["image"]},
+            {"name":"models/old-renderer","supportedGenerationMethods":["generateImage"],"outputModalities":["image"]},
+            {"name":"models/missing-method-renderer","outputModalities":["image"]},
+            {"name":"models/imagen-unknown"},
+            {"name":"models/custom-image-understanding","supportedGenerationMethods":["generateContent"],"outputModalities":["TEXT"]},
+            {"name":"models/vision-chat","supportedGenerationMethods":["generateContent"],"outputModalities":["text"]},
+            {"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}
+        ]}"""
+
+        val models = GeminiModelCatalog.parsePage(body).models
+        val imageModels = ImageGenModelCatalog.prepare(models)
+
+        assertEquals(listOf("gemini-3.1-flash-image", "gemini-nano-banana-2.1"), imageModels.map { it.modelId })
+        assertEquals(listOf("gemini-3.1-flash-image", "gemini-nano-banana-2.1",
+            "custom-image-understanding", "vision-chat"), models.map { it.modelId })
+        assertEquals(listOf("TEXT"), models[2].outputModalities)
+        assertEquals(listOf(Model.TEXT_MODALITY), models[3].outputModalities)
+        assertFalse(ImageGenModelCatalog.isImageCapable(models[2]))
+        assertFalse(ImageGenModelCatalog.isImageCapable(models[3]))
+    }
+
+    @Test
+    fun regularModelFetchShowsChatAndImageModelsInTheSameNativeRequest() = runBlocking {
+        withServer(listOf("""{"models":[
+            {"name":"models/gemini-chat","supportedGenerationMethods":["generateContent"],"outputModalities":["text"]},
+            {"name":"models/gemini-3.1-flash-image","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-nano-banana-2.1","supportedGenerationMethods":["interactions"]},
+            {"name":"models/imagen-4.0-generate-001","supportedGenerationMethods":["predict"]},
+            {"name":"models/future-renderer","supportedGenerationMethods":["generateImages"]},
+            {"name":"models/unknown-predictor","supportedGenerationMethods":["predict"]},
+            {"name":"models/gemini-embedding","supportedGenerationMethods":["embedContent"]}
+        ]}""")) { url, requests ->
+            val models = RemoteModelFetcher.fetchCatalog(provider(url), OkHttpClient(), noOAuth).getOrThrow().models
+
+            assertEquals(listOf("gemini-chat", "gemini-3.1-flash-image", "gemini-nano-banana-2.1"),
+                models.map { it.modelId })
+            assertEquals(listOf("gemini-chat"), models.filter(RemoteModelFetcher::isChatCapableModel).map { it.modelId })
+            assertEquals(1, requests.size)
+            assertEquals("fixture-key", requests.single().key)
+        }
+    }
+
+    @Test
     fun remoteThinkingFlagTakesPrecedenceOverLocalKnowledge() {
         val models = GeminiModelCatalog.parsePage("""{"models":[
             {"name":"models/gemini-4-carbon","thinking":false},

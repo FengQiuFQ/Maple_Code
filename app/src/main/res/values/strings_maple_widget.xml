@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_widget_tool_name">Interactive visual</string>
+    <string name="maple_widget_tool_description">Insert diagrams, simulations and charts you can drag and play into the conversation to explain physics, math, mechanisms and data.</string>
+    <string name="maple_widget_result_shown">Interactive visual shown</string>
+    <string name="maple_widget_result_unverified">The device check did not finish. No visual was shown.</string>
+    <string name="maple_widget_result_failed">Interactive visual failed its check: %1$s</string>
+    <string name="maple_widget_result_external">Only direct, public HTTPS image and video links are supported.</string>
+    <string name="maple_widget_media_error">An image or video failed to load. Tap Run again to retry.</string>
+    <string name="maple_widget_result_too_large">Visual code exceeds %1$d characters</string>
+    <string name="maple_widget_result_invalid">Invalid visual arguments: %1$s</string>
+    <string name="maple_widget_generating">Agent is preparing a demo…</string>
+    <string name="maple_widget_load_timeout">The visual took too long to appear. Tap Run again to retry.</string>
+    <string name="maple_widget_checking">Checking interactive visual</string>
+    <string name="maple_widget_loading">Loading visual</string>
+    <string name="maple_widget_rerun">Run again</string>
+    <string name="maple_widget_script_error">Script error: %1$s</string>
+    <string name="maple_widget_renderer_gone">The visual stopped. Tap Run again to reload it.</string>
+    <string name="maple_widget_unavailable">System WebView is unavailable, so this visual cannot be shown.</string>
+    <string name="maple_widget_static">Interactive visual · %1$s</string>
+</resources>

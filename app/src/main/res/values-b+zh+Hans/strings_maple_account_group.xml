@@ -13,9 +13,6 @@
         <item quantity="other">%1$d 个分组</item>
     </plurals>
     <string name="maple_model_access_family_none">暂无可用分组</string>
-    <plurals name="maple_model_access_group_models">
-        <item quantity="other">%1$d 个可用模型</item>
-    </plurals>
     <string name="maple_model_access_ratio">×%1$s</string>
     <string name="maple_model_access_smart_routing">智能路由</string>
     <string name="maple_model_access_smart_routing_summary">按可用性在分组间自动切换，倍率随实际使用的分组变化</string>

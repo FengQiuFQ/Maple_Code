@@ -64,12 +64,14 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
             if (!response.isSuccessful) {
                 throw AgentModelFailure.http(
                     response.code, response.peekBody(16_384).string(), retryAfter = response.header("Retry-After"),
+                    providerId = config.providerId,
                 )
             }
             val assistant = readStreamingResponse(
                 stream = response.body.byteStream(),
                 runController = runController,
                 onEvent = onEvent,
+                providerId = config.providerId,
             )
             onEvent(ProviderEvent.Completed(assistant.optString("finish_reason").ifBlank { null }))
             ProviderResponse(assistant)
@@ -114,6 +116,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         stream: java.io.InputStream?,
         runController: AgentRunController,
         onEvent: (ProviderEvent) -> Unit,
+        providerId: String = "",
     ): JSONObject {
         if (stream == null) error(AppStrings.get(R.string.provider_err_no_response_stream, "模型接口未返回响应流"))
         val streamedText = StringBuilder()
@@ -126,6 +129,16 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         var terminal: JSONObject? = null
         var terminalType: String? = null
         var sawEvent = false
+
+        fun findToolCall(event: JSONObject): StreamingFunctionCall? {
+            val item = event.optJSONObject("item")
+            val itemId = event.optString("item_id").ifBlank { item?.optString("id").orEmpty() }
+            toolCalls[itemId]?.let { return it }
+            val callId = event.optString("call_id").ifBlank { item?.optString("call_id").orEmpty() }
+            if (callId.isNotBlank()) toolCalls.values.singleOrNull { it.callId == callId }?.let { return it }
+            val outputIndex = event.intValue("output_index") ?: return null
+            return toolCalls.values.singleOrNull { it.outputIndex == outputIndex }
+        }
 
         fun finishContentBlock(
             block: StreamingContentBlock,
@@ -244,7 +257,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
             if (payload == "[DONE]") return@readProviderSse true
             sawEvent = true
             val event = JSONObject(payload)
-            throwEventError(event)
+            throwEventError(event, providerId)
             when (val type = event.optString("type").ifBlank { eventName }) {
                 "response.output_text.delta" -> {
                     val delta = event.optString("delta")
@@ -294,6 +307,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                             val call = StreamingFunctionCall(
                                 itemId = itemId,
                                 contentIndex = nextBlockIndex++,
+                                outputIndex = event.optInt("output_index", -1),
                                 callId = item.optString("call_id"),
                                 name = item.optString("name"),
                                 arguments = StringBuilder(item.optString("arguments")),
@@ -307,6 +321,9 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                                     name = call.name.ifBlank { null },
                                 ),
                             )
+                            if (call.arguments.isNotEmpty()) {
+                                onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TOOL_CALL, call.contentIndex, call.arguments.toString()))
+                            }
                         }
                         "reasoning" -> {
                             // 加密推理（只有 encrypted_content、没有摘要）全程不下发文字增量。
@@ -340,8 +357,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                     }
                 }
                 "response.function_call_arguments.delta" -> {
-                    val itemId = event.optString("item_id")
-                    val call = toolCalls[itemId] ?: return@readProviderSse true
+                    val call = findToolCall(event) ?: return@readProviderSse true
                     val delta = event.optString("delta")
                     call.arguments.append(delta)
                     if (delta.isNotEmpty()) {
@@ -355,7 +371,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                     }
                 }
                 "response.function_call_arguments.done" -> {
-                    val call = toolCalls[event.optString("item_id")] ?: return@readProviderSse true
+                    val call = findToolCall(event) ?: return@readProviderSse true
                     if (event.has("arguments")) {
                         call.arguments.clear()
                         call.arguments.append(event.optString("arguments"))
@@ -368,7 +384,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                     finishOutputItem(itemId, outputIndex)
                     val itemType = item.optString("type")
                     when (itemType) {
-                        "function_call" -> toolCalls[itemId]?.let { call ->
+                        "function_call" -> findToolCall(event)?.let { call ->
                             call.callId = item.optString("call_id").ifBlank { call.callId }
                             call.name = item.optString("name").ifBlank { call.name }
                             if (item.has("arguments")) {
@@ -415,7 +431,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
                         }
                     } else type
                 }
-                "error" -> throwTopLevelEventError(event)
+                "error" -> throwTopLevelEventError(event, providerId)
             }
             terminal == null
         }
@@ -426,7 +442,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         val finalResponse = terminal ?: throw AgentModelFailure.incompleteStream(
             AppStrings.get(R.string.provider_err_responses_no_terminal, "模型接口 Responses SSE 流缺少合法终止事件"),
         )
-        if (terminalType == "response.failed") throwResponseFailure(finalResponse)
+        if (terminalType == "response.failed") throwResponseFailure(finalResponse, providerId)
 
         val terminalOutput = finalResponse.optJSONArray("output")
         val hasTerminalOutput = terminalOutput != null && terminalOutput.length() > 0
@@ -708,7 +724,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         ).takeUnless { it.isEmpty }
     }
 
-    private fun throwEventError(event: JSONObject) {
+    private fun throwEventError(event: JSONObject, providerId: String) {
         val error = event.optJSONObject("error") ?: return
         val message = error.optString("message")
             .ifBlank { AppStrings.get(R.string.provider_err_no_error_message, "未提供错误信息") }
@@ -718,10 +734,11 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         throw AgentModelFailure.stream(
             error,
             AppStrings.get(R.string.provider_err_sse_error_detail, "模型接口 SSE 返回错误%1\$s：%2\$s", detailContext, message),
+            providerId,
         )
     }
 
-    private fun throwTopLevelEventError(event: JSONObject): Nothing {
+    private fun throwTopLevelEventError(event: JSONObject, providerId: String): Nothing {
         val message = event.optString("message")
             .ifBlank { AppStrings.get(R.string.provider_err_no_error_message, "未提供错误信息") }
             .compactError()
@@ -730,16 +747,18 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         throw AgentModelFailure.stream(
             event,
             AppStrings.get(R.string.provider_err_sse_error_detail, "模型接口 SSE 返回错误%1\$s：%2\$s", detailContext, message),
+            providerId,
         )
     }
 
-    private fun throwResponseFailure(response: JSONObject): Nothing {
+    private fun throwResponseFailure(response: JSONObject, providerId: String): Nothing {
         val error = response.optJSONObject("error")
         val message = error?.optString("message").orEmpty()
             .ifBlank { AppStrings.get(R.string.provider_err_no_error_message, "未提供错误信息") }
         throw AgentModelFailure.stream(
             error ?: JSONObject(),
             AppStrings.get(R.string.provider_err_responses_failed, "模型接口 Responses 请求失败：%1\$s", message.compactError()),
+            providerId,
         )
     }
 
@@ -796,6 +815,7 @@ internal object OpenAiResponsesProvider : AgentProviderClient {
         var callId: String,
         var name: String,
         val arguments: StringBuilder,
+        val outputIndex: Int = -1,
         var ended: Boolean = false,
     ) {
         fun endEvent() = ProviderEvent.BlockEnd(

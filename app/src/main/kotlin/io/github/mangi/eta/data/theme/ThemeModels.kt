@@ -211,6 +211,8 @@ data class ThemeManifest(
     val parts: Set<ThemePart> = emptySet(),
     val extras: Set<ThemeExtra> = emptySet(),
     val installedAt: Long = 0L,
+    /** 商店条目跨版本不变的 id，旧安装仍可按 storeKey 精确匹配。 */
+    val storeEntryId: String? = null,
 ) {
     val isAdaptive: Boolean get() = light != null || dark != null
 
@@ -289,7 +291,7 @@ enum class ThemeDeviceType { PHONE, TABLET }
 /** 商店里的一个主题条目（已规范化，URL 都是绝对 HTTPS 地址）。 */
 @Serializable
 data class StoreTheme(
-    /** 稳定标识：来源 id + 主题 id + 版本 + 校验值的摘要；下载状态、已安装判断都按它。 */
+    /** 安装版本标识：来源 id + 主题 id + 版本 + 校验值的摘要；下载状态、已安装判断都按它。 */
     val key: String,
     val sourceId: String,
     val id: String,
@@ -427,6 +429,9 @@ interface ThemeStoreService {
     /** 正在使用的主题；未使用主题时为 null。 */
     val active: StateFlow<ThemeRuntime?>
 
+    /** 等待初始化，按精确索引补齐旧商店主题的固定 ID；缺少映射时保留旧快照，不切换主题。 */
+    suspend fun activeForSync(): ThemeRuntime?
+
     suspend fun selectSource(id: String)
 
     /**
@@ -452,6 +457,9 @@ interface ThemeStoreService {
 
     /** 该商店条目对应的已安装主题（同一 key）；未安装为 null。 */
     fun installedFor(theme: StoreTheme): InstalledTheme?
+
+    /** 按本机已配置的来源与固定条目 ID 查找；storeKey 仅用于兼容旧同步记录。 */
+    suspend fun ensureInstalled(sourceId: String, storeKey: String, entryId: String?): InstalledTheme
 
     /** 从文件导入 `.fpt` / `.sukisu`，安装后返回（不自动应用）。 */
     suspend fun importPackage(uri: Uri): InstalledTheme

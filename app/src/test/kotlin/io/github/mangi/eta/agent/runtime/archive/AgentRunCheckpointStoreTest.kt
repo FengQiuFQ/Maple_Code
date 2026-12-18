@@ -71,9 +71,13 @@ class AgentRunCheckpointStoreTest {
         )
 
         val restored = AgentRunCheckpointStore.list(context).single()
-        val delta = restored.events.filterIsInstance<AgentEvent.AssistantBlockDelta>().single()
+        val deltas = restored.events.filterIsInstance<AgentEvent.AssistantBlockDelta>()
+        val delta = deltas.single { it.kind == AgentEvent.AssistantBlockKind.TEXT }
         assertEquals("你好", delta.delta)
         assertEquals(2, delta.deltaChars)
+        val progress = deltas.single { it.kind == AgentEvent.AssistantBlockKind.TOOL_CALL }
+        assertEquals(18, progress.deltaChars)
+        assertEquals("", progress.delta)
         val toolStarted = restored.events.filterIsInstance<AgentEvent.ToolStarted>().single()
         assertEquals("执行命令 · Android · root", toolStarted.argsPreview)
         assertEquals("uptime", toolStarted.command)
@@ -81,7 +85,7 @@ class AgentRunCheckpointStoreTest {
         assertEquals("完成", toolFinished.resultSummary)
         assertFalse(restored.events.any { event ->
             event is AgentEvent.AssistantBlockDelta &&
-                event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL
+                event.delta.contains("secret")
         })
 
         recorder.seal()
@@ -93,6 +97,19 @@ class AgentRunCheckpointStoreTest {
         assertTrue(
             AgentRunCheckpointStore.list(context).isEmpty()
         )
+    }
+
+    @Test
+    fun argumentCountersBatchByTimeWithoutWritingEveryPayloadChunk() {
+        val recorder = AgentRunCheckpointRecorder.create(context, request("run-progress"), nanoTime = { 0L })!!
+        repeat(20) {
+            recorder.accept(AgentEvent.AssistantBlockDelta(1, AgentEvent.AssistantBlockKind.TOOL_CALL, 1, 600, ""))
+        }
+        recorder.seal()
+        val progress = AgentRunCheckpointStore.list(context).single().events
+            .filterIsInstance<AgentEvent.AssistantBlockDelta>().single()
+        assertEquals(12_000, progress.deltaChars)
+        assertEquals("", progress.delta)
     }
 
     @Test

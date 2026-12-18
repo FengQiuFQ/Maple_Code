@@ -13,8 +13,7 @@ internal object AgentTerminalToolCatalog {
                 name = "terminal",
                 description = "执行 Shell 命令，直接提供 command 即可。默认环境、身份和工作目录见本次运行上下文。" +
                     "需要保留 cd、环境变量等 Shell 状态时，先 action=open，再通过 session_id 执行命令，最后 action=close。" +
-                    "单次命令结束后进程会回收，勿用 & 挂后台；耗时或后台命令使用 terminal_job，跨运行的后台服务使用 terminal_daemon。" +
-                    "已知文件的读写、编辑和搜索优先使用对应文件工具。",
+                    "单次命令结束后进程会回收，勿用 & 挂后台。超时后先核对实际状态，再决定是否重试。",
                 parameters = parameters(
                     commandProperties()
                         .put("action", action("exec", "open", "close", "check_root")
@@ -28,8 +27,8 @@ internal object AgentTerminalToolCatalog {
                 name = "terminal_job",
                 description = "启动可在本次回复结束后继续运行的后台命令。start 立即返回 job_id，完成或失败时发送系统通知；返回的 completion_notifications_enabled 表示当前通知是否可用。" +
                     "list 查看任务，read 查看当前状态和日志，wait 在需要结果时等待，stop 终止任务。" +
-                    "日志保存为文件，read 返回 output_path；预览截断时可用 read_file 分页读取完整日志。" +
-                    "后台命令使用独立 Shell；不继承 terminal 会话。启动后可继续其他工作或回复用户，不必轮询等待。",
+                    "read 只预览日志尾部，完整日志保存在返回的 output_path。" +
+                    "后台命令使用独立 Shell，不继承已有会话。启动后可继续其他工作或回复用户，不必轮询等待。",
                 parameters = parameters(
                     executionProperties()
                         .put("action", action("start", "list", "read", "wait", "stop"))

@@ -21,6 +21,8 @@ internal data class LocalToolRequirement(
     val colorOs: Boolean = false,
     val gui: Boolean = false,
     val freshObservation: Boolean = false,
+    /** 无障碍断连时，底层仍有独立的 Root 执行路径。 */
+    val rootGuiFallback: Boolean = false,
 )
 
 /** 展示、模型目录与执行边界共同使用的本地工具能力合同。未登记的工具不能发布。 */
@@ -45,6 +47,8 @@ internal object AgentToolRequirements {
             "skills_list", "skills_read", "skills_read_resource", "skills_list_curated",
             "skills_inspect_github", "skills_install_from_github",
             "generate_image",
+            "ask_user",
+            "show_widget",
         )
         register(
             RootRequirement.PARTIAL,
@@ -54,6 +58,7 @@ internal object AgentToolRequirements {
         )
         register(
             RootRequirement.REQUIRED,
+            "runtime_inspect",
             "top_memory_apps", "top_storage_apps", "wifi_credentials", "read_sms_code",
             "get_logcat", "set_setting", "set_device_state", "app_state_control",
             "list_alarms", "list_active_timers", "get_health_summary", "search_clipboard_history",
@@ -78,7 +83,13 @@ internal object AgentToolRequirements {
             "wait_for_text", "wait_for_package",
         ).forEach { name -> put(name, getValue(name).copy(accessibility = true)) }
         listOf(
+            "observe_screen", "tap", "tap_area", "tap_element", "long_press",
+            "long_press_element", "swipe", "scroll", "scroll_element", "press_key",
+            "open_system_panel", "wait_for_text", "wait_for_package",
+        ).forEach { name -> put(name, getValue(name).copy(rootGuiFallback = true)) }
+        listOf(
             "observe_screen", "launch_app", "present_to_user", "open_uri", "open_system_panel",
+            "runtime_inspect",
             "wait", "wait_for_text", "wait_for_package", "set_clipboard", "get_clipboard",
         ).forEach { name -> put(name, getValue(name).copy(gui = true)) }
         listOf(
@@ -111,7 +122,10 @@ internal object AgentToolRequirements {
     fun rootRequirement(name: String): RootRequirement =
         requireNotNull(find(name)) { "Missing tool requirements: $name" }.rootRequirement
 
-    fun requiresAccessibility(name: String): Boolean = find(name)?.accessibility == true
+    fun requiresAccessibility(name: String, rootAvailable: Boolean = false): Boolean {
+        val requirement = find(name) ?: return false
+        return requirement.accessibility && !(rootAvailable && requirement.rootGuiFallback)
+    }
 
     fun requiresGuiControl(name: String?): Boolean = name?.let(::find)?.gui == true
 

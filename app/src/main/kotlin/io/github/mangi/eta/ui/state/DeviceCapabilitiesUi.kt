@@ -17,6 +17,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.device.RootAccessState
 import io.github.mangi.eta.agent.device.RootAccessStatus
+import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import androidx.compose.runtime.getValue
@@ -24,6 +25,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 @Volatile
@@ -43,6 +46,9 @@ internal data class DeviceCapabilitiesUi(
 internal fun rememberDeviceCapabilities(): DeviceCapabilitiesUi {
     val context = LocalContext.current.applicationContext
     val root by RootAccess.state.collectAsStateWithLifecycle()
+    val phoneControlEnabled by remember {
+        PhoneControlSettingsStore.settings.map { it.enabled }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = PhoneControlSettingsStore.snapshot().enabled)
     var xposedConnected by remember { mutableStateOf(EtaApp.serviceInstance != null) }
     var tools by remember {
         mutableStateOf(
@@ -92,7 +98,12 @@ internal fun rememberDeviceCapabilities(): DeviceCapabilitiesUi {
     return DeviceCapabilitiesUi(
         root,
         xposedConnected,
-        tools.copy(rootAvailable = root.isGranted, rootState = root, lsposedAvailable = xposedConnected),
+        tools.copy(
+            rootAvailable = root.isGranted,
+            rootState = root,
+            lsposedAvailable = xposedConnected,
+            phoneControlEnabled = phoneControlEnabled,
+        ),
         toolsReady,
     )
 }

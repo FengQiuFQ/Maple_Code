@@ -7,6 +7,10 @@ package io.github.mangi.eta.core
 object MapleBrand {
     const val APP_NAME = "Maple Code"
     const val SERVICE_NAME = "Maple_AI"
+    const val SOURCE_URL = "https://github.com/FengQiuFQ/Maple_Code"
+    const val ETA_SOURCE_URL = "https://github.com/Mangi-11/Eta"
+    const val DSH_GO_SOURCE_URL = "https://github.com/ccch1mneyyy/dsh-Go"
+    const val WIRELESS_DEBUGGING_SOURCE_URL = "https://github.com/wangzan101/Mika"
 
     /** 账户、余额、密钥等管理接口所在站点。 */
     const val ACCOUNT_BASE_URL = "https://mapleai.dev"

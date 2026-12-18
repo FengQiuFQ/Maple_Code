@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.phone.PhoneScreenMode
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleDimens
@@ -57,8 +60,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.GridView
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -103,9 +104,13 @@ internal object AppContextPromptCodec {
         val request: String,
         val apps: List<AttachedApp>,
         val phoneControl: Boolean = false,
+        val screenMode: PhoneScreenMode = PhoneScreenMode.AUTO,
     )
 
-    fun append(request: String, apps: List<AttachedApp>, phoneControl: Boolean = false): String {
+    fun appendForSubmission(context: Context, request: String, apps: List<AttachedApp>, phoneControl: Boolean, screenMode: PhoneScreenMode = PhoneScreenMode.AUTO): String =
+        append(request, apps, phoneControl && PhoneControlSettingsStore.current(context).enabled, screenMode)
+
+    fun append(request: String, apps: List<AttachedApp>, phoneControl: Boolean = false, screenMode: PhoneScreenMode = PhoneScreenMode.AUTO): String {
         if (apps.isEmpty() && !phoneControl) return request
         return buildString {
             append(request.trimEnd())
@@ -120,7 +125,16 @@ internal object AppContextPromptCodec {
             }
             if (phoneControl) {
                 if (isNotEmpty()) append("\n\n")
-                append(PHONE_OPEN).append('\n').append(PHONE_INSTRUCTION).append('\n').append(PHONE_CLOSE)
+                append(PHONE_OPEN).append('\n')
+                append("screen: ").append(screenMode.wire).append('\n')
+                if (screenMode == PhoneScreenMode.VIRTUAL) {
+                    append("Use the background virtual screen for this turn. First search_apps or launch_app(display=virtual), then observe_screen. ")
+                    append("Do not switch to the phone screen on failure. Use present_to_user only for an explicit handoff.\n")
+                } else if (screenMode == PhoneScreenMode.MAIN) {
+                    append("Use the physical phone screen for this turn; launch_app(display=main).\n")
+                }
+                if (screenMode != PhoneScreenMode.VIRTUAL) append(PHONE_INSTRUCTION)
+                append('\n').append(PHONE_CLOSE)
             }
         }
     }
@@ -158,7 +172,7 @@ internal object AppContextPromptCodec {
             )
             remaining = trimmed.substring(0, start).trimEnd()
         }
-        return Parsed(remaining, apps.asReversed().toList(), phoneControl)
+        return Parsed(remaining, apps.asReversed().toList(), phoneControl, PhoneScreenMode.fromPrompt(text) ?: PhoneScreenMode.AUTO)
     }
 
     private fun String.oneLine(): String = replace('\n', ' ').replace('\r', ' ').trim()
@@ -215,7 +229,7 @@ internal fun InstalledAppIcon(packageName: String, size: Dp, modifier: Modifier 
             Image(bitmap = loaded, contentDescription = null, modifier = Modifier.size(size))
         } else {
             Icon(
-                imageVector = MiuixIcons.Glass.GridView,
+                imageVector = MapleIcons.GridView,
                 contentDescription = null,
                 modifier = Modifier.size(size * 0.6f),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,

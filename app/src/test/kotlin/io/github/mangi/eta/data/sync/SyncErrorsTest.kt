@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.sync
 import io.github.mangi.eta.data.share.MapleAppResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncErrorsTest {
@@ -21,5 +22,14 @@ class SyncErrorsTest {
     fun unclassifiedServerReasonsRemainAvailable() {
         val failure = MapleAppResult.Failure(502, "request ended before a response")
         assertEquals(failure.message, SyncErrors.failure(failure))
+    }
+
+    @Test
+    fun missingCodeAndCaseDifferencesOnlyAffectPresentation() {
+        val failure = MapleAppResult.Failure(403, " SYNC_QUOTA_EXCEEDED ")
+        val mixedCase = MapleAppResult.Failure(403, "remote error", code = "Sync_Quota_Exceeded")
+        assertTrue(SyncErrors.failure(failure).contains("空间已满"))
+        assertEquals(SyncErrors.failure(failure), SyncErrors.failure(mixedCase))
+        assertEquals("Sync_Quota_Exceeded", mixedCase.code)
     }
 }

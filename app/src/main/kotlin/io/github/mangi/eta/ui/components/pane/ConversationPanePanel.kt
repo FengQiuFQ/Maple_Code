@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.pane
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.ClipData
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -94,26 +95,11 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.BookOutline
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
-import top.yukonga.miuix.kmp.icon.glass.ClockOutline
-import top.yukonga.miuix.kmp.icon.glass.Contacts
-import top.yukonga.miuix.kmp.icon.glass.Copy
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.Download
-import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.FolderOutline
-import top.yukonga.miuix.kmp.icon.glass.GridView
-import top.yukonga.miuix.kmp.icon.glass.Link
-import top.yukonga.miuix.kmp.icon.glass.More
-import top.yukonga.miuix.kmp.icon.glass.Pin
-import top.yukonga.miuix.kmp.icon.glass.Processor
-import top.yukonga.miuix.kmp.icon.glass.Search
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -194,14 +180,14 @@ internal fun ConversationPanePanel(
     var movingConversationId by remember { mutableStateOf<String?>(null) }
     val containerColor = conversationPaneContainerColor()
     // 侧栏根节点与列表容器各铺一层 containerColor；主题壁纸下它们半透明，取样底图也叠上这两层，
-    // 顶栏、底栏和按钮玻璃模糊出的颜色才与侧栏露出的背景一致。壁纸按侧栏展开时的位置对齐。
+    // 顶栏、底栏和按钮玻璃模糊出的颜色才与侧栏露出的背景一致。侧栏在静止的壁纸上滑动，
+    // 取样层按侧栏提供的平移量逐帧重录（LocalGlassSourceShift），壁纸始终按当前位置对齐。
     val paneVeil = remember(containerColor) { containerColor.compositeOver(containerColor) }
     val paneBackdrop = rememberGlassBackdrop(
         containerColor = containerColor,
-        alignToPageStart = true,
         wallpaperVeil = paneVeil,
     )
-    // 侧栏里的玻璃与取样内容一起随侧栏移动，开合过程中不逐帧重画模糊。
+    // 侧栏里的玻璃与取样内容一起随侧栏移动，开合过程中玻璃自身不逐帧重画，跟着重录的取样层更新。
     val paneGlass = rememberRigidMotionBackdrop(paneBackdrop)
     val barInsets = remember { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -423,28 +409,28 @@ private fun PaneWorkbenchSection(
         ?: stringResource(R.string.conversation_model_unconfigured)
     val entries = listOf(
         WorkbenchEntry(
-            icon = MiuixIcons.Glass.Processor,
+            icon = MapleIcons.Processor,
             title = stringResource(R.string.conversation_dock_models),
             trailingValue = modelSummary,
             onClick = onOpenModelProviders,
         ),
         WorkbenchEntry(
-            icon = MiuixIcons.Glass.Contacts,
+            icon = MapleIcons.Contacts,
             title = stringResource(R.string.conversation_dock_characters),
             onClick = onOpenCharacters,
         ),
         WorkbenchEntry(
-            icon = MiuixIcons.Glass.GridView,
+            icon = MapleIcons.GridView,
             title = stringResource(R.string.route_tools),
             onClick = onOpenTools,
         ),
         WorkbenchEntry(
-            icon = MiuixIcons.Glass.BookOutline,
+            icon = MapleIcons.BookOutline,
             title = stringResource(R.string.route_skills),
             onClick = onOpenSkills,
         ),
         WorkbenchEntry(
-            icon = MiuixIcons.Glass.ClockOutline,
+            icon = MapleIcons.ClockOutline,
             title = stringResource(R.string.route_scheduled_tasks),
             onClick = onOpenScheduledTasks,
         ),
@@ -608,7 +594,7 @@ private fun WorkbenchRow(entry: WorkbenchEntry) {
             )
         }
         Icon(
-            imageVector = MiuixIcons.Glass.ChevronForward,
+            imageVector = MapleIcons.ChevronForward,
             contentDescription = null,
             modifier = Modifier
                 .padding(start = 4.dp)
@@ -815,7 +801,7 @@ private fun ConversationHistoryRow(
                 )
             } else if (conversation.isPinned) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Pin,
+                    imageVector = MapleIcons.Pin,
                     contentDescription = null,
                     modifier = Modifier
                         .padding(start = 6.dp)
@@ -844,7 +830,7 @@ private fun ConversationHistoryRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Glass.More,
+                        imageVector = MapleIcons.More,
                         contentDescription = moreLabel,
                         modifier = Modifier
                             .size(20.dp)
@@ -886,7 +872,7 @@ private fun ConversationHistoryRow(
         val menuContent: @Composable ColumnScope.() -> Unit = {
             GlassPopupItem(
                 text = pinText,
-                icon = MiuixIcons.Glass.Pin,
+                icon = MapleIcons.Pin,
                 onClick = {
                     showActionMenu = false
                     onTogglePin()
@@ -894,7 +880,7 @@ private fun ConversationHistoryRow(
             )
             GlassPopupItem(
                 text = renameText,
-                icon = MiuixIcons.Glass.Edit,
+                icon = MapleIcons.Edit,
                 onClick = {
                     showActionMenu = false
                     onRename()
@@ -902,7 +888,7 @@ private fun ConversationHistoryRow(
             )
             GlassPopupItem(
                 text = exportText,
-                icon = MiuixIcons.Glass.Download,
+                icon = MapleIcons.Download,
                 onClick = {
                     showActionMenu = false
                     onExport()
@@ -910,7 +896,7 @@ private fun ConversationHistoryRow(
             )
             GlassPopupItem(
                 text = copyIdText,
-                icon = MiuixIcons.Glass.Copy,
+                icon = MapleIcons.Copy,
                 onClick = {
                     showActionMenu = false
                     scope.launch {
@@ -921,7 +907,7 @@ private fun ConversationHistoryRow(
             )
             GlassPopupItem(
                 text = moveToGroupText,
-                icon = MiuixIcons.Glass.FolderOutline,
+                icon = MapleIcons.FolderOutline,
                 onClick = {
                     showActionMenu = false
                     onMoveToGroup()
@@ -930,7 +916,7 @@ private fun ConversationHistoryRow(
             if (dragState != null) {
                 GlassPopupItem(
                     text = referenceText,
-                    icon = MiuixIcons.Glass.Link,
+                    icon = MapleIcons.Link,
                     onClick = {
                         showActionMenu = false
                         onReference()
@@ -955,7 +941,7 @@ private fun ConversationHistoryRow(
             )
             GlassPopupItem(
                 text = deleteText,
-                icon = MiuixIcons.Glass.Delete,
+                icon = MapleIcons.Delete,
                 contentColor = MiuixTheme.colorScheme.error,
                 onClick = {
                     showActionMenu = false
@@ -970,15 +956,17 @@ private fun ConversationHistoryRow(
                     onDismissRequest = { showActionMenu = false },
                     anchor = moreAnchor,
                     backdrop = overlayBackdrop,
+                    sizing = GlassPopupSizing(maxHeight = Dp.Infinity),
                     anchorContent = {
                         Icon(
-                            imageVector = MiuixIcons.Glass.More,
+                            imageVector = MapleIcons.More,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                             tint = summaryColor,
                         )
                     },
-                    content = menuContent,
+                    // MIUIX probes only eight direct children; measure all actions as one column.
+                    content = { Column(Modifier.fillMaxWidth()) { menuContent() } },
                 )
             } else {
                 GlassPopup(
@@ -986,7 +974,8 @@ private fun ConversationHistoryRow(
                     onDismissRequest = { showActionMenu = false },
                     anchorBounds = rowBounds,
                     backdrop = overlayBackdrop,
-                    content = menuContent,
+                    sizing = GlassPopupSizing(maxHeight = Dp.Infinity),
+                    content = { Column(Modifier.fillMaxWidth()) { menuContent() } },
                 )
             }
         }
@@ -1014,7 +1003,7 @@ private fun EmptyConversations(isSearching: Boolean, groupFiltered: Boolean = fa
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (isSearching) MiuixIcons.Glass.Search else ConversationPaneIcons.BrandMark,
+                imageVector = if (isSearching) MapleIcons.Search else ConversationPaneIcons.BrandMark,
                 contentDescription = null,
                 modifier = Modifier.size(if (isSearching) 24.dp else 20.dp),
                 tint = primaryTextColor.copy(alpha = 0.72f),

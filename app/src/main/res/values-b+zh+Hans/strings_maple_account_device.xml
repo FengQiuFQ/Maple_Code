@@ -9,6 +9,15 @@
     <string name="maple_account_device_expired">本次登录已过期，请重新发起浏览器登录</string>
     <string name="maple_account_device_invalid">%1$s 返回的设备登录信息不完整</string>
     <string name="maple_account_token_verification_title">验证账户</string>
+    <string name="maple_account_token_recovery_summary">%1$s。验证后为此设备重新创建密钥并同步。</string>
+    <string name="maple_account_token_recovery_confirm">验证并重新创建</string>
+    <string name="maple_account_token_deleted">此设备的密钥已删除</string>
+    <string name="maple_account_token_changed">此设备的密钥已重置或移至其他分组</string>
+    <string name="maple_account_token_disabled">此设备的密钥已停用，请在控制台启用后同步</string>
+    <string name="maple_account_token_expired">此设备的密钥已过期，请在控制台更新有效期后同步</string>
+    <string name="maple_account_token_exhausted">此设备的密钥额度已用完，请在控制台调整额度后同步</string>
+    <string name="maple_account_token_limit">密钥数量已达上限，请在控制台清理后同步</string>
+    <string name="maple_account_token_stale">密钥状态已变化，请重新同步</string>
     <string name="maple_account_token_verification_password_summary">输入账户密码，为本机接入模型。</string>
     <string name="maple_account_token_verification_code_summary">输入身份验证器中的验证码或备用码，为本机接入模型。</string>
     <string name="maple_account_token_method_password">账户密码</string>

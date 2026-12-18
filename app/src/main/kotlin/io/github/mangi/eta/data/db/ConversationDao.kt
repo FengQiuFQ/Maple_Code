@@ -176,6 +176,9 @@ internal interface ConversationDao : ChunkedTextDao {
     @Query("SELECT EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id = :conversationId AND id = :messageId)")
     suspend fun hasMessage(conversationId: String, messageId: String): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id != :conversationId AND id IN (:ids))")
+    suspend fun hasForeignMessages(conversationId: String, ids: List<String>): Boolean
+
     @Query("UPDATE conversation_messages SET content = :content, is_edited = CASE WHEN type = 'user' THEN 1 ELSE is_edited END " +
         "WHERE conversation_id = :conversationId AND id = :messageId")
     suspend fun updateMessageContentRow(conversationId: String, messageId: String, content: String)

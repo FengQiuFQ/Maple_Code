@@ -101,7 +101,7 @@ internal object AgentConversationRevisionReducer {
 
     fun deleteFromTurn(state: AgentChatUiState, targetMessageId: String): AgentChatUiState? {
         val boundary = boundary(state, targetMessageId) ?: return null
-        return state.copy(
+        return ReplyVersionReducer.prune(state, boundary.userMessageIndex).copy(
             messages = state.messages.take(boundary.userMessageIndex),
             history = boundary.historyPrefix,
             journal = boundary.journalPrefix,

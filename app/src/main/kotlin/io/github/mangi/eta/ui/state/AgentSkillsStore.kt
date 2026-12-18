@@ -87,7 +87,7 @@ internal class AgentSkillsStore(
             val groups = snapshot.groups.map { group ->
                 SkillGroupUi(
                     id = group.id,
-                    name = group.name.ifBlank { builtinGroupName(group.id) },
+                    name = group.displayName(appContext),
                     skillIds = group.skillIds,
                 )
             }
@@ -237,19 +237,6 @@ internal class AgentSkillsStore(
         })
         else -> error.localizedMessage?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
     }
-
-    private fun builtinGroupName(groupId: String): String = appContext.getString(
-        when (groupId) {
-            BuiltinSkillGroup.WORKFLOW.id -> R.string.maple_skills_group_workflow
-            BuiltinSkillGroup.DOCUMENTS.id -> R.string.maple_skills_group_documents
-            BuiltinSkillGroup.RESEARCH.id -> R.string.maple_skills_group_research
-            BuiltinSkillGroup.MOBILE.id -> R.string.maple_skills_group_mobile
-            BuiltinSkillGroup.SOFTWARE.id -> R.string.maple_skills_group_software
-            BuiltinSkillGroup.WEB.id -> R.string.maple_skills_group_web
-            BuiltinSkillGroup.GRAPHICS.id -> R.string.maple_skills_group_graphics
-            else -> R.string.maple_skills_group_ungrouped
-        },
-    )
 
     fun deleteSkill(skillId: String) {
         if (mutationPending) return

@@ -7,6 +7,7 @@ import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.data.db.ChunkedTextDao
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -16,6 +17,9 @@ import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -238,6 +242,95 @@ class AgentConversationBranchPersistenceTest {
         assertEquals(6, dao.messageCount("source"))
         assertEquals(source.journal, AgentConversationCodec.decodeTranscript(dao.contextCheckpoint("source")!!.journalJson))
     }
+
+    @Test
+    fun regenerateKeepsWholeBranchesAcrossRestartAndSwitchesTheActualContext() = runBlocking {
+        val base = conversation(3)
+        val tool = ToolActivityMessageUi("tool-a", "read_file", ToolActivityStatusUi.Success, "a.txt")
+        val long = "原回复😀".repeat(24_000)
+        val first = base.copy(
+            messages = base.messages.toMutableList().apply {
+                set(3, AgentMessageUi("assistant-1-0", long))
+                add(3, tool)
+            },
+            history = listOf(ConversationMessage("assistant", "摘要", contextSummary = true,
+                compactedUserTurns = 1, summaryThroughUserTurn = 1)) + base.journal.drop(2),
+        )
+        val store = AgentConversationPersistence()
+        store.save(context, snapshot(first))
+        val pending = regenerate(first, "user-1", "new")
+        store.save(context, snapshot(pending))
+        EtaDatabase.closeForTests()
+        val reloaded = AgentConversationStore.loadConversation(context, "source")!!
+        val second = complete(reloaded, "new", "新回答")
+        assertEquals(listOf("摘要", "问题 1", "新回答"), second.history.map { it.content })
+        assertEquals(2, (ReplyVersionReducer.displayMessages(second).last() as AgentMessageUi).candidateCount)
+        assertEquals(1, (ReplyVersionReducer.displayMessages(second).last() as AgentMessageUi).selectedCandidate)
+        val original = ReplyVersionReducer.select(second, second.messages.last().id, 0)!!
+        assertEquals(first.messages, original.messages)
+        assertEquals(first.history, original.history)
+        assertEquals(first.journal, original.journal)
+        assertTrue("new" in original.appliedRuntimeRunIds)
+        store.save(context, snapshot(original))
+        EtaDatabase.closeForTests()
+        val again = AgentConversationStore.loadConversation(context, "source")!!
+        val switched = ReplyVersionReducer.select(again, "assistant-1-0", 1)!!
+        assertEquals(second.history, switched.history)
+        assertEquals(second.journal, switched.journal)
+        assertEquals(second.messages, switched.messages)
+        assertNull(ReplyVersionReducer.select(switched, switched.messages.last().id, 2))
+        assertNull(ReplyVersionReducer.select(switched, "assistant-1-0", 0))
+    }
+
+    @Test
+    fun branchingFromOlderVersionKeepsOtherVersionsAndPrunesOnlyRemovedTurns() {
+        val initial = conversation(3)
+        val nested = complete(regenerate(initial, "user-2", "nested"), "nested", "子版本")
+        val second = complete(regenerate(nested, "user-1", "second"), "second", "第二版")
+        val old = ReplyVersionReducer.select(second, second.messages.last().id, 0)!!
+        val third = complete(regenerate(old, "user-1", "third"), "third", "第三版")
+        assertEquals(3, (ReplyVersionReducer.displayMessages(third).last() as AgentMessageUi).candidateCount)
+        val middle = ReplyVersionReducer.select(third, third.messages.last().id, 1)!!
+        assertEquals("第二版", middle.history.last().content)
+        val restored = ReplyVersionReducer.select(middle, middle.messages.last().id, 0)!!
+        assertEquals("子版本", restored.history.last().content)
+        assertEquals(initial.input, restored.input)
+        assertEquals(initial.queuedMessages, restored.queuedMessages)
+        assertEquals(initial.pendingImages, restored.pendingImages)
+        val child = ReplyVersionReducer.select(restored, restored.messages.last().id, 0)!!
+        assertEquals(initial.journal, child.journal)
+        assertTrue(AgentConversationRevisionReducer.deleteFromTurn(middle, "user-1")!!.replyVersions.isEmpty())
+        assertEquals(setOf("user-1"), AgentConversationRevisionReducer.deleteFromTurn(restored, "user-2")!!.replyVersions.keys)
+    }
+
+    @Test
+    fun failedOrInterruptedRegenerationRestoresOldAnswerWithoutAnEmptyVersion() {
+        val original = conversation(3)
+        val pending = regenerate(original, "user-1", "retry")
+        val interrupted = ReplyVersionReducer.finish(pending, "retry", false)
+        assertEquals(original.messages, interrupted.messages)
+        assertEquals(original.history, interrupted.history)
+        val failed = AgentPendingResultRecovery.apply(pending, "retry",
+            AgentRuntimeWire.RunResult("retry", false, "", "network failure"), supplements = emptyList()).state
+        assertTrue(failed.replyVersions.isEmpty())
+        assertEquals(original.messages, failed.messages.filterNot { it is SystemNoticeMessageUi })
+        assertEquals("network failure", (failed.messages[4] as SystemNoticeMessageUi).detail)
+        assertEquals(original.journal, failed.journal)
+    }
+
+    private fun regenerate(state: AgentChatHomeUiState, id: String, runId: String): AgentChatHomeUiState {
+        val boundary = AgentConversationRevisionReducer.boundary(state, id)!!
+        val user = ConversationMessage("user", boundary.userMessage.content, messageId = id)
+        return ReplyVersionReducer.begin(state, boundary, runId).copy(
+            messages = state.messages.take(boundary.userMessageIndex + 1),
+            journal = boundary.journalPrefix + user, history = boundary.historyPrefix + user, isStreaming = true,
+        )
+    }
+
+    private fun complete(state: AgentChatHomeUiState, runId: String, answer: String): AgentChatHomeUiState =
+        AgentPendingResultRecovery.apply(state, runId, AgentRuntimeWire.RunResult(runId, true, answer,
+            transcript = listOf(ConversationMessage("assistant", answer, messageId = "assistant-$runId"))),
+            supplements = emptyList()).state
 
     private fun conversation(turns: Int): AgentChatHomeUiState {
         val history = (0 until turns).flatMap { listOf(ConversationMessage("user", "问题 $it", messageId = "user-$it"),

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.data.model
 
+import io.github.mangi.eta.data.repository.catalog.ImageGenModelCatalog
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -47,6 +48,7 @@ internal object ProviderSourceTypes {
     const val STEPFUN = "stepfun"
     const val SILICONFLOW = "siliconflow"
     const val OPENROUTER = "openrouter"
+    const val MISTRAL = "mistral"
 }
 
 @Serializable
@@ -237,4 +239,5 @@ internal fun List<ProviderSetting>.enabledModel(modelId: String?): ProviderModel
 
 internal fun ProviderSetting.selectedOrFirstModel(modelId: String?): Model? =
     models.firstOrNull { it.id == modelId && it.isEnabled }
-        ?: models.filter { it.isEnabled }.minByOrNull { it.sortOrder }
+        ?: models.filter { it.isEnabled && it.isUserSelectable }
+            .minWithOrNull(compareBy<Model> { ImageGenModelCatalog.isImageCapable(it) }.thenBy { it.sortOrder })

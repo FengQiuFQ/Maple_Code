@@ -36,6 +36,8 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
+import io.github.mangi.eta.ui.components.chat.ChatMessageItem
+import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.model.AgentMemoryUiState
@@ -100,6 +102,50 @@ import io.github.mangi.eta.ui.state.description
 @Config(application = EtaApp::class, sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AppThemeAndScreensTest {
+
+    @Test
+    fun normalReplyShowsVersionControlsBelowActionsAndDisablesEnds() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val looper = shadowOf(Looper.getMainLooper())
+        var selected by mutableIntStateOf(1)
+        fun nodes(): List<SemanticsNode> {
+            looper.idleFor(java.time.Duration.ofMillis(500))
+            measureAndLayoutActivity(activity)
+            looper.idle()
+            return collectSemanticsNodes(activity.window.decorView, merged = true)
+        }
+        fun List<SemanticsNode>.button(res: Int) = single {
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(res)) == true
+        }
+        try {
+            activity.setContent {
+                AgentAppTheme(appearance = AppearanceSettings()) {
+                    ChatMessageItem(
+                        message = AgentMessageUi("answer", "Reply", renderMarkdown = false,
+                            candidateCount = 2, selectedCandidate = selected),
+                        onSuggestionClick = {}, onRunTraceClick = {}, onOpenBrowser = {}, showBrowserShortcut = false,
+                        showMessageActions = true, onSelectReplyCandidate = { id, index ->
+                            assertEquals("answer", id)
+                            selected = index
+                        },
+                    )
+                }
+            }
+            val second = nodes()
+            val previous = second.button(R.string.chat_previous_candidate)
+            assertTrue(previous.boundsInRoot.top >= second.button(R.string.ui_regenerate_reply_84a7d9).boundsInRoot.bottom)
+            assertTrue(second.button(R.string.chat_next_candidate).config.contains(SemanticsProperties.Disabled))
+            assertEquals(true, previous.config[SemanticsActions.OnClick].action?.invoke())
+            assertEquals(0, selected)
+            val first = nodes()
+            assertTrue(first.button(R.string.chat_previous_candidate).config.contains(SemanticsProperties.Disabled))
+            assertEquals(true, first.button(R.string.chat_next_candidate).config[SemanticsActions.OnClick].action?.invoke())
+            assertEquals(1, selected)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
 
     @Test
     fun switchingThemeModePreservesStateAndUsesSystemDensity() {

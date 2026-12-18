@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.library
 import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.core.DownloadSources
 import java.util.Base64
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
@@ -31,29 +32,30 @@ internal class LibraryRemote(private val http: GitHubHttp) {
 
     // ------------------------------------------------------------------ 浏览
 
-    suspend fun fetchIndex(kind: LibraryKind, token: String?): LibraryIndex {
-        val bytes = fetchFile(kind, "main", INDEX_FILE, token, INDEX_MAX_BYTES)
-        val index = runCatching { LibraryJson.decodeFromString(LibraryIndex.serializer(), bytes.toString(Charsets.UTF_8)) }.getOrNull()
-        if (index == null || index.schema != 1 || index.kind != kind.itemsDir || index.commit.isBlank()) {
-            throw GitHubException(0, text(R.string.maple_library_err_index_invalid, "库的索引格式无法识别"))
+    suspend fun fetchIndex(kind: LibraryKind, token: String?): LibraryIndex =
+        fetchFile(kind, "main", INDEX_FILE, token, INDEX_MAX_BYTES) { bytes ->
+            val index = runCatching { LibraryJson.decodeFromString(LibraryIndex.serializer(), bytes.toString(Charsets.UTF_8)) }.getOrNull()
+            if (index == null || index.schema != 1 || index.kind != kind.itemsDir || index.commit.isBlank()) {
+                throw GitHubException(0, text(R.string.maple_library_err_index_invalid, "库的索引格式无法识别"))
+            }
+            index
         }
-        return index
-    }
 
     /** 提示词正文；按索引里的提交下载，并核对 SHA-256。 */
-    suspend fun fetchPromptBody(index: LibraryIndex, item: LibraryItem, token: String?): String {
-        val bytes = fetchFile(LibraryKind.Prompts, index.commit, item.path, token, PROMPT_MAX_BYTES)
-        val body = PromptDocument.bodyOf(bytes.toString(Charsets.UTF_8))
-        if (item.sha256 != null && PromptDocument.sha256(body) != item.sha256) throw hashMismatch()
-        return body
-    }
+    suspend fun fetchPromptBody(index: LibraryIndex, item: LibraryItem, token: String?): String =
+        fetchFile(LibraryKind.Prompts, index.commit, item.path, token, PROMPT_MAX_BYTES) { bytes ->
+            val body = PromptDocument.bodyOf(bytes.toString(Charsets.UTF_8))
+            if (item.sha256 != null && PromptDocument.sha256(body) != item.sha256) throw hashMismatch()
+            body
+        }
 
     /** Skill 的 SKILL.md 原文，用于详情预览。 */
     suspend fun fetchSkillMarkdown(index: LibraryIndex, item: LibraryItem, token: String?): String {
         val file = item.files.firstOrNull { it.path == SkillDocument.FILE_NAME }
-        val bytes = fetchFile(LibraryKind.Skills, index.commit, "${item.path}/${SkillDocument.FILE_NAME}", token, SkillDocument.SKILL_MD_BYTES_MAX)
-        if (file != null && sha256Hex(bytes) != file.sha256) throw hashMismatch()
-        return bytes.toString(Charsets.UTF_8)
+        return fetchFile(LibraryKind.Skills, index.commit, "${item.path}/${SkillDocument.FILE_NAME}", token, SkillDocument.SKILL_MD_BYTES_MAX) { bytes ->
+            if (file != null && sha256Hex(bytes) != file.sha256) throw hashMismatch()
+            bytes.toString(Charsets.UTF_8)
+        }
     }
 
     /** 下载 Skill 的全部文件，逐个核对大小与 SHA-256。 */
@@ -67,22 +69,35 @@ internal class LibraryRemote(private val http: GitHubHttp) {
         val result = mutableListOf<SkillDocument.UploadFile>()
         onProgress(0, item.files.size)
         item.files.forEachIndexed { position, file ->
-            val bytes = fetchFile(LibraryKind.Skills, index.commit, "${item.path}/${file.path}", token, SkillDocument.FILE_BYTES_MAX)
-            if (bytes.size.toLong() != file.size || sha256Hex(bytes) != file.sha256) throw hashMismatch()
-            result += SkillDocument.UploadFile(file.path, bytes)
+            result += fetchFile(LibraryKind.Skills, index.commit, "${item.path}/${file.path}", token, SkillDocument.FILE_BYTES_MAX) { bytes ->
+                if (bytes.size.toLong() != file.size || sha256Hex(bytes) != file.sha256) throw hashMismatch()
+                SkillDocument.UploadFile(file.path, bytes)
+            }
             onProgress(position + 1, item.files.size)
         }
         return result
     }
 
-    /** 先走 contents 接口（国内网络通常可达），失败时改用 raw.githubusercontent.com。 */
-    private suspend fun fetchFile(kind: LibraryKind, ref: String, path: String, token: String?, maxBytes: Long): ByteArray =
-        try {
-            http.apiRaw("/repos/${kind.fullName}/contents/${GitHubHttp.encodePath(path)}?ref=${GitHubHttp.encodeQuery(ref)}", token, maxBytes)
-        } catch (error: GitHubException) {
-            if (error.status == 404) throw error
-            runCatching { http.rawFile(kind.fullName, ref, path, maxBytes) }.getOrElse { throw error }
+    /** 索引优先从官方读取；固定版本的文件在大陆优先走加速，逐站校验后才计入进度。 */
+    private suspend fun <T> fetchFile(
+        kind: LibraryKind, ref: String, path: String, token: String?, maxBytes: Long, decode: (ByteArray) -> T,
+    ): T {
+        val file = GitHubHttp.encodePath(path)
+        val api = "${GitHubHttp.API_BASE}/repos/${kind.fullName}/contents/$file?ref=${GitHubHttp.encodeQuery(ref)}"
+        val raw = "https://raw.githubusercontent.com/${kind.fullName}/${GitHubHttp.encodePath(ref)}/$file"
+        val routes = DownloadSources.publicFiles(raw).toMutableList()
+        routes.add(if (path != INDEX_FILE && routes.first() != raw) 1 else 0, api)
+        var failure: GitHubException? = null
+        for (url in routes) {
+            try {
+                return decode(http.publicFile(url, token.takeIf { url == api }, maxBytes))
+            } catch (error: GitHubException) {
+                if (url == api && error.status == 404) throw error
+                if (failure == null || url == api) failure = error
+            }
         }
+        throw checkNotNull(failure)
+    }
 
     // ------------------------------------------------------------------ 投稿
 

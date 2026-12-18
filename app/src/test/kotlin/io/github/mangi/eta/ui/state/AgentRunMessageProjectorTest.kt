@@ -123,8 +123,12 @@ class AgentRunMessageProjectorTest {
     fun retryKeepsFailedAttemptSeparateAndReplayClearsItsNotice() {
         val projector = AgentRunMessageProjector { 1_000L }
         val partial = projector.appendTextDelta("retry-run", 2, 0, "半截", emptyList())
-        val event = AgentEvent.ModelRetryScheduled(2, 1, 3, 2_000, "MODEL_TIMEOUT")
+        val event = AgentEvent.ModelRetryScheduled(2, 1, 3, 2_000, "MODEL_TIMEOUT",
+            "MODEL_TIMEOUT\nSocketTimeoutException: response timed out")
         val retrying = projector.scheduleModelRetry("retry-run", event, partial)
+        val retryNotice = retrying.filterIsInstance<SystemNoticeMessageUi>().single()
+        assertEquals(event.errorDetail, retryNotice.retryErrorDetail)
+        assertTrue(retryNotice.detail.orEmpty().contains("SocketTimeoutException: response timed out"))
         assertEquals(-1, AgentRunMessageProjector.resultTargetIndex("retry-run", retrying))
         assertEquals("assistant-retry-run-3-result", AgentRunMessageProjector.resultFallbackId("retry-run", retrying))
         val repeated = projector.scheduleModelRetry("retry-run", event, retrying)
@@ -134,6 +138,20 @@ class AgentRunMessageProjectorTest {
         assertFalse(resumed.filterIsInstance<AgentMessageUi>().first().isStreaming)
         assertEquals(SystemNoticeCode.ModelRetry, resumed.filterIsInstance<SystemNoticeMessageUi>().single().code)
         assertTrue(projector.resetForReplay("retry-run", resumed).isEmpty())
+    }
+
+    @Test
+    fun terminalBalanceNoticeKeepsDiagnosticsAndRechargeFlag() {
+        val messages = AgentRunMessageProjector.applyResult(
+            "balance-run", emptyList(), "", SystemNoticeCode.RuntimeFailed,
+            "余额不足\nHTTP 403\nINSUFFICIENT_BALANCE\nInsufficient balance",
+            balanceExhausted = true,
+        )
+        val notice = messages.single() as SystemNoticeMessageUi
+        assertTrue(notice.balanceExhausted)
+        assertEquals(SystemNoticeCode.RuntimeFailed, notice.code)
+        assertTrue(notice.detail.orEmpty().contains("INSUFFICIENT_BALANCE"))
+        assertFalse(notice.running)
     }
 
     @Test

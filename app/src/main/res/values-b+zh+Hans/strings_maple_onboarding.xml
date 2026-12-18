@@ -7,6 +7,11 @@
     <string name="maple_onboarding_step_finish">完成</string>
     <string name="maple_onboarding_next">下一步</string>
     <string name="maple_onboarding_skip">跳过这一步</string>
+    <string name="maple_onboarding_skip_account_title">跳过这一步？</string>
+    <string name="maple_onboarding_skip_account_message">不登录 Maple_AI 也不添加 API 密钥，Agent 就无法调用模型。之后可在设置中补上。</string>
+    <string name="maple_onboarding_skip_account_confirm">仍要跳过</string>
+    <string name="maple_onboarding_skip_account_wait">仍要跳过（%1$d）</string>
+    <string name="maple_onboarding_skip_account_cancel">继续设置</string>
     <string name="maple_onboarding_status_done">已完成</string>
     <string name="maple_onboarding_status_pending">未设置</string>
     <string name="maple_onboarding_status_skipped">已跳过</string>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_share_invalid_request">The conversation format is invalid. Select the messages again.</string>
+    <string name="data_share_request_too_large">The shared conversation exceeds 1 MiB. Select fewer messages.</string>
+    <string name="data_share_rate_limit">Too many share links were created. Try again in one minute.</string>
+    <string name="data_share_count_limit">You have reached the limit of 100 share links. Revoke an existing link first.</string>
+    <string name="data_share_link_gone">This share link is no longer available.</string>
+    <string name="data_share_service_error">The sharing service is temporarily unavailable. Try again later.</string>
+</resources>

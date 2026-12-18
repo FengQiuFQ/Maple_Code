@@ -20,6 +20,7 @@ import io.github.mangi.eta.data.model.ImageGenAspectRatio
 import io.github.mangi.eta.data.model.ImageGenBackend
 import io.github.mangi.eta.data.model.ImageGenCredentials
 import io.github.mangi.eta.data.model.ImageGenSettings
+import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.repository.ImageGenCredentialsUnavailable
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
 import io.github.mangi.eta.data.repository.LinkedImageProviderOption
@@ -57,35 +58,95 @@ internal class ImageGenSettingsStore(
         private set
     var galleryBytes by mutableLongStateOf(0L)
         private set
+    var models by mutableStateOf<List<Model>>(emptyList())
+        private set
+    var modelsLoading by mutableStateOf(false)
+        private set
+    var modelsLoaded by mutableStateOf(false)
+        private set
+    var modelsError by mutableStateOf<String?>(null)
+        private set
 
     private var activeTestController: AgentRunController? = null
     private var activeTestJob: Job? = null
     private var galleryStatsJob: Job? = null
+    private var modelJob: Job? = null
+    private var modelRevision = 0L
+    private var reloadJob: Job? = null
+    private var draftRevision = 0L
 
     init {
         reload()
     }
 
     fun reload() {
-        scope.launch {
+        reloadJob?.cancel()
+        val revision = ++draftRevision
+        reloadJob = scope.launch {
             loading = true
             errorMessage = null
             try {
-                settings = ImageGenSettingsRepository.settings()
-                credentials = try {
-                    ImageGenSettingsRepository.credentials(context)
+                var credentialsError: String? = null
+                val (loadedSettings, loadedCredentials) = try {
+                    ImageGenSettingsRepository.readConfiguration(context)
                 } catch (_: ImageGenCredentialsUnavailable) {
-                    errorMessage = context.getString(R.string.imagegen_error_decrypt_failed)
-                    ImageGenCredentials()
+                    credentialsError = context.getString(R.string.imagegen_error_decrypt_failed)
+                    ImageGenSettingsRepository.settings() to ImageGenCredentials()
                 }
-                linkedProviders = ImageGenBackend.entries.associateWith { backend ->
+                val loadedProviders = ImageGenBackend.entries.associateWith { backend ->
                     ImageGenSettingsRepository.availableLinkedProviders(backend)
                 }
+                if (revision != draftRevision) return@launch
+                settings = loadedSettings
+                credentials = loadedCredentials
+                errorMessage = credentialsError
+                linkedProviders = loadedProviders
+                clearModels()
                 refreshGalleryStats()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (revision == draftRevision) errorMessage = failure.message ?: context.getString(R.string.imagegen_error_save_failed)
             } finally {
-                loading = false
+                if (revision == draftRevision) loading = false
             }
         }
+    }
+
+    fun loadModels() {
+        if (loading || saving || testing || modelsLoading) return
+        val revision = ++modelRevision
+        val draftSettings = settings
+        val draftCredentials = credentials
+        modelsLoading = true
+        modelsError = null
+        modelJob = scope.launch {
+            try {
+                val result = ImageGenSettingsRepository.availableModels(context, draftSettings, draftCredentials)
+                if (revision != modelRevision) return@launch
+                result.fold(
+                    onSuccess = { models = it; modelsLoaded = true },
+                    onFailure = { modelsError = it.message ?: context.getString(R.string.maple_imagegen_models_error) },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } finally {
+                if (revision == modelRevision) modelsLoading = false
+            }
+        }
+    }
+
+    fun cancelModelLoad() {
+        modelRevision++
+        modelJob?.cancel()
+        modelsLoading = false
+    }
+
+    private fun clearModels() {
+        cancelModelLoad()
+        models = emptyList()
+        modelsLoaded = false
+        modelsError = null
     }
 
     fun refreshGalleryStats() {
@@ -101,12 +162,16 @@ internal class ImageGenSettingsStore(
     }
 
     fun edit(next: ImageGenSettings) {
+        if (ImageGenCatalogConnection.of(settings, credentials) != ImageGenCatalogConnection.of(next, credentials)) clearModels()
+        draftRevision++
         settings = next
         statusMessage = null
         errorMessage = null
     }
 
     fun editCredentials(next: ImageGenCredentials) {
+        if (ImageGenCatalogConnection.of(settings, credentials) != ImageGenCatalogConnection.of(settings, next)) clearModels()
+        draftRevision++
         credentials = next
         statusMessage = null
         errorMessage = null
@@ -151,9 +216,10 @@ internal class ImageGenSettingsStore(
     }
 
     fun save() {
-        if (saving) return
+        if (loading || saving || testing) return
         val draftSettings = settings
         val draftCredentials = credentials
+        val revision = draftRevision
         scope.launch {
             saving = true
             statusMessage = null
@@ -181,9 +247,8 @@ internal class ImageGenSettingsStore(
                         return@launch
                     }
                 }
-                ImageGenSettingsRepository.saveCredentials(context, draftCredentials)
-                ImageGenSettingsRepository.save(normalizedSettings)
-                settings = normalizedSettings
+                ImageGenSettingsRepository.saveConfiguration(context, normalizedSettings, draftCredentials)
+                if (revision == draftRevision) settings = normalizedSettings
                 statusMessage = context.getString(
                     if (normalizedSettings.enabled) {
                         R.string.imagegen_status_saved_enabled
@@ -200,7 +265,7 @@ internal class ImageGenSettingsStore(
     }
 
     fun testGenerate() {
-        if (testing) return
+        if (loading || testing || saving) return
         val draftSettings = settings.copy(enabled = true)
         val draftCredentials = credentials
         val controller = AgentRunController()

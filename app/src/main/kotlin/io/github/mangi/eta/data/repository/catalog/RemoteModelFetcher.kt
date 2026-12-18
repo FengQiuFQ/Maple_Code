@@ -15,6 +15,7 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.model.isUserSelectable
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ModelSource
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -51,6 +52,16 @@ internal object RemoteModelFetcher {
     suspend fun fetchCatalog(provider: ProviderSetting): Result<RemoteModelCatalog> =
         fetchCatalog(provider, AgentHttpClient.client, StoredCredentials)
 
+    suspend fun fetchImageModels(provider: ProviderSetting): Result<List<Model>> =
+        fetchImageModels(provider, AgentHttpClient.client, StoredCredentials)
+
+    internal suspend fun fetchImageModels(
+        provider: ProviderSetting,
+        client: OkHttpClient,
+        credentials: Credentials,
+    ): Result<List<Model>> = fetchCatalog(provider, client, credentials, imageGeneration = true)
+        .map(RemoteModelCatalog::models)
+
     suspend fun testVertexConnection(
         provider: GeminiProviderSetting,
         client: OkHttpClient = AgentHttpClient.client,
@@ -86,6 +97,7 @@ internal object RemoteModelFetcher {
         provider: ProviderSetting,
         client: OkHttpClient,
         credentials: Credentials,
+        imageGeneration: Boolean = false,
     ): Result<RemoteModelCatalog> = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             val controller = AgentRunController()
@@ -103,7 +115,15 @@ internal object RemoteModelFetcher {
                     profile == null && provider is AnthropicProviderSetting -> fetchAnthropic(provider, controller, client, credentials)
                     else -> fetchOpenAiCompatible(provider, controller, client, credentials)
                 }
-                val models = if (profile == ProviderConnectionProfile.OPENAI_CODEX) fetched else fetched.filter(::isChatCapableModel)
+                val models = if (imageGeneration) {
+                    ImageGenModelCatalog.prepare(fetched)
+                } else if (profile == ProviderConnectionProfile.OPENAI_CODEX) {
+                    fetched.filter { it.isUserSelectable }
+                } else if (profile != null) {
+                    fetched.filter(::isChatCapableModel)
+                } else {
+                    fetched.filter(::isChatOrImageModel)
+                }
                 controller.throwIfCancelled()
                 if (binding != null && !credentials.isCurrent(binding)) {
                     throw ProviderAuthException(
@@ -285,7 +305,7 @@ internal object RemoteModelFetcher {
         accessToken = credentials::accessToken,
     ) { response ->
         if (!response.isSuccessful) {
-            throw AgentModelFailure.http(response.code, response.peekBody(16_384).string())
+            throw AgentModelFailure.http(response.code, response.peekBody(16_384).string(), providerId = provider.id)
         }
         val body = response.peekBody(maxBytes + 1).bytes()
         require(body.size <= maxBytes) {
@@ -297,6 +317,10 @@ internal object RemoteModelFetcher {
         body.toString(Charsets.UTF_8)
     }
 
+    /** 对话模型和可直接生成图片的模型共用主模型目录，其他专用模型仍不进入选择器。 */
+    internal fun isChatOrImageModel(model: Model): Boolean =
+        model.isUserSelectable && (isChatCapableModel(model) || ImageGenModelCatalog.isImageCapable(model))
+
     /**
      * 判断远端目录中的模型是否可用于 Agent 对话。
      *
@@ -305,6 +329,8 @@ internal object RemoteModelFetcher {
      * 无法参与 Agent 的文本工具调用循环，拉取时按 id 命名特征与输出模态过滤掉。
      */
     internal fun isChatCapableModel(model: Model): Boolean {
+        if (!model.isUserSelectable) return false
+        if (ImageGenModelCatalog.isImageCapable(model)) return false
         if (model.outputModalities.isNotEmpty() &&
             model.outputModalities.none { it.equals(Model.TEXT_MODALITY, ignoreCase = true) }
         ) {
@@ -340,6 +366,8 @@ internal object RemoteModelFetcher {
             modelId = modelId,
             displayName = string("display_name", "displayName", "name")?.trim().takeUnless { it.isNullOrBlank() }
                 ?: modelId,
+            isEnabled = if (boolean("hidden") == true || boolean("disabled") == true) false
+                else boolean("is_enabled", "isEnabled", "enabled") ?: true,
             source = ModelSource.REMOTE,
             ownedBy = string("owned_by", "ownedBy")?.trim().takeUnless { it.isNullOrBlank() } ?: defaultOwnedBy,
             contextWindow = positiveInt(
@@ -356,6 +384,10 @@ internal object RemoteModelFetcher {
             inputModalities = inputModalities(architecture),
             outputModalities = stringList("output_modalities", "outputModalities")
                 ?: architecture?.stringList("output_modalities", "outputModalities")
+                ?: listOf(Model.IMAGE_MODALITY).takeIf {
+                    stringList("supported_endpoint_types", "supportedEndpointTypes")
+                        .orEmpty().any { it.equals("image-generation", ignoreCase = true) }
+                }
                 ?: emptyList(),
             attachment = boolean("attachment", "vision", "supports_image_in"),
             toolCall = boolean("tool_call", "toolCall", "tools")

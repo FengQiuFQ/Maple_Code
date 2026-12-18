@@ -124,6 +124,7 @@ internal fun rememberChatHistoryPaging(
     LaunchedEffect(scrollState) {
         snapshotFlow {
             val current = configuration
+            if (!current.hasEarlier || !current.enabled || scrollState.firstVisibleItemIndex > 3) return@snapshotFlow false
             val layout = scrollState.layoutInfo
             demand.canLoad(
                 measured = layout.totalItemsCount > 0 && layout.viewportEndOffset > layout.viewportStartOffset,
@@ -150,10 +151,9 @@ internal fun rememberChatHistoryPaging(
     LaunchedEffect(scrollState) {
         snapshotFlow {
             val current = configuration
-            val layout = scrollState.layoutInfo
             val atLatest = current.enabled && current.canReleasePages && current.keepBottomAnchored &&
-                layout.totalItemsCount > 0 && layout.viewportEndOffset > layout.viewportStartOffset &&
-                !scrollState.canScrollForward && !scrollState.isScrollInProgress
+                !scrollState.isScrollInProgress && !scrollState.canScrollForward &&
+                scrollState.layoutInfo.let { it.totalItemsCount > 0 && it.viewportEndOffset > it.viewportStartOffset }
             atLatest to current.messageCount
         }.distinctUntilChanged().collect { (atLatest, _) -> viewportChanged(atLatest) }
     }

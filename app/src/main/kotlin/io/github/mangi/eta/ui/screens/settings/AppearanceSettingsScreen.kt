@@ -194,6 +194,14 @@ internal fun AppearanceSettingsScreen(
             }
         }
 
+        // 桌面图标：与新手引导完成步是同一个选择器，选好后确认更换。
+        settingsGroup(
+            key = "appearance_app_icon",
+            titleRes = R.string.maple_app_icon_title,
+        ) {
+            AppIconSettingsContent()
+        }
+
         settingsGroup(
             key = "appearance_interface",
             titleRes = R.string.appearance_group_interface,

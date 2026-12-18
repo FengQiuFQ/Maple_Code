@@ -22,6 +22,7 @@ import io.github.mangi.eta.data.account.MapleHumanVerificationScope
 import io.github.mangi.eta.data.account.MapleHumanVerificationTokens
 import io.github.mangi.eta.data.account.MapleOAuthRequest
 import io.github.mangi.eta.data.account.MapleRegisterRequest
+import io.github.mangi.eta.data.account.MapleRegistrationIssue
 import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.data.account.MapleServiceStatus
 import io.github.mangi.eta.data.account.MapleSignInResult
@@ -408,7 +409,12 @@ internal class MapleAuthStore(
         onRegistered: (String) -> Unit,
     ) {
         if (busy) return
-        if (request.username.isBlank() || request.password.isEmpty() || confirmPassword.isEmpty()) return
+        MapleRegistrationIssue.check(request.username, request.password)?.let { issue ->
+            registerError = issue.message()
+            emit(MapleFeedback.Reject)
+            return
+        }
+        if (confirmPassword.isEmpty()) return
         if (request.password != confirmPassword) {
             registerError = mismatchMessage
             emit(MapleFeedback.Reject)
@@ -564,6 +570,11 @@ internal class MapleAuthStore(
                 retryingHumanVerification = false
             }
         }
+    }
+
+    fun onAuthFieldsEdited() {
+        registerError = null
+        cancelNativeAction()
     }
 
     /** 修改字段、切换表单、离开页面或切换账户时撤销本页等待中的动作。 */

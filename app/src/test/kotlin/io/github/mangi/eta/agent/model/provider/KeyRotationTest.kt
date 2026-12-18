@@ -6,6 +6,7 @@ import io.github.mangi.eta.data.model.ProviderKeyStatus
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -129,6 +130,27 @@ class KeyRotationTest {
         } catch (thrown: AgentModelFailure) {
             assertEquals("HTTP_429", thrown.code)
             assertTrue(thrown.retryable)
+        }
+    }
+
+    @Test
+    fun alternateKeyIsRemovedFromTheReturnedErrorDetails() {
+        val client = KeyRotatingProviderClient(
+            delegate = FakeProvider { key ->
+                throw AgentModelFailure.http(401, JSONObject().put("error", JSONObject()
+                    .put("code", "invalid_api_key").put("message", "credential rejected: $key")).toString())
+            },
+            keys = listOf("PRIMARY_FIXTURE", "ALTERNATE_FIXTURE"),
+            onSuccess = {},
+            onFailure = { _, _, _ -> },
+        )
+        try {
+            client.complete(request(), AgentRunController())
+            fail("expected failure")
+        } catch (failure: AgentModelFailure) {
+            assertTrue(failure.displayMessage.contains("credential rejected: [redacted]"))
+            assertFalse(failure.displayMessage.contains("ALTERNATE_FIXTURE"))
+            assertTrue(failure.displayMessage.contains("invalid_api_key"))
         }
     }
 

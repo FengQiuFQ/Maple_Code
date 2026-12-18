@@ -28,10 +28,18 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 private val WideScreenMinWidth = 600.dp
+internal val DockedConversationPaneMinWidth = 840.dp
+internal val MaxChatContentWidth = 820.dp
 private val MaxPageContentWidth = 800.dp
 private const val FLOATING_BOTTOM_CORNER_LIFT_RATIO = 0.42f
 private val FloatingBottomMinTotalPadding = 12.dp
 private val FloatingBottomMaxCornerTotalPadding = 26.dp
+
+@Composable
+fun rememberWindowWidthDp(): Dp {
+    val containerSize = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { containerSize.width.toDp() }
+}
 
 @Composable
 fun rememberIsWideScreen(): Boolean {

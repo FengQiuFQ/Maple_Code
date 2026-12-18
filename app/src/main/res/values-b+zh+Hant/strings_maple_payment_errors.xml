@@ -1,0 +1,33 @@
+<resources>
+    <string name="maple_payment_error_amount_limit">此付款方式不支援目前的金額，請調整金額或更換付款方式</string>
+    <string name="maple_payment_error_amount_low">付款金額過低，請增加儲值數量</string>
+    <string name="maple_payment_error_amount_invalid">儲值金額無效，請重新選擇</string>
+    <string name="maple_payment_error_presets_only">自訂儲值金額已停用，請選擇預設金額</string>
+    <string name="maple_payment_error_method_unavailable">此付款方式暫時無法使用，請選擇其他方式</string>
+    <string name="maple_payment_error_qr_unavailable">此付款方式不支援掃碼付款，請選擇其他方式</string>
+    <string name="maple_payment_error_configuration">此付款方式設定有誤或不完整，請選擇其他方式</string>
+    <string name="maple_payment_error_redirect">付款返回網址設定有誤，請選擇其他付款方式</string>
+    <string name="maple_payment_error_order_failed">建立儲值訂單失敗</string>
+    <string name="maple_payment_error_order_number">缺少儲值訂單編號</string>
+    <string name="maple_payment_error_order_not_found">找不到這筆儲值訂單</string>
+    <string name="maple_payment_error_order_status">儲值訂單狀態異常，請重新整理訂單紀錄</string>
+    <string name="maple_payment_error_product_required">請選擇儲值方案</string>
+    <string name="maple_payment_error_product_unavailable">此儲值方案暫時無法使用，請選擇其他方案</string>
+    <string name="maple_payment_error_quota_invalid">儲值額度無效</string>
+    <string name="maple_payment_error_quota_positive">儲值額度必須大於 0</string>
+    <string name="maple_payment_error_quota_too_large">儲值額度超出上限，請減少儲值數量</string>
+    <string name="maple_payment_error_wallet_limit">儲值後餘額將超出上限，請減少儲值數量</string>
+    <string name="maple_payment_error_processing">儲值處理中，請稍後重試</string>
+    <string name="maple_payment_error_topup_failed">儲值失敗，請稍後重試</string>
+    <string name="maple_payment_error_disabled">付款和兌換功能尚未啟用，等待管理員確認服務條款</string>
+    <string name="maple_payment_error_redeem_invalid">兌換碼無效</string>
+    <string name="maple_payment_error_redeem_expired">兌換碼已過期</string>
+    <string name="maple_payment_error_redeem_used">兌換碼已使用</string>
+    <string name="maple_payment_error_redeem_failed">兌換失敗，請稍後重試</string>
+    <string name="maple_payment_error_checkin_disabled">簽到功能未啟用</string>
+    <string name="maple_payment_error_checkin_failed">簽到失敗，請稍後重試</string>
+    <string name="maple_payment_error_checkin_quota">簽到失敗，獎勵額度未能入帳</string>
+    <string name="maple_payment_error_amount_max">儲值數量最多為 %1$d</string>
+    <string name="maple_payment_error_amount_range">自訂儲值金額須在 %1$d 至 %2$d 之間</string>
+    <string name="maple_payment_error_preset_above">儲值金額超過 %1$d 時請選擇預設金額</string>
+</resources>

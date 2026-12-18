@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.components
 
 import android.app.Application
+import android.content.res.Configuration
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
@@ -17,16 +18,20 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -39,14 +44,21 @@ import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import io.github.mangi.eta.ui.layout.TopBarBackdropLayout
 import io.github.mangi.eta.ui.model.AgentToolsUiState
+import io.github.mangi.eta.ui.model.AgentModelOptionUi
+import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.AgentModelProviderGroupUi
+import io.github.mangi.eta.ui.model.AgentModelSetupTarget
 import io.github.mangi.eta.ui.model.ToolGroupUi
 import io.github.mangi.eta.ui.model.ToolItemUi
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.screens.tools.AgentToolsScreen
+import io.github.mangi.eta.ui.screenshots.SoftwareRuntimeShaderSupportShadow
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,11 +80,12 @@ import org.robolectric.shadows.ShadowLooper
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -80,6 +93,85 @@ import androidx.compose.runtime.setValue
 @Config(application = Application::class, sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)
 class GlassComponentsTest {
+
+    @Test
+    @Config(sdk = [33, 36], shadows = [SoftwareRuntimeShaderSupportShadow::class])
+    fun modelPickerLocalizesProviderChipsHeadersAndKeyWarningsWithoutRenamingStoredConnections() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val frameClock = BroadcastFrameClock()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + frameClock)
+        val recomposer = Recomposer(scope.coroutineContext)
+        fun option(id: String, providerName: String) = AgentModelOptionUi(
+            "$id-model", id, providerName, "custom", "model-$id", "Model $id", 128_000,
+        )
+        val bailian = option(BuiltinProviders.BAILIAN_ID, "阿里百炼")
+        val silicon = option(BuiltinProviders.SILICONFLOW_ID, "硅基流动")
+        val custom = option("custom-provider", "My connection")
+        var picker by mutableStateOf(AgentModelPickerUiState(
+            providerGroups = listOf(
+                AgentModelProviderGroupUi(bailian.providerId, bailian.providerName, "custom", listOf(bailian)),
+                AgentModelProviderGroupUi(custom.providerId, custom.providerName, "custom", listOf(custom)),
+            ),
+            selectedModel = silicon,
+            selectedKeyMissing = AgentModelSetupTarget(silicon.providerId, silicon.providerName, silicon.displayName),
+            isLoaded = true,
+        ))
+        var languageTag by mutableStateOf("en-US")
+        fun configuration(tag: String) = Configuration(activity.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag(tag))
+        }
+        fun verify(tag: String, providerName: String, missingProviderName: String) {
+            languageTag = tag
+            val resources = activity.createConfigurationContext(configuration(tag)).resources
+            val missing = resources.getString(R.string.maple_model_key_missing_row, missingProviderName)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            var texts: List<String>
+            do {
+                pumpFrames(activity, frameClock)
+                texts = collectAllTexts(activity)
+                if (texts.count { it == providerName } == 2 && missing in texts) break
+                Thread.sleep(1)
+            } while (System.nanoTime() < deadline)
+            assertEquals("Both provider filter and header use the app locale: $texts", 2, texts.count { it == providerName })
+            assertTrue("The missing-key row uses the same provider label: $texts", missing in texts)
+            assertTrue("User connection names remain unchanged: $texts", "My connection" in texts)
+        }
+        try {
+            mount(activity, scope, recomposer) {
+                val config = remember(languageTag) { configuration(languageTag) }
+                val context = remember(config) { activity.createConfigurationContext(config) }
+                CompositionLocalProvider(
+                    LocalContext provides context,
+                    LocalConfiguration provides config,
+                    LocalSquircleEnabled provides false,
+                ) {
+                    MiuixTheme(colors = lightColorScheme()) {
+                        ModelPickerSheetContent(picker, silicon.id, null, onSelectModel = {}, onFixKey = {})
+                    }
+                }
+            }
+            verify("en-US", "Alibaba Bailian", "SiliconFlow")
+            verify("zh-Hans", "阿里百炼", "硅基流动")
+            verify("zh-Hant", "阿里百煉", "矽基流動")
+            assertEquals("阿里百炼", picker.providerGroups.first().providerName)
+            assertEquals("硅基流动", picker.selectedKeyMissing!!.providerName)
+
+            picker = picker.copy(
+                providerGroups = picker.providerGroups.map { group ->
+                    if (group.providerId == BuiltinProviders.BAILIAN_ID) group.copy(providerName = "My Bailian profile") else group
+                },
+                selectedKeyMissing = picker.selectedKeyMissing!!.copy(providerName = "My SiliconFlow profile"),
+            )
+            verify("en-US", "My Bailian profile", "My SiliconFlow profile")
+            verify("zh-Hant", "My Bailian profile", "My SiliconFlow profile")
+        } finally {
+            recomposer.cancel()
+            scope.cancel()
+            controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
 
     @Test
     fun topBarBackdropExtendsBelowTheBarWithoutChangingItsHeight() {
@@ -232,7 +324,7 @@ class GlassComponentsTest {
             mount(activity, scope, recomposer) {
                 AgentAppTheme(appearance = AppearanceSettings()) {
                     TopBarActionButton(
-                        icon = MiuixIcons.Glass.Refresh,
+                        icon = MapleIcons.Refresh,
                         contentDescription = "刷新",
                         enabled = enabled,
                         onClick = { clickCount++ },

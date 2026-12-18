@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.terminal
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
@@ -70,8 +71,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Edit
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -238,7 +237,7 @@ internal fun LinuxFilesScreen(
         actions = {
             if (openFilePath != null && !editing && openText != null && !openText.truncated) {
                 TopBarActionButton(
-                    icon = MiuixIcons.Glass.Edit,
+                    icon = MapleIcons.Edit,
                     contentDescription = stringResource(R.string.action_edit),
                     onClick = {
                         draft = openText.content

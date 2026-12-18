@@ -27,6 +27,7 @@ internal data class AppLatestRelease(
     val source: AppUpdateSource = AppUpdateSource.GitHub,
     val comparisonVersion: String = version,
     val mandatory: Boolean = false,
+    val versionCode: Long? = null,
 )
 
 /**
@@ -46,7 +47,7 @@ internal object AppUpdateChecker {
      * Release 草稿不计入 latest，维护者发布草稿后客户端才看得到新版本。
      */
     const val RELEASE_MANIFEST_URL: String =
-        "https://github.com/FengQiuFQ/Maple_Code/releases/latest/download/update.json"
+        "${MapleBrand.SOURCE_URL}/releases/latest/download/update.json"
 
     val isConfigured: Boolean get() = RELEASE_MANIFEST_URL.isNotBlank()
 
@@ -114,6 +115,7 @@ internal object AppUpdateChecker {
      * - `url`（必填）：安装包的 https 地址；应用内下载安装，下载失败时也可用浏览器打开；
      * - `notes`（可选）：更新说明纯文本，显示在“发现新版本”对话框里；
      * - `size`（可选）：安装包字节数，正整数；
+     * - `version_code`（可选）：Android 内部版本号，用于同版本名的增量更新；
      * - `sha256`（可选）：安装包 SHA-256，64 位十六进制，大小写不限。
      * 可选字段给了但格式不对时整份清单判为无效，而不是悄悄跳过校验。
      */
@@ -162,13 +164,28 @@ internal object AppUpdateChecker {
                 }
             }
         }
+        val versionCode = if (json.isNull("version_code")) null else {
+            json.opt("version_code").toString().toLongOrNull()?.takeIf { it in 1..2_100_000_000L }
+                ?: throw IOException(AppStrings.get(
+                    R.string.maple_update_err_manifest_version_code, "更新清单的 version_code 不是有效的 Android 版本号",
+                ))
+        }
         return AppLatestRelease(
             version = version,
             url = url,
             notes = json.optString("notes").trim(),
             size = size,
             sha256 = sha256,
+            versionCode = versionCode,
         )
+    }
+
+    fun isNewer(latest: AppLatestRelease, current: String, currentVersionCode: Long): Boolean {
+        if (isNewer(latest.comparisonVersion, current)) return true
+        // 不用内部构建号覆盖版本降级判断，也不改变 T3 自己的比较约定。
+        val currentName = current.removePrefix("v").substringBefore('+').substringBefore('-')
+        return latest.source == AppUpdateSource.GitHub && latest.versionCode != null &&
+            !isNewer(currentName, latest.comparisonVersion) && latest.versionCode > currentVersionCode
     }
 
     fun isNewer(latest: String, current: String): Boolean {

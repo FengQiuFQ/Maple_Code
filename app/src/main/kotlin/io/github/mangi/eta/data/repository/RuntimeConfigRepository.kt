@@ -25,6 +25,7 @@ import io.github.mangi.eta.data.provider.GeminiModelCapabilities
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import io.github.mangi.eta.data.provider.ProviderConnectionProfile
 import io.github.mangi.eta.data.provider.ReasoningCapabilityResolver
+import io.github.mangi.eta.data.repository.catalog.ImageGenModelCatalog
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,12 +75,13 @@ internal object RuntimeConfigRepository {
         val providers = ProviderRepository.ensureBuiltInsMerged()
         val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
         val base = if (customModelId != null) {
-            providers.enabledModel(customModelId)?.let { (provider, model) ->
+            providers.enabledModel(customModelId)?.takeUnless { ImageGenModelCatalog.isImageCapable(it.model) }?.let { (provider, model) ->
                 buildRuntimeConfig(provider, model)
             }
         } else {
             null
         } ?: currentRuntimeConfig(providers) ?: return null
+        if (base.isImageGeneration) return null
         return applyAssistantOverlaySettings(base, settings)
     }
 
@@ -117,14 +119,16 @@ internal object RuntimeConfigRepository {
         val settings = SettingsDataStore.conversationTitleSettings()
         if (!settings.enabled) return null
         val providers = ProviderRepository.ensureBuiltInsMerged()
+        val conversationConfig = runtimeConfigFor(conversationModelId, providers)
+        if (conversationConfig?.isImageGeneration == true) return null
         val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
         val base = if (customModelId != null) {
-            providers.enabledModel(customModelId)?.let { (provider, model) ->
+            providers.enabledModel(customModelId)?.takeUnless { ImageGenModelCatalog.isImageCapable(it.model) }?.let { (provider, model) ->
                 buildRuntimeConfig(provider, model)
             }
         } else {
             null
-        } ?: runtimeConfigFor(conversationModelId, providers) ?: return null
+        } ?: conversationConfig ?: return null
         return applyTitleGenerationSettings(base, settings)
     }
 
@@ -179,6 +183,7 @@ internal object RuntimeConfigRepository {
         val secondaryModelId = settings.modelId?.takeIf { it.isNotBlank() }
         val resolvedSecondary = if (secondaryModelId != null) {
             ProviderRepository.ensureBuiltInsMerged().enabledModel(secondaryModelId)
+                ?.takeUnless { ImageGenModelCatalog.isImageCapable(it.model) }
         } else {
             null
         }
@@ -311,7 +316,8 @@ internal object RuntimeConfigRepository {
         val sourceType = ProviderSourceRegistry.resolve(provider)
         val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
         val endpointMode = profile?.endpointMode ?: provider.endpointMode()
-        val reasoningCapabilities = reasoningCapabilities(provider, model)
+        val imageGeneration = ImageGenModelCatalog.isImageCapable(model)
+        val reasoningCapabilities = if (imageGeneration) null else reasoningCapabilities(provider, model)
         return AgentModelClient.ModelConfig(
             providerId = provider.id,
             providerName = provider.name,
@@ -322,8 +328,10 @@ internal object RuntimeConfigRepository {
             authMode = provider.authMode,
             model = model.modelId.trim(),
             modelDisplayName = model.displayName.trim(),
+            isImageGeneration = imageGeneration,
+            supportsImageInput = model.supportsVision,
             contextWindow = model.effectiveContextWindow,
-            autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
+            autoCompactionEnabled = !imageGeneration && Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
@@ -356,6 +364,7 @@ internal object RuntimeConfigRepository {
             .joinToString(separator = "\n\n")
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
+        if (ImageGenModelCatalog.isImageCapable(model)) return null
         if (provider is GeminiProviderSetting) {
             if (provider.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             return GeminiModelCapabilities.resolveReasoning(model)

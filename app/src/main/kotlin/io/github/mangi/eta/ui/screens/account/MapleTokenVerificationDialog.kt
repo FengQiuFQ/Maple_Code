@@ -74,7 +74,7 @@ internal fun MapleTokenVerificationDialog(verification: MapleInferenceVerificati
     DisposableEffect(Unit) { onDispose { clear() } }
     val value = if (selected == "password") password else code
     val idle = active.browser == MapleTokenBrowserState.Idle
-    val canCancel = verification != null && !active.submitting && active.browser != MapleTokenBrowserState.Completing
+    val canCancel = verification != null && active.browser != MapleTokenBrowserState.Completing
     val canSubmit = verification != null && idle && !active.submitting && selected.isNotEmpty() && value.text.isNotBlank()
     val submit: () -> Unit = {
         val input = value.text.toString()
@@ -107,7 +107,9 @@ internal fun MapleTokenVerificationDialog(verification: MapleInferenceVerificati
         show = verification != null,
         backdrop = currentGlassOverlayBackdrop(),
         title = stringResource(R.string.maple_account_token_verification_title),
-        summary = stringResource(
+        summary = active.recoveryReason?.let {
+            stringResource(R.string.maple_account_token_recovery_summary, it)
+        } ?: stringResource(
             when {
                 !idle || methods.isEmpty() -> R.string.maple_account_proof_summary
                 selected == "password" -> R.string.maple_account_token_verification_password_summary
@@ -203,6 +205,7 @@ internal fun MapleTokenVerificationDialog(verification: MapleInferenceVerificati
                         active.browser is MapleTokenBrowserState.AwaitingApproval -> R.string.maple_account_proof_reopen
                         !idle || active.submitting -> R.string.maple_account_two_factor_verifying
                         methods.isEmpty() -> R.string.maple_account_proof_start
+                        active.recoveryReason != null -> R.string.maple_account_token_recovery_confirm
                         else -> R.string.maple_account_two_factor_submit
                     },
                 ),

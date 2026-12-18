@@ -6,11 +6,16 @@ import java.util.Locale
 data class MapleSessionIdentity(val accountId: Long, val generation: Long)
 
 /** 发放本机推理密钥前需要完成的账户验证，不包含口令或凭据。 */
+enum class MapleInferencePurpose { CHAT, IMAGE }
+
 data class MapleInferenceVerification(
     val methods: List<String>,
     val submitting: Boolean = false,
     val error: String? = null,
     val browser: MapleTokenBrowserState = MapleTokenBrowserState.Idle,
+    val recoveryReason: String? = null,
+    val interactive: Boolean = false,
+    val purpose: MapleInferencePurpose = MapleInferencePurpose.CHAT,
 )
 
 /*
@@ -142,6 +147,9 @@ sealed interface MapleAccountState {
          * 界面引导用户选择后调用 [MapleAccountRepository.confirmModelChoice]。
          */
         val awaitingChoice: Boolean = false,
+        /** 本次进程中完成的生图接入回执；与聊天连接分开。 */
+        val imageConnection: MapleModelConnection? = null,
+        val imageConnectionError: String? = null,
     ) : MapleAccountState {
         fun groupDisplayName(name: String): String = groups.firstOrNull { it.name == name }?.displayName ?: name
     }
@@ -154,7 +162,7 @@ enum class MapleFailureKind {
     /** 会话失效或凭据错误，需要重新登录。 */
     Unauthorized,
 
-    /** 服务端明确拒绝（参数错误、额度不足、兑换码无效等），[MapleResult.Failure.message] 为服务端原文。 */
+    /** 服务端明确拒绝（参数错误、额度不足、兑换码无效等），[MapleResult.Failure.message] 为可展示的原因。 */
     Rejected,
 
     /** 服务端 5xx 或返回了无法解析的内容。 */

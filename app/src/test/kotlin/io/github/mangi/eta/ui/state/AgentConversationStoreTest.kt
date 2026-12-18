@@ -41,6 +41,25 @@ import org.robolectric.annotation.Config
 class AgentConversationStoreTest {
     private lateinit var context: Context
 
+    @Test
+    fun questionCardAndConfirmedReplyRoundTripWithoutDatabaseSchemaChanges() = runBlocking {
+        val question = io.github.mangi.eta.agent.question.multipleQuestionsFixture()
+        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question, question.answer(listOf(
+            question.questions[0].answer(listOf("web"), "仅存本地"), question.questions[1].answer(listOf("offline", "sync"), ""),
+        )))
+        val id = io.github.mangi.eta.agent.question.UserQuestion.answerMessageId("run", "call")
+        val messages = listOf(
+            ToolActivityMessageUi("run-tool-1-call", "ask_user", ToolActivityStatusUi.Success, "", command = snapshot.encode()),
+            UserMessageUi(id, snapshot.answer!!.message),
+        )
+        AgentConversationStore.save(context, "questions", mapOf("questions" to AgentChatHomeUiState(
+            messages = messages, input = "", isStreaming = false, thinkingEnabled = false,
+        )), mapOf("questions" to "技术路线"), mapOf("questions" to 1L))
+        val restored = AgentConversationStore.loadAsync(context).conversationsById.getValue("questions").messages
+        assertEquals(messages, restored)
+        assertEquals(snapshot, io.github.mangi.eta.agent.question.UserQuestionSnapshot.decode((restored.first() as ToolActivityMessageUi).command))
+    }
+
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
@@ -226,6 +245,40 @@ class AgentConversationStoreTest {
             notice,
             snapshot.conversationsById.getValue("conv-notice").messages.single(),
         )
+    }
+
+    @Test
+    fun balanceFailureKeepsItsTopUpEntryAfterReload() {
+        val balance = SystemNoticeMessageUi(
+            id = "assistant-run-1-1",
+            code = SystemNoticeCode.RuntimeFailed,
+            detail = "模型服务余额不足，充值后点重试即可继续。",
+            balanceExhausted = true,
+        )
+        val other = SystemNoticeMessageUi(
+            id = "assistant-run-2-1",
+            code = SystemNoticeCode.RuntimeFailed,
+            detail = "server timeout",
+        )
+        runBlocking {
+            AgentConversationStore.save(
+                context = context,
+                selectedConversationId = "conv-balance",
+                conversationsById = mapOf(
+                    "conv-balance" to AgentChatHomeUiState(
+                        messages = listOf(balance, other),
+                        input = "",
+                        isStreaming = false,
+                        thinkingEnabled = false,
+                    ),
+                ),
+                titles = mapOf("conv-balance" to ""),
+                updatedAt = mapOf("conv-balance" to 1L),
+            )
+        }
+
+        val messages = AgentConversationStore.load(context).conversationsById.getValue("conv-balance").messages
+        assertEquals(listOf(balance, other), messages)
     }
 
     @Test

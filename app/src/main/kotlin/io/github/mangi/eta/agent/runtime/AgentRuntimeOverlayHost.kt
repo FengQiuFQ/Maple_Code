@@ -15,11 +15,14 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,9 +31,11 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
+import io.github.mangi.eta.agent.overlay.AgentScreenshotOverlays
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayCapsule
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
+import io.github.mangi.eta.agent.overlay.ui.AgentGestureOverlayLayer
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
 import io.github.mangi.eta.agent.overlay.ui.ScreenCornerRadii
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
@@ -72,7 +77,7 @@ import io.github.mangi.eta.agent.phone.PhoneTaskNotifier
 import io.github.mangi.eta.agent.phone.PhoneTaskState
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -266,15 +271,18 @@ internal class AgentRuntimeOverlayHost(
 
         // ── 氛围光窗口：全屏触摸穿透，彩虹光圈（后台虚拟屏运行时隐藏流光，仅承载全屏破壁动画） ─
         val glow = createOverlayComposeView {
-            AgentOverlayGlow(
-                state = state.value,
-                corners = screenCornerRadii(),
-                virtualDisplay = virtualDisplayState.value,
-                edgeBeam = phoneSettings.value.edgeGlow,
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                AgentOverlayGlow(
+                    state = state.value,
+                    corners = screenCornerRadii(),
+                    virtualDisplay = virtualDisplayState.value,
+                    edgeBeam = phoneSettings.value.edgeGlow,
+                )
+                AgentGestureOverlayLayer()
+            }
         }
         val glowLp = glowLayoutParams()
-        runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(glow), glowLp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
                 "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
             }
@@ -338,7 +346,7 @@ internal class AgentRuntimeOverlayHost(
         self = capsule
         val capsuleLp = capsuleLayoutParams()
         capsule.keepScreenOn = isKeepScreenOn()
-        runCatching { wm.addView(capsule, capsuleLp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(capsule), capsuleLp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_capsule_add_view_failed") {
                 "Agent runtime capsule addView failed: type=${throwable.safeLogType()}"
             }
@@ -373,7 +381,7 @@ internal class AgentRuntimeOverlayHost(
             )
         }
         val lp = resultCardLayoutParams()
-        runCatching { wm.addView(card, lp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(card), lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_result_card_add_view_failed") {
                 "Agent runtime result card addView failed: type=${throwable.safeLogType()}"
             }
@@ -651,7 +659,7 @@ internal class AgentRuntimeOverlayHost(
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = navigationBarHeightPx()
         }
-        runCatching { wm.addView(view, lp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(view), lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_approval_add_view_failed") {
                 "Agent runtime approval addView failed: type=${throwable.safeLogType()}"
             }
@@ -718,7 +726,7 @@ internal class AgentRuntimeOverlayHost(
             y = (icon.y - size / 2).coerceIn(statusBarHeightPx(), (screenHeightPx() - size).coerceAtLeast(0))
             windowAnimations = 0
         }
-        runCatching { wm.addView(ball, lp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(ball), lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_ball_add_view_failed") {
                 "Agent runtime ball addView failed: type=${throwable.safeLogType()}"
             }

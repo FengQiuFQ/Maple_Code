@@ -8,6 +8,8 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySessionState
 import io.github.mangi.eta.config.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +26,7 @@ import org.robolectric.shadows.ShadowPowerManager
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class)
+@Config(sdk = [33, 34, 36], application = Application::class)
 class AgentRuntimeScreenOnTest {
     @Test
     fun pauseResumeAndCancellationUpdateWindowAndWakeLockState() {
@@ -241,6 +243,65 @@ class AgentRuntimeScreenOnTest {
         }
     }
 
+    @Test
+    fun destroyingPausedServiceAllowsTheNextServiceToAcquireGuiControl() {
+        val guiCoordinator = GuiControlCoordinator.shared
+        val firstController = Robolectric.buildService(AgentRuntimeService::class.java).create()
+        try {
+            val service = firstController.get()
+            val run = service.registerRun("paused-before-destroy")
+            service.invokeForRun("requestPause", run.runId)
+            run.session.controller.cancel()
+            run.session.complete(AgentRuntimeWire.RunResult(run.runId, true, "完成"))
+            assertTrue(guiCoordinator.state.value.userPaused)
+            assertNull(guiCoordinator.state.value.ownerRunId)
+        } finally {
+            firstController.destroy()
+        }
+
+        try {
+            assertFalse(guiCoordinator.state.value.userPaused)
+            val nextController = Robolectric.buildService(AgentRuntimeService::class.java).create()
+            try {
+                nextController.get().registerRun("after-service-restart")
+                assertEquals("after-service-restart", guiCoordinator.state.value.ownerRunId)
+            } finally {
+                nextController.destroy()
+            }
+            assertNull(guiCoordinator.state.value.ownerRunId)
+        } finally {
+            guiCoordinator.resumeForUser()
+        }
+    }
+
+    @Test
+    fun dismissingAndDestroyingRuntimeServicePreservesExternalGuiSessionAndDisplay() {
+        listOf(false, true).forEach { releaseOwnership ->
+            val serviceController = Robolectric.buildService(AgentRuntimeService::class.java).create()
+            val externalController = AgentRunController()
+            val externalGui = GuiControlCoordinator.shared.openRun("external-mcp", externalController)
+            val displayState = VirtualDisplayController::class.java.getDeclaredField("sessionState").apply {
+                isAccessible = true
+            }.get(VirtualDisplayController) as VirtualDisplaySessionState
+            try {
+                externalGui.withAction { }
+                val token = displayState.begin()
+                assertTrue(displayState.activate(token, 8))
+                if (releaseOwnership) externalGui.release()
+                serviceController.get().invoke("dismissAndStop")
+                assertEquals(8, VirtualDisplayController.currentDisplayId())
+                serviceController.destroy()
+                assertEquals(if (releaseOwnership) null else "external-mcp", GuiControlCoordinator.shared.state.value.ownerRunId)
+                assertEquals(8, VirtualDisplayController.currentDisplayId())
+                assertFalse(externalController.isCancelled)
+            } finally {
+                externalController.cancel()
+                externalGui.close()
+                VirtualDisplayController.release()
+            }
+        }
+    }
+
     private fun AgentRuntimeService.assertExecutionStatus(status: AgentOverlayStatus?, activeRunCount: Int) {
         invoke("publishExecutionState")
         shadowOf(Looper.getMainLooper()).idle()
@@ -259,14 +320,21 @@ class AgentRuntimeScreenOnTest {
     private fun AgentRuntimeService.registerRun(runId: String, ownsGui: Boolean = true): RuntimeRunRegistry.Run {
         val registry = field<RuntimeRunRegistry>("runs")
         lateinit var session: AgentRuntimeSession
-        session = AgentRuntimeSession(runId, beforeTerminalPublish = { registry.finish(runId, session) })
+        var guiRun: GuiControlCoordinator.RunControl? = null
+        session = AgentRuntimeSession(runId, beforeTerminalPublish = {
+            guiRun?.close()
+            registry.finish(runId, session)
+        })
         val request = AgentRuntimeWire.RunRequest(
             runId, "测试", AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
             emptyList(),
         )
         val run = (registry.admit(request) { RuntimeRunRegistry.Run(request, session) } as RuntimeRunRegistry.Admission.Accepted).run
         run.prepared(request)
-        if (ownsGui) field<GuiControlCoordinator>("guiControl").openRun(runId, session.controller).withAction { }
+        if (ownsGui) {
+            guiRun = field<GuiControlCoordinator>("guiControl").openRun(runId, session.controller)
+            guiRun.withAction { }
+        }
         shadowOf(Looper.getMainLooper()).idle()
         return run
     }

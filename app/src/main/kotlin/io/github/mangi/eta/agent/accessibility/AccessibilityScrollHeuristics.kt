@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.accessibility
 
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Build
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import io.github.mangi.eta.agent.device.RootScrollMotionContract
@@ -53,14 +54,32 @@ internal data class ScrollSignal(
         },
     )
 
-    fun matchesTarget(target: ScrollTargetIdentity): Boolean {
-        if (target.uniqueId.isNotBlank() && sourceUniqueId.isNotBlank()) {
-            return target.uniqueId == sourceUniqueId
+    fun matchesTarget(
+        target: ScrollTargetIdentity,
+        allowDescendantMatch: Boolean = false,
+        axis: ScrollAxis? = null,
+    ): Boolean {
+        val exact = when {
+            target.uniqueId.isNotBlank() && sourceUniqueId.isNotBlank() ->
+                target.uniqueId == sourceUniqueId
+            target.viewId.isNotBlank() && sourceViewId.isNotBlank() ->
+                target.viewId == sourceViewId && target.className == sourceClassName
+            else ->
+                target.className == sourceClassName && target.bounds == sourceBounds
         }
-        if (target.viewId.isNotBlank() && sourceViewId.isNotBlank()) {
-            return target.viewId == sourceViewId && target.className == sourceClassName
-        }
-        return target.className == sourceClassName && target.bounds == sourceBounds
+        if (exact) return true
+        if (!allowDescendantMatch) return false
+        if (axis != null && (axisDelta(axis) ?: 0) == 0) return false
+        return ScrollAxisContract.matchesNestedScrollBounds(
+            sourceLeft = sourceBounds.left,
+            sourceTop = sourceBounds.top,
+            sourceRight = sourceBounds.right,
+            sourceBottom = sourceBounds.bottom,
+            targetLeft = target.bounds.left,
+            targetTop = target.bounds.top,
+            targetRight = target.bounds.right,
+            targetBottom = target.bounds.bottom,
+        )
     }
 }
 
@@ -89,6 +108,10 @@ internal object AccessibilityScrollHeuristics {
     private const val MAX_SCROLL_SEARCH_NODES = 512
     private const val SCROLL_ANCHOR_NODE_LIMIT = 48
 
+    private val scrollInDirectionId: Int? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id
+    } else null
+
     private val SCROLL_ACTION_IDS = setOf(
         AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id,
         AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id,
@@ -100,8 +123,7 @@ internal object AccessibilityScrollHeuristics {
         AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_DOWN.id,
         AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_LEFT.id,
         AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_RIGHT.id,
-        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id,
-    )
+    ) + listOfNotNull(scrollInDirectionId)
 
     private val VERTICAL_DIRECTION_ACTION_IDS = setOf(
         AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id,
@@ -164,11 +186,16 @@ internal object AccessibilityScrollHeuristics {
         }
 
         visit(root, 0)
-        return candidates.maxWithOrNull(
-            compareBy<ScrollCandidate> { it.area }
-                .thenBy { it.supportRank }
-                .thenBy { -it.depth },
-        )?.node ?: root
+        val bestIndex = ScrollAxisContract.selectBestCandidateIndex(
+            candidates.map { candidate ->
+                ScrollAxisContract.CandidateMetric(
+                    area = candidate.area,
+                    supportRank = candidate.supportRank,
+                    depth = candidate.depth,
+                )
+            },
+        )
+        return bestIndex?.let { candidates[it].node } ?: root
     }
 
     fun AccessibilityNodeInfo.hasScrollCapability(): Boolean {
@@ -216,8 +243,8 @@ internal object AccessibilityScrollHeuristics {
                 )
             }
         }
-        val inDirection = AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id
-        if (inDirection in actionIds) {
+        val inDirection = scrollInDirectionId
+        if (inDirection != null && inDirection in actionIds) {
             val args = Bundle().apply {
                 putInt(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_DIRECTION_INT,
@@ -338,7 +365,7 @@ internal object AccessibilityScrollHeuristics {
                 AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in actions ||
                     AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in actions
                 ) -> 2
-            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION.id in actions -> 1
+            scrollInDirectionId in actions -> 1
             else -> 0
         }
     }
@@ -349,10 +376,20 @@ internal object AccessibilityScrollHeuristics {
         val actions = supportedActionIds()
         val hasVertical = VERTICAL_DIRECTION_ACTION_IDS.any(actions::contains)
         val hasHorizontal = HORIZONTAL_DIRECTION_ACTION_IDS.any(actions::contains)
-        return ScrollAxisContract.exposesOnlyOppositeAxis(
+        if (
+            ScrollAxisContract.exposesOnlyOppositeAxis(
+                requestedAxis = direction.axis,
+                hasVerticalActions = hasVertical,
+                hasHorizontalActions = hasHorizontal,
+            )
+        ) {
+            return true
+        }
+        val hasMatchingAxis = if (direction.axis == ScrollAxis.VERTICAL) hasVertical else hasHorizontal
+        return ScrollAxisContract.isOppositeAxisContainerClass(
             requestedAxis = direction.axis,
-            hasVerticalActions = hasVertical,
-            hasHorizontalActions = hasHorizontal,
+            className = className?.toString().orEmpty(),
+            hasMatchingAxisActions = hasMatchingAxis,
         )
     }
 

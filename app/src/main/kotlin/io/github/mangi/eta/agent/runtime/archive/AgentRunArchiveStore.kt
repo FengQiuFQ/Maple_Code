@@ -84,6 +84,7 @@ internal object AgentRunArchiveStore {
             ok = result.ok,
             content = result.content,
             error = result.error,
+            errorCode = result.errorCode,
             reasoningContent = result.reasoningContent,
             transcriptJson = AgentConversationCodec.encodeTranscriptForStorage(result.transcript),
             contextSnapshotJson = result.contextSnapshot?.encode().orEmpty(),
@@ -116,6 +117,7 @@ internal object AgentRunArchiveStore {
                     ok = run.ok,
                     content = run.content,
                     error = run.error,
+                    errorCode = run.errorCode,
                     reasoningContent = run.reasoningContent,
                     contextSnapshot = AgentContextSnapshot.decode(run.contextSnapshotJson),
                     operation = run.operation,
@@ -160,6 +162,7 @@ internal object AgentRunArchiveStore {
                         previous.copy(
                             delta = previous.delta + event.delta,
                             deltaChars = previous.deltaChars + event.deltaChars,
+                            writeProgress = event.writeProgress ?: previous.writeProgress,
                         )
                     } else {
                         null

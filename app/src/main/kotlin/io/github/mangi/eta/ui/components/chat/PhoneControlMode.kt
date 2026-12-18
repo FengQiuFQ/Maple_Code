@@ -28,6 +28,21 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.phone.PhoneScreenMode
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.ui.screens.phone.rememberPhoneSettingsWriter
+import io.github.mangi.eta.ui.screens.phone.rememberPhoneOperationScope
+import io.github.mangi.eta.config.Prefs
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import io.github.mangi.eta.ui.components.maple.MapleActionRow
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleExpand
+import io.github.mangi.eta.ui.components.maple.MapleInlineError
+import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.MapleArrowPreference
@@ -65,7 +80,7 @@ internal object PhoneControlReadiness {
 
 /** 输入框上方与已发送消息里的“手机操控”标记；[onRemove] 为空时只展示。 */
 @Composable
-internal fun PhoneControlChip(onRemove: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun PhoneControlChip(onRemove: (() -> Unit)?, modifier: Modifier = Modifier, screenMode: PhoneScreenMode = PhoneScreenMode.AUTO) {
     val haptics = rememberMapleHaptics()
     val accent = MiuixTheme.colorScheme.primary
     Row(
@@ -82,7 +97,7 @@ internal fun PhoneControlChip(onRemove: (() -> Unit)?, modifier: Modifier = Modi
             tint = accent,
         )
         Text(
-            text = stringResource(R.string.maple_phone_ui_title),
+            text = stringResource(if (screenMode == PhoneScreenMode.VIRTUAL) R.string.maple_virtual_chip else R.string.maple_phone_ui_title),
             style = MiuixTheme.textStyles.body2,
             color = accent,
             maxLines = 1,
@@ -115,12 +130,18 @@ internal fun PhoneControlChip(onRemove: (() -> Unit)?, modifier: Modifier = Modi
 internal fun PhoneControlSetupDialog(
     show: Boolean,
     onDismiss: () -> Unit,
-    onReady: () -> Unit,
+    onReady: (PhoneScreenMode) -> Unit,
+    onOpenVirtualSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val settings by PhoneControlSettingsStore.settings.collectAsStateWithLifecycle()
+    val writer = rememberPhoneSettingsWriter(context)
+    val operationScope = rememberPhoneOperationScope(context)
+    val snapshot by VirtualDisplayController.snapshots.collectAsStateWithLifecycle()
+    val backend by VirtualDisplayController.backendState.collectAsStateWithLifecycle()
+    var screenMode by remember(show) { mutableStateOf(settings.screenMode) }
     var a11yState by remember { mutableStateOf(BackgroundRunAccess.accessibilityState(context)) }
     LifecycleResumeEffect(show) {
         if (show) a11yState = BackgroundRunAccess.accessibilityState(context)
@@ -144,7 +165,21 @@ internal fun PhoneControlSetupDialog(
         summary = summary.ifBlank { null },
         onDismissRequest = onDismiss,
     ) {
-        Column {
+        Column(Modifier.heightIn(max = MapleDimens.PhoneModeDialogMaxHeight).verticalScroll(rememberScrollState())) {
+            listOf(PhoneScreenMode.AUTO, PhoneScreenMode.MAIN, PhoneScreenMode.VIRTUAL).forEach { mode ->
+                BasicComponent(
+                    title = stringResource(when (mode) {
+                        PhoneScreenMode.AUTO -> R.string.maple_virtual_screen_auto
+                        PhoneScreenMode.MAIN -> R.string.maple_virtual_screen_main
+                        PhoneScreenMode.VIRTUAL -> R.string.maple_virtual_screen_background
+                    }),
+                    onClick = { screenMode = mode },
+                    enabled = !backend.starting,
+                    endActions = {
+                        if (screenMode == mode) StatusText(stringResource(R.string.maple_virtual_selected), MapleTone.Accent)
+                    },
+                )
+            }
             MapleArrowPreference(
                 title = stringResource(R.string.maple_phone_mode_row_a11y),
                 summary = when {
@@ -206,11 +241,49 @@ internal fun PhoneControlSetupDialog(
                     )
                 },
             )
+            MapleExpand(visible = screenMode == PhoneScreenMode.VIRTUAL) {
+                Column {
+                    onOpenVirtualSettings?.let { open ->
+                        MapleArrowPreference(
+                            title = stringResource(R.string.maple_virtual_title),
+                            summary = stringResource(R.string.maple_virtual_manage_connections),
+                            icon = Icons.Rounded.PictureInPictureAlt,
+                            onClick = open,
+                        )
+                    }
+                    if (!snapshot.active) MapleActionRow(
+                        text = stringResource(R.string.maple_virtual_start),
+                        icon = Icons.Rounded.PictureInPictureAlt,
+                        enabled = !backend.starting,
+                        onClick = {
+                            writer.submit(write = {
+                                Prefs.initLocal(context)
+                                check(checkNotNull(Prefs.localAgentPreferences()).edit().putBoolean(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED, true).commit())
+                                Prefs.reconcileAgentPreferences(io.github.mangi.eta.EtaApp.serviceInstance)
+                            }, afterWrite = {
+                                operationScope.launch(Dispatchers.IO) { VirtualDisplayController.ensureVirtualDisplay(context) }
+                            })
+                        },
+                    )
+                    MapleExpand(visible = backend.starting) {
+                        MapleLoadingState(text = stringResource(R.string.maple_virtual_starting))
+                    }
+                    MapleExpand(visible = backend.error != null) {
+                        MapleInlineError(message = backend.error.orEmpty())
+                    }
+                }
+            }
             DialogActions(
                 confirmText = stringResource(R.string.maple_phone_mode_confirm),
-                confirmEnabled = a11yReady && switchOn,
+                confirmEnabled = a11yReady && switchOn && !backend.starting &&
+                    (screenMode != PhoneScreenMode.VIRTUAL || snapshot.active),
                 onCancel = onDismiss,
-                onConfirm = onReady,
+                onConfirm = {
+                    writer.submit(
+                        { PhoneControlSettingsStore.update(context) { it.copy(screenMode = screenMode) } },
+                        afterWrite = { onReady(screenMode) },
+                    )
+                },
                 modifier = Modifier.padding(top = 16.dp),
             )
         }

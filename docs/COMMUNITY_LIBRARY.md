@@ -5,7 +5,19 @@ Maple Code 的提示词库和 Skill 库各是一个公开 GitHub 仓库，应用
 | 库 | 仓库 | 应用入口 | 内容协议 |
 | --- | --- | --- | --- |
 | 提示词库 | [FengQiuFQ/Maple_Prompts](https://github.com/FengQiuFQ/Maple_Prompts) | 设置 → 对话与上下文 → 提示词 | CC0 1.0 |
-| Skill 库 | FengQiuFQ/Maple_Skills | 设置 → 扩展与自动化 → Skills → Skill 库 | CC0 1.0 |
+| Skill 库 | [FengQiuFQ/Maple_Skills](https://github.com/FengQiuFQ/Maple_Skills) | 设置 → 扩展与自动化 → Skills → Skill 库 | 原创 CC0 1.0；第三方按包内 MIT / Apache-2.0 等原许可 |
+
+## Skill 目录与工程工作流
+
+2026-12-15 扩充快照为 82 项，包含 Superpowers 15 个子 Skill、Ponytail 7 个子 Skill，以及开发、文档、数据处理、翻译、学习和手机任务工具。实际列表以远端索引为准；完整用途与直接引用名称见 [Skill 目录](https://github.com/FengQiuFQ/Maple_Skills/blob/main/CATALOG.md)。
+
+- 套件沿用现有 `coding` 场景与可搜索标签，不另建设置页面或业务状态。
+- 安装后可以直接输入 `/superpowers`、`/superpowers-tdd`、`/ponytail-review` 等精确 ID，或通过 `/skill` 的二级面板选择。正文由现有 Skill 解析、加载和引用投影链路读取。
+- 导入包保留脚本、参考资料、固定来源提交、许可证及改动记录。宿主专属工具映射到 Maple Code 当前可用工具；桌面插件的 hooks、band 和 board 不随 Markdown Skill 包安装。
+- 外部账户、API 密钥、浏览器和构建工具链按各条目的真实前提配置；目录兼容性不等于这些外部服务已经运行验收。
+- 扩充仅更新独立的 `Maple_Skills` 仓库；应用刷新在线库即可获取，不需要重新打包 APK。
+
+库仓库的 GitHub Actions 在生成线上 `index.json` 前，先校验目录、资源、来源哈希和辅助脚本，再固定检出 3.0.5 正式源码，逐包验证实际元数据解析、ZIP 安装、正文与文本资源读取，以及三种引用输入。检查失败时保持旧索引，不发布未验收列表。
 
 ## 应用内结构
 
@@ -22,7 +34,7 @@ Maple Code 的提示词库和 Skill 库各是一个公开 GitHub 仓库，应用
   - 安装 Skill 时先把下载的文件打成 ZIP，再交给 `AgentSkillsStore.installSkillArchive`。
   - 之后的流程和 Skills 页导入本地 ZIP 完全相同：装入同一个分组，同名 Skill 弹出同一个替换确认，结果用同一个通知。
 
-读取文件时先走 GitHub contents API（`Accept: application/vnd.github.raw`），失败再回退到 `raw.githubusercontent.com`。部分网络连不上后者。
+索引优先通过 GitHub contents API 读取；固定提交的文件在大陆优先走已有公开下载加速，失败后按候选源重试。文件按索引内固定提交下载，逐个核对大小与 SHA-256；验证通过才计入真实下载进度。
 
 ## 投稿与审核规则
 

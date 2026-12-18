@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.scheduled
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -36,6 +37,7 @@ import io.github.mangi.eta.data.model.ScheduledTask
 import io.github.mangi.eta.data.model.ScheduledTaskRun
 import io.github.mangi.eta.data.model.ScheduledTaskRunStatus
 import io.github.mangi.eta.data.model.enabledModel
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
 import io.github.mangi.eta.ui.components.DialogActions
@@ -62,8 +64,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Edit
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -97,7 +97,11 @@ internal fun ScheduledTaskDetailScreen(
     }
     val modelDisplay = when {
         customModelId == null -> stringResource(R.string.scheduled_model_follow_default)
-        resolvedModel != null -> "${resolvedModel.provider.name} / ${resolvedModel.model.displayName}"
+        resolvedModel != null -> {
+            val providerName = BuiltinProviders.defaultNameRes(resolvedModel.provider.id, resolvedModel.provider.name)
+                ?.let { stringResource(it) } ?: resolvedModel.provider.name
+            "$providerName / ${resolvedModel.model.displayName}"
+        }
         else -> stringResource(R.string.scheduled_model_unavailable_fallback)
     }
 
@@ -187,7 +191,7 @@ internal fun ScheduledTaskDetailScreen(
         actions = {
             if (currentTask != null) {
                 TopBarActionButton(
-                    icon = MiuixIcons.Glass.Edit,
+                    icon = MapleIcons.Edit,
                     contentDescription = stringResource(R.string.route_scheduled_task_edit),
                     onClick = { onNavigate(AppRoute.ScheduledTaskEditor(taskId = taskId)) },
                 )

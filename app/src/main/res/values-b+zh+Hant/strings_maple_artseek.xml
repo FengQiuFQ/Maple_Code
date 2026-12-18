@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_artseek_title">應用程式執行階段透視</string>
+    <string name="maple_artseek_summary">透過 Root 唯讀原生 View 樹與 ART 活躍物件，零注入。畫面節點不足時自動補充原生 View 觀察。</string>
+    <string name="maple_artseek_check">檢查執行階段透視</string>
+    <string name="maple_artseek_checking">正在檢查程式並校準目前裝置</string>
+    <string name="maple_artseek_idle">等待連線檢查</string>
+    <string name="maple_artseek_ready">已連線 · %1$s · 裝置校準通過</string>
+    <string name="maple_artseek_root">需要 Root，請在手機操控的連線方式中連接 Root。</string>
+    <string name="maple_artseek_off">請先在手機操控中開啟應用程式執行階段透視。</string>
+    <string name="maple_artseek_missing">執行階段透視程式缺失，請重新安裝應用程式。</string>
+    <string name="maple_artseek_timeout">執行階段查詢逾時，請縮小查詢範圍後重試。</string>
+    <string name="maple_artseek_output_limit">執行階段結果過大，請減少筆數或使用欄位投影。</string>
+    <string name="maple_artseek_input_limit">執行階段查詢過大，請拆分批次或減少查詢欄位。</string>
+    <string name="maple_artseek_process_failed">執行階段透視程序已結束：%1$s</string>
+    <string name="maple_artseek_invalid_response">執行階段程序回傳格式異常，請重新檢查連線。</string>
+    <string name="maple_artseek_not_running">目標應用程式尚未執行，請開啟後重試。</string>
+    <string name="maple_artseek_stale">物件參照已過期，請重新查詢目標物件。</string>
+    <string name="maple_artseek_calibration_failed">目前裝置 ART 校準失敗，請重新檢查連線。</string>
+    <string name="maple_artseek_invalid_query">執行階段查詢參數有誤，請檢查動作與參數。</string>
+    <string name="maple_artseek_failed">執行階段透視失敗，請確認目標程序後重試。</string>
+    <string name="maple_artseek_credit">Artseek · std-microblock 及貢獻者</string>
+    <string name="maple_artseek_license">應用程式執行階段透視 · MIT 授權條款 · 檢視專案</string>
+</resources>

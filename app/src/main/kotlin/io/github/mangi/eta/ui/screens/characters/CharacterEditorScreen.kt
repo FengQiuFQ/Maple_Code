@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.characters
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -53,9 +54,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
-import top.yukonga.miuix.kmp.icon.glass.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -85,7 +83,7 @@ internal fun CharacterEditorScreen(
         modifier = Modifier.imePadding(),
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Ok,
+                icon = MapleIcons.Ok,
                 contentDescription = saveActionDesc,
                 enabled = canSave,
                 onClick = { store.saveEditor(onSavedWithFeedback) },
@@ -320,7 +318,7 @@ internal fun ExpandableSectionCard(
             }
             Spacer(Modifier.width(8.dp))
             Image(
-                imageVector = MiuixIcons.Glass.ChevronForward,
+                imageVector = MapleIcons.ChevronForward,
                 contentDescription = null,
                 modifier = Modifier
                     .size(15.dp)

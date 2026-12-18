@@ -9,10 +9,10 @@ import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.hardware.display.VirtualDisplayConfig
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
+import android.os.Build
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Display
@@ -20,6 +20,9 @@ import android.view.WindowManager
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.scale
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.device.adb.WirelessDebugging
+import io.github.mangi.eta.agent.device.privileged.PrivilegedConnections
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceToolContract
@@ -52,6 +55,8 @@ internal object VirtualDisplayController {
     private val sessionState = VirtualDisplaySessionState()
     private val mutableSnapshots = MutableStateFlow(VirtualDisplaySnapshot.Inactive)
     val snapshots: StateFlow<VirtualDisplaySnapshot> = mutableSnapshots.asStateFlow()
+    private val mutableBackendState = MutableStateFlow(VirtualDisplayBackendState())
+    val backendState: StateFlow<VirtualDisplayBackendState> = mutableBackendState.asStateFlow()
 
     private val frameSequenceGenerator = AtomicLong(0L)
     private val touchSequenceGenerator = AtomicLong(0L)
@@ -63,9 +68,60 @@ internal object VirtualDisplayController {
     private var latestFullBitmap: Bitmap? = null
     private var lastUiFrameAtElapsedMs: Long = 0L
     private val mutedPackages = linkedSetOf<String>()
+    @Volatile private var applicationContext: Context? = null
 
-    fun isBackendAvailable(rootAvailable: Boolean, lsposedAvailable: Boolean): Boolean =
-        rootAvailable || lsposedAvailable
+    fun isBackendAvailable(rootAvailable: Boolean, lsposedAvailable: Boolean, context: Context? = null): Boolean {
+        if (context == null) return rootAvailable || lsposedAvailable
+        return startupCandidates(context, rootAvailable, lsposedAvailable).isNotEmpty()
+    }
+
+    private fun startupCandidates(context: Context, root: Boolean, framework: Boolean): List<VirtualDisplayStartup> {
+        VirtualDisplaySettingsStore.init(context)
+        PrivilegedConnections.init(context)
+        WirelessDebugging.init(context)
+        return VirtualDisplayStartupPolicy.candidates(
+            VirtualDisplaySettingsStore.startup.value, Build.VERSION.SDK_INT, root,
+            PrivilegedConnections.shizuku(context).isReady(), WirelessDebugging.state.value.paired, framework,
+        )
+    }
+
+    /** A pinned display never sends an uncertain action onto another canvas or connection. */
+    fun helperRequest(displayId: Int, payload: JSONObject): JSONObject? {
+        val (session, bridge) = synchronized(lock) {
+            val active = sessionState.active?.takeIf { it.displayId == displayId }
+                ?: return JSONObject().put("ok", false).put("code", "DISPLAY_UNAVAILABLE")
+            active to displayResources?.bridge
+        }
+        val result = if (bridge != null) bridge.request(payload) else {
+            val context = applicationContext ?: return null
+            VirtualDisplayHelperCommands.execute(payload.put("display_id", displayId), displayId, DeviceToolContract.appUserId(context)) {
+                JSONObject().put("ok", false).put("code", "UNSUPPORTED_ACTION")
+            }
+        }
+        if (result.optString("code") in setOf("DISPLAY_UNAVAILABLE", "ACTION_OUTCOME_UNKNOWN")) {
+            applicationContext?.let { releaseSession(it, { RootAccess.isGranted }, session.token,
+                if (result.optString("code") == "ACTION_OUTCOME_UNKNOWN") R.string.maple_virtual_action_unconfirmed else R.string.maple_virtual_connection_lost) }
+        }
+        return result
+    }
+
+    fun isSessionAlive(displayId: Int): Boolean {
+        val (session, bridge) = synchronized(lock) {
+            val active = sessionState.active?.takeIf { it.displayId == displayId } ?: return false
+            active to displayResources?.bridge
+        }
+        val alive = bridge?.isAlive != false
+        if (!alive) applicationContext?.let { releaseSession(it, { RootAccess.isGranted }, session.token, R.string.maple_virtual_connection_lost) }
+        return alive
+    }
+
+    fun invalidateBackend(startup: VirtualDisplayStartup) {
+        val session = synchronized(lock) {
+            if (displayResources?.bridge?.startup != startup) return
+            sessionState.active
+        } ?: return
+        applicationContext?.let { releaseSession(it, { RootAccess.isGranted }, session.token, R.string.maple_virtual_connection_lost) }
+    }
 
     fun setStageExpanded(expanded: Boolean) {
         highFrequencyPreview = expanded
@@ -92,6 +148,7 @@ internal object VirtualDisplayController {
         rootAvailable: () -> Boolean = { RootAccess.isGranted },
     ): Int? {
         val appContext = context.applicationContext
+        applicationContext = appContext
         val manager = appContext.getSystemService(DisplayManager::class.java) ?: return null
         // 创建可包含 Binder 与 Root 等待；发布状态和释放不等待这把创建锁。
         synchronized(creationLock) {
@@ -106,6 +163,16 @@ internal object VirtualDisplayController {
                 releaseSession(appContext, rootAvailable, existing.token)
             }
             val token = synchronized(lock) { sessionState.begin() }
+            val candidates = startupCandidates(appContext, rootAvailable(), EtaApp.serviceInstance != null)
+            synchronized(lock) { if (!sessionState.isCurrent(token)) return null }
+            if (candidates.isEmpty()) {
+                synchronized(lock) { sessionState.invalidate(token) }
+                mutableBackendState.value = VirtualDisplayBackendState(error = appContext.getString(
+                    if (Build.VERSION.SDK_INT == 33) R.string.maple_virtual_android13_framework else R.string.maple_virtual_connection_required,
+                ))
+                return null
+            }
+            mutableBackendState.value = VirtualDisplayBackendState(starting = true)
             val frameWorker = HandlerThread("eta-virtual-display-frame")
             var reader: ImageReader? = null
             var inProcessDisplay: VirtualDisplay? = null
@@ -119,32 +186,47 @@ internal object VirtualDisplayController {
                 reader = frames
                 val handler = Handler(frameWorker.looper)
                 frames.setOnImageAvailableListener(::onFrameAvailable, handler)
-                if (rootAvailable()) {
-                    rootBridge = RootVirtualDisplayBridge.create(
-                        appContext, frames.surface, width, height, densityDpi, rootAvailable,
-                    ) { process ->
-                        val ownsSession = synchronized(lock) {
-                            sessionState.isCurrent(token) && displayResources?.bridge?.process === process
-                        }
-                        if (ownsSession) releaseSession(appContext, rootAvailable, token)
+                var resolvedSource: VirtualDisplayStartup? = null
+                var startFailure: String? = null
+                for (candidate in candidates) {
+                    if (candidate == VirtualDisplayStartup.FRAMEWORK) {
+                        inProcessDisplay = tryCreateInProcessVirtualDisplay(appContext, frames.surface, width, height, densityDpi)
+                        if (inProcessDisplay != null) { resolvedSource = candidate; break }
+                    } else {
+                        rootBridge = RootVirtualDisplayBridge.create(
+                            appContext, frames.surface, width, height, densityDpi, rootAvailable,
+                            onDisconnected = { process ->
+                                val ownsSession = synchronized(lock) {
+                                    sessionState.isCurrent(token) && displayResources?.bridge?.process === process
+                                }
+                                if (ownsSession) releaseSession(appContext, rootAvailable, token, R.string.maple_virtual_connection_lost)
+                            },
+                            startup = candidate,
+                            onFailure = { startFailure = it },
+                        )
+                        if (rootBridge != null) { resolvedSource = candidate; break }
                     }
                 }
-                val id = rootBridge?.displayId ?: run {
-                    if (EtaApp.serviceInstance == null) return null
-                    inProcessDisplay = tryCreateInProcessVirtualDisplay(
-                        appContext, frames.surface, width, height, densityDpi,
-                    )
-                    inProcessDisplay?.display?.displayId ?: return null
+                val id = rootBridge?.displayId ?: inProcessDisplay?.display?.displayId ?: run {
+                    mutableBackendState.value = VirtualDisplayBackendState(error = appContext.getString(
+                        R.string.maple_virtual_start_failed,
+                        startFailure?.let { raw ->
+                            if (raw.trimStart().startsWith("{")) {
+                                runCatching { JSONObject(raw).optString("message").takeIf(String::isNotBlank) }.getOrNull()
+                            } else raw
+                        }?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.maple_virtual_isolation_failed),
+                    ))
+                    return null
                 }
                 listener = object : DisplayManager.DisplayListener {
                     override fun onDisplayAdded(displayId: Int) = Unit
                     override fun onDisplayChanged(displayId: Int) {
                         if (displayId == id && !isDisplayUsable(manager, id)) {
-                            releaseSession(appContext, rootAvailable, token)
+                            releaseSession(appContext, rootAvailable, token, R.string.maple_virtual_connection_lost)
                         }
                     }
                     override fun onDisplayRemoved(displayId: Int) {
-                        if (displayId == id) releaseSession(appContext, rootAvailable, token)
+                        if (displayId == id) releaseSession(appContext, rootAvailable, token, R.string.maple_virtual_connection_lost)
                     }
                 }
                 manager.registerDisplayListener(listener, handler)
@@ -155,12 +237,13 @@ internal object VirtualDisplayController {
                         "Virtual display rejected: displayId=$id reason=DISPLAY_NOT_USABLE " +
                             "present=${display != null} valid=${display?.isValid == true} " +
                             "flags=0x${Integer.toHexString(flags)} " +
-                            "missing=${CanvasRoutingPolicy.missingDisplayFlagsDescription(flags)}",
+                            "missing=${CanvasRoutingPolicy.missingDisplayFlagsDescription(flags, Build.VERSION.SDK_INT)}",
                     )
                     return null
                 }
+                val bridgeAlive = rootBridge?.isAlive != false
                 synchronized(lock) {
-                    if (rootBridge?.isAlive == false || !sessionState.activate(token, id)) return null
+                    if (!bridgeAlive || !sessionState.activate(token, id)) return null
                     displayResources = VirtualDisplaySessionResources(
                         frames, frameWorker, inProcessDisplay, rootBridge, manager, listener,
                     )
@@ -171,14 +254,19 @@ internal object VirtualDisplayController {
                         height = height,
                     )
                     accepted = true
+                    mutableBackendState.value = VirtualDisplayBackendState(source = resolvedSource)
                 }
                 AndroidAgentLogger.info("Virtual display ready: displayId=$id size=${width}x$height")
                 return id
             } catch (exception: Exception) {
                 AndroidAgentLogger.warn("Virtual display creation failed: type=${exception.safeLogType()}")
+                mutableBackendState.value = VirtualDisplayBackendState(error = appContext.getString(R.string.maple_virtual_start_failed, exception.message ?: exception.javaClass.simpleName))
                 return null
             } finally {
                 if (!accepted) {
+                    if (mutableBackendState.value.starting) mutableBackendState.value = VirtualDisplayBackendState(
+                        error = appContext.getString(R.string.maple_virtual_isolation_failed),
+                    )
                     synchronized(lock) { sessionState.invalidate(token) }
                     VirtualDisplaySessionResources(
                         reader, frameWorker, inProcessDisplay, rootBridge, manager, listener,
@@ -201,7 +289,7 @@ internal object VirtualDisplayController {
 
     private fun isDisplayUsable(manager: DisplayManager, displayId: Int): Boolean = try {
         val display = manager.getDisplay(displayId)
-        display != null && display.isValid && CanvasRoutingPolicy.hasRequiredDisplayFlags(display.flags)
+        display != null && display.isValid && CanvasRoutingPolicy.hasRequiredDisplayFlags(display.flags, Build.VERSION.SDK_INT)
     } catch (exception: Exception) {
         AndroidAgentLogger.warnThrottled("virtual_display_validation_failed") {
             "Virtual display validation failed: type=${exception.safeLogType()}"
@@ -227,7 +315,14 @@ internal object VirtualDisplayController {
         mutePackageAudioFocusIfPossible(appContext, packageName, rootAvailable)
 
         var launchedByRoot = false
-        if (rootAvailable()) {
+        val bridge = synchronized(lock) { displayResources?.bridge }
+        if (bridge != null) {
+            val result = helperRequest(displayId, JSONObject().put("action", "launch").put("intent_uri", launchIntent.toUri(0)).put("target_package", packageName))
+            check(result?.optBoolean("ok") == true) {
+                appContext.getString(VirtualDisplayFailureText.launchResource(result?.optString("code")))
+            }
+            launchedByRoot = true
+        } else if (rootAvailable()) {
             val userId = DeviceToolContract.appUserId(appContext)
             val component = launchIntent.component?.flattenToShortString()
             if (!component.isNullOrBlank()) {
@@ -286,13 +381,22 @@ internal object VirtualDisplayController {
         val displayId = ensureVirtualDisplay(context, rootAvailable) ?: return null
         checkCancellation()
         val appContext = context.applicationContext
-        val started = runCatching {
+        val bridge = synchronized(lock) { displayResources?.bridge }
+        val started = if (bridge != null) {
+            val result = helperRequest(displayId, JSONObject().put("action", "launch").put("intent_uri", intent.toUri(0))
+                .put("target_package", appContext.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName))
+            check(result?.optBoolean("ok") == true) {
+                appContext.getString(VirtualDisplayFailureText.launchResource(result?.optString("code")))
+            }
+            true
+        } else runCatching {
             val launch = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
             appContext.startActivity(launch, options.toBundle())
             true
         }.getOrDefault(false)
 
+        check(started || bridge == null) { appContext.getString(R.string.maple_virtual_launch_failed) }
         if (!started && rootAvailable()) {
             checkCancellation()
             val uriString = intent.dataString ?: return null
@@ -347,14 +451,24 @@ internal object VirtualDisplayController {
         }
 
         val appContext = context.applicationContext
-        restoreMutedPackages(appContext, rootAvailable)
-
-        val moved = moveVirtualTaskToMainDisplay(
+        val bridge = synchronized(lock) { displayResources?.bridge }
+        val moved = if (bridge != null) {
+            helperRequest(snapshot.displayId, JSONObject().put("action", "move_to_main").put("package_name", snapshot.packageName))?.optBoolean("ok") == true
+        } else moveVirtualTaskToMainDisplay(
             context = appContext,
             displayId = snapshot.displayId,
             packageName = snapshot.packageName,
             rootAvailable = rootAvailable,
         )
+        if (!moved) {
+            synchronized(lock) {
+                if (mutableSnapshots.value.displayId == snapshot.displayId) {
+                    mutableSnapshots.value = mutableSnapshots.value.copy(materializingToMain = false)
+                }
+            }
+            return false
+        }
+        restoreMutedPackages(appContext, rootAvailable)
 
         // 留出 260ms 让 VirtualDisplayMaterializeOverlay 完成从画板到物理全屏的弹簧贴合动画
         try {
@@ -416,7 +530,7 @@ internal object VirtualDisplayController {
         }
     }
 
-    fun emitTapEffect(x: Int, y: Int, longPress: Boolean = false) {
+    fun emitTapEffect(x: Int, y: Int, longPress: Boolean = false, durationMs: Int = 600) {
         synchronized(lock) {
             val current = mutableSnapshots.value
             if (!current.active || current.width <= 0 || current.height <= 0) return
@@ -428,12 +542,20 @@ internal object VirtualDisplayController {
                 normalizedX = nx,
                 normalizedY = ny,
                 longPress = longPress,
+                durationMs = durationMs.coerceIn(180, 3_000),
             )
             mutableSnapshots.value = current.copy(touchEffect = effect)
         }
     }
 
-    fun emitSwipeEffect(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int = 420) {
+    fun emitSwipeEffect(
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Int = 420,
+        isScrollAction: Boolean = false,
+    ) {
         synchronized(lock) {
             val current = mutableSnapshots.value
             if (!current.active || current.width <= 0 || current.height <= 0) return
@@ -444,7 +566,8 @@ internal object VirtualDisplayController {
                 startY = (y1.toFloat() / current.height).coerceIn(0f, 1f),
                 endX = (x2.toFloat() / current.width).coerceIn(0f, 1f),
                 endY = (y2.toFloat() / current.height).coerceIn(0f, 1f),
-                durationMs = durationMs.coerceIn(160, 1_500),
+                durationMs = durationMs.coerceIn(100, 2_000),
+                isScrollAction = isScrollAction,
             )
             mutableSnapshots.value = current.copy(touchEffect = effect)
         }
@@ -466,6 +589,9 @@ internal object VirtualDisplayController {
         emitTapEffect(x, y, longPress = longPress)
         thread(name = "eta-vd-user-tap", isDaemon = true) {
             val duration = if (longPress) 650L else 55L
+            val helper = helperRequest(snapshot.displayId, JSONObject().put("action", "tap")
+                .put("x", x).put("y", y).put("duration_ms", duration))
+            if (helper != null) return@thread
             val dispatched = AgentAccessibilityService.current()
                 ?.gestureTap(x.toFloat(), y.toFloat(), durationMs = duration, displayId = snapshot.displayId)
                 ?.ok == true
@@ -502,6 +628,9 @@ internal object VirtualDisplayController {
         val safeDuration = durationMs.coerceIn(140, 1_000)
         emitSwipeEffect(x1, y1, x2, y2, safeDuration)
         thread(name = "eta-vd-user-swipe", isDaemon = true) {
+            val helper = helperRequest(snapshot.displayId, JSONObject().put("action", "swipe")
+                .put("x", x1).put("y", y1).put("end_x", x2).put("end_y", y2).put("duration_ms", safeDuration))
+            if (helper != null) return@thread
             val dispatched = AgentAccessibilityService.current()
                 ?.gestureSwipe(
                     x1.toFloat(),
@@ -534,10 +663,14 @@ internal object VirtualDisplayController {
         context: Context?,
         rootAvailable: () -> Boolean,
         expected: VirtualDisplaySessionState.Token? = null,
+        failureRes: Int? = null,
     ) {
         val resources = synchronized(lock) {
             if (expected != null && !sessionState.isCurrent(expected)) return
             sessionState.invalidate()
+            mutableBackendState.value = mutableBackendState.value.copy(
+                starting = false, source = null, error = failureRes?.let { context?.getString(it) },
+            )
             highFrequencyPreview = false
             mutableSnapshots.value = VirtualDisplaySnapshot.Inactive
             if (context != null && mutedPackages.isNotEmpty()) {
@@ -668,17 +801,7 @@ internal object VirtualDisplayController {
         densityDpi: Int,
     ): VirtualDisplay? = runCatching {
         runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/hardware/display/") }
-        val dm = appContext.getSystemService(DisplayManager::class.java) ?: return@runCatching null
-        val config = VirtualDisplayConfig.Builder(
-            CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME,
-            width,
-            height,
-            densityDpi,
-        )
-            .setSurface(surface)
-            .setFlags(CanvasRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS)
-            .build()
-        dm.createVirtualDisplay(config)
+        VirtualDisplayPlatform.create(appContext, surface, width, height, densityDpi)
     }.getOrNull()
 
     private fun moveVirtualTaskToMainDisplay(

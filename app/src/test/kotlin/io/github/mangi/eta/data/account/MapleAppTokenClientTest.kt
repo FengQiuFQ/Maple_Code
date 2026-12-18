@@ -152,7 +152,7 @@ class MapleAppTokenClientTest {
             val client = MapleAppTokenClient(server.api())
 
             assertEquals(MapleAccountMessages.keyUnusable(), failure { client.ensure(credentials, REQUEST_BODY) }.message)
-            assertEquals("Incorrect verification code", failure { client.verify(credentials, client.prepare(credentials, REQUEST_BODY), "2fa", "000000") }.message)
+            assertEquals("验证码有误或已过期", failure { client.verify(credentials, client.prepare(credentials, REQUEST_BODY), "2fa", "000000") }.message)
         }
     }
 

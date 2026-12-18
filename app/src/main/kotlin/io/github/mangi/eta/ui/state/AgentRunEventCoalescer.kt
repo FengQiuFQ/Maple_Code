@@ -18,6 +18,8 @@ internal class AgentRunEventCoalescer {
         if (pending?.matches(event) == true) {
             pending.delta.append(event.delta)
             pending.deltaChars += event.deltaChars
+            // 写文件进度是累计值，合并时取最新一次。
+            event.writeProgress?.let { pending.writeProgress = it }
             return null
         }
 
@@ -35,6 +37,7 @@ internal class AgentRunEventCoalescer {
         val index = event.index
         var deltaChars = event.deltaChars
         val delta = StringBuilder(event.delta)
+        var writeProgress = event.writeProgress
 
         fun matches(event: AgentEvent.AssistantBlockDelta): Boolean =
             round == event.round && kind == event.kind && index == event.index
@@ -46,6 +49,7 @@ internal class AgentRunEventCoalescer {
                 index = index,
                 deltaChars = deltaChars,
                 delta = delta.toString(),
+                writeProgress = writeProgress,
             )
     }
 }

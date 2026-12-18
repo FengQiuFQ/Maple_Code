@@ -221,7 +221,8 @@ Content-Type: application/json
 ```
 
 - 绑定键为可信站点租户、用户、`device_id` 摘要与分组；仅管理该接口创建的应用绑定。相同绑定返回同一实际 key，`created=false`；改名后返回当前真实名称。
-- 停用、过期、额度耗尽或删除返回 HTTP 409，保留原 ID/状态，代码为 `token_disabled/token_expired/insufficient_quota`；分组或凭据版本变化为 `token_credential_changed`。失败响应中的 `key` 省略。
+- 停用、过期、额度耗尽和数量上限分别为 `token_disabled/token_expired/insufficient_quota/token_limit_reached`，均不重建。失败响应省略 `key`。
+- 仅用户主动同步或切组收到 HTTP 409、`token_deleted` 或 `token_credential_changed` 且 `data.recovery_id` 为 64 位小写十六进制字符串，才对原 `device_id/name/group` 追加顶层 `recovery_id`。新请求体由 `prepare-create` 和带 proof 的 `ensure` 逐字节复用。现有验证页说明重建用途，用户完成验证即确认。取消、切组、退出、`token_recovery_stale` 后丢弃内存中的恢复请求，不自动重复创建。缺少恢复标识的旧响应只提示原因。
 - key 保证以 `sk-` 开头。首次签发与后续获取均遵守当前发钥验证偏好。
 - 缺少精确 proof 时为 `SECURITY_PROOF_REQUIRED`，响应头 `X-Security-Prepare: /api/token/prepare-create`。客户端保存这一次 ensure 的完整序列化字符串，准备与重试复用相同字节。
 
@@ -301,6 +302,19 @@ GET /api/app/models?group=auto
 - `pricing` 保留实际计费来源及其可达分组；有分组表达式但无全局倍率的模型仍可返回。
 - 静态 `input/output` 为应用分组倍率之前的 **USD/百万 tokens**，需应用当前 `group_ratio`。`unit` 为 `1M tokens`。
 - auto、表达式、variant 或可变按次规则标记 `dynamic:true`，省略误导的统一 `input/output/group_ratio`。表达式保留实际配置，客户端按真实计费方式展示。
+
+#### 3.3.1 对话内生图与高级生图连接
+
+- 登录与恢复 Maple_AI 会话后，若没有用户主动保存的生图设置或独立凭据，自动读取可用分组中名称或展示名含“生图”的渠道目录，只在实际返回的启用图片模型中按数字版本选新版本。同版本优先较低倍率的渠道；不从普通聊天渠道猜测或补入模型，不更改聊天渠道、Key 和默认模型。自动配置单独记录来源，后续登录仍可更新；一旦用户保存或关闭生图，切换为用户配置，不再自动覆盖。
+- 自动接入沿用现有账户、设备与分组绑定的推理密钥流程，凭据仍走生图配置的加密、原子保存。保存锁内再次检查本地配置；手动关闭、保存过默认值、自定义生图服务或请求期间刚保存的设置都优先。退出登录、切换身份和超时取消旧自动任务。需要额外验证时保留现有手动接入入口，不自行弹出验证页面或生成图片。未新增后端接口。
+- Maple_AI DeepSeek 对话中的网页搜索与 Fetch，未保存过网页工具配置时按本轮模型快照复用 Maple_AI 的推理地址和 Key；保存过内置或自定义后尊重原选择。用户接受默认配置后，通过服务商 ID 保留关联，不把 Maple_AI Key 发往 DeepSeek 官方地址，也不更改语音的 DeepSeek 凭据回退规则。
+
+- 主入口使用现有对话顶部的模型与分组选择器。普通模型目录保留聊天与图片输出模型；选择生图分组沿用 3.2 节的 `token/ensure`、`prepare-create` 和精确 proof 流程，更新现有 Provider，设备标识保持原值，无新增后端字段。标题、子代理等辅助聊天用途排除图片模型。
+- 账户目录的图片端点事实位于每项 `pricing.supported_endpoint_types`（也兼容顶层同名字段）；顶层 `output_modalities` 缺失或为空时，仅明确的 `image-generation` 映射为图片输出。普通 `openai` 不代表图片输出，非空显式模态保持原值，未知输出在本地数据库往返后仍保持未知。
+- 选择图片模型后，运行配置冻结该 Provider 的模型、地址、推理密钥和自定义请求头，直接调用现有生图客户端，不经过聊天模型规划，不要求先在生图设置页启用或单独配置。切回聊天模型恢复原聊天链路；生图结果不触发额外标题生成请求。
+- 高级生图设置仍可通过同一个账户会话调用 `GET /api/app/models?group=<所选分组>`，单独投影图片输出模型。该可选连接仅在内存中用 `MapleInferencePurpose.IMAGE` 区分验证落点，验证成功后写入现有加密生图凭据与 OpenAI 兼容生图配置；不覆盖主选择器的 Provider、默认模型和账户分组，也不是对话内生图的前置条件。
+- 生图模型与 Key 的 URL 使用同一配置快照；保存失败回滚，运行时读取与保存互斥，避免并发时把一个来源的 Key 发送到另一个来源。
+- 生成走 `POST /v1/images/generations`，改图走 `POST /v1/images/edits`。结果由现有 `ImageGenClient` 解析并交给本地生成图片存储和聊天卡片，不把图片内容作为模型目录或账户会话保存。
 
 ### 3.4 日期范围用量汇总
 

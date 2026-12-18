@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.runtime
 
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import java.util.concurrent.atomic.AtomicBoolean
@@ -8,6 +9,8 @@ import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
+import io.github.mangi.eta.core.AppStrings
+import kotlinx.coroutines.sync.Mutex
 
 /** 请求摄取前占位；同一会话直到终态提交完成都只有一个写入者。 */
 internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
@@ -43,6 +46,8 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
         private val ingested = AtomicBoolean(false)
         private var pendingIncoming = incoming
         private val supplementsLock = Any()
+        val steeringMutex = Mutex()
+        private val supplementReceipts = mutableMapOf<String, AgentEvent.UserSupplementReceived>()
         private val supplements = initialRequest.handoff
             ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
             ?.let { AgentUiHandoffPayload.from(it.payload).supplements }
@@ -86,17 +91,37 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
             onRequestIngested()
         }
 
-        fun supplement(text: String): AgentEvent.UserSupplementReceived? = session.steer(text) {
+        fun supplement(request: AgentRuntimeWire.SteerRequest): AgentEvent.UserSupplementReceived? =
             synchronized(supplementsLock) {
-                val supplement = AgentUiHandoffPayload.Supplement(
-                    index = nextSupplementIndex++,
-                    text = text,
-                    createdAt = System.currentTimeMillis(),
-                )
-                supplements += supplement
-                AgentEvent.UserSupplementReceived(supplement.index, supplement.text)
+                request.clientMessageId.takeIf(String::isNotBlank)?.let(supplementReceipts::get)?.let { return it }
+                session.steer(
+                    AgentRunController.SteeringMessage(
+                        text = request.text,
+                        images = request.images,
+                    ),
+                ) {
+                    val supplement = AgentUiHandoffPayload.Supplement(
+                        index = nextSupplementIndex++,
+                        text = request.text,
+                        createdAt = System.currentTimeMillis(),
+                        imageReferences = request.displayImageReferences,
+                    )
+                    supplements += supplement
+                    AgentEvent.UserSupplementReceived(
+                        index = supplement.index,
+                        text = supplement.text,
+                        images = supplement.imageReferences,
+                        clientMessageId = request.clientMessageId,
+                        sentAtMillis = supplement.createdAt,
+                    ).also { event ->
+                        request.clientMessageId.takeIf(String::isNotBlank)?.let { supplementReceipts[it] = event }
+                    }
+                }
             }
-        }
+
+        fun supplement(text: String): AgentEvent.UserSupplementReceived? = supplement(
+            AgentRuntimeWire.SteerRequest(runId, text, emptyList(), ""),
+        )
 
         fun snapshotRequest(request: AgentRuntimeWire.RunRequest = this.request): AgentRuntimeWire.RunRequest {
             val handoff = request.handoff ?: return request
@@ -116,6 +141,7 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
             phase = when {
                 session.isCommitting -> AgentRuntimeWire.RunPhase.Committing
                 preparing -> AgentRuntimeWire.RunPhase.Preparing
+                session.userQuestions.hasPending -> AgentRuntimeWire.RunPhase.WaitingForUser
                 guiStatus == GuiControlStatus.Waiting -> AgentRuntimeWire.RunPhase.WaitingForGui
                 session.controller.isPaused -> AgentRuntimeWire.RunPhase.Paused
                 else -> AgentRuntimeWire.RunPhase.Running
@@ -135,7 +161,8 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
         val conversationId = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
         runs[request.runId]?.let { existing ->
             return if (existing.conversationId == conversationId) Admission.Duplicate(existing)
-            else Admission.Rejected("RUN_ID_CONFLICT", "运行标识与已有会话不一致，请重新发起任务")
+            else Admission.Rejected("RUN_ID_CONFLICT", AppStrings.get(R.string.maple_runtime_run_id_conflict,
+                "运行标识与已有会话不一致，请重新发起任务"))
         }
         val previous = runs.values.filter { it.conversationId == conversationId }
         val source = request.handoff?.source
@@ -143,10 +170,12 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
             AgentExternalArchivePayload.from(request.handoff.payload) != null &&
             previous.all { it.request.handoff?.source == source }
         if (previous.isNotEmpty() && !replacesExternalRun) {
-            return Admission.Rejected("CONVERSATION_BUSY", "当前会话仍有任务在运行，请等待完成或停止后再试")
+            return Admission.Rejected("CONVERSATION_BUSY", AppStrings.get(R.string.maple_runtime_conversation_busy,
+                "当前会话仍有任务在运行，请等待完成或停止后再试"))
         }
         if (runs.size >= capacity) {
-            return Admission.Rejected("RUN_CAPACITY_REACHED", "同时运行的任务已达上限，请等待任务完成后再试")
+            return Admission.Rejected("RUN_CAPACITY_REACHED", AppStrings.get(R.string.maple_runtime_capacity_reached,
+                "同时运行的任务已达上限，请等待任务完成后再试"))
         }
         val run = create()
         check(run.runId == request.runId && run.conversationId == conversationId)

@@ -49,6 +49,8 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.lore.RegexRuleEngine
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.model.ConversationReferenceCodec
+import io.github.mangi.eta.agent.model.AgentToolDiscovery
+import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.data.repository.ConversationReferenceRepository
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -86,7 +88,14 @@ internal class ConversationReferenceOutputTransformation(
     private val linkStyle: SpanStyle? = null,
 ) : OutputTransformation {
     override fun TextFieldBuffer.transformOutput() {
-        ConversationReferenceCodec.references(toString(), titles, unnamed).asReversed().forEach { ref ->
+        val text = toString()
+        if (linkStyle != null && ("[skill:" in text || "[tool:" in text)) {
+            val style = SpanStyle(color = linkStyle.color, background = linkStyle.color.copy(alpha = 0.10f))
+            (SkillReferenceProjection.marker.findAll(text) + AgentToolDiscovery.toolMarker.findAll(text)).forEach {
+                addStyle(style, it.range.first, it.range.last + 1)
+            }
+        }
+        ConversationReferenceCodec.references(text, titles, unnamed).asReversed().forEach { ref ->
             val label = if (linkStyle != null) ref.title else ref.label
             replace(ref.start, ref.end, label)
             if (linkStyle != null && label.isNotEmpty()) addStyle(linkStyle, ref.start, ref.start + label.length)

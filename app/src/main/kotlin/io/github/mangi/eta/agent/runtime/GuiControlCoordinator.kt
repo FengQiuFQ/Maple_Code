@@ -20,6 +20,9 @@ internal enum class GuiControlStatus(val wireValue: String) {
 
 /** 手机界面只有一个操作所有者；锁只保护所有权，模型推理和工具执行不在锁内运行。 */
 internal class GuiControlCoordinator {
+    companion object {
+        val shared = GuiControlCoordinator()
+    }
     data class State(val ownerRunId: String? = null, val userPaused: Boolean = false)
 
     private val lock = ReentrantLock()
@@ -31,6 +34,8 @@ internal class GuiControlCoordinator {
     private var generation = 0L
     private val mutableState = MutableStateFlow(State())
     val state: StateFlow<State> = mutableState.asStateFlow()
+    @Volatile var lastOwnerRunId: String? = null
+        private set
 
     fun openRun(
         runId: String,
@@ -109,6 +114,7 @@ internal class GuiControlCoordinator {
                     if (owner == null && !userPauseRequested && waiting.peekFirst() === this) {
                         waiting.removeFirst()
                         owner = this
+                        lastOwnerRunId = runId
                         generation++
                         acquired = true
                         mutableState.value = State(runId)

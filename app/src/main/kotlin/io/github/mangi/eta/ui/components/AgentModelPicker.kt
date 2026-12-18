@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,6 +74,7 @@ import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleAccountState
 import io.github.mangi.eta.data.account.MapleResult
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
@@ -101,8 +103,6 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.glass.glassPress
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Ok
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
@@ -159,6 +159,14 @@ internal fun AgentTopBarChatHeader(
                 sheetSession += 1
                 showSheet = true
             }
+        }
+    }
+
+    val slashRequest = io.github.mangi.eta.ui.components.chat.LocalSlashHost.current?.requestModel
+    if (slashRequest?.value == true) {
+        LaunchedEffect(Unit) {
+            slashRequest.value = false
+            triggerModelPicker()
         }
     }
 
@@ -644,7 +652,8 @@ internal fun ModelPickerSheetContent(
                 }
                 items(pickerState.providerGroups, key = { it.providerId }) { group ->
                     ChoiceChip(
-                        text = group.providerName,
+                        text = BuiltinProviders.defaultNameRes(group.providerId, group.providerName)
+                            ?.let { stringResource(it) } ?: group.providerName,
                         selected = providerFilter == group.providerId,
                         onClick = {
                             providerFilter = if (providerFilter == group.providerId) null else group.providerId
@@ -685,10 +694,16 @@ internal fun ModelPickerSheetContent(
                         selected = isFollowSelected,
                         onClick = { select(null) },
                     )
-                    is ModelSheetEntry.Header -> ModelProviderLabel(entry.name)
+                    is ModelSheetEntry.Header -> ModelProviderLabel(
+                        BuiltinProviders.defaultNameRes(entry.providerId, entry.name)?.let { stringResource(it) } ?: entry.name,
+                    )
                     is ModelSheetEntry.KeyMissing -> ModelPickerOptionRow(
                         title = entry.model.displayName,
-                        subtitle = stringResource(R.string.maple_model_key_missing_row, entry.providerName),
+                        subtitle = stringResource(
+                            R.string.maple_model_key_missing_row,
+                            BuiltinProviders.defaultNameRes(entry.providerId, entry.providerName)
+                                ?.let { stringResource(it) } ?: entry.providerName,
+                        ),
                         modelId = entry.model.modelId,
                         sourceType = entry.model.providerSourceType,
                         selected = select.pending == null,
@@ -778,7 +793,7 @@ private fun ModelPickerOptionRow(
         Color.Transparent
     }
     val contentColor = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
-    val checkIcon = MiuixIcons.Glass.Ok
+    val checkIcon = MapleIcons.Ok
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -949,8 +964,11 @@ internal fun MapleGroupSwitcher(
                                     when (result) {
                                         is MapleResult.Success -> haptics.confirm()
                                         is MapleResult.Failure -> {
-                                            failure = result.message
-                                            haptics.reject()
+                                            val active = MapleAccountRepository.state.value as? MapleAccountState.SignedIn
+                                            if (active?.inferenceVerification == null) {
+                                                failure = result.message
+                                                haptics.reject()
+                                            }
                                         }
                                     }
                                 }

@@ -41,9 +41,9 @@ internal class AgentContextSession(
         inputTokens = tokens?.takeIf { it >= 0 }
     }
 
-    fun userAppended() {
+    fun userAppended(supplement: Boolean = true) {
         consumedUserTurns++
-        consumedSupplementCount++
+        if (supplement) consumedSupplementCount++
     }
 
     private fun publishSnapshot(candidate: JSONArray = messages) {

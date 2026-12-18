@@ -1,10 +1,14 @@
 package io.github.mangi.eta.data.share
 
-import io.github.mangi.eta.data.account.MapleAccountRepository
+import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.account.MapleAccountMessages
+import io.github.mangi.eta.data.account.MapleAccountRepository
 import io.github.mangi.eta.data.account.MapleApiException
 import io.github.mangi.eta.data.account.MapleFailureKind
+import io.github.mangi.eta.data.account.MapleServiceErrors
 import io.github.mangi.eta.data.account.MapleSessionIdentity
+import io.github.mangi.eta.data.sync.SyncErrors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -28,7 +32,7 @@ data class MapleAppHttpResponse(val status: Int, val body: String)
 sealed interface MapleAppResult<out T> {
     data class Success<T>(val value: T) : MapleAppResult<T>
 
-    /** 服务端返回了失败：[status] 为 HTTP 状态码，[message] 为服务端原文或本地归类。 */
+    /** [message] 用于展示；[code] 和 [data] 保留原值，供同步冲突和游标恢复处理。 */
     data class Failure(val status: Int?, val message: String, val data: JsonElement? = null, val code: String? = null) : MapleAppResult<Nothing>
 
     /** 还没有登录 Maple_AI。 */
@@ -61,24 +65,50 @@ object MapleAppApi {
             throw cancelled
         } catch (failure: Exception) {
             if (failure is MapleApiException && failure.kind == MapleFailureKind.Unauthorized) return MapleAppResult.SignedOut
-            return MapleAppResult.Failure(null, failure.message ?: failure.javaClass.simpleName)
+            return MapleAppResult.Failure(null, MapleServiceErrors.describe(null, failure.message))
         }
-        return interpret(response, decode)
+        return interpret(response, path, decode)
     }
 
-    internal fun <T> interpret(response: MapleAppHttpResponse, decode: (JsonElement?) -> T): MapleAppResult<T> {
+    internal fun <T> interpret(
+        response: MapleAppHttpResponse,
+        path: String = "",
+        decode: (JsonElement?) -> T,
+    ): MapleAppResult<T> {
         val envelope = runCatching { json.parseToJsonElement(response.body) as? JsonObject }.getOrNull()
         val message = (envelope?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty()
         val data = envelope?.get("data")
         val code = (envelope?.get("code") as? JsonPrimitive)?.contentOrNull
-        if (response.status in setOf(404, 405, 501)) return MapleAppResult.Unavailable(message.ifBlank { null })
-        if (response.status !in 200..299) {
-            return MapleAppResult.Failure(response.status, message.ifBlank { MapleAccountMessages.http(response.status) }, data, code)
+        if (response.status in 200..299 && envelope == null) {
+            return MapleAppResult.Failure(response.status, MapleAccountMessages.invalidResponse(response.status))
         }
-        if (envelope == null) return MapleAppResult.Failure(response.status, MapleAccountMessages.invalidResponse(response.status))
-        val success = (envelope["success"] as? JsonPrimitive)?.booleanOrNull ?: false
-        if (!success) return MapleAppResult.Failure(response.status, message.ifBlank { MapleAccountMessages.requestFailed() }, data, code)
+        val success = (envelope?.get("success") as? JsonPrimitive)?.booleanOrNull == true
+        if (response.status !in 200..299 || !success) {
+            val key = (code?.takeIf { it.isNotBlank() } ?: message).trim().lowercase()
+            val isShare = path == "/api/app/share" || path.startsWith("/api/app/share/")
+            val local = if (isShare) shareMessage(key) else SyncErrors.translate(key)
+            val reason = local ?: MapleServiceErrors.describe(code, message, response.status)
+            if (response.status in setOf(404, 405, 501)) {
+                return MapleAppResult.Unavailable(reason.takeIf { key.isNotEmpty() })
+            }
+            return MapleAppResult.Failure(response.status, reason, data, code)
+        }
         return runCatching { MapleAppResult.Success(decode(data)) }
-            .getOrElse { MapleAppResult.Failure(response.status, it.message ?: it.javaClass.simpleName) }
+            .getOrElse { MapleAppResult.Failure(response.status, MapleAccountMessages.invalidResponse(response.status)) }
+    }
+
+    private fun shareMessage(key: String): String? = when (key) {
+        "invalid_request", "invalid conversation share", "invalid request body" ->
+            AppStrings.get(R.string.data_share_invalid_request, "分享的会话格式有误，请重新选择消息")
+        "request_too_large" ->
+            AppStrings.get(R.string.data_share_request_too_large, "分享内容超过 1 MiB，请减少所选消息")
+        "share_limit_reached", "too many conversation shares; try again in one minute" ->
+            AppStrings.get(R.string.data_share_rate_limit, "创建分享链接过于频繁，请 1 分钟后重试")
+        "share_count_limit", "remove an existing conversation share before creating another" ->
+            AppStrings.get(R.string.data_share_count_limit, "分享链接已达 100 条上限，请先撤回已有链接")
+        "share_unavailable", "share is no longer available" ->
+            AppStrings.get(R.string.data_share_link_gone, "此分享链接已失效")
+        "app_content_failed" -> AppStrings.get(R.string.data_share_service_error, "分享服务暂时不可用，请稍后重试")
+        else -> null
     }
 }

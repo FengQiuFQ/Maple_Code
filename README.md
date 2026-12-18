@@ -10,13 +10,13 @@
   </picture>
 </p>
 
-![minSdk 34](https://img.shields.io/badge/minSdk-34-3DDC84?logo=android&logoColor=white)
+![minSdk 33](https://img.shields.io/badge/minSdk-33-3DDC84?logo=android&logoColor=white)
 ![ABI arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
 **Maple_Code 是运行在 Android 手机上的 AI Agent。** Agent Loop 在本机运行：它能对话、读写文件、在终端与 Linux 环境里写代码和跑命令，也能操作手机界面、调用系统能力。模型默认由 [Maple_AI](https://mapleai.dev) 提供，也可以接入你自己的模型服务。
 
-支持 Android 14 及以上的 ARM64 设备，基础功能不需要 Root；授予 Root 或启用 LSPosed 后可用后台虚拟屏、更深的个人数据检索和系统入口增强。
+支持 Android 13 及以上的 ARM64 设备，基础功能不需要 Root；授予 Root 或启用 LSPosed 后可用后台虚拟屏、更深的个人数据检索和系统入口增强。
 
 ## 功能
 
@@ -39,7 +39,7 @@
 
 - **网页**：网页搜索、正文读取，以及可随时接管的内置 Agent 浏览器。
 - **AI 生图**：文生图与图生图，结果直接显示在对话中并归档到画廊。
-- **记忆、Skills 与 MCP**：`MEMORY.md` 长期记忆；从 GitHub 或 ZIP 安装 Skills；连接 Streamable HTTP MCP 服务器。
+- **记忆、Skills 与 MCP**：`MEMORY.md` 长期记忆；从 GitHub 或 ZIP 安装 Skills；连接 Streamable HTTP、SSE 或本地 stdio MCP 工具，也可将手机工具作为 MCP 服务供电脑调用（[配置说明](docs/MCP.md)）。
 - **角色**：创建或导入 PNG / JSON 角色卡，支持用户人设、世界书与独立剧情记忆。
 - **语音**：聊天语音输入与回答朗读，识别和播报服务分别配置。
 - **数据**：整库备份与恢复、对话导出为 Markdown；界面支持简体中文、繁体中文与英文，深色与浅色主题。

@@ -7,6 +7,15 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      question_screenshots:
+        description: 输出对话问答卡片的真实 Compose 渲染图
+        type: boolean
+        default: false
+      plain_version:
+        description: 使用纯版本号打包（不创建标签或 Release）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,13 +44,30 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
+      - name: 渲染问答卡片
+        if: inputs.question_screenshots == true
+        run: >-
+          ./gradlew --no-daemon --no-configuration-cache
+          :app:testDebugUnitTest --tests '*UserQuestionCardTest*'
+          -Pmaple.screenshots.dir="${{ runner.temp }}/question-screenshots"
+
+      - name: 上传问答效果图
+        if: always() && inputs.question_screenshots == true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: question-screenshots
+          path: ${{ runner.temp }}/question-screenshots/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Lint 与单元测试
         run: >-
-          ./gradlew --no-daemon --no-configuration-cache --continue
+          ./gradlew --no-daemon --no-configuration-cache --max-workers=2 --continue
+          "-Pkotlin.compiler.execution.strategy=in-process"
           :app:lintDebug :app:testDebugUnitTest
 
       - name: 上传检查报告
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: verify-reports
@@ -89,13 +115,15 @@ jobs:
           ETA_RELEASE_STORE_PASSWORD: ${{ secrets.ETA_RELEASE_STORE_PASSWORD }}
           ETA_RELEASE_KEY_ALIAS: ${{ secrets.ETA_RELEASE_KEY_ALIAS }}
           ETA_RELEASE_KEY_PASSWORD: ${{ secrets.ETA_RELEASE_KEY_PASSWORD }}
-        # 发版标签保持纯净版本名；其余构建追加 +<短提交号>，与已发布版本区分
+          PLAIN_VERSION: ${{ inputs.plain_version }}
+        # 发版标签和手动纯版本打包保持版本名；普通 CI 构建追加 +<短提交号>
         run: |
           metadata_arg=()
-          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+          if [[ "$GITHUB_REF_TYPE" != "tag" && "$PLAIN_VERSION" != "true" ]]; then
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
-          ./gradlew --no-daemon --no-configuration-cache "${metadata_arg[@]}" \
+          ./gradlew --no-daemon --no-configuration-cache --max-workers=2 \
+            "-Pkotlin.compiler.execution.strategy=in-process" "${metadata_arg[@]}" \
             :app:assembleDebug :app:assembleRelease
 
       - name: 验证并整理 APK
@@ -198,26 +226,47 @@ jobs:
             echo "::error::无法读取 Release APK 的签名证书。"
             exit 1
           fi
+          aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          version_code="$("$aapt_path" dump badging "$APK_PATH" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p")"
+          if [[ ! "$version_code" =~ ^[0-9]+$ ]]; then
+            echo "::error::Release APK 缺少有效的 versionCode。"
+            exit 1
+          fi
           jq -n \
             --arg version "${GITHUB_REF_NAME#v}" \
             --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/MapleCode-${GITHUB_REF_NAME}.apk" \
             --argjson size "$(stat -c %s "$APK_PATH")" \
+            --argjson version_code "$version_code" \
             --arg sha256 "$(sha256sum "$APK_PATH" | cut -d ' ' -f 1)" \
             --arg cert "$cert_sha256" \
-            '{version: $version, url: $url, size: $size, sha256: $sha256, signing_cert_sha256: $cert}' \
+            '{version: $version, version_code: $version_code, url: $url, size: $size, sha256: $sha256, signing_cert_sha256: $cert}' \
             > "$MANIFEST_PATH"
           cat "$MANIFEST_PATH"
 
-      # 只建草稿：草稿不会出现在 releases/latest，App 内更新检查要等维护者手动发布后才可见
-      - name: 创建 Release 草稿
+      - name: 上传更新清单
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: update-manifest-${{ github.sha }}
+          path: ${{ runner.temp }}/release/update.json
+          archive: true
+          if-no-files-found: error
+          retention-days: 14
+
+      # 首次发版只建草稿；同版本重建保留线上附件，等待独立验签后手动替换。
+      - name: 创建草稿或保留现有 Release
         env:
           GH_TOKEN: ${{ github.token }}
           APK_PATH: ${{ runner.temp }}/release/MapleCode-${{ github.ref_name }}.apk
           MANIFEST_PATH: ${{ runner.temp }}/release/update.json
-        run: >-
-          gh release create "$GITHUB_REF_NAME" "$APK_PATH" "$MANIFEST_PATH"
-          --repo "$GITHUB_REPOSITORY"
-          --draft
-          --verify-tag
-          --title "$GITHUB_REF_NAME"
-          --generate-notes
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null; then
+            echo "::notice::Release $GITHUB_REF_NAME 已存在；保留现有发布状态及附件，本次 APK 与更新清单已保存为 Actions Artifact，等待核验后手动替换。"
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK_PATH" "$MANIFEST_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --verify-tag \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes
+          fi

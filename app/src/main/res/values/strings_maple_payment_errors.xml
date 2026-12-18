@@ -1,0 +1,33 @@
+<resources>
+    <string name="maple_payment_error_amount_limit">This payment method does not support that amount. Change the amount or choose another method.</string>
+    <string name="maple_payment_error_amount_low">The payment amount is too low. Increase the top-up amount.</string>
+    <string name="maple_payment_error_amount_invalid">Invalid top-up amount. Choose a different amount.</string>
+    <string name="maple_payment_error_presets_only">Custom top-up amounts are disabled. Choose a preset.</string>
+    <string name="maple_payment_error_method_unavailable">This payment method is unavailable. Choose another method.</string>
+    <string name="maple_payment_error_qr_unavailable">This payment method does not support QR codes. Choose another method.</string>
+    <string name="maple_payment_error_configuration">This payment method is not set up correctly. Choose another method.</string>
+    <string name="maple_payment_error_redirect">The payment return address is invalid. Choose another payment method.</string>
+    <string name="maple_payment_error_order_failed">Could not create the top-up order</string>
+    <string name="maple_payment_error_order_number">The top-up order number is missing</string>
+    <string name="maple_payment_error_order_not_found">Top-up order not found</string>
+    <string name="maple_payment_error_order_status">The top-up order status is invalid. Refresh your orders.</string>
+    <string name="maple_payment_error_product_required">Choose a top-up package</string>
+    <string name="maple_payment_error_product_unavailable">This top-up package is unavailable. Choose another package.</string>
+    <string name="maple_payment_error_quota_invalid">Invalid top-up credit</string>
+    <string name="maple_payment_error_quota_positive">The top-up credit must be greater than 0</string>
+    <string name="maple_payment_error_quota_too_large">The top-up credit exceeds the limit. Reduce the top-up amount.</string>
+    <string name="maple_payment_error_wallet_limit">This top-up would exceed the wallet balance limit. Reduce the amount.</string>
+    <string name="maple_payment_error_processing">A top-up is in progress. Try again later.</string>
+    <string name="maple_payment_error_topup_failed">Top-up failed. Try again later.</string>
+    <string name="maple_payment_error_disabled">Payments and code redemption are disabled until the administrator accepts the terms.</string>
+    <string name="maple_payment_error_redeem_invalid">Invalid redemption code</string>
+    <string name="maple_payment_error_redeem_expired">This redemption code has expired</string>
+    <string name="maple_payment_error_redeem_used">This redemption code has already been used</string>
+    <string name="maple_payment_error_redeem_failed">Redemption failed. Try again later.</string>
+    <string name="maple_payment_error_checkin_disabled">Daily check-in is disabled</string>
+    <string name="maple_payment_error_checkin_failed">Check-in failed. Try again later.</string>
+    <string name="maple_payment_error_checkin_quota">Check-in failed because the reward could not be credited</string>
+    <string name="maple_payment_error_amount_max">The maximum top-up amount is %1$d</string>
+    <string name="maple_payment_error_amount_range">Enter a custom top-up amount between %1$d and %2$d</string>
+    <string name="maple_payment_error_preset_above">Choose a preset for top-ups above %1$d</string>
+</resources>

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
+import io.github.mangi.eta.ui.components.browser.BrowserReceiptStrip
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
@@ -73,6 +74,7 @@ import io.github.mangi.eta.ui.components.StatusRunning
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import androidx.compose.runtime.getValue
@@ -117,6 +119,43 @@ internal fun ToolActivityRow(
     modifier: Modifier = Modifier,
     showTitle: Boolean = true,
 ) {
+    // 参数准备占位接替为具体工具行时交叉淡化；同一种行内的更新原地进行，退场的旧行保留它自己的数据。
+    if (message.preparation != null || message.slotId != null) {
+        MapleCrossfade(
+            state = message,
+            modifier = modifier,
+            contentKey = { it.rowKind() },
+        ) { shown ->
+            ToolActivityRowContent(shown, onOpenBrowser, showBrowserShortcut, Modifier, showTitle)
+        }
+    } else {
+        ToolActivityRowContent(message, onOpenBrowser, showBrowserShortcut, modifier, showTitle)
+    }
+}
+
+private fun ToolActivityMessageUi.rowKind(): Int = when {
+    usesFileWriteRow() -> 1
+    preparation != null -> 2
+    else -> 0
+}
+
+@Composable
+private fun ToolActivityRowContent(
+    message: ToolActivityMessageUi,
+    onOpenBrowser: () -> Unit,
+    showBrowserShortcut: Boolean,
+    modifier: Modifier,
+    showTitle: Boolean,
+) {
+    // 写入、编辑文件从生成参数到写完都用专用行：文件名 + 逐位翻动的增删行数。
+    if (message.usesFileWriteRow()) {
+        FileWriteToolRow(message = message, modifier = modifier)
+        return
+    }
+    if (message.preparation != null) {
+        ToolPreparationRow(message, modifier)
+        return
+    }
     val running = message.status == ToolActivityStatusUi.Running
     val elapsedSeconds = rememberRunningSeconds(message.id, running)
     if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
@@ -165,7 +204,7 @@ internal fun ToolActivityRow(
     val subtitle = browserLine ?: outcome
     // 结果只有一行且已作为结论显示时，展开不会带来新信息，不提供展开入口。
     val resultDetail = message.resultSummary?.trim()?.takeIf { it.isNotEmpty() && it != outcome }
-    val hasDetail = !message.command.isNullOrBlank() ||
+    val hasDetail = (!message.command.isNullOrBlank() && message.toolName != io.github.mangi.eta.agent.widget.InlineWidget.TOOL_NAME) ||
         resultDetail != null ||
         showBrowserShortcut
 
@@ -380,7 +419,7 @@ private fun ToolActivityDetail(
         if (fileReference != null) {
             // 写文件工具：展开后直接给出文件与打开入口，不把内部记录当命令显示。
             AgentFileOpenRow(file = fileReference)
-        } else if (!message.command.isNullOrBlank()) {
+        } else if (!message.command.isNullOrBlank() && message.toolName != io.github.mangi.eta.agent.widget.InlineWidget.TOOL_NAME) {
             ToolCommandBlock(command = message.command, context = message.argumentsSummary)
         }
         val result = message.resultSummary?.takeIf(String::isNotBlank)
@@ -392,8 +431,17 @@ private fun ToolActivityDetail(
             )
         }
         if (showBrowserShortcut) {
-            browserSnapshot?.takeIf { it.available }?.let { snapshot ->
-                BrowserPagePreview(snapshot = snapshot)
+            val session = LocalAgentBrowserSession.current
+            val receipts = session?.receipts?.collectAsStateWithLifecycle()?.value.orEmpty()
+            if (receipts.isNotEmpty()) {
+                BrowserReceiptStrip(
+                    receipts = receipts,
+                    onOpenBrowser = onOpenBrowser,
+                )
+            } else {
+                browserSnapshot?.takeIf { it.available }?.let { snapshot ->
+                    BrowserPagePreview(snapshot = snapshot)
+                }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(
@@ -413,7 +461,7 @@ private fun ToolActivityDetail(
  * 展开状态按条目身份保存，滚出视口或重建后保持；展开前先解除跟底，列表不会被拽走。
  */
 @Composable
-private fun ToolResultText(
+internal fun ToolResultText(
     id: String,
     result: String,
     monospace: Boolean,
@@ -479,17 +527,53 @@ private fun ToolResultText(
  * 滚出视口再回来时继续计时；它是界面侧的近似值，不写入归档。
  */
 @Composable
-private fun rememberRunningSeconds(id: String, running: Boolean): Int? {
+internal fun rememberRunningSeconds(id: String, running: Boolean, startedAtElapsedMs: Long? = null): Int? {
     if (!running) return null
-    val startedAt = rememberSaveable(id) { SystemClock.elapsedRealtime() }
-    var seconds by remember(id) { mutableIntStateOf(0) }
-    LaunchedEffect(id, startedAt) {
-        while (true) {
-            seconds = ((SystemClock.elapsedRealtime() - startedAt) / 1_000).toInt()
-            delay(1_000)
+    val fallbackStart = rememberSaveable(id) { startedAtElapsedMs ?: SystemClock.elapsedRealtime() }
+    val startedAt = startedAtElapsedMs ?: fallbackStart
+    var seconds by remember(id, startedAt) {
+        mutableIntStateOf(((SystemClock.elapsedRealtime() - startedAt) / 1_000).toInt().coerceAtLeast(0))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(id, startedAt, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                seconds = ((SystemClock.elapsedRealtime() - startedAt) / 1_000).toInt().coerceAtLeast(0)
+                delay(1_000)
+            }
         }
     }
     return seconds
+}
+
+@Composable
+internal fun toolPreparationTitle(message: ToolActivityMessageUi): String {
+    val preparation = requireNotNull(message.preparation)
+    val seconds = rememberRunningSeconds(message.id, true, preparation.startedAtElapsedMs) ?: 0
+    val title = stringResource(if (message.toolName in setOf("write_file", "edit_file")) {
+        R.string.maple_chat_writing_file
+    } else R.string.maple_chat_preparing)
+    return stringResource(R.string.maple_chat_preparation_seconds, title, seconds)
+}
+
+@Composable
+private fun ToolPreparationRow(message: ToolActivityMessageUi, modifier: Modifier) {
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        ShimmerText(
+            text = toolPreparationTitle(message),
+            active = true,
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        val received = message.preparation?.receivedChars ?: 0
+        if (received > 0) {
+            Text(
+                text = stringResource(R.string.maple_chat_arguments_received, received),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
 }
 
 private fun ToolActivityMessageUi.isTerminalTool(): Boolean =
@@ -518,17 +602,10 @@ private fun BrowserPagePreview(
     modifier: Modifier = Modifier,
 ) {
     val browser = LocalAgentBrowserSession.current ?: return
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var preview by remember(snapshot.url) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(browser, snapshot.url, snapshot.isLoading, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                val image = withContext(Dispatchers.IO) {
-                    browser.capturePreview()?.let { decodeDataUrlBitmap(it.dataUrl) }
-                }
-                if (image != null) preview = image
-                delay(if (snapshot.isLoading) 1_200L else 4_000L)
-            }
+    val liveFrame by browser.liveFrames.collectAsStateWithLifecycle()
+    LaunchedEffect(browser, snapshot.url, snapshot.isLoading) {
+        if (liveFrame == null) {
+            withContext(Dispatchers.IO) { browser.refreshLiveFrame() }
         }
     }
 
@@ -559,13 +636,16 @@ private fun BrowserPagePreview(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        val image = preview
+        val image = liveFrame?.bitmap
         if (image != null) {
             Image(
                 bitmap = image,
                 contentDescription = stringResource(R.string.tool_browser_preview),
-                modifier = Modifier.fillMaxWidth(),
-                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp),
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
             )
         } else {
             Box(

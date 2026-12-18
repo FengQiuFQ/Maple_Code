@@ -16,6 +16,8 @@
 /app/release/
 captures/
 *.apk
+# REA 安装自检的内置测试样本，源码位于同一目录。
+!/app/src/main/assets/rea/verification/probe.apk
 *.aab
 output-metadata.json
 *.hprof

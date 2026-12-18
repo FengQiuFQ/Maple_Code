@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.files
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.ClipData
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
@@ -69,8 +70,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Copy
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val OUTPUT_CHUNK_LINES = 200
@@ -216,7 +215,7 @@ internal fun FileInspectorCopyAction(state: FileInspectorState) {
     val haptics = rememberMapleHaptics()
     val scope = rememberCoroutineScope()
     TopBarActionButton(
-        icon = MiuixIcons.Glass.Copy,
+        icon = MapleIcons.Copy,
         contentDescription = stringResource(R.string.maple_action_copy),
         onClick = {
             scope.launch {

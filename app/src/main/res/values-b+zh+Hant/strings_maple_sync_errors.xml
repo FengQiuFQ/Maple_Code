@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_share_invalid_request">分享的對話格式有誤，請重新選取訊息</string>
+    <string name="data_share_request_too_large">分享內容超過 1 MiB，請減少所選訊息</string>
+    <string name="data_share_rate_limit">建立分享連結過於頻繁，請 1 分鐘後再試</string>
+    <string name="data_share_count_limit">分享連結已達 100 條上限，請先撤回現有連結</string>
+    <string name="data_share_link_gone">此分享連結已失效</string>
+    <string name="data_share_service_error">分享服務暫時無法使用，請稍後再試</string>
+</resources>

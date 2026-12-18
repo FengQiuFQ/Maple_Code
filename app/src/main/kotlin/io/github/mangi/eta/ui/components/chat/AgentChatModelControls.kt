@@ -5,8 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -33,6 +32,7 @@ import androidx.compose.runtime.setValue
 
 @Composable
 internal fun AgentContextUsageButton(
+    popover: MutableState<Boolean>,
     usage: AgentContextUsageUi,
     onCompact: () -> Unit = {},
     canCompact: Boolean = false,
@@ -65,7 +65,7 @@ internal fun AgentContextUsageButton(
         R.string.context_usage_description,
         summary.replace('\n', ' '),
     )
-    var showPopover by remember { mutableStateOf(false) }
+    var showPopover by popover
     val popupAnchor = rememberGlassPopupAnchor()
     val indicatorContent: @Composable () -> Unit = {
         CircularProgressIndicator(

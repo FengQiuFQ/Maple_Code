@@ -269,6 +269,8 @@ internal data class OpenAiImageConfig(
     val model: String = DEFAULT_MODEL,
     val baseUrl: String = DEFAULT_BASE_URL,
     val quality: String = "auto",
+    val mapleGroup: String = "",
+    val mapleAccountId: Long? = null,
 ) {
     companion object {
         const val DEFAULT_MODEL = "gpt-image-2.6-flare"

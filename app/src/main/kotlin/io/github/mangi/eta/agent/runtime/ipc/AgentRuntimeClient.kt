@@ -11,10 +11,13 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.safeLogType
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import io.github.mangi.eta.agent.runtime.archive.AgentResultMailbox
+import io.github.mangi.eta.agent.question.QuestionAnswerReceipt
+import io.github.mangi.eta.agent.question.QuestionAnswerStatus
 
 /**
  * 入口进程侧的 Runtime 客户端。
@@ -175,12 +178,19 @@ internal class AgentRuntimeClient(
         }
     }
 
-    fun steerRun(runId: String, text: String): SteerOutcome {
+    fun steerRun(
+        runId: String,
+        text: String,
+        images: List<AgentModelClient.ModelImage> = emptyList(),
+        clientMessageId: String = "",
+        imagePreviews: List<String> = emptyList(),
+    ): SteerOutcome {
         val trimmed = text.trim()
-        if (runId.isBlank() || trimmed.isBlank()) return SteerOutcome.Rejected
+        if (runId.isBlank() || (trimmed.isBlank() && images.isEmpty())) return SteerOutcome.Rejected
         val responseLatch = CountDownLatch(1)
         val acceptedRef = AtomicReference<Boolean?>(null)
         val indexRef = AtomicReference(0)
+        val preparedImagesRef = AtomicReference<AgentRuntimeImageTransfer.PreparedImages?>()
         val clientMessenger = Messenger(
             SteerHandler { accepted, supplementIndex ->
                 acceptedRef.set(accepted)
@@ -197,9 +207,20 @@ internal class AgentRuntimeClient(
             lease.binder.linkToDeath(deathRecipient, 0)
             val msg = Message.obtain(null, AgentRuntimeWire.MSG_STEER)
             msg.replyTo = clientMessenger
-            msg.data = AgentRuntimeWire.steerBundle(runId, trimmed, context.cacheDir)
+            val preparedImages = AgentRuntimeImageTransfer.prepare(context, images)
+            preparedImagesRef.set(preparedImages)
+            msg.data = AgentRuntimeWire.steerBundle(
+                runId = runId,
+                text = trimmed,
+                images = preparedImages.images,
+                clientMessageId = clientMessageId,
+                imagePreviews = imagePreviews,
+                textCacheDir = context.cacheDir,
+            )
             AgentWireText.send(lease.messenger, msg)
-            if (!responseLatch.await(RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            val timeout = if (images.isEmpty()) RESPONSE_TIMEOUT_SECONDS else IMAGE_STEER_TIMEOUT_SECONDS
+            val received = responseLatch.await(timeout, TimeUnit.SECONDS)
+            if (!received) {
                 SteerOutcome.Unavailable
             } else {
                 when (acceptedRef.get()) {
@@ -214,6 +235,44 @@ internal class AgentRuntimeClient(
         } catch (throwable: Throwable) {
             logger.warn("Agent runtime steer failed: type=${throwable.safeLogType()}")
             SteerOutcome.Unavailable
+        } finally {
+            preparedImagesRef.getAndSet(null)?.close()
+            runCatching { lease.binder.unlinkToDeath(deathRecipient, 0) }
+            lease.close()
+        }
+    }
+
+    /** 与运行事件流分别确认；超时只报告连接状态，重试仍由 Runtime 按同一调用去重。 */
+    fun answerQuestion(request: AgentRuntimeWire.QuestionAnswerRequest): QuestionAnswerReceipt {
+        val unavailable = QuestionAnswerReceipt(QuestionAnswerStatus.Unavailable)
+        val latch = CountDownLatch(1)
+        val receipt = AtomicReference<QuestionAnswerReceipt?>(null)
+        val reply = Messenger(object : Handler(Looper.getMainLooper()) {
+            override fun handleMessage(msg: Message) {
+                if (msg.what != AgentRuntimeWire.MSG_ANSWER_QUESTION_RESPONSE) return
+                val data = msg.data ?: return
+                if (AgentRuntimeWire.runIdFromBundle(data) != request.runId ||
+                    AgentRuntimeWire.toolCallIdFromBundle(data) != request.toolCallId
+                ) return
+                receipt.set(AgentRuntimeWire.questionAnswerReceiptFromBundle(data))
+                latch.countDown()
+            }
+        })
+        val lease = AgentRuntimeConnection.acquire(context, logger) ?: return unavailable
+        val deathRecipient = IBinder.DeathRecipient { latch.countDown() }
+        return try {
+            lease.binder.linkToDeath(deathRecipient, 0)
+            lease.messenger.send(Message.obtain(null, AgentRuntimeWire.MSG_ANSWER_QUESTION).apply {
+                replyTo = reply
+                data = AgentRuntimeWire.questionAnswerBundle(request)
+            })
+            if (latch.await(RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) receipt.get() ?: unavailable else unavailable
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            unavailable
+        } catch (throwable: Throwable) {
+            logger.warn("Agent runtime question answer failed: type=${throwable.safeLogType()}")
+            unavailable
         } finally {
             runCatching { lease.binder.unlinkToDeath(deathRecipient, 0) }
             lease.close()
@@ -276,10 +335,10 @@ internal class AgentRuntimeClient(
             mailbox.set(it)
             received.countDown()
         }, onRequestIngested = {}))
-        service.send(Message.obtain(null, AgentRuntimeWire.MSG_READ_CONTEXT_RESULT).apply {
+        AgentWireText.send(service, Message.obtain(null, AgentRuntimeWire.MSG_READ_CONTEXT_RESULT).apply {
             replyTo = receiver
             data = AgentRuntimeWire.ackBundle(completed.result.runId).apply {
-                putString("context_owner", completed.handoff.payload)
+                AgentWireText.put(this, "context_owner", completed.handoff.payload, context.cacheDir)
             }
         })
         if (!received.await(RESPONSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) return@use null
@@ -492,5 +551,6 @@ internal class AgentRuntimeClient(
 
     private companion object {
         const val RESPONSE_TIMEOUT_SECONDS = 8L
+        const val IMAGE_STEER_TIMEOUT_SECONDS = 60L
     }
 }

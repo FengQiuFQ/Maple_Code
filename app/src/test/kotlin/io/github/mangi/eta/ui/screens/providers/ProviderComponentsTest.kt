@@ -172,6 +172,17 @@ class ProviderComponentsTest {
     }
 
     @Test
+    fun modelManagementNeverListsTheReviewOnlyModelEvenWhenSearched() {
+        val models = listOf(
+            model("review", "CODEX-AUTO-REVIEW", "Review", 0),
+            model("normal", "gpt-6-codex", "Codex", 1),
+            model("preview", "codex-auto-review-preview", "Preview", 2),
+        )
+        assertEquals(listOf("normal", "preview"), filterProviderModels(models, "").map { it.id })
+        assertEquals(listOf("preview"), filterProviderModels(models, "auto-review").map { it.id })
+    }
+
+    @Test
     fun modelSearchSupportsCaseInsensitiveFuzzyTokensAcrossNameAndId() {
         val models = listOf(
             model(id = "1", modelId = "openai/gpt-5", displayName = "GPT 5", sortOrder = 2),

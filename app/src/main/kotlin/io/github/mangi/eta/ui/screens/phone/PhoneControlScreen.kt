@@ -98,6 +98,7 @@ internal object PhonePages {
     const val SKILLS = "skills"
     const val LOG = "log"
     const val SELF_CHECK = "self_check"
+    const val VIRTUAL_DISPLAY = "virtual_display"
 }
 
 @Composable
@@ -120,6 +121,7 @@ internal fun PhoneControlScreen(
         PhonePages.RESTRICTIONS -> PhoneRestrictionsPage(context, onBack)
         PhonePages.APP_RULES -> PhoneAppRulesPage(context, onBack)
         PhonePages.CONNECTION -> PhoneConnectionPage(context, onBack)
+        PhonePages.VIRTUAL_DISPLAY -> VirtualDisplaySettingsPage(context, { onOpenPage(PhonePages.CONNECTION) }, onBack)
         PhonePages.SKILLS -> PhoneSkillsPage(context, onBack)
         PhonePages.LOG -> PhoneLogPage(onBack)
         PhonePages.SELF_CHECK -> PhoneSelfCheckPage(context, onBack)
@@ -201,6 +203,13 @@ private fun PhoneControlMainPage(
         }
 
         settingsGroup(key = "phone_ready", titleRes = R.string.maple_phone_ui_group_ready) {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_virtual_title),
+                summary = stringResource(R.string.maple_virtual_summary),
+                icon = Icons.Rounded.Layers,
+                onClick = { onOpenPage(PhonePages.VIRTUAL_DISPLAY) },
+            )
+            RuntimeInspectionPreference(context)
             val items = permissionState.items.filter { it.id in READINESS_IDS }
             items.forEach { item ->
                 MapleArrowPreference(

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Contacts
@@ -62,7 +63,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
 
 internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
-    "observe", "observe_screen" -> Icons.Rounded.DocumentScanner
+    "observe", "observe_screen", "runtime_inspect" -> Icons.Rounded.DocumentScanner
     "click", "tap", "tap_element" -> Icons.Rounded.AdsClick
     "tap_area" -> Icons.Rounded.MyLocation
     "long_press", "long_press_element" -> Icons.Rounded.TouchApp
@@ -93,6 +94,8 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
         Icons.Rounded.Psychology
     "release_gui" -> Icons.Rounded.Smartphone
     "update_plan" -> Icons.Rounded.TaskAlt
+    "ask_user" -> Icons.Rounded.ChatBubble
+    "show_widget" -> Icons.Rounded.AutoGraph
     "get_goal", "create_goal", "update_goal" -> Icons.Rounded.Flag
     "present_to_user" -> Icons.AutoMirrored.Rounded.OpenInNew
     "press_key" -> Icons.Rounded.KeyboardCommandKey

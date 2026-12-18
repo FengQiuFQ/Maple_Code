@@ -303,11 +303,11 @@ internal class AppUpdateStore private constructor(
                 result.exceptionOrNull()?.reasonText().orEmpty(),
                 release = null,
             )
-            !AppUpdateChecker.isNewer(release.comparisonVersion, currentVersion) -> AppUpdateState.Latest
+            !AppUpdateChecker.isNewer(release, currentVersion, BuildConfig.VERSION_CODE.toLong()) -> AppUpdateState.Latest
             downloaded != null && downloaded.release == release && downloaded.file.isFile -> downloaded
             else -> AppUpdateState.Available(release)
         }
-        return release?.takeIf { AppUpdateChecker.isNewer(it.comparisonVersion, currentVersion) }
+        return release?.takeIf { AppUpdateChecker.isNewer(it, currentVersion, BuildConfig.VERSION_CODE.toLong()) }
     }
 
     private fun isBusy(): Boolean = when (mutableState.value) {

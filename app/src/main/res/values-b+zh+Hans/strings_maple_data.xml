@@ -157,7 +157,7 @@
     <string name="data_sync_progress">正在同步 %1$s…</string>
     <string name="data_sync_result">上传 %1$d 条，下载 %2$d 条，%3$d 条两边都改过</string>
     <string name="data_sync_now">立即同步</string>
-    <string name="data_sync_now_summary">同步%1$s；两边都改过时保留较新的修改</string>
+    <string name="data_sync_now_summary">同步%1$s，两边都改过时保留较新的修改。商店主题自动下载，附件和图片仅保存在本机。</string>
     <string name="data_sync_setup">设置同步口令</string>
     <string name="data_sync_setup_summary">数据在本机用这个口令加密后再上传，其他设备需要同一个口令。口令无法找回。</string>
     <string name="data_sync_unlock">输入同步口令</string>
@@ -180,11 +180,11 @@
     <string name="data_sync_delete_summary">删除同步到 Maple_AI 的全部数据，本机数据保留</string>
     <string name="data_sync_delete_confirm">Maple_AI 上的同步数据（含口令校验块）将全部删除，其他设备在重新设置口令前无法同步。</string>
     <string name="data_sync_delete_action">清空</string>
-    <string name="data_sync_kind_settings">设置</string>
+    <string name="data_sync_kind_settings">设置与主题</string>
     <string name="data_sync_kind_provider">模型服务商</string>
     <string name="data_sync_kind_character">角色</string>
     <string name="data_sync_kind_memory">记忆</string>
-    <string name="data_sync_kind_conversation">会话</string>
+    <string name="data_sync_kind_conversation">对话</string>
     <string name="data_sync_kind_scheduled_task">定时任务</string>
     <string name="data_memory_auto_update">自动更新记忆</string>
     <string name="data_memory_auto_update_summary">Agent 完成任务前，把对话中的偏好、背景与纠正写入记忆</string>

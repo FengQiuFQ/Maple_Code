@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.settings.theme
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,9 +64,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Import
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 
 /** 应用级主题服务；离开页面不中断下载。 */
 @Composable
@@ -159,14 +157,14 @@ private fun ThemeStoreContent(service: ThemeStoreService, onBack: () -> Unit) {
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Import,
+                icon = MapleIcons.Import,
                 contentDescription = stringResource(R.string.theme_action_import),
                 enabled = !state.importing,
                 onClick = launchImport,
             )
             Spacer(Modifier.width(MapleDimens.IconEndPadding))
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Refresh,
+                icon = MapleIcons.Refresh,
                 contentDescription = stringResource(R.string.theme_action_refresh),
                 enabled = !catalogBusy,
                 onClick = state::refresh,

@@ -21,14 +21,16 @@ internal class StreamingGfmParserSession(
         source: String,
         isComplete: Boolean,
         style: MarkdownInlineStyle = MarkdownInlineStyle.Default,
+        thinking: Boolean = false,
     ): StreamingGfmSnapshot {
-        val normalizedSource = TexMathDelimiters.normalize(source)
+        val displaySource = if (thinking) ThinkingMarkdownProjection.format(source) else source
+        val normalizedSource = TexMathDelimiters.normalize(displaySource)
         val renderedSource = StreamingGfmProjection.project(
             source = normalizedSource,
             isComplete = isComplete,
         )
         val parser = MarkdownParser(
-            flavour = ChatGfmFlavourDescriptor(originalSource = source),
+            flavour = ChatGfmFlavourDescriptor(originalSource = displaySource),
             assertionsEnabled = false,
             cancellationToken = CancellationToken.NonCancellable,
         )
@@ -39,10 +41,11 @@ internal class StreamingGfmParserSession(
             originalSource = source,
             renderedSource = renderedSource,
             isComplete = isComplete,
+            thinking = thinking,
             document = documentBuilder.build(
                 root = root,
                 renderedSource = renderedSource,
-                originalSource = source,
+                originalSource = displaySource,
                 links = links,
                 style = style,
             ),
@@ -55,6 +58,7 @@ internal data class StreamingGfmSnapshot(
     val renderedSource: String,
     val isComplete: Boolean,
     val document: MarkdownDocument,
+    val thinking: Boolean = false,
 ) {
     fun completedDocumentFor(content: String): MarkdownDocument? =
         document.takeIf { isComplete && originalSource == content }

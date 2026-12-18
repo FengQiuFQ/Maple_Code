@@ -105,6 +105,7 @@ class AgentContextCompactionTest {
         assertEquals(listOf("完成最新请求"), result.transcript.map { it.content })
         val snapshot = checkNotNull(result.contextSnapshot)
         assertTrue(snapshot.messages.any { it.contextSummary })
+        assertFalse(snapshot.messages.first { it.contextSummary }.content.contains(AgentConversationToolCatalog.READ_HISTORY))
         assertEquals("最新请求必须保留", snapshot.messages.last().content)
         assertEquals(9, snapshot.consumedUserTurns)
         assertTrue(events.filterIsInstance<AgentEvent.ContextCompaction>().any { it.phase == "completed" })
@@ -408,6 +409,7 @@ class AgentContextCompactionTest {
             history = history,
             provider = provider,
             sessionId = "stable-conv-session",
+            additionalTools = JSONArray().put(AgentConversationToolCatalog.schema()),
             assistantScreenContext = "PRIVATE_AUTOMATIC_SCREEN_CONTENT",
             onEvent = events::add,
         )

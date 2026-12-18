@@ -11,7 +11,7 @@ import android.content.pm.PackageManager
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.phone.PhoneTaskEnd
 import io.github.mangi.eta.agent.phone.PhoneTaskMonitor
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 
 /**
  * 确认卡的通知形态：Maple_Code 在后台、或悬浮卡无法显示时，用高优先级通知给出同样的三个选择。

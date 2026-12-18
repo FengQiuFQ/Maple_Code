@@ -17,6 +17,7 @@ internal data class AgentExternalArchivePayload(
     val thinkingEnabled: Boolean? = null,
     val reasoningEffort: ReasoningEffort? = null,
     val adapterPayload: JSONObject = JSONObject(),
+    val sentAtMillis: Long = 0L,
 ) {
     fun toJson(): String =
         JSONObject()
@@ -25,6 +26,7 @@ internal data class AgentExternalArchivePayload(
             .put("userText", userText)
             .put("conversationKey", conversationKey)
             .put("title", title)
+            .put("sentAtMillis", sentAtMillis)
             .also { json ->
                 (thinkingEnabled ?: reasoningEffort?.enablesReasoning)
                     ?.let { json.put("thinkingEnabled", it) }
@@ -47,6 +49,7 @@ internal data class AgentExternalArchivePayload(
                     userText = json.optString("userText"),
                     conversationKey = json.optString("conversationKey"),
                     title = json.optString("title"),
+                    sentAtMillis = json.optLong("sentAtMillis"),
                     thinkingEnabled = if (json.has("thinkingEnabled") && !json.isNull("thinkingEnabled")) {
                         json.optBoolean("thinkingEnabled")
                     } else {

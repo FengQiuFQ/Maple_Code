@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_app_icon_title">應用程式圖示</string>
+    <string name="maple_app_icon_initial">初始</string>
+    <string name="maple_app_icon_code">程式碼</string>
+    <string name="maple_app_icon_glass">玻璃</string>
+    <string name="maple_app_icon_source">原始碼</string>
+    <string name="maple_app_icon_dawn">晨光</string>
+    <string name="maple_app_icon_prompt">提示字元</string>
+    <string name="maple_app_icon_paper">素箋</string>
+    <string name="maple_app_icon_ink">夜墨</string>
+    <string name="maple_app_icon_apply">更換為「%1$s」</string>
+    <string name="maple_app_icon_onboarding_pending">點「%2$s」後，桌面圖示換成「%1$s」。</string>
+    <string name="maple_app_icon_failed">更換圖示失敗：%1$s</string>
+</resources>

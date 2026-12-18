@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,56 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 
 class OpenAiChatCompletionsProviderTest {
+    @Test
+    fun toolArgumentsAndNameFragmentsArriveBeforeTheStreamFinishes() {
+        val firstArguments = CountDownLatch(1)
+        val deliveredBeforeFinish = AtomicBoolean(false)
+        withSseServer(body = "", writeBody = { output ->
+            output.write(sseChunk(JSONObject().put("tool_calls", JSONArray().put(JSONObject()
+                .put("index", 0).put("id", "call_write").put("type", "function")
+                .put("function", JSONObject().put("name", "write_")
+                    .put("arguments", "{\"path\":\"demo.html\",\"content\":\"<h"))))).toByteArray())
+            output.flush()
+            deliveredBeforeFinish.set(firstArguments.await(5, TimeUnit.SECONDS))
+            check(deliveredBeforeFinish.get())
+            output.write((sseChunk(JSONObject().put("tool_calls", JSONArray().put(JSONObject()
+                .put("index", 0).put("function", JSONObject().put("name", "file")
+                    .put("arguments", "1>好</h1>\"}")))), finishReason = "tool_calls") + "data: [DONE]\n\n").toByteArray())
+        }) { baseUrl ->
+            val events = mutableListOf<ProviderEvent>()
+            val result = OpenAiChatCompletionsProvider.complete(providerRequest(baseUrl), AgentRunController()) { event ->
+                events += event
+                if (event is ProviderEvent.BlockDelta && event.kind == AssistantBlockKind.TOOL_CALL) {
+                    firstArguments.countDown()
+                }
+            }
+            assertTrue(deliveredBeforeFinish.get())
+            assertEquals(listOf("write_", "write_file"), events.filterIsInstance<ProviderEvent.BlockStart>().map { it.name })
+            val call = result.assistantMessage.getJSONArray("tool_calls").getJSONObject(0)
+            assertEquals("write_file", call.getJSONObject("function").getString("name"))
+            val arguments = call.getJSONObject("function").getString("arguments")
+            assertEquals("<h1>好</h1>", JSONObject(arguments).getString("content"))
+            assertEquals(arguments, events.filterIsInstance<ProviderEvent.BlockDelta>().joinToString("") { it.delta })
+            assertEquals(arguments, events.filterIsInstance<ProviderEvent.BlockEnd>().single().content)
+        }
+    }
+
+    @Test
+    fun structuredReasoningUsesKnownPartBoundariesWithoutChangingModelContent() {
+        fun detail(index: Int, text: String) = sseChunk(JSONObject().put("reasoning_details", JSONArray().put(
+            JSONObject().put("type", "reasoning.summary").put("id", "rs_1").put("index", index).put("summary", text),
+        )))
+        val body = detail(0, "Plan") + detail(0, "ning the scene") + detail(1, "Writing HTML") +
+            sseChunk(JSONObject().put("content", "Done"), finishReason = "stop") + "data: [DONE]\n\n"
+        withSseServer(body) { baseUrl ->
+            val events = mutableListOf<ProviderEvent>()
+            val result = OpenAiChatCompletionsProvider.complete(providerRequest(baseUrl), AgentRunController(), events::add)
+            assertEquals("Planning the sceneWriting HTML", result.assistantMessage.getString("reasoning_content"))
+            assertEquals("Planning the scene\n\nWriting HTML", events.filterIsInstance<ProviderEvent.BlockDelta>()
+                .filter { it.kind == AssistantBlockKind.THINKING }.joinToString("") { it.delta })
+        }
+    }
+
     @Test
     fun thinkingStreamsBeforeDoneAndClosesBeforeTheUsageTail() {
         val firstDelta = CountDownLatch(1)
@@ -497,6 +548,33 @@ class OpenAiChatCompletionsProviderTest {
             assertEquals(9_000, parsed.cachedTokens)
             assertEquals(250, parsed.cacheWriteTokens)
             assertEquals(120, parsed.outputTokens)
+        }
+    }
+
+    @Test
+    fun structuredThinkingStreamsAndReplaysWithoutLeakingToAnotherModel() {
+        val chunks = JSONArray()
+            .put(JSONObject().put("type", "thinking").put("thinking", JSONArray().put(JSONObject().put("type", "text").put("text", "Plan"))))
+            .put(JSONObject().put("type", "text").put("text", "Answer"))
+        val body = sseChunk(JSONObject().put("content", chunks), "stop") + "data: [DONE]\n\n"
+        withSseServer(body) { baseUrl ->
+            val request = providerRequest(baseUrl) { it.copy(providerSourceType = "mistral") }
+            val events = mutableListOf<ProviderEvent>()
+            val response = OpenAiChatCompletionsProvider.complete(request, AgentRunController(), events::add)
+            assertEquals("Plan", response.assistantMessage.getString("reasoning_content"))
+            assertEquals("Answer", response.assistantMessage.getString("content"))
+            assertEquals("Plan", events.filterIsInstance<ProviderEvent.BlockDelta>()
+                .filter { it.kind == AssistantBlockKind.THINKING }.joinToString("") { it.delta })
+            val history = io.github.mangi.eta.agent.model.AgentConversationCodec.assistantHistoryMessage(response.assistantMessage, emptyList())
+            val messages = JSONArray().put(history)
+            val same = OpenAiChatCompletionsProvider.buildRequestJson(request.config, messages, JSONArray())
+                .getJSONArray("messages").getJSONObject(0)
+            assertEquals("thinking", same.getJSONArray("content").getJSONObject(0).getString("type"))
+            assertFalse(same.has("reasoning_content"))
+            val switched = OpenAiChatCompletionsProvider.buildRequestJson(request.config.copy(model = "other"), messages, JSONArray())
+                .getJSONArray("messages").getJSONObject(0)
+            assertEquals("Answer", switched.getString("content"))
+            assertFalse(switched.keys().asSequence().any { it.startsWith("_eta_") })
         }
     }
 

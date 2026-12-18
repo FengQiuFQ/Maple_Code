@@ -42,6 +42,7 @@ internal class GuiInteractionTools(
     private val setActiveDisplayId: (Int) -> Unit,
     private val isClosed: () -> Boolean,
     private val checkCancellation: () -> Unit,
+    private val requireVirtualDisplay: () -> Boolean = { false },
 ) {
 
     private val publishedObservation = AtomicReference(PublishedObservation())
@@ -58,12 +59,13 @@ internal class GuiInteractionTools(
         val startedAt = SystemClock.elapsedRealtime()
         val options = AgentScreenObservationContract.resolve(args)
         val displayId = currentActiveDisplayId()
-        val observation = screenObservationProvider?.invoke(options)
+        val observation = screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(options)
             ?: deviceController.observe(
                 includeScreenshot = options.includeScreenshot,
                 includeUiTree = options.includeUiTree,
                 maxNodes = options.maxNodes,
                 displayId = displayId,
+                allowAutoScreenshotFallback = true,
             )
         publishObservation(
             PublishedObservation(
@@ -97,7 +99,7 @@ internal class GuiInteractionTools(
         val before = publishedObservation.get().elements
         val after = runCatching {
             val displayId = currentActiveDisplayId()
-            screenObservationProvider?.invoke(AFTER_ACTION_OPTIONS)
+            screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(AFTER_ACTION_OPTIONS)
                 ?: deviceController.observe(
                     includeScreenshot = false,
                     includeUiTree = true,
@@ -175,16 +177,18 @@ internal class GuiInteractionTools(
         val observation = requireElementObservation(args) ?: return observationError(args)
         val node = observation.nodes.firstOrNull { it.index == index }
             ?: return errorResult("INVALID_NODE_INDEX", "观察快照中不存在节点 index=$index")
-        val result = clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
-            deviceController.tapElement(observation, index)
+        return clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
+            deviceController.tapElement(
+                observation = observation,
+                index = index,
+                onDispatch = { bounds ->
+                    if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+                        AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
+                    }
+                    showTap(bounds.centerX(), bounds.centerY(), displayId)
+                },
+            )
         }
-        if (result.isOkJson()) {
-            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-                AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
-            }
-            showTap(node.centerX, node.centerY, displayId)
-        }
-        return result
     }
 
     fun longPressElement(args: JSONObject): String {
@@ -196,16 +200,19 @@ internal class GuiInteractionTools(
         if (node == null) {
             return errorResult("INVALID_NODE_INDEX", "观察快照中不存在节点 index=$index")
         }
-        val result = clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
-            deviceController.longPressElement(observation, index, durationMs)
+        return clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
+            deviceController.longPressElement(
+                observation = observation,
+                index = index,
+                durationMs = durationMs,
+                onDispatch = { bounds, visualHoldMs ->
+                    if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+                        AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.LONG_PRESS)
+                    }
+                    showLongPress(bounds.centerX(), bounds.centerY(), visualHoldMs, displayId)
+                },
+            )
         }
-        if (result.isOkJson()) {
-            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-                AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.LONG_PRESS)
-            }
-            showLongPress(node.centerX, node.centerY, durationMs, displayId)
-        }
-        return result
     }
 
     fun longPress(args: JSONObject): String {
@@ -216,7 +223,7 @@ internal class GuiInteractionTools(
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
-        val durationMs = args.optInt("duration_ms", 800)
+        val durationMs = args.optInt("duration_ms", 800).coerceIn(300, 3_000)
         return clearOverlay(displayId, point) {
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.LONG_PRESS)
@@ -240,7 +247,7 @@ internal class GuiInteractionTools(
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
-        val durationMs = args.optInt("duration_ms", 500)
+        val durationMs = args.optInt("duration_ms", 500).coerceIn(100, 2_000)
         return clearOverlay(displayId, start, end) {
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.SWIPE)
@@ -257,17 +264,71 @@ internal class GuiInteractionTools(
         }
     }
 
-    fun scroll(args: JSONObject): String =
-        deviceController.scroll(args.optString("direction"), args.optString("amount"), currentActiveDisplayId())
-
-    fun scrollElement(args: JSONObject): String {
-        val observation = requireElementObservation(args) ?: return observationError(args)
-        return deviceController.scrollElement(
-            observation = observation,
-            index = args.optInt("index", -1),
+    fun scroll(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        return deviceController.scroll(
             direction = args.optString("direction"),
             amount = args.optString("amount"),
+            displayId = displayId,
+            onScrollDispatch = { hint ->
+                if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+                    AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.SWIPE)
+                }
+                showScroll(
+                    x1 = hint.startX,
+                    y1 = hint.startY,
+                    x2 = hint.endX,
+                    y2 = hint.endY,
+                    durationMs = hint.durationMs,
+                    isNodeAction = hint.isNodeAction,
+                    displayId = displayId,
+                )
+            },
         )
+    }
+
+    fun scrollElement(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        val observation = requireElementObservation(args) ?: return observationError(args)
+        val index = args.optInt("index", -1)
+        val direction = args.optString("direction")
+        val amount = args.optString("amount")
+        val node = observation.nodes.firstOrNull { it.index == index }
+        val execute: () -> String = {
+            deviceController.scrollElement(
+                observation = observation,
+                index = index,
+                direction = direction,
+                amount = amount,
+                onScrollDispatch = { hint ->
+                    if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+                        AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.SWIPE)
+                    }
+                    showScroll(
+                        x1 = hint.startX,
+                        y1 = hint.startY,
+                        x2 = hint.endX,
+                        y2 = hint.endY,
+                        durationMs = hint.durationMs,
+                        isNodeAction = hint.isNodeAction,
+                        displayId = displayId,
+                    )
+                },
+            )
+        }
+        if (node == null) return execute()
+        val dir = direction.trim().lowercase(Locale.ROOT)
+        val sweepStart = if (dir == "left" || dir == "right") {
+            ScreenPoint(node.bounds.left, node.centerY)
+        } else {
+            ScreenPoint(node.centerX, node.bounds.top)
+        }
+        val sweepEnd = if (dir == "left" || dir == "right") {
+            ScreenPoint(node.bounds.right, node.centerY)
+        } else {
+            ScreenPoint(node.centerX, node.bounds.bottom)
+        }
+        return clearOverlay(displayId, sweepStart, sweepEnd, gesture = execute)
     }
 
     /**
@@ -382,6 +443,10 @@ internal class GuiInteractionTools(
         )
 
     fun openSystemPanel(args: JSONObject): String {
+        if (requireVirtualDisplay() || CanvasRoutingPolicy.isVirtualDisplay(activeDisplayId())) {
+            return JSONObject().put("ok", false).put("code", "SYSTEM_ACTION_REQUIRES_MAIN")
+                .put("message", context.getString(io.github.mangi.eta.R.string.maple_virtual_system_action_main)).toString()
+        }
         clearObservation()
         setActiveDisplayId(Display.DEFAULT_DISPLAY)
         return deviceController.openSystemPanel(args.optString("panel"))
@@ -389,9 +454,10 @@ internal class GuiInteractionTools(
 
     private fun currentActiveDisplayId(): Int {
         val id = activeDisplayId()
+        if (requireVirtualDisplay() && !CanvasRoutingPolicy.isVirtualDisplay(id)) throw ActiveDisplayUnavailableException()
         if (!CanvasRoutingPolicy.isVirtualDisplay(id)) return Display.DEFAULT_DISPLAY
         val vd = VirtualDisplayController.snapshots.value
-        return if (vd.active && vd.displayId == id) {
+        return if (vd.active && vd.displayId == id && VirtualDisplayController.isSessionAlive(id)) {
             id
         } else {
             clearObservation()
@@ -525,7 +591,7 @@ internal class GuiInteractionTools(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            VirtualDisplayController.emitTapEffect(x, y, longPress = true)
+            VirtualDisplayController.emitTapEffect(x, y, longPress = true, durationMs = durationMs)
         } else {
             GestureIndicator.showLongPress(context, x, y, durationMs)
         }
@@ -540,14 +606,27 @@ internal class GuiInteractionTools(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            VirtualDisplayController.emitSwipeEffect(x1, y1, x2, y2, durationMs)
+            VirtualDisplayController.emitSwipeEffect(x1, y1, x2, y2, durationMs, isScrollAction = false)
         } else {
             GestureIndicator.showSwipe(context, x1, y1, x2, y2, durationMs)
         }
     }
 
-    private fun String.isOkJson(): Boolean =
-        runCatching { JSONObject(this).optBoolean("ok", false) }.getOrDefault(false)
+    private fun showScroll(
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Int,
+        isNodeAction: Boolean,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ) {
+        if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+            VirtualDisplayController.emitSwipeEffect(x1, y1, x2, y2, durationMs, isScrollAction = isNodeAction)
+        } else {
+            GestureIndicator.showScroll(context, x1, y1, x2, y2, durationMs, isNodeAction)
+        }
+    }
 
     private fun JSONObject.optNullableInt(name: String): Int? =
         if (has(name) && !isNull(name)) optInt(name) else null

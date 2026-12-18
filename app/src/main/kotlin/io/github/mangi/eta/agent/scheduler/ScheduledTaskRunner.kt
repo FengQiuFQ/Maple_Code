@@ -24,7 +24,7 @@ import io.github.mangi.eta.data.model.ScheduledTaskSessionMode
 import io.github.mangi.eta.data.model.ScheduledTaskTriggerSource
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
-import io.github.mangi.eta.ui.MainActivity
+import io.github.mangi.eta.ui.app.MainActivity
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -372,6 +372,7 @@ internal object ScheduledTaskRunner {
             thinkingEnabled = baseModelConfig.thinkingEnabled,
             reasoningEffort = baseModelConfig.effectiveReasoningEffort,
             adapterPayload = runContext.toAdapterPayload(),
+            sentAtMillis = startedAt,
         )
         val request = AgentRuntimeWire.RunRequest(
             runId = runId,
@@ -510,7 +511,9 @@ internal object ScheduledTaskRunner {
     }
 
     private suspend fun resolveTaskModelConfig(task: ScheduledTask): AgentModelClient.ModelConfig? {
-        val base = RuntimeConfigRepository.runtimeConfigFor(task.modelId) ?: return null
+        val base = RuntimeConfigRepository.runtimeConfigFor(task.modelId)?.takeUnless { it.isImageGeneration }
+            ?: RuntimeConfigRepository.currentRuntimeConfig()?.takeUnless { it.isImageGeneration }
+            ?: return null
         return applyTaskPolicyToModelConfig(
             base = base,
             task = task,

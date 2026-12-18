@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import io.github.mangi.eta.agent.goal.ConversationTaskState
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.question.UserQuestionnaire
+import io.github.mangi.eta.agent.question.UserQuestionReply
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -24,12 +27,14 @@ internal data class AgentChatUiState(
     val pendingImages: List<PendingImageUi> = emptyList(),
     val pendingFileReferences: List<PendingFileReferenceUi> = emptyList(),
     val queuedMessages: List<QueuedMessageUi> = emptyList(),
+    val questionDrafts: Map<String, UserQuestionDraftUi> = emptyMap(),
     val inputSyncVersion: Int = 0,
     val focusInputOnSync: Boolean = true,
     val appliedRuntimeRunIds: List<String> = emptyList(),
     val messageEdit: MessageEditUiState? = null,
     val roleplay: RoleplayBinding? = null,
     val roleplayMessages: RoleplayMessageState = RoleplayMessageState(),
+    val replyVersions: Map<String, ReplyVersions<ReplyTail>> = emptyMap(),
     /** 窗口外但参与正文修订的同批消息原文；仅按需加载，不写入会话元数据。 */
     val roleplayOriginalContents: Map<String, String> = emptyMap(),
     /** 会话最近一次发送使用的本地 Model.id；null 表示尚未绑定，跟随默认模型。 */
@@ -58,6 +63,23 @@ internal data class AgentChatUiState(
 }
 
 @Immutable
+internal data class ReplyTail(
+    val messages: List<AgentChatMessageUi>,
+    val journal: List<AgentModelClient.ConversationMessage>,
+    val compactedHistory: List<AgentModelClient.ConversationMessage>?,
+)
+
+/** 当前版本保存在正常消息与检查点中；重新生成期间先将它也放入备选列表，成功后才切换。 */
+@kotlinx.serialization.Serializable
+internal data class ReplyVersions<T>(
+    val selected: Int = 0,
+    val alternatives: List<T> = emptyList(),
+    val pendingRunId: String? = null,
+) {
+    fun <R> map(transform: (T) -> R) = ReplyVersions(selected, alternatives.map(transform), pendingRunId)
+}
+
+@Immutable
 sealed interface AgentChatMessageUi {
     val id: String
 }
@@ -68,6 +90,8 @@ data class UserMessageUi(
     val content: String,
     val images: List<String> = emptyList(),
     val isEdited: Boolean = false,
+    /** Original send time; zero means an older/imported message has no recorded timestamp. */
+    val sentAtMillis: Long = 0L,
 ) : AgentChatMessageUi
 
 @Immutable
@@ -125,7 +149,9 @@ data class SystemNoticeMessageUi(
     val retryAttempt: Int = 0,
     val retryMaxAttempts: Int = 0,
     val retryAtElapsedMs: Long = 0L,
-    /** 运行失败于余额或额度：错误框多一个“去充值 / 换用 Maple_AI”。只在运行期存在，不随消息持久化。 */
+    /** 倒计时刷新只替换等待说明，错误详情保持可见；持久化的完整内容在 [detail]。 */
+    val retryErrorDetail: String = "",
+    /** 运行失败于余额用尽：错误框多一个“去充值 / 换用 Maple_AI”。随消息保存，重新打开会话后按钮仍在。 */
     val balanceExhausted: Boolean = false,
 ) : AgentChatMessageUi
 
@@ -212,7 +238,24 @@ data class ToolActivityMessageUi(
     val command: String? = null,
     val resultSummary: String? = null,
     val imageCount: Int = 0,
+    val preparation: ToolPreparationUi? = null,
+    /** 写文件工具参数生成中的路径与行数；从准备阶段带到执行与结束，只在本次运行内存在，不保存。 */
+    val writeProgress: io.github.mangi.eta.agent.model.format.AgentFileWriteProgress? = null,
+    /**
+     * 这条工具活动接替的参数准备占位的 id。时间线用它作为条目身份，准备 → 执行 → 结束
+     * 始终是同一行，过渡连续而不是整行重建；不保存。
+     */
+    val slotId: String? = null,
 ) : AgentChatMessageUi
+
+/** 参数生成期间的轻量进度；不保存参数正文，也不代表工具已经执行。 */
+@Immutable
+data class ToolPreparationUi(
+    val blockIndex: Int,
+    val callId: String? = null,
+    val receivedChars: Long = 0,
+    val startedAtElapsedMs: Long,
+)
 
 enum class ToolActivityStatusUi {
     Running,
@@ -220,6 +263,47 @@ enum class ToolActivityStatusUi {
     Failed,
     Unknown,
 }
+
+@Immutable
+internal data class UserQuestionDraftUi(
+    val activeQuestionId: String? = null,
+    val answers: Map<String, UserQuestionAnswerDraftUi> = emptyMap(),
+    val submitting: Boolean = false,
+    val error: io.github.mangi.eta.agent.question.QuestionAnswerStatus? = null,
+) {
+    fun forQuestion(questionId: String): UserQuestionAnswerDraftUi = answers[questionId] ?: UserQuestionAnswerDraftUi()
+
+    fun navigate(request: UserQuestionnaire, questionId: String): UserQuestionDraftUi =
+        if (submitting || request.questions.none { it.id == questionId }) this else copy(activeQuestionId = questionId)
+
+    fun toggleOption(request: UserQuestionnaire, questionId: String, optionId: String): UserQuestionDraftUi {
+        if (submitting) return this
+        val question = request.questions.find { it.id == questionId } ?: return this
+        if (question.options.none { it.id == optionId }) return this
+        val draft = forQuestion(questionId)
+        return copy(answers = answers + (questionId to draft.copy(
+            selectedOptionIds = question.toggle(draft.selectedOptionIds, optionId),
+        )), error = null)
+    }
+
+    fun withCustomText(request: UserQuestionnaire, questionId: String, text: String): UserQuestionDraftUi {
+        if (submitting || request.questions.none { it.id == questionId && it.allowCustomAnswer }) return this
+        return copy(answers = answers + (questionId to forQuestion(questionId).copy(
+            customText = text.take(UserQuestion.MAX_CUSTOM_CHARS),
+        )), error = null)
+    }
+
+    fun replies(request: UserQuestionnaire): List<UserQuestionReply> = request.questions.map { question ->
+        val draft = forQuestion(question.id)
+        UserQuestionReply(question.id, draft.selectedOptionIds, draft.customText)
+    }
+}
+
+@Immutable
+internal data class UserQuestionAnswerDraftUi(
+    val selectedOptionIds: List<String> = emptyList(),
+    val customText: String = "",
+)
 
 /**
  * 建议语 chip 行。

@@ -10,30 +10,12 @@ import io.github.mangi.eta.data.theme.ThemeExtra
 import io.github.mangi.eta.data.theme.ThemeFailureReason
 import io.github.mangi.eta.data.theme.ThemePart
 import io.github.mangi.eta.data.theme.ThemeStoreException
+import io.github.mangi.eta.data.theme.messageRes
 import io.github.mangi.eta.ui.components.maple.MapleTone
 
 /*
  * 主题商店的文案映射：失败原因、主题部分、未应用内容、卡片状态。全部来自 strings_maple_theme.xml。
  */
-
-@StringRes
-internal fun ThemeFailureReason.messageRes(): Int = when (this) {
-    ThemeFailureReason.NETWORK -> R.string.theme_failure_network
-    ThemeFailureReason.TIMEOUT -> R.string.theme_failure_timeout
-    ThemeFailureReason.HTTP -> R.string.theme_failure_http
-    ThemeFailureReason.ACCESS_DENIED -> R.string.theme_failure_access_denied
-    ThemeFailureReason.MAINTENANCE -> R.string.theme_failure_maintenance
-    ThemeFailureReason.CATALOG_INVALID -> R.string.theme_failure_catalog_invalid
-    ThemeFailureReason.UNSUPPORTED_FORMAT -> R.string.theme_failure_unsupported_format
-    ThemeFailureReason.PACKAGE_INVALID -> R.string.theme_failure_package_invalid
-    ThemeFailureReason.CHECKSUM_MISMATCH -> R.string.theme_failure_checksum_mismatch
-    ThemeFailureReason.TOO_LARGE -> R.string.theme_failure_too_large
-    ThemeFailureReason.STORAGE -> R.string.theme_failure_storage
-    ThemeFailureReason.SOURCE_URL_INVALID -> R.string.theme_failure_source_url_invalid
-    ThemeFailureReason.SOURCE_DUPLICATE -> R.string.theme_failure_source_duplicate
-    ThemeFailureReason.NOT_FOUND -> R.string.theme_failure_not_found
-    ThemeFailureReason.UNKNOWN -> R.string.theme_failure_unknown
-}
 
 /** 本地文案 + 服务端或系统给出的原因（有时）。 */
 @Composable

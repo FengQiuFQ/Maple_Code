@@ -1,8 +1,12 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+
 import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.artseek.ArtseekRuntime
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
@@ -18,10 +22,12 @@ import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import io.github.mangi.eta.agent.runtime.AgentAppContext
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
+import io.github.mangi.eta.agent.skill.SkillGroup
 import io.github.mangi.eta.agent.skill.SkillIndexService
 import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillPackageInstaller
@@ -63,6 +69,7 @@ internal class AgentLocalTools(
     private val context: Context,
     private val logger: AgentLogger,
     private val browserRunId: String = "",
+    private val modelConfig: AgentModelClient.ModelConfig? = null,
     private val browserToolsEnabled: () -> Boolean = {
         Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS)
     },
@@ -78,6 +85,7 @@ internal class AgentLocalTools(
     private val deviceSensitiveActionToolsEnabled: () -> Boolean = {
         Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS)
     },
+    private val supportsImageInput: () -> Boolean = { true },
     private val memoryToolsEnabled: () -> Boolean = {
         runBlocking { AgentMemoryRepository.isEnabled() }
     },
@@ -97,11 +105,17 @@ internal class AgentLocalTools(
     githubSkillSource: PublicGitHubSkillSource? = null,
     skillPackageInstaller: SkillPackageInstaller? = null,
     runAvailableSkillIds: Set<String> = emptySet(),
+    runSkillGroups: List<SkillGroup> = emptyList(),
     pendingSkillConflict: PendingSkillConflictCapability? = null,
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
+    private val phoneControlEnabled: () -> Boolean = {
+        PhoneControlSettingsStore.current(context).enabled
+    },
     private val virtualDisplayEnabled: () -> Boolean = {
         Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)
     },
+    private val phoneScreenMode: io.github.mangi.eta.agent.phone.PhoneScreenMode =
+        io.github.mangi.eta.agent.phone.PhoneScreenMode.AUTO,
     private val isToolEnabled: (String) -> Boolean = {
         Prefs.isToolEnabled(it)
     },
@@ -114,10 +128,18 @@ internal class AgentLocalTools(
     private val closed = AtomicBoolean(false)
 
     @Volatile
-    private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
+    private var activeDisplayId: Int =
+        if (phoneScreenMode == io.github.mangi.eta.agent.phone.PhoneScreenMode.VIRTUAL) VirtualDisplayController.currentDisplayId()
+        else Display.DEFAULT_DISPLAY
+    private var requiresVirtualScreen = phoneScreenMode == io.github.mangi.eta.agent.phone.PhoneScreenMode.VIRTUAL
 
     private val browserSessionRef = lazy { browserSession ?: AgentBrowserSession() }
-    private val deviceController = RootShellDeviceController(logger, screenshotExcludedPackages, rootAvailable)
+    private val deviceController = RootShellDeviceController(
+        logger = logger,
+        screenshotExcludedPackages = screenshotExcludedPackages,
+        rootAvailable = rootAvailable,
+        supportsImageInput = supportsImageInput,
+    )
     private val rootCommandExecutor = BoundedRootCommandExecutor(logger, rootAvailable = rootAvailable)
     private val structuredDeviceTools = AgentStructuredDeviceTools(
         context = context,
@@ -130,7 +152,7 @@ internal class AgentLocalTools(
     private val webTools = AgentWebTools(
         transport = WebHttpTransport(AgentHttpClient.client),
         localNetworkAccess = { LocalNetworkPermission.accessState(context).name.lowercase(Locale.ROOT) },
-        runtimeConfig = { runBlocking { WebToolsSettingsRepository.resolveRuntimeConfig(context) } },
+        runtimeConfig = { runBlocking { WebToolsSettingsRepository.resolveRuntimeConfig(context, modelConfig) } },
     )
     val terminalExecutionContext = LinuxEnvironmentSettingsRepository.current(context).terminalEnvironment.let { environment ->
         TerminalExecutionContext(
@@ -165,6 +187,7 @@ internal class AgentLocalTools(
         setActiveDisplayId = { activeDisplayId = it },
         isClosed = closed::get,
         checkCancellation = ::checkCancellation,
+        requireVirtualDisplay = { requiresVirtualScreen },
     )
     private val appLaunchTools = AppLaunchTools(
         logger = logger,
@@ -175,6 +198,8 @@ internal class AgentLocalTools(
         activeDisplayId = { activeDisplayId },
         setActiveDisplayId = { activeDisplayId = it },
         checkCancellation = ::checkCancellation,
+        screenMode = phoneScreenMode,
+        onHandoffToMain = { requiresVirtualScreen = false },
     )
     private val skillTools = AgentSkillTools(
         skillIndexService = skillIndexService,
@@ -183,6 +208,7 @@ internal class AgentLocalTools(
         githubSkillSource = githubSkillSource,
         skillPackageInstaller = skillPackageInstaller,
         runAvailableSkillIds = runAvailableSkillIds,
+        runSkillGroups = runSkillGroups,
         pendingSkillConflict = pendingSkillConflict,
         isClosed = closed::get,
     )
@@ -201,6 +227,7 @@ internal class AgentLocalTools(
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
+        phoneControlPermissionError(toolCall.name)?.let { return it }
         val control = guiControl
         return if (control != null && AgentToolRequirements.requiresGuiControl(toolCall.name)) {
             control.withAction { generation -> executeLocal(toolCall, generation) }
@@ -215,6 +242,7 @@ internal class AgentLocalTools(
     ): AgentModelClient.ToolResult =
         runCatching {
             if (closed.get()) throw AgentRunCancelledException()
+            phoneControlPermissionError(toolCall.name)?.let { return@runCatching it }
             val args = JSONObject(toolCall.argumentsJson.ifBlank { "{}" })
             if (AgentToolRequirements.find(toolCall.name) != null &&
                 AgentToolRequirements.rootDenied(toolCall.name, args, rootAvailable())
@@ -257,8 +285,12 @@ internal class AgentLocalTools(
                     )
                 }
             }
+            phoneControlPermissionError(toolCall.name)?.let { return@runCatching it }
             when (toolCall.name) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context))
+                "runtime_inspect" -> if (PhoneControlSettingsStore.current(context).runtimeInspectionEnabled) {
+                    AgentModelClient.ToolResult(ArtseekRuntime.execute(context, rootCommandExecutor, args).toString(), sensitive = true)
+                } else textResult(errorResult("RUNTIME_INSPECTION_OFF", context.getString(R.string.maple_artseek_off)))
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
                 "launch_app" -> {
                     guiTools.clearObservation()
@@ -277,7 +309,7 @@ internal class AgentLocalTools(
                     if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
                     else textResult(webTools.execute(toolCall.name, args))
                 }
-                "observe_screen" -> guiTools.observeScreen(args, guiGeneration)
+                "observe_screen" -> observeWithRuntime(args, guiGeneration)
                 "release_gui" -> {
                     guiTools.clearObservation()
                     guiControl?.release()
@@ -365,15 +397,43 @@ internal class AgentLocalTools(
             }
         }
 
+    private fun observeWithRuntime(args: JSONObject, generation: Long?): AgentModelClient.ToolResult {
+        val observed = guiTools.observeScreen(args, generation)
+        if (!AgentScreenObservationContract.resolve(args).includeUiTree || !rootAvailable() ||
+            !PhoneControlSettingsStore.current(context).runtimeInspectionEnabled || !isToolEnabled("runtime_inspect")) return observed
+        val content = runCatching { JSONObject(observed.content) }.getOrNull() ?: return observed
+        if ((content.optJSONArray("ui_nodes")?.length() ?: 0) >= 8) return observed
+        val pkg = content.optJSONObject("focus")?.optString("package")?.takeIf(String::isNotBlank)
+            ?: content.optJSONObject("accessibility")?.optString("package")?.takeIf(String::isNotBlank) ?: return observed
+        checkCancellation()
+        val native = try {
+            ArtseekRuntime.execute(context, rootCommandExecutor, JSONObject()
+                .put("action", "tree").put("package_name", pkg).put("max_nodes", 128)
+                .put("params", JSONObject().put("onlyFocused", true)))
+        } catch (failure: Exception) {
+            if (failure is AgentRunCancelledException) throw failure
+            JSONObject().put("ok", false).put("error", JSONObject()
+                .put("message", context.getString(R.string.maple_artseek_failed))
+                .put("detail", failure.message ?: failure.javaClass.simpleName))
+        }
+        checkCancellation()
+        content.put("runtime_view", native)
+        return observed.copy(content = content.toString(), sensitive = true)
+    }
+
     private fun executeForegroundIntent(toolName: String, action: () -> JSONObject): JSONObject {
+        if (closed.get()) throw AgentRunCancelledException()
+        phoneControlPermissionError(toolName, foreground = true)?.let { return JSONObject(it.content) }
         fun execute(): JSONObject {
             if (closed.get()) throw AgentRunCancelledException()
+            phoneControlPermissionError(toolName, foreground = true)?.let { return JSONObject(it.content) }
             if (!isToolEnabled(toolName)) {
                 return JSONObject(errorResult("TOOL_DISABLED", "工具 $toolName 已在工具列表中关闭，本次未执行"))
             }
             deviceToolPermissionError(toolName)?.let { return JSONObject(it.content) }
             return when (val decision = beforeToolExecution(toolName)) {
                 ToolExecutionDecision.Allow -> {
+                    phoneControlPermissionError(toolName, foreground = true)?.let { return JSONObject(it.content) }
                     guiTools.clearObservation()
                     action()
                 }
@@ -381,6 +441,16 @@ internal class AgentLocalTools(
             }
         }
         return guiControl?.withAction { execute() } ?: execute()
+    }
+
+    private fun phoneControlPermissionError(
+        toolName: String,
+        foreground: Boolean = AgentToolRequirements.requiresGuiControl(toolName),
+    ): AgentModelClient.ToolResult? {
+        if (!foreground || phoneControlEnabled()) return null
+        guiTools.clearObservation()
+        guiControl?.release()
+        return textResult(errorResult("PHONE_CONTROL_OFF", context.getString(R.string.maple_phone_mode_need_switch)))
     }
 
     private fun deviceToolPermissionError(

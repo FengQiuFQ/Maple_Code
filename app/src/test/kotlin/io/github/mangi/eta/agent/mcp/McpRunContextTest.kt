@@ -21,6 +21,17 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class McpRunContextTest {
     @Test
+    fun explicitServerReferenceIsNotLostBehindTheRunToolLimit() {
+        val tools = (1..64).map { McpToolDefinition("tool-$it", inputSchemaJson = """{"type":"object"}""") }
+        val first = McpServerSetting("first", "First", "https://example.invalid/mcp", tools = tools,
+            enabledToolNames = tools.mapTo(mutableSetOf()) { it.name })
+        val selected = first.copy(id = "selected", name = "Selected", tools = tools.take(1),
+            enabledToolNames = setOf(tools.first().name))
+        val snapshot = McpRunSnapshot.project(listOf(first to null, selected to null), setOf("selected"))
+        assertEquals(64, snapshot.tools.size)
+        assertEquals("selected", snapshot.tools.first().server.id)
+    }
+    @Test
     fun enabledToolIsActiveRegardlessOfSchemaKeywords() {
         val definition = McpToolDefinition(
             name = "create_task",

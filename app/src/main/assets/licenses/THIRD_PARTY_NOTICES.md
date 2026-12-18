@@ -1,5 +1,15 @@
 # 第三方声明
 
+## Eta 上游改编
+
+Maple Code 基于 [Mangi-11/Eta](https://github.com/Mangi-11/Eta)，保留 Eta 作者及贡献者的版权声明，按 GNU General Public License v3.0 分发。2026-12-16 合入的浏览器、手机手势、Linux 终端与模型兼容改动以提交 `2e2b81f55d920a92bc48d6b99aa6991eeaefd9ac` 为追踪基准；具体来源提交和 Maple 适配记录见仓库 `docs/ETA_UPSTREAM_20261216.md`。GPL-3.0 全文随应用保留，完整对应源码在应用关于页的源码链接公开。
+
+## Artseek 应用运行时透视
+
+应用随附 [std-microblock/artseek](https://github.com/std-microblock/artseek) v0.1.2 的 Android ARM64 独立可执行程序，版权为 `Copyright (c) 2026 artseek contributors`，采用 MIT License。感谢 std-microblock 及 Artseek 贡献者。
+
+原始发布程序不作修改，以 `lib/arm64-v8a/libartseek_exec.so` 打包并由独立 Root 子进程运行；其 SHA-256 为 `f74f2de9b7c7c5098e4f69a2902e6a631f6892de277a9cc70d2ce16203574aef`。对应源码提交为 `04e5b62b3f5c6ffaf999c40b89c02f33f98dd3db`。完整版权和 MIT 许可全文保留在本目录 `artseek-0.1.2-MIT.txt`，并可在应用内“开源许可”查看。
+
 ## 内置技能
 
 内置技能的独立版权与许可记录见本目录 `BUILTIN_SKILL_NOTICES.md`。离线 HAR 工具的 MIT 许可全文保留在 `builtin-har-MIT.txt` 及对应 Skill 包内。

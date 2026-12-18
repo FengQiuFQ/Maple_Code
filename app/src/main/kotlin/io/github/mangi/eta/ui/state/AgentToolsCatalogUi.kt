@@ -13,6 +13,7 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 id = "screen",
                 title = context.getString(R.string.state_screens_and_controls_3f095b),
                 tools = listOf(
+                    ToolItemUi("runtime_inspect", context.getString(R.string.maple_artseek_title), context.getString(R.string.maple_artseek_summary)),
                     ToolItemUi("observe_screen", context.getString(R.string.tool_ui_watch_the_screen_e70f2a), context.getString(R.string.tool_ui_read_the_current_node_and_attach_the_original_im_df1fec)),
                     ToolItemUi("present_to_user", context.getString(R.string.tool_present_to_user), context.getString(R.string.tool_present_to_user_description)),
                     ToolItemUi("release_gui", context.getString(R.string.tool_release_gui), context.getString(R.string.tool_release_gui_description)),
@@ -27,6 +28,7 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 id = "text",
                 title = context.getString(R.string.state_text_and_clipboard_3a7340),
                 tools = listOf(
+                    ToolItemUi("ask_user", context.getString(R.string.maple_question_tool_name), context.getString(R.string.maple_question_tool_description)),
                     ToolItemUi("type_text", context.getString(R.string.tool_ui_enter_text_ae47ab), context.getString(R.string.tool_ui_type_text_summary)),
                     ToolItemUi("wait_for_text", context.getString(R.string.tool_ui_wait_for_text_9e9a54), context.getString(R.string.tool_ui_wait_for_the_specified_text_to_appear_on_the_scr_43f9b0)),
                     ToolItemUi("set_clipboard", context.getString(R.string.tool_set_clipboard), context.getString(R.string.ui_misc_tool_set_clipboard_desc)),
@@ -123,6 +125,7 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 tools = listOf(
                     ToolItemUi("read_image", context.getString(R.string.tool_ui_read_pictures_ae993b), context.getString(R.string.tool_ui_read_pictures_of_known_paths_and_hand_them_over__7f9569)),
                     ToolItemUi("generate_image", context.getString(R.string.tool_generate_image), context.getString(R.string.tool_generate_image_description)),
+                    ToolItemUi("show_widget", context.getString(R.string.maple_widget_tool_name), context.getString(R.string.maple_widget_tool_description)),
                 ),
             ),
             ToolGroupUi(

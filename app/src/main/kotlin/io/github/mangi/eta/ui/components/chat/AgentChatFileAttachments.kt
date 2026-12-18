@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -80,19 +81,12 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
-import top.yukonga.miuix.kmp.icon.glass.GridView
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.File
-import top.yukonga.miuix.kmp.icon.glass.FolderOutline
-import top.yukonga.miuix.kmp.icon.glass.ImageOutline
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -190,6 +184,7 @@ internal fun rememberInputBarPopupLayout(
 
 /** “+”菜单里的一项。 */
 private class AttachmentPickerOption(
+    val command: SlashAction.Attach?,
     val label: String,
     val icon: ImageVector,
     val onSelect: () -> Unit,
@@ -197,6 +192,8 @@ private class AttachmentPickerOption(
 
 @Composable
 internal fun AgentAttachmentPickerButton(
+    requested: SlashAction.Attach?,
+    onRequestHandled: () -> Unit,
     glassBackdrop: Backdrop?,
     inputContainerTopPx: Float,
     onAttachImage: (String) -> Unit,
@@ -242,29 +239,36 @@ internal fun AgentAttachmentPickerButton(
 
     // 可选项（附加应用、手机操控）按需出现；每项自带图标与动作，不依赖固定下标。
     val options = listOfNotNull(
-        AttachmentPickerOption(stringResource(R.string.attachment_image), MiuixIcons.Glass.ImageOutline) {
+        AttachmentPickerOption(SlashAction.Attach.Photo, stringResource(R.string.attachment_image), MapleIcons.ImageOutline) {
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         },
-        AttachmentPickerOption(stringResource(R.string.attachment_file), MiuixIcons.Glass.File) {
+        AttachmentPickerOption(SlashAction.Attach.File, stringResource(R.string.attachment_file), MapleIcons.File) {
             filePicker.launch(arrayOf("*/*"))
         },
-        AttachmentPickerOption(stringResource(R.string.attachment_folder), MiuixIcons.Glass.FolderOutline) {
+        AttachmentPickerOption(SlashAction.Attach.Folder, stringResource(R.string.attachment_folder), MapleIcons.FolderOutline) {
             folderPicker.launch(null)
         },
-        AttachmentPickerOption(stringResource(R.string.attachment_enter_path), MiuixIcons.Glass.Edit) {
+        AttachmentPickerOption(SlashAction.Attach.Path, stringResource(R.string.attachment_enter_path), MapleIcons.Edit) {
             pathInputState.clearText()
             showPathDialog = true
         },
         onAttachApp?.let {
-            AttachmentPickerOption(stringResource(R.string.data_app_attach), MiuixIcons.Glass.GridView) {
+            AttachmentPickerOption(SlashAction.Attach.App, stringResource(R.string.data_app_attach), MapleIcons.GridView) {
                 showAppPicker = true
             }
         },
         onPhoneControl?.let { action ->
-            AttachmentPickerOption(stringResource(R.string.maple_phone_ui_title), Icons.Rounded.TouchApp, action)
+            AttachmentPickerOption(null, stringResource(R.string.maple_phone_ui_title), Icons.Rounded.TouchApp, action)
         },
     )
 
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            onRequestHandled()
+            showPopup = false
+            options.firstOrNull { it.command == requested }?.onSelect?.invoke()
+        }
+    }
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = buttonTopPx,
@@ -298,7 +302,7 @@ internal fun AgentAttachmentPickerButton(
                     },
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Add,
+                    imageVector = MapleIcons.Add,
                     contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
                     modifier = Modifier
                         .size(23.dp)
@@ -319,7 +323,7 @@ internal fun AgentAttachmentPickerButton(
                 onMeasured = { measuredPopupHeightPx = it.height },
                 anchorContent = {
                     Icon(
-                        imageVector = MiuixIcons.Glass.Add,
+                        imageVector = MapleIcons.Add,
                         contentDescription = null,
                         modifier = Modifier.size(23.dp),
                         tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),

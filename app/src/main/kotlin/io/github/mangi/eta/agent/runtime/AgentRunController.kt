@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.runtime
 
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.ArrayDeque
@@ -9,6 +10,12 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 internal class AgentRunController {
+    data class SteeringMessage(
+        val text: String,
+        val images: List<AgentModelClient.ModelImage> = emptyList(),
+    )
+
+    val userQuestions = io.github.mangi.eta.agent.question.UserQuestionSession(this)
     private val resources = CopyOnWriteArraySet<CancellableResource>()
 
     @Volatile
@@ -19,8 +26,9 @@ internal class AgentRunController {
 
     private val lock = ReentrantLock()
     private val pauseCondition = lock.newCondition()
-    private val steeringMessages = ArrayDeque<String>()
+    private val steeringMessages = ArrayDeque<SteeringMessage>()
     private var acceptingSteering = true
+    private var latestSteeringImages: List<AgentModelClient.ModelImage>? = null
     @Volatile
     private var paused = false
 
@@ -32,6 +40,7 @@ internal class AgentRunController {
             cancelled = true
             acceptingSteering = false
             steeringMessages.clear()
+            latestSteeringImages = null
             paused = false
             pauseCondition.signalAll()
         }
@@ -43,30 +52,39 @@ internal class AgentRunController {
     /**
      * 将补充指令排入下一个 turn。steering 不取消当前模型请求或工具批次。
      */
-    fun steer(text: String): Boolean {
-        val prompt = text.trim()
-        if (prompt.isBlank()) return false
+    fun steer(message: SteeringMessage): Boolean {
+        val normalized = message.copy(text = message.text.trim())
+        if (normalized.text.isBlank() && normalized.images.isEmpty()) return false
         lock.withLock {
             if (cancelled || !acceptingSteering) return false
-            steeringMessages.addLast(prompt)
+            steeringMessages.addLast(normalized)
         }
         return true
     }
 
+    fun steer(text: String): Boolean = steer(SteeringMessage(text))
+
     /** 默认逐条消费，避免后来的补充指令越过前一条的模型回合。 */
-    fun pollSteeringMessage(): String? =
-        lock.withLock { steeringMessages.pollFirst() }
+    fun pollSteeringMessage(): SteeringMessage? = lock.withLock {
+        steeringMessages.pollFirst()?.also { latestSteeringImages = it.images }
+    }
 
     /**
      * 自然结束前原子地消费最后一条 steering；若队列为空则永久关闭本 run 的接收入口。
      * 这样 Service 不会在 loop 已返回后仍把补充指令误报为已接收。
      */
-    fun pollSteeringOrSeal(): String? =
+    fun pollSteeringOrSeal(): SteeringMessage? =
         lock.withLock {
-            steeringMessages.pollFirst()?.let { return it }
+            steeringMessages.pollFirst()?.let {
+                latestSteeringImages = it.images
+                return it
+            }
             acceptingSteering = false
             null
         }
+
+    val currentTurnUserImages: List<AgentModelClient.ModelImage>?
+        get() = lock.withLock { latestSteeringImages }
 
     val hasPendingSteering: Boolean
         get() = lock.withLock { steeringMessages.isNotEmpty() }

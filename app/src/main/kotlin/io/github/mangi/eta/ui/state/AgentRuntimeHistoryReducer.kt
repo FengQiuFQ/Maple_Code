@@ -3,6 +3,7 @@ package io.github.mangi.eta.ui.state
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentBackgroundResults
 import io.github.mangi.eta.agent.model.AgentGoalContinuationStep
+import io.github.mangi.eta.agent.question.UserQuestion
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.UserMessageUi
@@ -30,6 +31,7 @@ internal object AgentRuntimeHistoryReducer {
             additions.count {
                 it.role == "user" &&
                     !AgentGoalContinuationStep.isMessageId(it.messageId) &&
+                    !UserQuestion.isAnswerMessageId(it.messageId) &&
                     !AgentBackgroundResults.isMessageId(it.messageId)
             },
             validSnapshot?.consumedSupplementCount ?: 0,
@@ -38,7 +40,15 @@ internal object AgentRuntimeHistoryReducer {
             .filter { it.id.startsWith("user-$runId-supplement-") }
             .sortedBy { it.id.substringAfterLast('-').toIntOrNull() ?: 0 }
             .drop(consumedSupplements)
-            .map { AgentModelClient.buildUserHistoryMessage(it.content, emptyList()).copy(messageId = it.id) }
+            .map { it.toHistoryMessage() }
+        // 回答回执可能先于工具批次落盘；取消或进程重建仍保留用户已经确认发送的消息。
+        val recordedIds = (additions + validSnapshot?.messages.orEmpty()).mapTo(hashSetOf()) { it.messageId }
+        val pendingAnswers = state.messages.filterIsInstance<UserMessageUi>()
+            .filter { it.id.startsWith("user-$runId-question-") && it.id !in recordedIds }
+            .map { it.toHistoryMessage() }
+        val pendingIds = (pendingSupplements + pendingAnswers).mapTo(hashSetOf()) { it.messageId }
+        val pendingInputs = state.messages.filterIsInstance<UserMessageUi>().filter { it.id in pendingIds }
+            .map { it.toHistoryMessage() }
         val history = if (validSnapshot != null) {
             val currentTurns = state.history.sumOf { it.compactedUserTurns + if (it.role == "user") 1 else 0 }
             val extra = (currentTurns - validSnapshot.consumedUserTurns).coerceAtLeast(0)
@@ -47,11 +57,11 @@ internal object AgentRuntimeHistoryReducer {
             // 快照与 transcript 独立落盘；崩溃时仍须接上快照之后已完成的批次。
             val covered = validSnapshot.consumedTranscriptMessages ?: additions.size
             require(covered in 0..additions.size || additions.isEmpty()) { "Invalid context transcript boundary" }
-            validSnapshot.messages + additions.drop(covered) + laterHistory + pendingSupplements
-        } else state.history + additions + pendingSupplements
+            validSnapshot.messages + additions.drop(covered) + laterHistory + pendingInputs
+        } else state.history + additions + pendingInputs
         return Outcome(
             state = state.copy(
-                journal = state.journal.ifEmpty { state.history } + additions + pendingSupplements,
+                journal = state.journal.ifEmpty { state.history } + additions + pendingInputs,
                 history = history,
                 appliedRuntimeRunIds = state.appliedRuntimeRunIds + runId,
             ),
@@ -61,5 +71,24 @@ internal object AgentRuntimeHistoryReducer {
 
     fun wasApplied(state: AgentChatHomeUiState, runId: String): Boolean =
         runId in state.appliedRuntimeRunIds
+
+    private fun UserMessageUi.toHistoryMessage(): AgentModelClient.ConversationMessage =
+        userHistoryMessage(id, content, images)
+
+    internal fun userHistoryMessage(id: String, text: String, images: List<String>): AgentModelClient.ConversationMessage {
+        val modelImages = images.mapNotNull { reference ->
+            val isRemote = reference.startsWith("https://", ignoreCase = true) ||
+                reference.startsWith("http://", ignoreCase = true)
+            val isDataImage = reference.startsWith("data:image/", ignoreCase = true)
+            if (!isRemote && !isDataImage) return@mapNotNull null
+            AgentModelClient.ModelImage(
+                reference = reference,
+                mimeType = if (isDataImage) reference.substringAfter("data:").substringBefore(';') else "image/jpeg",
+                bytes = reference.length,
+                source = reference,
+            )
+        }
+        return AgentModelClient.buildUserHistoryMessage(text, modelImages).copy(messageId = id)
+    }
 
 }

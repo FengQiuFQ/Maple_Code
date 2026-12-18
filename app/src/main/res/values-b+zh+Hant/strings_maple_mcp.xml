@@ -56,4 +56,5 @@
     <string name="maple_mcp_reason_unauthorized">伺服器拒絕了憑證，請更新權杖後重試</string>
     <string name="maple_mcp_reason_unavailable">伺服器暫時無法使用</string>
     <string name="maple_mcp_reason_unknown_host">無法解析伺服器位址</string>
+    <string name="maple_mcp_transport_sse">SSE（相容）</string>
 </resources>

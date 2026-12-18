@@ -43,11 +43,13 @@ internal class AgentModelRetry(
             } catch (failure: Exception) {
                 controller.throwIfCancelled()
                 if (callbackFailed || Thread.currentThread().isInterrupted) throw failure
-                val classified = AgentModelFailure.transport(failure) ?: throw failure
+                val classified = AgentModelFailure.transport(failure)?.withoutSecrets(request.config) ?: throw failure
                 if (hostedToolStarted) throw AgentModelFailure(
                     classified.code, false, classified.message.orEmpty(), classified,
                     balanceExhausted = classified.balanceExhausted,
                     keyQuotaExhausted = classified.keyQuotaExhausted,
+                    details = classified.details,
+                    showErrorCode = classified.showErrorCode,
                 )
                 if (!classified.retryable) throw classified
                 if (retries == MAX_RETRIES) {
@@ -60,11 +62,17 @@ internal class AgentModelRetry(
                             MAX_RETRIES,
                         ),
                         classified,
+                        balanceExhausted = classified.balanceExhausted,
+                        keyQuotaExhausted = classified.keyQuotaExhausted,
+                        details = classified.details,
+                        showErrorCode = classified.showErrorCode,
                     )
                 }
                 retries += 1
                 val delayMs = delayFor(retries, classified.retryAfterMs)
-                onEvent(AgentEvent.ModelRetryScheduled(round, retries, MAX_RETRIES, delayMs.toInt(), classified.code))
+                onEvent(AgentEvent.ModelRetryScheduled(
+                    round, retries, MAX_RETRIES, delayMs.toInt(), classified.code, classified.displayMessage,
+                ))
                 waitBeforeRetry(controller, delayMs)
                 controller.throwIfCancelled()
                 // 展示保留失败尝试，模型上下文与最终思考摘要只接纳成功尝试。

@@ -59,6 +59,8 @@ internal class AgentRunStore(
 
     fun wasStoppedByUser(runId: String): Boolean = entries[runId]?.stoppedByUser == true
 
+    fun isSettling(runId: String): Boolean = entries[runId]?.settling == true
+
     fun beginSettlement(runId: String): Boolean {
         val entry = entries[runId] ?: return false
         if (entry.settling) return false
@@ -78,8 +80,14 @@ internal class AgentRunStore(
         val entry = entries[runId] ?: return
         if (entry.settling) return
         if (event is AgentEvent.AssistantBlockDelta) {
-            if (event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL || event.delta.isEmpty()) return
-            coalescer.append(runId, event)?.let { onEvent(runId, it) }
+            val progress = if (event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL) {
+                if (event.deltaChars <= 0) return
+                event.copy(delta = "")
+            } else {
+                if (event.delta.isEmpty()) return
+                event
+            }
+            coalescer.append(runId, progress)?.let { onEvent(runId, it) }
             if (entry.flushJob?.isActive != true) {
                 entry.flushJob = scope.launch {
                     delay(STREAM_UI_UPDATE_INTERVAL_MS)

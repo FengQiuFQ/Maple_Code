@@ -157,7 +157,7 @@
     <string name="data_sync_progress">Syncing %1$s…</string>
     <string name="data_sync_result">Uploaded %1$d, downloaded %2$d, %3$d edited on both sides</string>
     <string name="data_sync_now">Sync now</string>
-    <string name="data_sync_now_summary">Syncs %1$s; the newer edit wins when both sides changed</string>
+    <string name="data_sync_now_summary">Syncs %1$s. The newer edit wins. Store themes download automatically. Attachments and images stay on this device.</string>
     <string name="data_sync_setup">Set a sync passphrase</string>
     <string name="data_sync_setup_summary">Data is encrypted on this device with this passphrase before upload. Other devices need the same passphrase. It cannot be recovered.</string>
     <string name="data_sync_unlock">Enter the sync passphrase</string>
@@ -180,7 +180,7 @@
     <string name="data_sync_delete_summary">Deletes everything synced to Maple_AI; data on this device stays</string>
     <string name="data_sync_delete_confirm">All synced data on Maple_AI is deleted, including the passphrase check. Other devices stop syncing until a new passphrase is set.</string>
     <string name="data_sync_delete_action">Clear</string>
-    <string name="data_sync_kind_settings">settings</string>
+    <string name="data_sync_kind_settings">settings and themes</string>
     <string name="data_sync_kind_provider">model services</string>
     <string name="data_sync_kind_character">characters</string>
     <string name="data_sync_kind_memory">memory</string>

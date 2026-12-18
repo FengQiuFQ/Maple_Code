@@ -48,8 +48,6 @@ import io.github.mangi.eta.data.workspace.WorkspaceSelectionStore
 import io.github.mangi.eta.ui.components.maple.MapleBanner
 import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.components.maple.MapleExpand
-import io.github.mangi.eta.ui.components.maple.MaplePrimaryButton
-import io.github.mangi.eta.ui.components.maple.MapleSecondaryButton
 import io.github.mangi.eta.ui.components.maple.MapleWordmark
 import io.github.mangi.eta.ui.components.maple.maplePressScale
 import io.github.mangi.eta.ui.components.maple.rememberHapticClick
@@ -64,7 +62,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 首页起始面板需要、但聊天主体本身不持有的数据：最近对话、只差 Key 的服务商与对应动作。
+ * 首页起始面板需要、但聊天主体本身不持有的数据：最近对话与只差 Key 的服务商。
  * 由 AgentHomeScreen 提供，空会话页读取；不经过 AgentChatBody 的长参数链。
  */
 @Immutable
@@ -73,7 +71,6 @@ internal data class HomeStartContext(
     val currentConversationId: String? = null,
     val pendingKeyProvider: AgentModelSetupTarget? = null,
     val onOpenConversation: (String) -> Unit = {},
-    val onOpenProvider: (String) -> Unit = {},
 )
 
 internal val LocalHomeStartContext = compositionLocalOf { HomeStartContext() }
@@ -149,8 +146,7 @@ internal fun HomeStartPanel(
                 AgentModelSetupCard(
                     onOpenMapleAccount = onOpenMapleAccount,
                     onOpenModelProviders = onOpenModelProviders,
-                    pendingKeyProvider = context.pendingKeyProvider,
-                    onOpenProvider = context.onOpenProvider,
+                    providerNeedsKey = context.pendingKeyProvider != null,
                     modifier = Modifier.padding(bottom = MapleDimens.GroupSpacing),
                 )
             }
@@ -284,34 +280,4 @@ private fun WorkspaceChip(modifier: Modifier = Modifier) {
         )
     }
     WorkspacePickerSheet(show = showPicker, onDismissRequest = { showPicker = false })
-}
-
-/** 只差 API Key 时的接入引导主体：说清是哪个服务商、哪个模型，按钮直达它的设置页。 */
-@Composable
-internal fun PendingKeySetup(
-    target: AgentModelSetupTarget,
-    onOpenProvider: (String) -> Unit,
-    onOpenMapleAccount: () -> Unit,
-    service: String,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = if (target.modelName.isBlank()) {
-                stringResource(R.string.maple_chat_setup_missing_key_no_model, target.providerName)
-            } else {
-                stringResource(R.string.maple_chat_setup_missing_key, target.providerName, target.modelName)
-            },
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        MaplePrimaryButton(
-            text = stringResource(R.string.maple_chat_setup_fill_key),
-            onClick = { onOpenProvider(target.providerId) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        MapleSecondaryButton(
-            text = stringResource(R.string.maple_chat_setup_sign_in, service),
-            onClick = onOpenMapleAccount,
-        )
-    }
 }

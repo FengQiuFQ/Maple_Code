@@ -33,8 +33,149 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.model.provider.openai.OpenAiRequestMessages
 import io.github.mangi.eta.agent.model.provider.openai.ResponsesRequestBuilder
+import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.state.AgentRunMessageProjector
 
 class AgentModelClientLoopTest {
+    @Test
+    fun replayedQuestionCallDoesNotDuplicateTheConfirmedUserMessage() {
+        val question = io.github.mangi.eta.agent.question.questionnaireFixture()
+        val snapshot = io.github.mangi.eta.agent.question.UserQuestionSnapshot(question,
+            question.answer(listOf(question.questions.single().answer(listOf("web"), ""))))
+        val arguments = io.github.mangi.eta.agent.question.UserQuestion.json.encodeToString(
+            io.github.mangi.eta.agent.question.UserQuestionnaire.serializer(), question,
+        )
+        val ask = assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("repeated-choice", "ask_user", arguments)))
+        val result = AgentModelClient.complete(
+            config = modelConfig(), prompt = "确定技术路线", operationId = "question-replay",
+            additionalTools = JSONArray().put(io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog.schema()),
+            provider = ScriptedProvider(ask, ask, assistant(content = "已采用 PWA", finishReason = "stop")),
+            toolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult(snapshot.resultJson(), command = snapshot.encode()) },
+        )
+        assertEquals(1, result.transcript.count {
+            io.github.mangi.eta.agent.question.UserQuestion.isAnswerMessageId(it.messageId)
+        })
+    }
+
+    @Test
+    fun questionWaitsForConfirmationThenFeedsPresetReplyBackToTheModelAndChat() {
+        val controller = AgentRunController()
+        val questions = controller.userQuestions
+        val question = io.github.mangi.eta.agent.question.multipleQuestionsFixture()
+        val replies = listOf(question.questions[0].answer(listOf("web"), "先实现离线功能"),
+            question.questions[1].answer(listOf("sync", "offline"), ""))
+        val arguments = io.github.mangi.eta.agent.question.UserQuestion.json.encodeToString(
+            io.github.mangi.eta.agent.question.UserQuestionnaire.serializer(), question,
+        )
+        val projector = AgentRunMessageProjector { 1_000L }
+        var ui = emptyList<AgentChatMessageUi>()
+        val provider = ScriptedProvider(listOf(
+            { request, _ ->
+                assertTrue(request.tools.toString().contains("ask_user"))
+                assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("choice-1", "ask_user", arguments)))
+            },
+            { request, _ ->
+                assertEquals(listOf("tool", "user"), request.messages.roleSuffix(2))
+                val result = JSONObject(request.messages.getJSONObjectFromEnd(2).getString("content"))
+                val answers = result.getJSONArray("answers")
+                assertEquals(2, answers.length())
+                assertEquals(listOf("offline", "sync"), (0 until answers.getJSONObject(1).getJSONArray("selected_options").length()).map {
+                    answers.getJSONObject(1).getJSONArray("selected_options").getJSONObject(it).getString("id")
+                })
+                val expected = question.answer(replies).message
+                assertEquals(expected, request.messages.getJSONObjectFromEnd(1).getString("content"))
+                assertEquals(expected, (ui.last() as UserMessageUi).content)
+                assertTrue(OpenAiRequestMessages.forChatCompletions(request.messages).toString().contains("先实现离线功能"))
+                assistant(content = "按你的选择继续实现。", finishReason = "stop")
+            },
+        ))
+        val workers = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val pending = workers.submit<AgentModelClient.ModelResponse.Text> {
+                AgentModelClient.complete(
+                    config = modelConfig(), prompt = "帮我确定技术路线", provider = provider,
+                    operationId = "question-run", runController = controller,
+                    additionalTools = JSONArray().put(io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog.schema()),
+                    toolExecutor = AgentModelClient.ToolExecutor(questions::execute),
+                    onEvent = { event -> ui = projector.applyEvent("question-run", event, ui) },
+                )
+            }
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+            while (!questions.hasPending && System.nanoTime() < deadline) Thread.sleep(1)
+            assertTrue(questions.hasPending)
+            assertFalse(pending.isDone)
+            val card = ui.filterIsInstance<ToolActivityMessageUi>().single()
+            assertEquals("ask_user", card.toolName)
+            assertEquals(ToolActivityStatusUi.Running, card.status)
+            assertEquals(question, io.github.mangi.eta.agent.question.UserQuestionSnapshot.decode(card.command)!!.request)
+            assertEquals(io.github.mangi.eta.agent.question.QuestionAnswerStatus.InvalidAnswer,
+                questions.submit("choice-1", replies.take(1)).status)
+            assertEquals(1, provider.requests.size)
+            assertFalse(pending.isDone)
+            questions.submit("choice-1", replies.reversed())
+            val completed = pending.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("按你的选择继续实现。", completed.content)
+            assertEquals(2, provider.requests.size)
+            assertEquals(1, completed.transcript.count {
+                io.github.mangi.eta.agent.question.UserQuestion.isAnswerMessageId(it.messageId)
+            })
+            assertEquals(1, ui.filterIsInstance<UserMessageUi>().size)
+        } finally {
+            controller.cancel()
+            workers.shutdownNow()
+        }
+    }
+
+    @Test
+    fun toolPreparationReachesTheUiBeforeTheCompleteCallIsExecuted() {
+        var executions = 0
+        var requests = 0
+        var messages = emptyList<AgentChatMessageUi>()
+        val projector = AgentRunMessageProjector { 1_000L }
+        val arguments = "{\"path\":\"demo.html\",\"content\":\"<h1>你好</h1>\"}"
+        val provider = object : AgentProviderClient by ScriptedProvider(emptyList()) {
+            override fun complete(
+                request: ProviderRequest,
+                runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit,
+            ): ProviderResponse {
+                requests++
+                if (requests > 1) return ProviderResponse(assistant(content = "完成", finishReason = "stop"))
+                onEvent(ProviderEvent.BlockStart(AssistantBlockKind.TOOL_CALL, 0, "call-write", "write_file"))
+                onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TOOL_CALL, 0, arguments.take(20)))
+                val first = messages.filterIsInstance<ToolActivityMessageUi>().single()
+                assertEquals("write_file", first.toolName)
+                assertEquals(20L, first.preparation!!.receivedChars)
+                assertEquals(0, executions)
+                onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TOOL_CALL, 0, arguments.drop(20)))
+                onEvent(ProviderEvent.BlockEnd(AssistantBlockKind.TOOL_CALL, 0, "call-write", "write_file", arguments))
+                assertEquals(arguments.length.toLong(), messages.filterIsInstance<ToolActivityMessageUi>().single().preparation!!.receivedChars)
+                assertEquals(0, executions)
+                return ProviderResponse(assistant(finishReason = "tool_calls", toolCalls = listOf(
+                    toolCall("call-write", "write_file", arguments),
+                )))
+            }
+        }
+        val result = AgentModelClient.complete(
+            config = modelConfig().copy(terminalTools = true), prompt = "写入网页", provider = provider,
+            toolExecutor = AgentModelClient.ToolExecutor { call ->
+                executions++
+                assertEquals("write_file", call.name)
+                assertEquals(arguments, call.argumentsJson)
+                AgentModelClient.ToolResult("{\"ok\":true}")
+            },
+            onEvent = { event -> messages = projector.applyEvent("stream", event, messages) },
+        )
+        assertEquals("完成", result.content)
+        assertEquals(1, executions)
+        val tool = messages.filterIsInstance<ToolActivityMessageUi>().single()
+        assertEquals(ToolActivityStatusUi.Success, tool.status)
+        assertEquals(null, tool.preparation)
+    }
+
     @Test
     fun localWebToolsAttachDeduplicatedSourcesToFinalAnswer() {
         val events = mutableListOf<AgentEvent>()
@@ -140,8 +281,8 @@ class AgentModelClientLoopTest {
             { request, _ ->
                 record(request)
                 assertTrue(request.messages.toString().contains("Root 授权已确认"))
-                assertTrue(request.tools.toString().contains("set_setting"))
-                assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("root-command", "terminal", """{"command":"id -u","identity":"root"}""")))
+                assertFalse(request.tools.toString().contains("set_setting"))
+                assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("root-command", "tool_invoke", """{"name":"set_setting","arguments":{"namespace":"system","key":"fixture","value":"1"}}""")))
             },
             { _, _ -> assistant(content = "已验证 Root", finishReason = "stop") },
         ))
@@ -197,11 +338,11 @@ class AgentModelClientLoopTest {
         val results = mutableListOf<String>()
         val provider = ScriptedProvider(listOf(
             { request, _ ->
-                assertTrue(request.tools.toString().contains("recent_notifications"))
+                assertFalse(request.tools.toString().contains("recent_notifications"))
                 assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("ctx", "get_current_context", "{}")))
             },
             { request, _ ->
-                assertTrue(request.tools.toString().contains("recent_notifications"))
+                assertFalse(request.tools.toString().contains("recent_notifications"))
                 assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("notes", "recent_notifications", "{}")))
             },
             { request, _ ->
@@ -279,7 +420,7 @@ class AgentModelClientLoopTest {
         val executed = mutableListOf<String>()
         val provider = ScriptedProvider(listOf(
             { request, _ ->
-                assertTrue(request.tools.toString().contains("set_setting"))
+                assertFalse(request.tools.toString().contains("set_setting"))
                 assertTrue(request.messages.toString().contains("相关应用私有文件与数据库"))
                 assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("first", "get_current_context", "{}")))
             },
@@ -331,12 +472,12 @@ class AgentModelClientLoopTest {
         }
         val provider = ScriptedProvider(listOf(
             { request, _ ->
-                assertTrue(request.tools.toString().contains("set_setting"))
+                assertFalse(request.tools.toString().contains("set_setting"))
                 assertTrue(request.messages.toString().contains("相关应用私有文件与数据库"))
                 firstAssistant
             },
             { request, _ ->
-                assertTrue(request.tools.toString().contains("set_setting"))
+                assertFalse(request.tools.toString().contains("set_setting"))
                 assertTrue(request.messages.toString().contains("相关应用私有文件与数据库"))
                 assistant(content = "完成", finishReason = "stop")
             },
@@ -471,6 +612,44 @@ class AgentModelClientLoopTest {
                 .getString("content")
                 .contains("改用第二种方案")
         )
+    }
+
+    @Test
+    fun imageSteeringReachesTheNextModelTurnWithOrWithoutText() {
+        val images = listOf(
+            AgentModelClient.ModelImage("data:image/png;base64,aW1hZ2UtMQ==", "image/png", 7),
+            AgentModelClient.ModelImage("data:image/png;base64,aW1hZ2UtMg==", "image/png", 7),
+        )
+        for (text in listOf("", "请对照这两张图")) {
+            val controller = AgentRunController()
+            val provider = ScriptedProvider(responses = listOf(
+                { _, _ ->
+                    assertTrue(controller.steer(AgentRunController.SteeringMessage(text, images)))
+                    assistant(content = "前一轮回答", finishReason = "stop")
+                },
+                { _, _ -> assistant(content = "已处理附图", finishReason = "stop") },
+            ))
+            val result = AgentModelClient.complete(
+                config = modelConfig(), prompt = "开始", operationId = "image-steer",
+                toolExecutor = AgentModelClient.ToolExecutor { error("Unexpected tool call") },
+                provider = provider, runController = controller,
+            )
+
+            assertEquals(2, provider.requests.size)
+            val steered = provider.requests[1].getJSONObjectFromEnd(1)
+            val parts = steered.getJSONArray("content")
+            assertEquals("user", steered.getString("role"))
+            assertTrue(steered.getBoolean("_eta_steering"))
+            assertEquals("user-image-steer-supplement-1", steered.getString("_eta_message_id"))
+            assertEquals(3, parts.length())
+            images.forEachIndexed { index, image ->
+                assertEquals(image.reference, parts.getJSONObject(index + 1).getJSONObject("image_url").getString("url"))
+            }
+            if (text.isNotEmpty()) assertTrue(parts.getJSONObject(0).getString("text").contains(text))
+            assertEquals(listOf("assistant", "user", "assistant"), result.transcript.map { it.role })
+            assertEquals("已处理附图", result.content)
+            assertFalse(controller.steer("after completion"))
+        }
     }
 
     @Test
@@ -1049,6 +1228,8 @@ class AgentModelClientLoopTest {
         assertEquals("user", delivered.getString("role"))
         assertTrue(delivered.getString("content").contains("subagent_id=sub_1"))
         assertTrue(delivered.getString("content").contains("找到 3 条错误"))
+        assertTrue(delivered.getString("content").contains("不是用户新指令"))
+        assertTrue(delivered.getString("content").contains("不恢复已取消的任务"))
         assertTrue(delivered.optBoolean("_eta_steering"))
         assertEquals(
             listOf(AgentEvent.BackgroundSubagentsReturned(round = 2, index = 1, count = 1)),

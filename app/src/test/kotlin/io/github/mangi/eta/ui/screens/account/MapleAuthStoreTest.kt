@@ -113,6 +113,44 @@ class MapleAuthStoreTest {
     }
 
     @Test
+    fun invalidRegistrationFieldsNeverStartVerificationOrSubmit() = fixture {
+        for ((input, expected) in listOf(
+            registration.copy(username = " 　") to "请输入用户名",
+            registration.copy(username = "枫".repeat(21)) to "用户名最多 20 个字符",
+            registration.copy(password = "123456🍁") to "密码至少需要 8 个字符",
+            registration.copy(password = "密".repeat(129)) to "密码最多 128 个字符",
+        )) {
+            store.register(input, input.password, "mismatch") { error("Registration was submitted") }
+            assertEquals(expected, store.registerError)
+            assertFalse(store.busy)
+            assertNull(store.humanVerification)
+            store.onAuthFieldsEdited()
+            assertNull(store.registerError)
+        }
+        assertTrue(statusReads.isEmpty())
+        assertTrue(deviceChecks.isEmpty())
+        assertTrue(registrations.isEmpty())
+    }
+
+    @Test
+    fun registrationCountsUnicodeCharactersAndLeavesPasswordWhitespaceIntact() = fixture {
+        for ((name, password) in listOf(" 枫 " to " 123456 ", "🍁".repeat(20) to "🍁".repeat(128))) {
+            val input = registration.copy(username = name, password = password)
+            store.register(input, password, "mismatch") { assertEquals(name.trim(), it) }
+            verify(challenge())
+            assertEquals(input, registrations.last().first)
+        }
+        assertEquals(2, registrations.size)
+    }
+
+    @Test
+    fun registrationPolicyDoesNotBlockExistingPasswordsOrEmailLogin() = fixture {
+        store.signIn("longemailaddress@example.com", "short")
+        verify(challenge())
+        assertEquals("longemailaddress@example.com", signIns.single().first)
+    }
+
+    @Test
     fun passwordMismatchIsRejectedBeforeVerification() = fixture {
         store.register(registration, "different", "mismatch") { error("Registration was submitted") }
         assertEquals("mismatch", store.registerError)

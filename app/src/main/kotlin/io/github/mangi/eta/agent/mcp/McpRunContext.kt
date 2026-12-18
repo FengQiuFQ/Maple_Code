@@ -55,7 +55,7 @@ internal class McpRunSnapshot(
     companion object {
         val EMPTY = McpRunSnapshot(emptyList())
 
-        suspend fun load(): McpRunSnapshot {
+        suspend fun load(preferredServers: Set<String> = emptySet()): McpRunSnapshot {
             val available = mutableListOf<Pair<McpServerSetting, String?>>()
             val now = System.currentTimeMillis()
             McpServerRepository.enabledServers().forEach { configured ->
@@ -73,7 +73,7 @@ internal class McpRunSnapshot(
                 }
                 available += server to bearerToken
             }
-            return project(available)
+            return project(available, preferredServers)
         }
 
         internal fun needsDiscovery(server: McpServerSetting, now: Long): Boolean =
@@ -81,12 +81,13 @@ internal class McpRunSnapshot(
                 server.lastProtocolVersion == McpProtocolMode.LATEST &&
                 (server.toolsExpireAt == null || server.toolsExpireAt <= now))
 
-        internal fun project(servers: List<Pair<McpServerSetting, String?>>): McpRunSnapshot {
+        internal fun project(servers: List<Pair<McpServerSetting, String?>>, preferredServers: Set<String> = emptySet()): McpRunSnapshot {
             val builtin = servers.firstOrNull { it.first.id == BuiltinReaMcp.SERVER_ID }
                 ?.let { (server, token) -> ReaMcpCatalog.project(server, token) }.orEmpty()
             val directLimit = MAX_RUN_TOOLS - builtin.size
             val projected = mutableListOf<McpRunTool>()
-            servers.filterNot { it.first.id == BuiltinReaMcp.SERVER_ID }.forEach { (server, bearerToken) ->
+            servers.filterNot { it.first.id == BuiltinReaMcp.SERVER_ID }
+                .sortedBy { if (it.first.id in preferredServers) 0 else 1 }.forEach { (server, bearerToken) ->
                 server.activeTools.take(directLimit - projected.size).forEach { tool ->
                     projected += McpRunTool(
                         modelName = modelToolName(server.id, tool.name),

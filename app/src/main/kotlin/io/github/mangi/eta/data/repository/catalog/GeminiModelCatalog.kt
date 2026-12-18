@@ -81,12 +81,13 @@ internal object GeminiModelCatalog {
                 ),
             )
             val methods = row.stringList("supportedGenerationMethods").orEmpty()
-            if (methods.isNotEmpty() && "generateContent" !in methods && "interactions" !in methods) {
+            val supportsGeneration = methods.any { it == "generateContent" || it == "interactions" }
+            if (methods.isNotEmpty() && !supportsGeneration) {
                 return@mapNotNull null
             }
             val capabilities = GeminiModelCapabilities.reasoningCapabilities(modelId)
             val thinking = (row["thinking"] as? JsonPrimitive)?.booleanOrNull
-            Model(
+            val model = Model(
                 id = UUID.randomUUID().toString(),
                 modelId = modelId,
                 displayName = row.string("displayName")?.takeIf(String::isNotBlank) ?: modelId,
@@ -95,11 +96,14 @@ internal object GeminiModelCatalog {
                 contextWindow = row.positiveInt("inputTokenLimit"),
                 contextWindowOverride = row.positiveInt("inputTokenLimit"),
                 inputModalities = if (capabilities != null) listOf(Model.TEXT_MODALITY, Model.IMAGE_MODALITY) else emptyList(),
-                outputModalities = listOf(Model.TEXT_MODALITY),
+                outputModalities = row.stringList("outputModalities") ?: row.stringList("output_modalities")
+                    ?: emptyList(),
                 toolCall = true.takeIf { capabilities != null },
                 reasoning = thinking ?: true.takeIf { capabilities != null },
                 reasoningCapabilities = capabilities.takeUnless { thinking == false },
             )
+            if (ImageGenModelCatalog.isImageCapable(model) && !supportsGeneration) return@mapNotNull null
+            model
         }
         val token = root["nextPageToken"]?.let { value ->
             require(value is JsonPrimitive && value.isString) {
@@ -216,7 +220,7 @@ internal object GeminiModelCatalog {
                 controller.throwIfCancelled()
                 val body = response.peekBody(16_384).string()
                 if (!response.isSuccessful) {
-                    throw AgentModelFailure.http(response.code, body, includeParameterDetails = true)
+                    throw AgentModelFailure.http(response.code, body, includeParameterDetails = true, providerId = provider.id)
                 }
                 val valid = runCatching { JSONObject(body).opt("totalTokens") is Number }.getOrDefault(false)
                 if (!valid) {

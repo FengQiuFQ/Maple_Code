@@ -9,6 +9,7 @@ internal object AgentSensitiveToolPolicy {
         isMcpToolName(toolName) || toolName in sensitiveTools || toolName in io.github.mangi.eta.agent.context.PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.names
 
     private val sensitiveTools = setOf(
+        "runtime_inspect",
         "get_setting",
         "wifi_credentials",
         "recent_notifications",

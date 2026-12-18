@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="data_sync_conversation_changed">對話已變更，請重新同步</string>
+    <string name="data_sync_theme_failed">主題還原失敗：%1$s</string>
+    <string name="data_sync_conversation_result">本機對話：新增 %1$d 個，更新 %2$d 個，刪除 %3$d 個</string>
     <string name="data_sync_payload_too_large">壓縮後的同步項目超過 4 MiB 上限</string>
     <string name="data_sync_invalid_parameters">同步參數格式有誤，請重新整理後再試</string>
     <string name="data_sync_account_mismatch">目前帳戶與同步空間不符，請重新登入</string>

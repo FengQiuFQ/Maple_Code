@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTool
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -8,6 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentToolCatalogTest {
+    @Test
+    fun customToolsUseTheProvidedSnapshotAndStillRespectTheTerminalSwitch() {
+        val tool = CustomLinuxTool("fixture", "fixture", "Fixture", "echo fixture")
+        fun catalog(terminal: Boolean, disabled: Set<String> = emptySet()) = AgentToolCatalog.build(
+            terminalTools = terminal, browserTools = false, disabledTools = disabled,
+            customLinuxTools = listOf(tool),
+        ).toolNames()
+        assertTrue(tool.modelName in catalog(true))
+        assertFalse(tool.modelName in catalog(false))
+        assertFalse(tool.modelName in catalog(true, setOf("terminal")))
+        assertFalse(tool.modelName in catalog(true, setOf(tool.modelName)))
+    }
+
     @Test
     fun featureFlagsProduceExactUniqueToolUnions() {
         val base = AgentToolCatalog.build(

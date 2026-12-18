@@ -31,6 +31,18 @@ class AgentRunStoreTest {
     }
 
     @Test
+    fun toolProgressCoalescesCountsWithoutForwardingArguments() {
+        store.register("a", "conversation-a")
+        store.enqueue("a", AgentEvent.AssistantBlockDelta(1, AgentEvent.AssistantBlockKind.TOOL_CALL, 1, 10, "secret"))
+        store.enqueue("a", AgentEvent.AssistantBlockDelta(1, AgentEvent.AssistantBlockKind.TOOL_CALL, 1, 5, ""))
+        assertTrue(delivered.isEmpty())
+        store.flush("a")
+        val event = delivered.single().second as AgentEvent.AssistantBlockDelta
+        assertEquals(15, event.deltaChars)
+        assertEquals("", event.delta)
+    }
+
+    @Test
     fun differentConversationsRemainIndependentWhenCompletingInReverseOrder() {
         assertTrue(store.register("a", "conversation-a"))
         assertTrue(store.register("b", "conversation-b"))

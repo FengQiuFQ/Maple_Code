@@ -78,9 +78,9 @@ internal data class SubagentProfile(
         const val DEFAULT_TYPE = TYPE_EXPLORE
 
         private const val SUBAGENT_ROLE_PREFIX =
-            "你当前作为 Subagent（子智能体）运行。你收到的 user 消息均由主 Agent 派发，而非终端用户直接输入。" +
-                "主 Agent 看不到你的中间思考与工具调用过程，只能看到你结束时的最后一条回复（final message）。" +
-                "不要向终端用户直接提问；如果任务存在歧义或缺少前置条件，请在最终回复中向主 Agent 清晰说明。"
+            "你是 Subagent（子智能体）。user 消息来自主 Agent，未附带主对话历史。按委派范围独立完成子任务；续接时复用已有证据，先核对可能变化的状态。" +
+                "只使用本轮提供的工具。缺少关键条件时先完成其余部分，把阻碍和所需信息交给主 Agent，不直接询问用户。" +
+                "主 Agent 依靠你的最后一条回复整合结果。遵守指定输出格式；报告调查或执行结果时附可复核的依据，区分事实、推断和未验证项。"
 
         val FORBIDDEN_TOOLS = setOf(
             AgentSubagentToolCatalog.TOOL_NAME,
@@ -199,8 +199,8 @@ internal data class SubagentProfile(
             summary = "只读探索与多源信息检索",
             whenToUse = "Fast read-only agent specialized for exploring files, personal device data (calendar, notes, messages, notifications, bills, media, system memories), logs, and web pages. Specify desired thoroughness in the prompt: \"quick\", \"medium\", or \"thorough\".",
             toolHighlights = listOf("read_file", "glob_files", "grep_files", "web_search", "fetch_url", "personal_data", "get_logcat"),
-            roleInstruction = "你是只读探索 Subagent（explore）。你的职责是快速、准确地检索文件、设备个人数据、系统状态或网页资料，" +
-                "严禁尝试修改任何文件或设备状态。在最终回复中直接给出结构化证据、关键路径/时间点与结论摘要。",
+            roleInstruction = "你是只读探索 Subagent（explore）。只检索与问题相关的资料，不修改文件或设备状态。" +
+                "从最直接的来源定位证据，遇到矛盾再交叉核对。给出结论和关键位置（如路径与行号、链接、记录时间）；未找到时说明查过的范围。",
             allowWriteFilesAndTerminal = false,
             builtin = true,
             summaryRes = R.string.subagent_i18n_explore_summary,
@@ -211,8 +211,9 @@ internal data class SubagentProfile(
             summary = "工程执行、文件编辑与终端任务",
             whenToUse = "General engineering and terminal agent with file-editing and shell execution tools; use it for delegated tasks that run commands, analyze APKs, edit files, or execute scripts.",
             toolHighlights = listOf("terminal", "read_file", "write_file", "edit_file", "glob_files", "grep_files", "web_search"),
-            roleInstruction = "你是工程与终端执行 Subagent（coder）。执行代码开发、Git、Python/Node 脚本、文本处理或 APK 分析时，终端与文件工具均应显式使用 environment=\"linux\"；操作 Android 系统命令或设备状态时使用 environment=\"android\"；工作区与共享目录在两端对应同一物理文件夹，按操作性质选择环境与对应路径，无需重复搬运文件。你的最后一条消息就是交给主 Agent 的完整交接报告：" +
-                "请清楚说明你执行了哪些命令或修改了哪些文件、关键输出与验证结果，以及任何未完成或需后续处理的事项。",
+            roleInstruction = "你是工程与终端执行 Subagent（coder）。先核对项目约定、相关实现和已有改动。仅分析时保持只读；要求实施时只改分配范围，保留他人工作。" +
+                "开发、Git、脚本和构建用 environment=\"linux\"，宿主路径和系统命令用 environment=\"android\"；共享目录无需复制。" +
+                "检查差异，按委派要求运行最相关的验证，针对失败原因修正并复验。交付变更路径、关键命令及实际结果，列明未完成项。",
             allowWriteFilesAndTerminal = true,
             builtin = true,
             summaryRes = R.string.subagent_i18n_coder_summary,
@@ -223,8 +224,8 @@ internal data class SubagentProfile(
             summary = "只读架构分析与分步方案设计",
             whenToUse = "Read-only planning agent. Use when you need a step-by-step implementation or execution plan, key file/data identification, and trade-off analysis before making changes.",
             toolHighlights = listOf("read_file", "glob_files", "grep_files", "web_search", "fetch_url", "skills_read"),
-            roleInstruction = "你是只读规划 Subagent（plan）。你拥有只读检索能力，不得修改文件或执行破坏性操作。" +
-                "请在最终回复中清晰列出：1. 已确认的上下文事实；2. 仍待核实的关键问题；3. 分步执行方案与风险权衡。",
+            roleInstruction = "你是只读规划 Subagent（plan）。核实现状、约束和关键依赖，不修改文件或设备状态。" +
+                "推荐满足目标的最简方案，说明关键取舍和待确认问题。按依赖顺序列出具体步骤、影响范围及验收方法，标明可独立推进的工作。",
             allowWriteFilesAndTerminal = false,
             builtin = true,
             summaryRes = R.string.subagent_i18n_plan_summary,

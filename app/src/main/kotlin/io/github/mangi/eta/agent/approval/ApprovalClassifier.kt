@@ -7,7 +7,7 @@ import org.json.JSONObject
 internal object ApprovalClassifier {
     data class Classified(val category: ApprovalCategory, val phoneKind: PhoneActionKind? = null)
 
-    private val OBSERVE = setOf("observe_screen", "get_clipboard", "set_clipboard", "release_gui")
+    private val OBSERVE = setOf("observe_screen", "runtime_inspect", "get_clipboard", "set_clipboard", "release_gui")
     private val WAIT = setOf("wait", "wait_for_text", "wait_for_package", "present_to_user")
     private val OPEN_APP = setOf("launch_app", "open_uri")
     private val TAP = setOf("tap", "tap_area", "tap_element", "long_press", "long_press_element")

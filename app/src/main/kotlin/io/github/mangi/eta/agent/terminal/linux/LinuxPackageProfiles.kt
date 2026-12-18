@@ -312,6 +312,12 @@ internal class LinuxPackageProfileInstaller(
                 logLabel = packageCommand.removePrefix("/usr/local/bin/"),
             )
             if (installResult.exitCode != 0) {
+                val launchFailure = LinuxLaunchDiagnostics.extractFailureTag(installResult.exitCode, installResult.output)
+                AndroidAgentLogger.info(
+                    "Package profile action=install_packages distribution=${distribution.wireName} profile=${profile.id} " +
+                        "outcome=failed exitCode=${installResult.exitCode} outputChars=${installResult.output.length}" +
+                        (launchFailure?.let { " failure=$it" }.orEmpty()),
+                )
                 return@withContext PackageProfileInstallResult.Failed(
                     PackageProfileInstallStage.INSTALLING,
                     installResult.failure(profile.timeoutSeconds),
@@ -336,10 +342,12 @@ internal class LinuxPackageProfileInstaller(
             logLabel = spec.setupScript?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
                 ?: "write /${profile.markerName}",
         )
+        val launchFailure = LinuxLaunchDiagnostics.extractFailureTag(result.exitCode, result.output)
         AndroidAgentLogger.info(
             "Package profile action=activate distribution=${distribution.wireName} profile=${profile.id} " +
                 "outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
-                "exitCode=${result.exitCode} outputChars=${result.output.length}",
+                "exitCode=${result.exitCode} outputChars=${result.output.length}" +
+                (launchFailure?.let { " failure=$it" }.orEmpty()),
         )
         if (result.exitCode != 0) {
             return@withContext PackageProfileInstallResult.Failed(

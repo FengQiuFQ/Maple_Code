@@ -165,7 +165,29 @@ internal object AgentRuntimeImageTransfer {
     fun materialize(
         incoming: AgentRuntimeWire.IncomingRunRequest,
     ): AgentRuntimeWire.RunRequest = incoming.use { request ->
-        if (request.images.size > MAX_IMAGE_COUNT) {
+        request.materializeText().copy(
+            images = materializeImages(request.images, request.request.config.providerType),
+        )
+    }
+
+    fun materializeSteer(
+        incoming: AgentRuntimeWire.IncomingSteerRequest,
+        providerType: String,
+    ): AgentRuntimeWire.SteerRequest = incoming.use { request ->
+        AgentRuntimeWire.SteerRequest(
+            runId = request.runId,
+            text = request.materializeText(),
+            images = materializeImages(request.images, providerType),
+            clientMessageId = request.clientMessageId,
+            displayImageReferences = request.materializeImagePreviews(),
+        )
+    }
+
+    private fun materializeImages(
+        images: List<AgentRuntimeWire.WireImage>,
+        providerType: String,
+    ): List<AgentModelClient.ModelImage> {
+        if (images.size > MAX_IMAGE_COUNT) {
             throw ImageTransferException(
                 AppStrings.get(
                     R.string.runtime_err_image_max_count,
@@ -175,9 +197,9 @@ internal object AgentRuntimeImageTransfer {
             )
         }
 
-        val budget = ModelImageBudget.forProviderType(request.request.config.providerType)
+        val budget = ModelImageBudget.forProviderType(providerType)
         var totalMaterializedBytes = 0L
-        val images = request.images.mapIndexed { index, image ->
+        return images.mapIndexed { index, image ->
             image.fileDescriptor?.let { descriptor ->
                 val startedAt = SystemClock.elapsedRealtime()
                 val statSize = descriptor.statSize
@@ -280,7 +302,6 @@ internal object AgentRuntimeImageTransfer {
             }
             materialized
         }
-        request.materializeText().copy(images = images)
     }
 
     private fun materializeAttachmentDescriptor(

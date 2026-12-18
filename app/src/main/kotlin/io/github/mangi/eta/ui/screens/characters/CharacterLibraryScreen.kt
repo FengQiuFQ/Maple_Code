@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.characters
 
+import io.github.mangi.eta.ui.components.MapleIcons
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -35,9 +36,6 @@ import io.github.mangi.eta.ui.navigation.AppRoute
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.Import
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -90,14 +88,14 @@ internal fun CharacterLibraryScreen(
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Import,
+                icon = MapleIcons.Import,
                 contentDescription = importCardDesc,
                 enabled = !store.busy,
                 onClick = importCard,
             )
             Spacer(Modifier.width(8.dp))
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Add,
+                icon = MapleIcons.Add,
                 contentDescription = createCharacterText,
                 enabled = !store.busy,
                 onClick = createCharacter,

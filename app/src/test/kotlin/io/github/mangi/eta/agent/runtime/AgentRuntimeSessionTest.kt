@@ -144,7 +144,8 @@ class AgentRuntimeSessionTest {
         session.emit(privateToolDelta)
 
         assertTrue(session.attach(replacementEvents::add, replacementResults::add))
-        assertEquals(listOf(visibleDelta), replacementEvents)
+        val toolProgress = privateToolDelta.copy(delta = "")
+        assertEquals(listOf(visibleDelta, toolProgress), replacementEvents)
 
         val liveEvent = AgentEvent.ToolFinished(
             round = 1,
@@ -164,7 +165,7 @@ class AgentRuntimeSessionTest {
         session.complete(result)
 
         assertEquals(listOf(visibleDelta, privateToolDelta, liveEvent), firstEvents)
-        assertEquals(listOf(visibleDelta, liveEvent), replacementEvents)
+        assertEquals(listOf(visibleDelta, toolProgress, liveEvent), replacementEvents)
         assertEquals(listOf(result), firstResults)
         assertEquals(listOf(result), replacementResults)
         assertFalse(session.attach({}, {}))

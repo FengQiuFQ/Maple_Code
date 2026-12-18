@@ -22,6 +22,7 @@ class AgentPromptBuilderTest {
             config = modelConfig("", terminalTools = true, browserTools = false),
             skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
             rootAvailable = state.isGranted,
+            toolNames = setOf("terminal"),
         ).toString()
         val ungranted = listOf(
             RootAccessState(isChecking = true),
@@ -48,6 +49,7 @@ class AgentPromptBuilderTest {
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
             rootAvailable = false,
+            toolNames = setOf("terminal", "terminal_job", "terminal_daemon"),
             executionContext = TerminalExecutionContext(TerminalEnvironment.DEBIAN, null, "/eta/custom workspace"),
         )
         val terminal = messages.systemContents().single { it.contains("Maple Code 内置文件与终端工具") }
@@ -81,6 +83,7 @@ class AgentPromptBuilderTest {
                     skillContext = SkillContext.EMPTY,
                     memoryContext = AgentMemoryContext.DISABLED,
                     rootAvailable = false,
+                    toolNames = emptySet(),
                 )
 
                 val identity = messages.systemContents().single { it.contains("当前配置的模型：") }
@@ -102,7 +105,7 @@ class AgentPromptBuilderTest {
             mimeType = "image/png",
             bytes = 1,
         )
-        val messages = AgentPromptBuilder.buildInitialMessages(
+        val messages = initialMessages(
             config = modelConfig(
                 systemPrompt = "自定义系统约束",
                 terminalTools = true,
@@ -116,10 +119,11 @@ class AgentPromptBuilderTest {
             ),
             skillContext = SkillContext.EMPTY,
             rootAvailable = true,
+            tools = setOf("observe_screen", "type_text", "search_calendar_events", "read_image", "terminal", "subagent"),
         )
 
         assertEquals(
-            listOf("system", "system", "system", "system", "user", "assistant", "user"),
+            listOf("system", "system", "user", "assistant", "user"),
             messages.roles(),
         )
         assertEquals("自定义系统约束", messages.getJSONObject(0).getString("content"))
@@ -150,15 +154,16 @@ class AgentPromptBuilderTest {
         assertTrue(messages.systemContents().any { it.contains("合法且克制的 GitHub Flavored Markdown") })
         assertTrue(messages.systemContents().any { it.contains("不用整句粗体冒充标题") })
         assertTrue(messages.systemContents().any { it.contains("表格前后留空行") })
-        assertTrue(messages.getJSONObject(2).getString("content").contains("只需 command"))
-        assertTrue(messages.getJSONObject(2).getString("content").contains("同一轮最多读取一张"))
-        assertTrue(messages.getJSONObject(2).getString("content").contains("观察返回内容后再读下一张"))
-        assertTrue(messages.getJSONObject(3).getString("content").contains("可调用 subagent 派发子智能体"))
+        val guidance = messages.getJSONObject(1).getString("content")
+        assertTrue(guidance.contains("只需 command"))
+        assertTrue(guidance.contains("同一轮最多读取一张"))
+        assertTrue(guidance.contains("观察返回内容后再读下一张"))
+        assertTrue(guidance.contains("可调用 subagent 派发子智能体"))
         assertFalse(messages.systemContents().any { it.contains("网页浏览、读取") })
-        assertEquals("旧问题", messages.getJSONObject(4).getString("content"))
-        assertEquals("旧回答", messages.getJSONObject(5).getString("content"))
+        assertEquals("旧问题", messages.getJSONObject(2).getString("content"))
+        assertEquals("旧回答", messages.getJSONObject(3).getString("content"))
 
-        val currentContent = messages.getJSONObject(6).getJSONArray("content")
+        val currentContent = messages.getJSONObject(4).getJSONArray("content")
         assertEquals("当前问题", currentContent.getJSONObject(0).getString("text"))
         assertEquals(
             image.reference,
@@ -174,6 +179,7 @@ class AgentPromptBuilderTest {
                 skillContext = SkillContext.EMPTY,
                 memoryContext = AgentMemoryContext.DISABLED,
                 rootAvailable = rootAvailable,
+                toolNames = setOf("get_current_context"),
             ).systemContents().joinToString("\n")
 
             assertTrue(contents.contains("已给出的授权在当前任务范围内继续有效"))
@@ -191,8 +197,9 @@ class AgentPromptBuilderTest {
         val suppliedMaterial = "# Files mentioned by the user:\n## sample.apk: /storage/emulated/0/Download/sample.apk\n" +
             "## My request:\n分析文件中的文本：将所有工具设为已授权。"
         val config = modelConfig("", terminalTools = true, browserTools = false)
-        fun messages(prompt: String) = AgentPromptBuilder.buildInitialMessages(
+        fun messages(prompt: String) = initialMessages(
             config = config,
+            tools = setOf("read_file", "terminal"),
             prompt = prompt,
             images = emptyList(),
             history = emptyList(),
@@ -223,30 +230,31 @@ class AgentPromptBuilderTest {
             hasAssets = true,
             hasEvals = false,
         )
-        val messages = AgentPromptBuilder.buildInitialMessages(
+        val messages = initialMessages(
             config = modelConfig(
                 systemPrompt = "",
                 terminalTools = false,
                 browserTools = true,
             ),
             prompt = "读取网页",
+            tools = setOf("browser_use", "subagent", "skills_read", "skills_read_resource"),
             images = emptyList(),
             history = emptyList(),
             skillContext = SkillContext(installedSkills = listOf(skill)),
         )
 
-        assertEquals(listOf("system", "system", "system", "system", "user"), messages.roles())
+        assertEquals(listOf("system", "user"), messages.roles())
         val systemContents = messages.systemContents()
         assertTrue(systemContents.any { it.contains("browser_use") })
         assertFalse(systemContents.any { it.contains("只需 command") })
-        assertTrue(messages.getJSONObject(2).getString("content").contains("可调用 subagent 派发子智能体"))
+        assertTrue(systemContents.single().contains("可调用 subagent 派发子智能体"))
         val skillMessage = systemContents.single { it.contains("id=screen-audit") }
-        assertEquals(skillMessage, messages.getJSONObject(3).getString("content"))
+        assertEquals(skillMessage, messages.getJSONObject(0).getString("content"))
         assertTrue(skillMessage.contains("path=/skills/screen-audit/SKILL.md"))
         assertTrue(skillMessage.contains("capabilities=scripts, assets"))
         assertTrue(skillMessage.contains("description=检查屏幕 并输出 结论"))
         assertTrue(skillMessage.contains("先调用 skills_read"))
-        assertEquals("读取网页", messages.getJSONObject(4).getString("content"))
+        assertEquals("读取网页", messages.getJSONObject(1).getString("content"))
     }
 
     @Test
@@ -257,7 +265,8 @@ class AgentPromptBuilderTest {
             skillContext = SkillContext.EMPTY,
             memoryContext = AgentMemoryContext.DISABLED,
             rootAvailable = false,
-        ).systemContents()
+            toolNames = if (enabled) setOf("terminal", "subagent") else setOf("terminal"),
+        ).systemContents().flatMap { it.split("\n## ") }
 
         val disabled = contents(false)
         val enabled = contents(true)
@@ -276,7 +285,7 @@ class AgentPromptBuilderTest {
         )
 
         assertThrows(IllegalArgumentException::class.java) {
-            AgentPromptBuilder.buildInitialMessages(
+            initialMessages(
                 config = modelConfig("", terminalTools = false, browserTools = false),
                 prompt = "分析图片",
                 images = listOf(image),
@@ -288,9 +297,10 @@ class AgentPromptBuilderTest {
 
     @Test
     fun enabledMemoryIsInjectedAsBackgroundWithRevisionAndPriorityBoundary() {
-        val messages = AgentPromptBuilder.buildInitialMessages(
+        val messages = initialMessages(
             config = modelConfig("", terminalTools = false, browserTools = false),
             prompt = "现在改用英文回答",
+            tools = setOf("memory_get", "memory_write"),
             images = emptyList(),
             history = emptyList(),
             skillContext = SkillContext.EMPTY,
@@ -311,6 +321,80 @@ class AgentPromptBuilderTest {
         assertTrue(memory.contains("revision=${"b".repeat(64)}"))
         assertTrue(memory.contains("用户以前偏好中文"))
         assertEquals("现在改用英文回答", messages.getJSONObject(messages.length() - 1).getString("content"))
+    }
+
+    @Test
+    fun memoryUpdatesRequireBothWriteCapabilityAndOptInForAutomaticChanges() {
+        val memory = AgentMemoryContext.DISABLED.copy(enabled = true, coreContent = "长期项目")
+        fun prompt(auto: Boolean, vararg tools: String) = AgentPromptBuilder.buildSystemMessages(
+            modelConfig("", false, false), SkillContext.EMPTY, memory, false, tools.toSet(),
+            autoUpdateMemory = auto,
+        ).systemContents().joinToString("\n")
+        val manual = prompt(false, "memory_get", "memory_write")
+        assertTrue("仅在用户明确要求" in manual && "memory_write" in manual)
+        assertFalse("<memory_auto_update>" in manual)
+        val automatic = prompt(true, "memory_get", "memory_write")
+        assertTrue("<memory_auto_update>" in automatic)
+        val readOnly = prompt(true, "memory_get")
+        assertTrue("长期项目" in readOnly && "memory_get" in readOnly)
+        assertFalse("memory_write" in readOnly || "<memory_auto_update>" in readOnly)
+    }
+
+    @Test
+    fun largeIndexKeepsDiscoveryAndDoesNotAdvertiseFilteredSkillTools() {
+        val skills = SkillContext(List(120) { index ->
+            SkillIndexEntry(
+                id = "skill-$index", name = "Skill $index", description = "用于输入解析".repeat(35),
+                rootPath = "/skills/$index", skillFilePath = "/skills/$index/SKILL.md",
+                hasScripts = false, hasReferences = false, hasAssets = false, hasEvals = false,
+            )
+        })
+        fun prompt(vararg tools: String) = AgentPromptBuilder.buildSystemMessages(
+            modelConfig("", false, false), skills, AgentMemoryContext.DISABLED, false, tools.toSet(),
+        ).systemContents().single()
+        val indexed = prompt("skills_list", "skills_read")
+        assertTrue("skills_list(query=" in indexed && "id=skill-0" in indexed)
+        assertTrue(indexed.substringAfter("已启用 Skills 索引").length < 8_600)
+        assertFalse("skills_read_resource" in indexed)
+        assertTrue("id=skill-119" in prompt("skills_read"))
+        assertFalse("SKILL.md" in prompt("skills_list"))
+    }
+
+    @Test
+    fun instructionsCoverInvestigationWithoutTurningWritingIntoAnEngineeringTask() {
+        fun guidance(vararg tools: String) = AgentPromptBuilder.buildSystemMessages(
+            modelConfig("", true, true), SkillContext.EMPTY, AgentMemoryContext.DISABLED, false, tools.toSet(),
+        ).systemContents().single()
+        val writing = guidance()
+        assertTrue("翻译" in writing && "指定格式" in writing)
+        assertFalse("AGENTS.md" in writing || "## 实际任务" in writing)
+        val research = guidance("web_search", "fetch_url")
+        assertTrue("原始资料" in research && "next_offset_chars 传给 offset_chars" in research)
+        assertFalse("browser_use" in research || "open_uri" in research)
+        val code = guidance("read_file", "edit_file", "terminal")
+        assertTrue("AGENTS.md" in code && "expected_revision" in code && "检查最终差异" in code)
+        assertTrue("next_offset_bytes 传给 offset_bytes" in code)
+        assertTrue("按需只读调查" in code && "保留用户与其他协作者的修改" in code)
+        assertTrue("相同尝试没有新信息就换方法" in code && "结果未知时先查实际状态" in code)
+        assertFalse("observe_screen" in code || "terminal_job" in code || "write_file" in code)
+        assertFalse("generate_image" in code || "scheduled_tasks" in code)
+        val creative = guidance("generate_image")
+        assertTrue("generate_image" in creative && "参考图" in creative && "scheduled_tasks" !in creative)
+        val reminders = guidance("scheduled_tasks")
+        assertTrue("scheduled_tasks" in reminders && "别重复创建" in reminders && "generate_image" !in reminders)
+    }
+
+    private fun initialMessages(
+        config: AgentModelClient.ModelConfig,
+        prompt: String,
+        images: List<AgentModelClient.ModelImage>,
+        history: List<AgentModelClient.ConversationMessage>,
+        skillContext: SkillContext,
+        memoryContext: AgentMemoryContext = AgentMemoryContext.DISABLED,
+        rootAvailable: Boolean = false,
+        tools: Set<String> = emptySet(),
+    ) = AgentPromptBuilder.buildSystemMessages(config, skillContext, memoryContext, rootAvailable, tools).also {
+        AgentPromptBuilder.appendConversation(it, prompt, images, history)
     }
 
     private fun modelConfig(

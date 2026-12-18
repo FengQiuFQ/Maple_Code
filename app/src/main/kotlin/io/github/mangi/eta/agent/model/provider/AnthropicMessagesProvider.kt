@@ -73,9 +73,11 @@ internal object AnthropicMessagesProvider : AgentProviderClient {
                 runController.throwIfCancelled()
                 if (!response.isSuccessful) {
                     val errorBody = response.peekBody(16_384).string()
-                    throw AgentModelFailure.http(response.code, errorBody, retryAfter = response.header("Retry-After"))
+                    throw AgentModelFailure.http(
+                        response.code, errorBody, retryAfter = response.header("Retry-After"), providerId = config.providerId,
+                    )
                 }
-                val assistant = readStreamingAssistantMessage(response.body.byteStream(), runController, onEvent)
+                val assistant = readStreamingAssistantMessage(response.body.byteStream(), runController, config.providerId, onEvent)
                 onEvent(ProviderEvent.Completed(assistant.optString("finish_reason").ifBlank { null }))
                 return ProviderResponse(assistant)
             }
@@ -312,6 +314,7 @@ internal object AnthropicMessagesProvider : AgentProviderClient {
     private fun readStreamingAssistantMessage(
         stream: InputStream,
         runController: AgentRunController,
+        providerId: String,
         onEvent: (ProviderEvent) -> Unit
     ): JSONObject {
         val content = StringBuilder()
@@ -324,6 +327,7 @@ internal object AnthropicMessagesProvider : AgentProviderClient {
 
         readProviderSse(stream, runController) { event, payload ->
             val result = processEvent(
+                providerId = providerId,
                 event = event,
                 payload = payload.trim(),
                 blocks = blocks,
@@ -391,6 +395,7 @@ internal object AnthropicMessagesProvider : AgentProviderClient {
     }
 
     private fun processEvent(
+        providerId: String,
         event: String,
         payload: String,
         blocks: MutableMap<Int, AnthropicBlock>,
@@ -424,6 +429,7 @@ internal object AnthropicMessagesProvider : AgentProviderClient {
             "error" -> throw AgentModelFailure.stream(
                 json.optJSONObject("error") ?: JSONObject(),
                 AppStrings.get(R.string.provider_err_anthropic_sse_error, "Anthropic SSE 返回错误"),
+                providerId,
             )
             "message_start" -> {
                 EventResult(usage = parseUsage(json.optJSONObject("message")?.optJSONObject("usage")))

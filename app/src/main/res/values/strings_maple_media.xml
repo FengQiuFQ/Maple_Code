@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_media_video_title">Video preview</string>
+    <string name="maple_media_video_loading">Loading video…</string>
+    <string name="maple_media_video_play">Play</string>
+    <string name="maple_media_video_pause">Pause</string>
+    <string name="maple_media_video_failed">The player returned error %1$d (%2$d). Retry to load the video again.</string>
+    <string name="maple_media_video_open_failed">Video loading failed (%1$s). Retry to load the video again.</string>
+</resources>

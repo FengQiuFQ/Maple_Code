@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.question.UserQuestion
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -141,6 +142,8 @@ import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.rememberMaplePulse
@@ -383,7 +386,15 @@ internal fun ChatMessageItem(
             compact = compact,
         )
         is RunTraceMessageUi -> RunTraceRow(message = message, onClick = onRunTraceClick, modifier = modifier)
-        is ToolActivityMessageUi -> if (message.toolName == ImageGenToolCatalog.TOOL_NAME) {
+        is ToolActivityMessageUi -> if (message.toolName == UserQuestion.TOOL_NAME) {
+            UserQuestionCard(message = message, modifier = modifier)
+        } else if (message.isWidgetCard()) {
+            InlineWidgetCard(
+                message = message,
+                onSendPrompt = if (messageActionsEnabled) onSuggestionClick else { _ -> },
+                modifier = modifier,
+            )
+        } else if (message.toolName == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageMessageCard(
                 message = message,
                 assistantOverlay = assistantOverlay,
@@ -421,6 +432,23 @@ private fun UserMessageBubble(
     val clipboardManager = LocalClipboardManager.current
     val tooltipState = rememberTooltipState(isPersistent = true)
     val haptic = LocalHapticFeedback.current
+    var showSentTime by rememberSaveable(message.id) { mutableStateOf(false) }
+    val timeAction = stringResource(
+        if (showSentTime) R.string.maple_chat_message_time_hide else R.string.maple_chat_message_time_show,
+    )
+    val onExpandItem = LocalOnChatItemExpand.current
+    val timeHaptics = rememberMapleHaptics()
+    val timeClick = if (message.sentAtMillis > 0L && LocalChatSelection.current?.active != true) {
+        Modifier.clickable(
+            interactionSource = remember(message.id) { MutableInteractionSource() },
+            indication = null,
+            onClickLabel = timeAction,
+        ) {
+            if (!showSentTime) onExpandItem()
+            showSentTime = !showSentTime
+            timeHaptics.click()
+        }
+    } else Modifier
     LaunchedEffect(actionsEnabled) {
         if (!actionsEnabled) {
             tooltipState.dismiss()
@@ -464,6 +492,7 @@ private fun UserMessageBubble(
         if (appPrompt.phoneControl) {
             PhoneControlChip(
                 onRemove = null,
+                screenMode = appPrompt.screenMode,
                 modifier = Modifier.padding(bottom = if (appPrompt.request.isNotBlank()) 8.dp else 0.dp),
             )
         }
@@ -489,7 +518,7 @@ private fun UserMessageBubble(
         }
     }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(
@@ -498,7 +527,7 @@ private fun UserMessageBubble(
                 top = if (assistantOverlay) 4.dp else 16.dp,
                 bottom = if (assistantOverlay) 4.dp else 6.dp,
             ),
-        horizontalArrangement = Arrangement.End,
+        horizontalAlignment = Alignment.End,
     ) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
@@ -597,6 +626,7 @@ private fun UserMessageBubble(
                         modifier = Modifier
                             .widthIn(max = 316.dp)
                             .then(bubbleSurface)
+                            .then(timeClick)
                             .padding(
                                 horizontal = if (assistantOverlay) 14.dp else 16.dp,
                                 vertical = if (assistantOverlay) 9.dp else 10.5.dp,
@@ -612,6 +642,12 @@ private fun UserMessageBubble(
                     )
                 }
             }
+        }
+        MapleExpand(visible = showSentTime && message.sentAtMillis > 0L) {
+            MessageSentTime(
+                sentAtMillis = message.sentAtMillis,
+                modifier = Modifier.padding(top = MapleDimens.MessageTimeGap, end = MapleDimens.MessageTimeEndInset),
+            )
         }
     }
 }
@@ -1202,17 +1238,16 @@ private fun AgentMessageBlock(
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
-                    if (message.characterEditable && message.candidateCount > 1) {
-                        Spacer(Modifier.weight(1f))
-                        CandidateSwitcher(
-                            selected = message.selectedCandidate,
-                            count = message.candidateCount,
-                            enabled = messageActionsEnabled,
-                            onSelect = onSelectCandidate,
-                        )
-                    }
                 }
             }
+        }
+        MapleExpand(visible = showMessageActions && revealComplete && message.candidateCount > 1) {
+            CandidateSwitcher(
+                selected = message.selectedCandidate,
+                count = message.candidateCount,
+                enabled = messageActionsEnabled,
+                onSelect = onSelectCandidate,
+            )
         }
     }
 }
@@ -1309,31 +1344,32 @@ private fun CandidateSwitcher(
     enabled: Boolean,
     onSelect: (Int) -> Unit,
 ) {
+    val haptics = rememberMapleHaptics()
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 2.dp),
+        modifier = Modifier.padding(top = MapleDimens.GroupSpacing).offset(x = -AnswerActionCenterOffset),
+        horizontalArrangement = Arrangement.spacedBy(MapleDimens.IconEndPadding),
     ) {
         AnswerActionButton(
             icon = Icons.Rounded.ChevronLeft,
             contentDescription = stringResource(R.string.chat_previous_candidate),
-            onClick = { onSelect(selected - 1) },
+            onClick = { haptics.step(); onSelect(selected - 1) },
             enabled = enabled && selected > 0,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Text(
-            text = "${selected + 1}/$count",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 28.dp),
-        )
+        MapleCrossfade(state = selected, contentAlignment = Alignment.Center) { index ->
+            Text(
+                text = stringResource(R.string.maple_reply_position, index + 1, count),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = MapleDimens.InlineButtonHeight),
+            )
+        }
         AnswerActionButton(
             icon = Icons.Rounded.ChevronRight,
             contentDescription = stringResource(R.string.chat_next_candidate),
-            onClick = { onSelect(selected + 1) },
+            onClick = { haptics.step(); onSelect(selected + 1) },
             enabled = enabled && selected < count - 1,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )

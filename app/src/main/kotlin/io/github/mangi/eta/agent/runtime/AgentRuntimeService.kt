@@ -5,10 +5,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import android.annotation.SuppressLint
 import android.app.Service
-import android.app.ActivityOptions
 import android.app.PendingIntent
-import io.github.mangi.eta.ui.MainActivity
-import io.github.mangi.eta.ui.conversationHandoffStartMode
+import io.github.mangi.eta.ui.app.MainActivity
+import io.github.mangi.eta.ui.conversationHandoffOptions
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -54,10 +53,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.archive.AgentRunArchiveStore
 import io.github.mangi.eta.agent.runtime.archive.AgentRuntimeResultStore
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.question.QuestionAnswerReceipt
+import io.github.mangi.eta.agent.question.QuestionAnswerStatus
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeImageTransfer
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
@@ -83,7 +86,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private val serviceMessenger = Messenger(IncomingHandler())
 
     private val runs = RuntimeRunRegistry()
-    private val guiControl = GuiControlCoordinator()
+    private val guiControl = GuiControlCoordinator.shared
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var destroyed = false
     @Volatile private var lastGuiOwnerRunId: String? = null
@@ -172,13 +175,17 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 AppStrings.get(R.string.runtime_err_service_stopped, "Agent Runtime 服务已停止")
             )
         }
+        // 协调器与外部 MCP 共用；服务销毁后已没有暂停浮层可恢复它。
+        guiControl.resumeForUser()
         displayedRun = null
         serviceScope.cancel()
         AgentExecutionService.updateRunStatus(this, null, activeRunCount = 0)
         resultIo.shutdownNow()
         mainHandler.removeCallbacksAndMessages(null)
         overlayHost.detachAndDestroy()
-        VirtualDisplayController.release(this)
+        if (guiControl.state.value.ownerRunId == null && guiControl.lastOwnerRunId == lastGuiOwnerRunId) {
+            VirtualDisplayController.release(this)
+        }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }
@@ -186,11 +193,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private inner class IncomingHandler : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
             if (!isMessageSenderAllowed(msg)) {
-                if (msg.what == AgentRuntimeWire.MSG_START_RUN) {
-                    AgentRuntimeWire.closeImageDescriptors(msg.data)
-                } else if (msg.what == AgentRuntimeWire.MSG_STEER) {
-                    AgentWireText.close(msg.data)
-                }
+                AgentRuntimeWire.closeImageDescriptors(msg.data)
                 return
             }
             when (msg.what) {
@@ -239,6 +242,23 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     steerRun(msg.data, msg.replyTo)
                 }
 
+                AgentRuntimeWire.MSG_ANSWER_QUESTION -> {
+                    val request = AgentRuntimeWire.questionAnswerFromBundle(msg.data ?: return)
+                    val run = runs.get(request.runId)
+                    val receipt = if (run != null && run.conversationId == request.conversationId &&
+                        !run.session.isTerminal && !run.session.isCommitting
+                    ) {
+                        run.session.userQuestions.submit(request.toolCallId, request.answers)
+                    } else {
+                        QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
+                    }
+                    runCatching {
+                        msg.replyTo?.send(Message.obtain(null, AgentRuntimeWire.MSG_ANSWER_QUESTION_RESPONSE).apply {
+                            data = AgentRuntimeWire.questionAnswerResponseBundle(request.runId, request.toolCallId, receipt)
+                        })
+                    }
+                }
+
                 AgentRuntimeWire.MSG_BACKGROUND_SUBAGENT -> {
                     val data = msg.data ?: return
                     SubagentBackgroundRegistry.moveToBackground(
@@ -254,7 +274,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
                 AgentRuntimeWire.MSG_READ_CONTEXT_RESULT -> {
                     val runId = AgentRuntimeWire.runIdFromBundle(msg.data ?: return)
-                    val owner = msg.data.getString("context_owner").orEmpty()
+                    val owner = try {
+                        AgentWireText.read(msg.data, "context_owner").orEmpty()
+                    } finally {
+                        AgentWireText.close(msg.data)
+                    }
                     val replyTo = msg.replyTo
                     dispatchResultIo {
                         val target = AgentRuntimeResultStore.readOwned(this@AgentRuntimeService, runId, owner)
@@ -648,8 +672,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     ) {
         runCatching {
             val msg = Message.obtain(null, AgentRuntimeWire.MSG_EVENT)
-            msg.data = AgentRuntimeWire.eventToBundle(event)
-            target?.send(msg)
+            msg.data = AgentRuntimeWire.eventToBundle(event, cacheDir)
+            AgentWireText.send(target, msg)
         }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_event_delivery_failed") {
                 "Agent runtime event delivery failed: type=${throwable.safeLogType()}"
@@ -734,9 +758,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         runCatching {
             val msg = Message.obtain(null, AgentRuntimeWire.MSG_DRAIN_RESULTS_RESPONSE)
             msg.data = AgentRuntimeWire.completedRunsToBundle(
-                if (referencesOnly) AgentRuntimeResultStore.pendingPage(this) else AgentRuntimeResultStore.list(this).take(8)
+                if (referencesOnly) AgentRuntimeResultStore.pendingPage(this) else AgentRuntimeResultStore.list(this).take(8),
+                payloadDirectory = cacheDir,
             )
-            replyTo?.send(msg)
+            AgentWireText.send(replyTo, msg)
         }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_drain_results_failed") {
                 "Agent runtime drain results failed: type=${throwable.safeLogType()}"
@@ -888,32 +913,53 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             sendSteerResponse("", replyTo, accepted = false)
             return
         }
-        var runId = ""
-        val text = try {
-            runId = AgentRuntimeWire.runIdFromBundle(data)
-            AgentRuntimeWire.steerTextFromBundle(data).trim()
-        } catch (throwable: Throwable) {
-            AndroidAgentLogger.warnThrottled("runtime_invalid_steer_request") {
-                "Agent runtime rejected invalid steer request: type=${throwable.safeLogType()}"
+        val incoming = runCatching { AgentRuntimeWire.incomingSteerRequestFromBundle(data) }
+            .getOrElse { throwable ->
+                AndroidAgentLogger.warnThrottled("runtime_invalid_steer_request") {
+                    "Agent runtime rejected invalid steer request: type=${throwable.safeLogType()}"
+                }
+                sendSteerResponse(AgentRuntimeWire.runIdFromBundle(data), replyTo, accepted = false)
+                return
             }
-            ""
-        } finally {
-            AgentWireText.close(data)
-        }
-        val run = runId.takeIf(String::isNotBlank)?.let(runs::get)
-        val event = if (run != null && text.isNotBlank()) run.supplement(text) else null
-        if (run == null || event == null) {
-            sendSteerResponse(runId, replyTo, accepted = false)
+        val run = incoming.runId.takeIf(String::isNotBlank)?.let(runs::get)
+        if (run == null) {
+            incoming.close()
+            sendSteerResponse(incoming.runId, replyTo, accepted = false)
             return
         }
-        AndroidAgentLogger.info(
-            "Agent runtime supplement received: index=${event.index}, chars=${event.text.length}"
-        )
-        run.overlayState = run.overlayState.applyEvent(event)
-        if (displayedRun === run && guiControl.state.value.ownerRunId == run.runId && !guiControl.state.value.userPaused) {
-            overlayHost.overlayState = run.overlayState
+        val steeringJob = serviceScope.launch {
+            run.steeringMutex.withLock {
+                val request = runCatching {
+                    withContext(Dispatchers.IO) {
+                        AgentRuntimeImageTransfer.materializeSteer(incoming, run.request.config.providerType)
+                    }
+                }.getOrElse { throwable ->
+                    AndroidAgentLogger.warnThrottled("runtime_steer_image_transfer") {
+                        "Agent runtime could not materialize steering input: type=${throwable.safeLogType()}"
+                    }
+                    sendSteerResponse(run.runId, replyTo, accepted = false)
+                    return@withLock
+                }
+                val event = if (request.text.isNotBlank() || request.images.isNotEmpty()) {
+                    withContext(Dispatchers.IO) { run.supplement(request) }
+                } else {
+                    null
+                }
+                if (event == null) {
+                    sendSteerResponse(request.runId, replyTo, accepted = false)
+                    return@withLock
+                }
+                AndroidAgentLogger.info(
+                    "Agent runtime supplement received: index=${event.index}, chars=${event.text.length}, images=${request.images.size}"
+                )
+                run.overlayState = run.overlayState.applyEvent(event)
+                if (displayedRun === run && guiControl.state.value.ownerRunId == run.runId && !guiControl.state.value.userPaused) {
+                    overlayHost.overlayState = run.overlayState
+                }
+                sendSteerResponse(request.runId, replyTo, accepted = true, supplementIndex = event.index)
+            }
         }
-        sendSteerResponse(runId, replyTo, accepted = true, supplementIndex = event.index)
+        steeringJob.invokeOnCompletion { incoming.close() }
     }
 
     private fun sendSteerResponse(
@@ -1164,14 +1210,12 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     }
                 }
             }
-        val options = ActivityOptions.makeBasic().apply {
-            pendingIntentBackgroundActivityStartMode = conversationHandoffStartMode()
-        }
+        val options = conversationHandoffOptions()
         val launched = runCatching {
             PendingIntent.getActivity(
                 this, RESULT_OPEN_REQUEST_CODE, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            ).send(this, 0, null, null, null, null, options.toBundle())
+            ).send(this, 0, null, null, null, null, options)
         }
         if (launched.isFailure) {
             AndroidAgentLogger.warn("Agent runtime result open failed: type=${launched.exceptionOrNull()?.safeLogType()}")
@@ -1215,8 +1259,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         displayedRun?.completedContext = null
         displayedRun = null
         removeOverlayWindows()
-        if (runs.all().isEmpty() && !guiControl.state.value.userPaused) {
-            VirtualDisplayController.release(this)
+        val guiState = guiControl.state.value
+        if (runs.all().isEmpty() && !guiState.userPaused) {
+            if (guiState.ownerRunId == null && guiControl.lastOwnerRunId == lastGuiOwnerRunId) {
+                VirtualDisplayController.release(this)
+            }
             stopSelf()
         }
     }

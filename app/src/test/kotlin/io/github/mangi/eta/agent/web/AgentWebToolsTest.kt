@@ -25,6 +25,7 @@ class AgentWebToolsTest {
             tools().use { tools ->
                 val first = call(tools, "fetch_url", JSONObject().put("url", server.url()).put("max_chars", 1000))
                 assertTrue(first.toString(), first.getBoolean("ok"))
+                assertFalse("browser_use" in first.getString("citation_hint"))
                 val id = first.getString("document_id")
                 val content = StringBuilder(first.getString("text"))
                 var page = first
@@ -134,6 +135,7 @@ class AgentWebToolsTest {
 
     @Test fun invalidParametersAndClosedToolsHaveStableErrors() {
         val tools = tools()
+        assertEquals("INVALID_ARGUMENT", call(tools, "fetch_url", JSONObject()).getString("code"))
         assertEquals("INVALID_ARGUMENT", call(tools, "fetch_url", JSONObject().put("url", "https://example.test").put("document_id", "id")).getString("code"))
         tools.close()
         assertEquals("WEB_CANCELLED", call(tools, "fetch_url", JSONObject().put("url", "https://example.test")).getString("code"))

@@ -53,7 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [36])
+@Config(application = Application::class, sdk = [36], qualifiers = "w360dp-h800dp-xxhdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
 class ConversationPanePanelTest {
 
@@ -189,12 +189,14 @@ class ConversationPanePanelTest {
             }
             assertEquals(true, pinnedRow.config[SemanticsActions.OnLongClick].action?.invoke())
             repeat(8) { pumpFrames(activity, frameClock) }
+            assertActionMenuFitsWithoutScrolling(activity)
             clickByLabel(activity, activity.getString(R.string.action_unpin_conversation))
             assertEquals("conv-pinned", toggledConversation)
             repeat(8) { pumpFrames(activity, frameClock) }
 
             clickByLabel(activity, activity.getString(R.string.action_more))
             repeat(8) { pumpFrames(activity, frameClock) }
+            assertActionMenuFitsWithoutScrolling(activity)
             clickByLabel(activity, activity.getString(R.string.action_rename))
             assertEquals("conv-today", renamedConversation)
             repeat(8) { pumpFrames(activity, frameClock) }
@@ -555,6 +557,20 @@ class ConversationPanePanelTest {
             controller.pause().stop().destroy()
             ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
         }
+    }
+
+    private fun assertActionMenuFitsWithoutScrolling(activity: ComponentActivity) {
+        val nodes = collectSemanticsNodes(activity.window.decorView)
+        fun action(id: Int) = nodes.single { node ->
+            node.config.contains(SemanticsActions.OnClick) &&
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == activity.getString(id) }
+        }
+        val first = action(R.string.action_rename).boundsInWindow
+        val last = action(R.string.action_delete).boundsInWindow
+        assertTrue("Delete must be fully visible on opening, not below the scroll viewport: $last", last.height >= first.height - 1f)
+        assertTrue("The final action has a real hit area", last.height > 0f)
+        assertTrue(last.bottom <= activity.window.decorView.height.toFloat())
+        assertTrue("Reference remains available", action(R.string.maple_conv_insert_reference).boundsInWindow.height > 0f)
     }
 
     private fun mountWithDeterministicRecomposer(

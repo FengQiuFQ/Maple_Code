@@ -75,4 +75,5 @@
     <string name="maple_root_su_path_invalid">請填寫以 / 開頭的絕對路徑，不含空格、引號和 $</string>
     <string name="maple_root_su_path_save">儲存並檢測</string>
     <string name="maple_root_su_path_reset">恢復自動尋找</string>
+    <string name="maple_settings_view_source">在 GitHub 查看原始碼</string>
 </resources>

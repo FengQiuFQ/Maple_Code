@@ -455,6 +455,15 @@ internal class MarkdownInlineBuilder(
                 },
             )
         }
+        if (io.github.mangi.eta.ui.components.ChatVideoLinks.remoteUrl(url) != null) {
+            return LinkAnnotation.Clickable(
+                tag = url,
+                styles = styles,
+                linkInteractionListener = {
+                    io.github.mangi.eta.ui.components.ChatVideoPreviewRequests.openRemote(url)
+                },
+            )
+        }
         return LinkAnnotation.Url(url = url, styles = styles)
     }
 

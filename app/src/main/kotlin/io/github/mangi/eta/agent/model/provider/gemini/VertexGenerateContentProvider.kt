@@ -69,10 +69,10 @@ internal object VertexGenerateContentProvider : AgentProviderClient {
                 if (!response.isSuccessful) {
                     throw AgentModelFailure.http(
                         response.code, response.peekBody(16_384).string(), includeParameterDetails = true,
-                        retryAfter = response.header("Retry-After"),
+                        retryAfter = response.header("Retry-After"), providerId = config.providerId,
                     )
                 }
-                val assistant = VertexGenerateContentStream(onEvent).read(response.body.byteStream(), runController)
+                val assistant = VertexGenerateContentStream(onEvent, config.providerId).read(response.body.byteStream(), runController)
                 onEvent(ProviderEvent.Completed(assistant.optString("finish_reason")))
                 return ProviderResponse(assistant)
             }

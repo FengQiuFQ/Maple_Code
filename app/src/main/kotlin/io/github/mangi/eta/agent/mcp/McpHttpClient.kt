@@ -50,6 +50,7 @@ internal class McpHttpClient(
     )
 
     private val endpoint = validateMcpEndpoint(server.url)
+    private val sse = if (server.transport == io.github.mangi.eta.data.model.McpTransport.SSE) McpSseConnection(server, bearerToken) else null
     private val requestIds = AtomicLong(1)
     private val toolHeadersByName = mutableMapOf<String, McpToolHeaders>()
     private val lifecycleLock = Any()
@@ -75,7 +76,7 @@ internal class McpHttpClient(
 
     private fun discoverToolsOnce(): Discovery {
         val requestedMode = server.protocolMode
-        if (requestedMode == McpProtocolMode.LEGACY) return discoverLegacy()
+        if (sse != null || requestedMode == McpProtocolMode.LEGACY) return discoverLegacy()
         if (requestedMode == McpProtocolMode.LATEST) return discoverLatest()
         return try {
             discoverLatest()
@@ -100,7 +101,7 @@ internal class McpHttpClient(
     }
 
     private fun callToolOnce(tool: McpToolDefinition, arguments: JSONObject): JSONObject {
-        val version = negotiatedVersion ?: when (
+        val version = negotiatedVersion ?: if (sse != null) initializeLegacy() else when (
             server.lastProtocolVersion ?: server.protocolMode
         ) {
             in SUPPORTED_LEGACY_PROTOCOL_VERSIONS -> initializeLegacy()
@@ -149,8 +150,9 @@ internal class McpHttpClient(
             protocolVersion = negotiatedVersion
         }
         closedSignal.countDown()
+        sse?.close()
         call?.cancel()
-        if (sessionId != null && protocolVersion in SUPPORTED_LEGACY_PROTOCOL_VERSIONS) {
+        if (sse == null && sessionId != null && protocolVersion in SUPPORTED_LEGACY_PROTOCOL_VERSIONS) {
             releaseLegacySession(sessionId, requireNotNull(protocolVersion))
         }
     }
@@ -349,6 +351,7 @@ internal class McpHttpClient(
             .put("id", id)
             .put("method", method)
             .put("params", decoratedParams)
+        sse?.let { return WireResponse(it.exchange(body), "sse") }
         val httpRequest = Request.Builder()
             .url(endpoint)
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -419,6 +422,7 @@ internal class McpHttpClient(
             .put("jsonrpc", "2.0")
             .put("method", method)
             .put("params", JSONObject())
+        sse?.let { it.exchange(body); return }
         val httpRequest = Request.Builder()
             .url(endpoint)
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))

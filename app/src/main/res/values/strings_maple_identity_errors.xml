@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_identity_device_check_failed">Device verification failed. Verify again.</string>
+    <string name="maple_identity_device_check_unavailable">Device verification is temporarily unavailable. Try again later.</string>
+    <string name="maple_identity_device_check_limit">Too many device verification attempts. Try again later.</string>
+    <string name="maple_identity_device_invalid">Device authorization is invalid or has expired. Restart sign-in in your browser.</string>
+
+    <string name="maple_identity_key_inactive">The key for this device was disabled or deleted, has expired, or has run out of quota. Check its status in the console.</string>
+    <string name="maple_identity_key_mode">The key verification settings are invalid. Check the verification method in the console.</string>
+    <string name="maple_identity_key_changed">The key verification settings have changed. Sync again.</string>
+
+    <string name="maple_identity_proof_required">Verify your identity to continue.</string>
+    <string name="maple_identity_proof_invalid">Your verification is no longer valid. Verify again.</string>
+    <string name="maple_identity_proof_expired">Your identity verification has expired. Verify again.</string>
+    <string name="maple_identity_proof_consumed">This verification has already been used. Verify again.</string>
+    <string name="maple_identity_proof_mismatch">This verification does not match the current action. Verify again.</string>
+    <string name="maple_identity_method_mismatch">This action does not support that verification method. Choose another method.</string>
+    <string name="maple_identity_context_invalid">The verification details for this action are invalid. Start the action again.</string>
+    <string name="maple_identity_method_unavailable">This verification method is temporarily unavailable. Choose another method or try again later.</string>
+    <string name="maple_identity_login_method">Your sign-in method does not support identity verification. Sign in another way.</string>
+    <string name="maple_identity_flow_required">Use the dedicated verification page for this method.</string>
+    <string name="maple_identity_verification_failed">Identity verification failed. Try again.</string>
+    <string name="maple_identity_two_factor_locked">Two-factor authentication is temporarily locked. Try again later.</string>
+    <string name="maple_identity_two_factor_invalid">The authenticator code is incorrect. Enter it again.</string>
+    <string name="maple_identity_two_factor_backup">The verification or backup code is incorrect. Enter it again.</string>
+    <string name="maple_identity_two_factor_setup">Two-factor authentication setup has expired or changed. Start setup again.</string>
+    <string name="maple_identity_two_factor_enabled">Two-factor authentication is already enabled for this account.</string>
+    <string name="maple_identity_two_factor_disabled">Two-factor authentication is not enabled for this account.</string>
+
+    <string name="maple_identity_passkey_missing">No passkey is set up for this account.</string>
+    <string name="maple_identity_passkey_disabled">Passkey verification is disabled. Choose another method.</string>
+    <string name="maple_identity_passkey_domain_invalid">The passkey domain is invalid. Choose another verification method.</string>
+    <string name="maple_identity_passkey_domain">This site does not support that passkey. Use the original site or choose another verification method.</string>
+    <string name="maple_identity_passkey_invalid">The passkey verification request is invalid. Verify again.</string>
+    <string name="maple_identity_passkey_create">Passkey creation failed. Try again.</string>
+
+    <string name="maple_identity_oauth_mismatch">You signed in with a different account. Switch to the linked account and try again.</string>
+    <string name="maple_identity_oauth_bound">This external account is already linked.</string>
+    <string name="maple_identity_oauth_deleted">This account has been deleted.</string>
+    <string name="maple_identity_oauth_invalid_code">The authorization code is invalid. Sign in again.</string>
+    <string name="maple_identity_oauth_unknown">Sign-in provider not found. Choose another sign-in method.</string>
+    <string name="maple_identity_oauth_denied">The sign-in request was denied. Authorize it again or sign in another way.</string>
+    <string name="maple_identity_oauth_disabled">This sign-in provider is not enabled. Sign in another way.</string>
+    <string name="maple_identity_oauth_token">The sign-in provider did not issue a token. Authorize sign-in again.</string>
+    <string name="maple_identity_oauth_profile">Could not retrieve your account details from the sign-in provider. Sign in again.</string>
+    <string name="maple_identity_oauth_connection">Could not connect to the sign-in provider. Try again later.</string>
+    <string name="maple_identity_oauth_link">Automatic linking failed. Sign in or register another way, then link this account in account settings.</string>
+</resources>

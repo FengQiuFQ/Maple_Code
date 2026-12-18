@@ -191,6 +191,7 @@ internal fun ChatImagePreviewHost(
                     )
                 }
             }
+            ChatVideoPreviewHost()
         }
     }
 }

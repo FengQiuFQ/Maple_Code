@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider
 
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -277,11 +278,84 @@ class AgentModelRetryTest {
         assertFalse(dns.message.orEmpty().contains("example.invalid"))
     }
 
+    @Test
+    fun retryEventsAndExhaustedFailureKeepTheLastResponseDetails() {
+        val events = mutableListOf<AgentEvent>()
+        var calls = 0
+        val failure = assertThrows(AgentModelFailure::class.java) {
+            complete(AgentModelRetry { _, _ -> }, provider { _, _ ->
+                calls++
+                throw AgentModelFailure.http(503, JSONObject().put("error", JSONObject()
+                    .put("code", "get_channel_failed").put("message", "upstream failed on attempt $calls")).toString())
+            }, onEvent = events::add)
+        }
+        val retries = events.filterIsInstance<AgentEvent.ModelRetryScheduled>()
+        assertEquals(4, retries.size)
+        retries.forEachIndexed { index, event ->
+            assertTrue(event.displayMessage.contains("HTTP 503"))
+            assertTrue(event.displayMessage.contains("get_channel_failed"))
+            assertTrue(event.displayMessage.contains("upstream failed on attempt ${index + 1}"))
+            assertFalse(event.toLogLine().contains("upstream failed"))
+        }
+        assertTrue(failure.displayMessage.contains("upstream failed on attempt 5"))
+        assertTrue(failure.displayMessage.contains("已重试 4 次"))
+    }
+
+    @Test
+    fun balanceAndKeyQuotaFailuresKeepDetailsWithoutSchedulingRetries() {
+        val events = mutableListOf<AgentEvent>()
+        for ((message, keyQuota) in listOf("Insufficient balance" to false, "token quota insufficient" to true)) {
+            val failure = assertThrows(AgentModelFailure::class.java) {
+                complete(AgentModelRetry { _, _ -> fail("Quota failure must stop immediately") }, provider { _, _ ->
+                    throw AgentModelFailure.http(403, JSONObject().put("error", JSONObject()
+                        .put("code", "INSUFFICIENT_BALANCE").put("message", message)).toString())
+                }, onEvent = events::add)
+            }
+            assertEquals(!keyQuota, failure.balanceExhausted)
+            assertEquals(keyQuota, failure.keyQuotaExhausted)
+            assertTrue(failure.displayMessage.contains(message))
+            assertTrue(failure.displayMessage.contains("INSUFFICIENT_BALANCE"))
+        }
+        assertTrue(events.none { it is AgentEvent.ModelRetryScheduled })
+    }
+
+    @Test
+    fun hostedToolFailuresKeepDetailsAndBalanceState() {
+        val failure = assertThrows(AgentModelFailure::class.java) {
+            complete(AgentModelRetry { _, _ -> fail("Hosted tool must not replay") }, provider { _, emit ->
+                emit(ProviderEvent.HostedToolStarted("search", "web_search"))
+                throw AgentModelFailure.http(403,
+                    """{"error":{"code":"INSUFFICIENT_BALANCE","message":"Insufficient balance"}}""")
+            })
+        }
+        assertTrue(failure.balanceExhausted)
+        assertFalse(failure.retryable)
+        assertTrue(failure.displayMessage.contains("HTTP 403"))
+        assertTrue(failure.displayMessage.contains("INSUFFICIENT_BALANCE"))
+    }
+
+    @Test
+    fun configuredKeyIsRedactedFromRetryAndTerminalDetails() {
+        val events = mutableListOf<AgentEvent>()
+        val failure = assertThrows(AgentModelFailure::class.java) {
+            complete(AgentModelRetry { _, _ -> }, provider { request, _ ->
+                throw AgentModelFailure.http(503, JSONObject().put("error", JSONObject()
+                    .put("message", "upstream rejected ${request.config.apiKey}")).toString())
+            }, onEvent = events::add)
+        }
+        assertFalse(failure.displayMessage.contains("test-key"))
+        events.filterIsInstance<AgentEvent.ModelRetryScheduled>().forEach {
+            assertFalse(it.displayMessage.contains("test-key"))
+            assertTrue(it.displayMessage.contains("upstream rejected [redacted]"))
+        }
+    }
+
     private fun complete(
         retry: AgentModelRetry,
         provider: AgentProviderClient,
         controller: AgentRunController = AgentRunController(),
         onProviderEvent: (Int, ProviderEvent) -> Unit = { _, _ -> },
+        onEvent: (AgentEvent) -> Unit = {},
     ) = retry.complete(
         initialRound = 1,
         request = ProviderRequest(
@@ -290,7 +364,7 @@ class AgentModelRetryTest {
         ),
         provider = provider,
         controller = controller,
-        onEvent = {},
+        onEvent = onEvent,
         onProviderEvent = onProviderEvent,
         discardAttemptReasoning = {},
     )

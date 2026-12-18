@@ -98,8 +98,18 @@ internal class ShizukuPrivilegedBackend(private val context: Context) : Privileg
         if (!isReady()) {
             return PrivilegedShellResult(null, "", "", timedOut = false, truncated = false, error = NOT_READY)
         }
-        // Shizuku API 13 把 newProcess 标为内部方法，公开文档仍以它作为从 su 迁移的入口；这里按签名反射调用。
-        val process = runCatching {
+        val process = runCatching { startProcess(command) }.getOrElse { failure ->
+            val reason = (failure.cause ?: failure).message ?: failure.javaClass.simpleName
+            return PrivilegedShellResult(null, "", "", timedOut = false, truncated = false, error = reason)
+        }
+        return BoundedProcessReader.run(process, timeoutMs, maxOutputBytes, controller)
+    }
+
+    /** Keeps shell and virtual-display process startup on the same granted Shizuku connection. */
+    fun startProcess(command: String): Process {
+        check(isReady()) { NOT_READY }
+        // API 13 keeps newProcess internal; resolve its exact signature rather than shelling out to su.
+        return run {
             val stringArray: Class<*> = arrayOf<String>().javaClass
             val method = Class.forName("rikka.shizuku.Shizuku").getDeclaredMethod(
                 "newProcess",
@@ -109,11 +119,7 @@ internal class ShizukuPrivilegedBackend(private val context: Context) : Privileg
             )
             method.isAccessible = true
             method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
-        }.getOrElse { failure ->
-            val reason = (failure.cause ?: failure).message ?: failure.javaClass.simpleName
-            return PrivilegedShellResult(null, "", "", timedOut = false, truncated = false, error = reason)
         }
-        return BoundedProcessReader.run(process, timeoutMs, maxOutputBytes, controller)
     }
 
     companion object {

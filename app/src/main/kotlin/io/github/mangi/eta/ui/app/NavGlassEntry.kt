@@ -9,6 +9,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,13 +43,18 @@ internal inline fun <reified T : NavKey> NavEntryBuilder.glassEntry(
 ) {
     entry<T>(swipeDismiss = swipeDismiss) { route ->
         NavTransitionGlassGate()
+        val transition = LocalNavTransitionScope.current
+        val moving by remember(transition) { derivedStateOf { transition.isRunning } }
         val currentRoute = LocalNavAccessibleRoute.current
         val active = currentRoute == null || currentRoute == route
         NavPageLifecycle {
             Box {
                 ThemePageHost(
                     route = route,
-                    modifier = Modifier.navPageSemantics(active),
+                    // 变换外层时复用页面原尺寸的合成结果；内容变化仍正常失效，静止后释放离屏缓冲。
+                    modifier = Modifier.navPageSemantics(active).graphicsLayer {
+                        compositingStrategy = if (moving) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    },
                 ) {
                     content(route)
                 }

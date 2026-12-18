@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="maple_update_err_manifest_version_code">The update manifest version_code is not a valid Android version code</string>
     <string name="maple_update_err_manifest_size">The update manifest size is not a positive integer</string>
     <string name="maple_update_err_manifest_sha256">The update manifest sha256 is not 64 hexadecimal characters</string>
     <string name="maple_update_none_published">No version has been published yet</string>
