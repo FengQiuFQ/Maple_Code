@@ -37,6 +37,7 @@ internal object SettingsDataStore {
     private val SPEECH_SETTINGS = stringPreferencesKey("speech_settings_v1")
     private val WEB_TOOLS_SETTINGS = stringPreferencesKey("web_tools_settings_v1")
     private val IMAGE_GEN_SETTINGS = stringPreferencesKey("image_gen_settings_v1")
+    private val IMAGE_GEN_AUTOMATIC = booleanPreferencesKey("image_gen_automatic_maple_v1")
     private val SUBAGENT_SETTINGS = stringPreferencesKey("subagent_settings_v1")
     private val CONVERSATION_TITLE_SETTINGS = stringPreferencesKey("conversation_title_settings_v1")
     private val ASSISTANT_OVERLAY_SETTINGS = stringPreferencesKey("assistant_overlay_settings_v1")
@@ -74,6 +75,8 @@ internal object SettingsDataStore {
 
     suspend fun webToolsSettings(): WebToolsSettings = webToolsSettingsFlow().first()
 
+    suspend fun hasWebToolsSettings(): Boolean = preferencesFlow().first()[WEB_TOOLS_SETTINGS] != null
+
     suspend fun setWebToolsSettings(settings: WebToolsSettings) {
         ensureInitialized()
         dataStore.edit { it[WEB_TOOLS_SETTINGS] = speechJson.encodeToString(settings) }
@@ -92,9 +95,26 @@ internal object SettingsDataStore {
 
     suspend fun imageGenSettings(): ImageGenSettings = imageGenSettingsFlow().first()
 
-    suspend fun setImageGenSettings(settings: ImageGenSettings) {
+    suspend fun hasImageGenSettings(): Boolean = preferencesFlow().first()[IMAGE_GEN_SETTINGS] != null
+
+    suspend fun imageGenSettingsAreAutomatic(): Boolean = preferencesFlow().first().let {
+        it[IMAGE_GEN_SETTINGS] != null && it[IMAGE_GEN_AUTOMATIC] == true
+    }
+
+    suspend fun clearImageGenSettings() {
         ensureInitialized()
-        dataStore.edit { it[IMAGE_GEN_SETTINGS] = speechJson.encodeToString(settings) }
+        dataStore.edit {
+            it.remove(IMAGE_GEN_SETTINGS)
+            it.remove(IMAGE_GEN_AUTOMATIC)
+        }
+    }
+
+    suspend fun setImageGenSettings(settings: ImageGenSettings, automatic: Boolean = false) {
+        ensureInitialized()
+        dataStore.edit {
+            it[IMAGE_GEN_SETTINGS] = speechJson.encodeToString(settings)
+            it[IMAGE_GEN_AUTOMATIC] = automatic
+        }
     }
 
     fun subagentSettingsFlow(): Flow<SubagentSettings> {

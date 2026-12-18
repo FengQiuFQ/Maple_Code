@@ -16,6 +16,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import io.github.mangi.eta.data.repository.MapleToolDefaults
 
 /**
  * Maple_AI 账户的唯一入口。界面订阅 [state]，所有动作都是挂起函数并返回真实结果；
@@ -74,6 +79,18 @@ object MapleAccountRepository {
         }
         MapleAppApi.transport = MapleAppTransport { method, path, body, expected -> created.appRequest(method, path, body, expected) }
         created.start()
+        // Login and restored sessions share this hook. It is independent of chat model selection;
+        // logout/re-login cancels an older attempt before it can store a connection for the new user.
+        scope.launch {
+            combine(state, sessionIdentity) { account, identity ->
+                val signedIn = account as? MapleAccountState.SignedIn
+                identity?.takeIf { signedIn != null && signedIn.user.id == it.accountId &&
+                    !signedIn.refreshing && signedIn.inferenceVerification == null &&
+                    signedIn.groups.any { group -> MapleToolDefaults.isImageGroup(group.name, group.label) } }
+            }.distinctUntilChanged().collectLatest { identity ->
+                if (identity != null) MapleToolDefaults.prepareImageGeneration(context.applicationContext, identity)
+            }
+        }
     }
 
     /** 服务端公开配置；[forceRefresh] 为 false 时优先用内存缓存。 */
@@ -177,6 +194,14 @@ object MapleAccountRepository {
     /** 为选定分组和模型配置生图，保留当前聊天密钥与模型选择。 */
     suspend fun connectImageGeneration(group: String, modelId: String): MapleResult<MapleModelConnection> =
         controller?.connectImageGeneration(group, modelId) ?: notInitialized()
+
+    internal suspend fun connectImageGenerationIfUnset(
+        expectedIdentity: MapleSessionIdentity,
+        group: String,
+        modelId: String,
+    ): MapleResult<MapleModelConnection> =
+        if (sessionIdentity.value != expectedIdentity) notInitialized()
+        else controller?.connectImageGeneration(group, modelId, onlyIfUnset = true, expectedIdentity = expectedIdentity) ?: notInitialized()
 
     /**
      * 用户确认想用的模型家族与分组：这时才创建这台设备的推理密钥并同步模型，

@@ -24,6 +24,21 @@ class ImageGenConfigurationTest {
     private val newCredentials = ImageGenCredentials(openAiApiKey = "new-fixture-key")
 
     @Test
+    fun automaticSetupRechecksUserChoiceInsideTheSaveLockAndWritesNothingWhenItChanged() = runBlocking {
+        var settings = oldSettings
+        var credentials = oldCredentials
+        val saved = ImageGenSettingsRepository.saveConfiguration(
+            newSettings, newCredentials, readSettings = { error("must not read or overwrite") },
+            readCredentials = { error("must not read or overwrite") },
+            writeSettings = { settings = it }, writeCredentials = { credentials = it },
+            canWrite = { false },
+        )
+        assertFalse(saved)
+        assertEquals(oldSettings, settings)
+        assertEquals(oldCredentials, credentials)
+    }
+
+    @Test
     fun readersWaitUntilBothConnectionPartsAreSaved() = runBlocking {
         var settings = oldSettings
         var credentials = oldCredentials

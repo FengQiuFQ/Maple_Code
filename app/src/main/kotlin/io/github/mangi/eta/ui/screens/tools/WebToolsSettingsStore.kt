@@ -48,7 +48,7 @@ internal class WebToolsSettingsStore(
             try {
                 settings = WebToolsSettingsRepository.settings()
                 savedSettings = settings
-                hasProviderDeepSeekKey = WebToolsSettingsRepository.deepSeekProviderCredentials() != null
+                hasProviderDeepSeekKey = WebToolsSettingsRepository.hasDeepSeekProviderCredentials()
                 try {
                     credentials = WebToolsSettingsRepository.credentials(context)
                     savedCredentials = credentials
@@ -83,7 +83,7 @@ internal class WebToolsSettingsStore(
         saving = true
         scope.launch {
             try {
-                val latestProviderDeepSeek = WebToolsSettingsRepository.deepSeekProviderCredentials() != null
+                val latestProviderDeepSeek = WebToolsSettingsRepository.hasDeepSeekProviderCredentials()
                 hasProviderDeepSeekKey = latestProviderDeepSeek
                 validateWebToolsSettings(config, secrets, latestProviderDeepSeek)
                 WebToolsSettingsRepository.saveCredentials(context, secrets)

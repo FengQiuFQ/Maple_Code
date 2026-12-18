@@ -168,8 +168,10 @@ internal class SettingsSyncSource(
                 syncWireJson.decodeFromString<SpeechSettings>(payload)))
             "image_options" -> {
                 val image = syncWireJson.decodeFromString<SyncedImageOptions>(payload)
-                SettingsDataStore.setImageGenSettings(SettingsDataStore.imageGenSettings().copy(enabled = image.enabled,
-                    backend = image.backend, defaultAspectRatio = image.ratio, defaultResolution = image.resolution))
+                io.github.mangi.eta.data.repository.ImageGenSettingsRepository.withConfiguration {
+                    SettingsDataStore.setImageGenSettings(SettingsDataStore.imageGenSettings().copy(enabled = image.enabled,
+                        backend = image.backend, defaultAspectRatio = image.ratio, defaultResolution = image.resolution))
+                }
             }
             "appearance" -> restoreAppearance(syncWireJson.decodeFromString<SyncedAppearance>(payload))
             "language" -> {

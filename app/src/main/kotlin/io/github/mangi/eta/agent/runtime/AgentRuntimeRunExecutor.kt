@@ -295,6 +295,7 @@ internal class AgentRuntimeRunExecutor(
             }
             val executor = AgentLocalTools(
                 context = appContext,
+                modelConfig = request.config,
                 logger = AndroidAgentLogger,
                 browserRunId = request.runId,
                 browserSession = BrowserSessionRegistry.get(browserKey),
@@ -474,10 +475,10 @@ internal class AgentRuntimeRunExecutor(
                 context = appContext,
                 activeRunContext = scheduledRunContext,
             )
-            val imageGenEnabled = runBlocking {
+            val imageGenEnabled = Prefs.isToolEnabled(ImageGenToolCatalog.TOOL_NAME) &&
+                request.operation == AgentRuntimeWire.OP_CHAT && runBlocking {
                 runCatching { ImageGenSettingsRepository.settings().enabled }.getOrDefault(false)
-            } && Prefs.isToolEnabled(ImageGenToolCatalog.TOOL_NAME) &&
-                request.operation == AgentRuntimeWire.OP_CHAT
+            }
             val isVoiceOverlay = request.handoff?.source == AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE
             val imageGenToolExecutor = ImageGenToolExecutor(
                 context = appContext,
