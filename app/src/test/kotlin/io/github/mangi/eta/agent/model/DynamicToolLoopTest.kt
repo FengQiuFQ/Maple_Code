@@ -11,6 +11,13 @@ import io.github.mangi.eta.agent.model.format.AgentFileWriteProgress
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.skill.SkillGroup
 import io.github.mangi.eta.agent.skill.SkillIndexEntry
+import io.github.mangi.eta.agent.widget.InlineWidget
+import io.github.mangi.eta.agent.widget.InlineWidgetCheck
+import io.github.mangi.eta.agent.widget.InlineWidgetIssue
+import io.github.mangi.eta.agent.widget.InlineWidgetSnapshot
+import io.github.mangi.eta.agent.widget.InlineWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.InlineWidgetToolExecutor
+import io.github.mangi.eta.ui.components.chat.isWidgetCard
 import io.github.mangi.eta.data.model.ProviderTypes
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
@@ -24,6 +31,53 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DynamicToolLoopTest {
+    @Test
+    fun widgetFailureThenCorrectionReturnsOneCardAndPreservesTheToolProtocol() {
+        for (type in listOf(ProviderTypes.OPENAI_COMPATIBLE, ProviderTypes.ANTHROPIC, ProviderTypes.GEMINI)) {
+            val projector = AgentRunMessageProjector { 1_000L }
+            var ui = emptyList<AgentChatMessageUi>()
+            val good = """<img alt="轨迹" src="https://example.com/plot.png"><input type="range">"""
+            val executor = InlineWidgetToolExecutor(verifier = { code, _ ->
+                if (code == good) InlineWidgetCheck(InlineWidgetCheck.Status.PASSED, heightCssPx = 240)
+                else InlineWidgetCheck(InlineWidgetCheck.Status.FAILED, errors = listOf(InlineWidgetIssue("Infinity", 2)))
+            })
+            fun widget(id: String, code: String) = signed(call(id, InlineWidget.TOOL_NAME,
+                JSONObject().put("title", "轨迹").put("widget_code", code).toString()), type)
+            val provider = Provider { index, request ->
+                assertTrue(request.tools.toString().contains("\"name\":\"show_widget\""))
+                if (index == 0) {
+                    widget("attempt", "<p>bad</p>")
+                } else {
+                    val last = request.messages.getJSONObject(request.messages.length() - 1)
+                    assertEquals("tool", last.getString("role"))
+                    val feedback = JSONObject(last.getString("content"))
+                    if (index == 1) {
+                        assertEquals("attempt", last.getString("tool_call_id"))
+                        assertFalse(feedback.getBoolean("ok"))
+                        assertEquals(2, feedback.getJSONArray("errors").getJSONObject(0).getInt("line"))
+                        assertTrue(ui.filterIsInstance<ToolActivityMessageUi>().none { it.isWidgetCard() })
+                        widget("corrected", good)
+                    } else {
+                        assertEquals("corrected", last.getString("tool_call_id"))
+                        assertTrue(feedback.getBoolean("ok"))
+                        assertFalse(feedback.getJSONObject("external_media").getBoolean("checked"))
+                        reply()
+                    }
+                }
+            }
+            val result = AgentModelClient.complete(
+                config().copy(providerType = type), "用交互图解释轨迹", provider = provider,
+                additionalTools = JSONArray().put(InlineWidgetToolCatalog.schema()),
+                toolExecutor = AgentModelClient.ToolExecutor(executor::execute),
+                onEvent = { ui = projector.applyEvent("widget", it, ui) },
+            )
+            assertEquals("完成", result.content)
+            assertEquals(3, provider.count)
+            val shown = ui.filterIsInstance<ToolActivityMessageUi>().single { it.isWidgetCard() }
+            assertEquals(good, InlineWidgetSnapshot.decode(shown.command)?.code)
+        }
+    }
+
     @Test
     fun discoveredCallsKeepProtocolNamesSignaturesAndRealExecutionNamesAcrossProviders() {
         for (providerType in listOf(ProviderTypes.OPENAI_COMPATIBLE, ProviderTypes.ANTHROPIC, ProviderTypes.GEMINI)) {

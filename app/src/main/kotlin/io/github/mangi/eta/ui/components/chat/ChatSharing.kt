@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -337,17 +338,19 @@ internal fun ChatShareSheet(
                             .padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        messages.forEach { message ->
-                            ChatMessageItem(
-                                message = message,
-                                onSuggestionClick = {},
-                                onRunTraceClick = {},
-                                onOpenBrowser = {},
-                                showBrowserShortcut = false,
-                                showCopyAction = false,
-                                showMessageActions = false,
-                                messageActionsEnabled = false,
-                            )
+                        CompositionLocalProvider(LocalInlineWidgetsLive provides false) {
+                            messages.forEach { message ->
+                                ChatMessageItem(
+                                    message = message,
+                                    onSuggestionClick = {},
+                                    onRunTraceClick = {},
+                                    onOpenBrowser = {},
+                                    showBrowserShortcut = false,
+                                    showCopyAction = false,
+                                    showMessageActions = false,
+                                    messageActionsEnabled = false,
+                                )
+                            }
                         }
                         Text(
                             text = stringResource(R.string.data_share_image_footer),

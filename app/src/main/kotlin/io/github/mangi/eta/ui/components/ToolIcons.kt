@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Contacts
@@ -94,6 +95,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "release_gui" -> Icons.Rounded.Smartphone
     "update_plan" -> Icons.Rounded.TaskAlt
     "ask_user" -> Icons.Rounded.ChatBubble
+    "show_widget" -> Icons.Rounded.AutoGraph
     "get_goal", "create_goal", "update_goal" -> Icons.Rounded.Flag
     "present_to_user" -> Icons.AutoMirrored.Rounded.OpenInNew
     "press_key" -> Icons.Rounded.KeyboardCommandKey

@@ -41,6 +41,22 @@ class ConversationMarkdownExporterTest {
     )
 
     @Test
+    fun onlySuccessfulWidgetsExportCodeAndNestedBackticksDoNotBreakTheFence() {
+        val code = "<p>示例 ```</p><img src=\"https://example.com/demo.png\">"
+        val card = ToolActivityMessageUi(
+            id = "card", toolName = "show_widget", argumentsSummary = "图示", status = ToolActivityStatusUi.Success,
+            command = io.github.mangi.eta.agent.widget.InlineWidgetSnapshot("标题", code).encode(),
+        )
+        fun export(status: ToolActivityStatusUi) = ConversationMarkdownExporter.export("test", listOf(card.copy(status = status)), labels)
+        val text = export(ToolActivityStatusUi.Success)
+        assertTrue(text.contains("标题"))
+        assertTrue(text.contains("````html\n$code\n````"))
+        for (status in listOf(ToolActivityStatusUi.Running, ToolActivityStatusUi.Failed, ToolActivityStatusUi.Unknown)) {
+            assertFalse("example.com" in export(status))
+        }
+    }
+
+    @Test
     fun exportRendersFullConversationInOrder() {
         val messages = listOf(
             UserMessageUi(id = "u1", content = "你好"),

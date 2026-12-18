@@ -388,6 +388,12 @@ internal fun ChatMessageItem(
         is RunTraceMessageUi -> RunTraceRow(message = message, onClick = onRunTraceClick, modifier = modifier)
         is ToolActivityMessageUi -> if (message.toolName == UserQuestion.TOOL_NAME) {
             UserQuestionCard(message = message, modifier = modifier)
+        } else if (message.isWidgetCard()) {
+            InlineWidgetCard(
+                message = message,
+                onSendPrompt = if (messageActionsEnabled) onSuggestionClick else { _ -> },
+                modifier = modifier,
+            )
         } else if (message.toolName == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageMessageCard(
                 message = message,

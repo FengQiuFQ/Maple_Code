@@ -50,14 +50,14 @@ internal class BrowserLiveSurfaceHost {
         widthPx: Int,
         heightPx: Int,
         densityDpi: Int,
-        webView: WebView,
+        webView: WebView?,
     ): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (!surface.isValid || widthPx < 64 || heightPx < 64) return false
 
         val safeDpi = densityDpi.coerceIn(160, 640)
         if (isActive && boundSurface === surface && logicalWidth == widthPx && logicalHeight == heightPx && logicalDpi == safeDpi) {
-            presentation?.attachWebView(webView)
+            webView?.let { presentation?.attachWebView(it) }
             return true
         }
 
@@ -72,7 +72,7 @@ internal class BrowserLiveSurfaceHost {
 
             val stage = BrowserStagePresentation(hostContext, vd.display)
             stage.show()
-            stage.attachWebView(webView)
+            webView?.let(stage::attachWebView)
 
             virtualDisplay = vd
             presentation = stage

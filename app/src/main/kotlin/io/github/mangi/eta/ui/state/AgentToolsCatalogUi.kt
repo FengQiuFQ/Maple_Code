@@ -125,6 +125,7 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 tools = listOf(
                     ToolItemUi("read_image", context.getString(R.string.tool_ui_read_pictures_ae993b), context.getString(R.string.tool_ui_read_pictures_of_known_paths_and_hand_them_over__7f9569)),
                     ToolItemUi("generate_image", context.getString(R.string.tool_generate_image), context.getString(R.string.tool_generate_image_description)),
+                    ToolItemUi("show_widget", context.getString(R.string.maple_widget_tool_name), context.getString(R.string.maple_widget_tool_description)),
                 ),
             ),
             ToolGroupUi(

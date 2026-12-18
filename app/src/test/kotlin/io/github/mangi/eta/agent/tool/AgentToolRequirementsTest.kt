@@ -19,6 +19,7 @@ class AgentToolRequirementsTest {
             .also { CharacterMemoryTools.appendSchemas(it) }
             .also { ImageGenToolCatalog.appendTo(it) }
             .also { it.put(AgentQuestionToolCatalog.schema()) }
+            .also { it.put(io.github.mangi.eta.agent.widget.InlineWidgetToolCatalog.schema()) }
         assertEquals(AgentToolRequirements.toolNames, tools.names())
         listOf("input_text", "replace_text", "clear_text", "paste_text").forEach { name ->
             assertTrue("$name 作为独立文本工具向模型暴露", name in tools.names())
@@ -32,6 +33,7 @@ class AgentToolRequirementsTest {
         assertTrue(catalog(root = true).names().none { it in CharacterMemoryTools.NAMES })
         assertTrue(catalog(root = true).names().none { it in ImageGenToolCatalog.names })
         assertFalse("ask_user" in catalog(root = true).names())
+        assertFalse("show_widget" in catalog(root = true).names())
     }
 
     @Test

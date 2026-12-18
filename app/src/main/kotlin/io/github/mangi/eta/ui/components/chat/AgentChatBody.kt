@@ -1230,7 +1230,10 @@ internal sealed interface AgentTimelineEntry {
     data class Message(
         val message: AgentChatMessageUi,
     ) : AgentTimelineEntry {
-        override val key: String = message.id
+        // 参数流转入自检时工具消息 id 会改变，沿用筹备行的槽位，避免扫光和计时重新开始。
+        override val key: String = if (message is ToolActivityMessageUi &&
+            message.toolName == io.github.mangi.eta.agent.widget.InlineWidget.TOOL_NAME
+        ) message.slotId ?: message.id else message.id
     }
 
     data class WorkProcess(
@@ -1321,7 +1324,8 @@ private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
     this is ThinkingMessageUi ||
         this is ToolSummaryMessageUi ||
         (this is ToolActivityMessageUi && toolName != ImageGenToolCatalog.TOOL_NAME &&
-            toolName != io.github.mangi.eta.agent.question.UserQuestion.TOOL_NAME)
+            toolName != io.github.mangi.eta.agent.question.UserQuestion.TOOL_NAME &&
+            !isWidgetCard())
 
 /**
  * 一轮对话里成功写入或修改过的文件，挂在该轮最终回答（没有正文时是最后一条系统提示）下面。

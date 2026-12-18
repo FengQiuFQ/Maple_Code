@@ -19,6 +19,8 @@ import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.question.UserQuestion
 import io.github.mangi.eta.agent.question.UserQuestionSnapshot
+import io.github.mangi.eta.agent.widget.InlineWidget
+import io.github.mangi.eta.agent.widget.InlineWidgetSnapshot
 
 /** 工具摘要面向用户展示，不包含敏感参数；终端命令通过独立字段提供给用户核对。 */
 internal class AgentTraceFormatter {
@@ -26,6 +28,7 @@ internal class AgentTraceFormatter {
         when (toolCall.name) {
             "runtime_inspect" -> AppStrings.get(R.string.maple_artseek_title, "应用运行时透视")
             UserQuestion.TOOL_NAME -> AppStrings.get(R.string.maple_question_tool_name, "询问用户")
+            InlineWidget.TOOL_NAME -> summarizeWidgetArguments(toolCall.argumentsJson)
             "tool_search" -> AppStrings.get(R.string.maple_tool_search, "查找工具")
             "tool_invoke" -> AppStrings.get(R.string.maple_tool_invoke, "调用工具")
             BROWSER_TOOL_NAME -> summarizeBrowserArguments(toolCall.argumentsJson)
@@ -181,6 +184,8 @@ internal class AgentTraceFormatter {
     fun displayCommand(toolCall: AgentModelClient.ToolCall): String? =
         if (toolCall.name == UserQuestion.TOOL_NAME) {
             UserQuestionSnapshot.initial(toolCall.argumentsJson)?.encode()
+        } else if (toolCall.name == InlineWidget.TOOL_NAME) {
+            InlineWidgetSnapshot.initial(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name == AgentSubagentToolCatalog.TOOL_NAME) {
             SubagentActivitySnapshot.initialFromArguments(toolCall.argumentsJson)?.encodeForWire()
         } else if (toolCall.name == ImageGenToolCatalog.TOOL_NAME) {
@@ -196,6 +201,13 @@ internal class AgentTraceFormatter {
         } else {
             null
         }
+
+    private fun summarizeWidgetArguments(argumentsJson: String): String {
+        val label = AppStrings.get(R.string.maple_widget_tool_name, "交互图示")
+        val title = runCatching { JSONObject(argumentsJson).optString("title") }.getOrDefault("")
+            .let { sanitizeSummaryValue(it, MAX_QUERY_SUMMARY_CHARS) }
+        return if (title.isBlank()) label else "$label · $title"
+    }
 
     private fun String.redactDisplaySecrets(): String {
         val redacted = AppStrings.get(R.string.trace_redacted, "<已隐藏>")
@@ -431,6 +443,8 @@ internal class AgentTraceFormatter {
         return when (toolName) {
             BROWSER_TOOL_NAME -> json?.let(::summarizeBrowserResult)
                 ?: AppStrings.get(R.string.trace_res_browser_done, "浏览器操作完成")
+            InlineWidget.TOOL_NAME -> json?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: AppStrings.get(R.string.maple_widget_result_shown, "已显示交互图示")
             ImageGenToolCatalog.TOOL_NAME -> {
                 val count = json?.optInt("count", 0) ?: 0
                 if (count > 0) {

@@ -44,6 +44,10 @@ import io.github.mangi.eta.agent.skill.SkillReferenceProjection
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
 import io.github.mangi.eta.agent.question.UserQuestion
+import io.github.mangi.eta.agent.widget.InlineWidget
+import io.github.mangi.eta.agent.widget.InlineWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.InlineWidgetToolExecutor
+import io.github.mangi.eta.agent.widget.WebViewInlineWidgetVerifier
 import io.github.mangi.eta.agent.model.catalog.AgentQuestionToolCatalog
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
@@ -495,6 +499,13 @@ internal class AgentRuntimeRunExecutor(
             val questionToolInCatalog = uiPayload != null && scheduledRunContext == null &&
                 supportsHistoryTool(request.operation)
             val questionToolEnabled = questionToolInCatalog && request.operation == AgentRuntimeWire.OP_CHAT
+            // 交互图示只在有聊天界面的对话里出现；语音浮层、定时任务和子代理没有可交互的时间线。
+            val widgetToolInCatalog = questionToolInCatalog && !isVoiceOverlay
+            val widgetToolEnabled = widgetToolInCatalog && request.operation == AgentRuntimeWire.OP_CHAT
+            val widgetToolExecutor = InlineWidgetToolExecutor(
+                verifier = WebViewInlineWidgetVerifier(appContext),
+                cancelled = { runController.isCancelled },
+            )
             val runTools = buildRunTools(
                 mcpTools = mcpTools,
                 subagentAllowed = subagentAllowed(),
@@ -507,6 +518,7 @@ internal class AgentRuntimeRunExecutor(
                 includeTaskTools = taskToolExecutor != null,
                 includeGoalTools = goalToolsEnabled,
                 includeQuestionTool = questionToolInCatalog,
+                includeWidgetTool = widgetToolInCatalog,
             )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
@@ -536,6 +548,13 @@ internal class AgentRuntimeRunExecutor(
                         } finally {
                             io.github.mangi.eta.agent.phone.PhoneTaskMonitor.touch(request.runId)
                         }
+                    }
+                } else if (call.name == InlineWidget.TOOL_NAME) {
+                    if (!widgetToolEnabled || !Prefs.isToolEnabled(call.name)) {
+                        AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "TOOL_NOT_AVAILABLE")
+                            .put("message", "show_widget is not available in this run").toString())
+                    } else {
+                        widgetToolExecutor.execute(call)
                     }
                 } else if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
@@ -855,10 +874,12 @@ internal class AgentRuntimeRunExecutor(
             includeTaskTools: Boolean = false,
             includeGoalTools: Boolean = false,
             includeQuestionTool: Boolean = false,
+            includeWidgetTool: Boolean = false,
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
             if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
             if (includeQuestionTool && isToolEnabled(UserQuestion.TOOL_NAME)) tools.put(AgentQuestionToolCatalog.schema())
+            if (includeWidgetTool && isToolEnabled(InlineWidget.TOOL_NAME)) tools.put(InlineWidgetToolCatalog.schema())
             if (includeTaskTools) AgentTaskToolCatalog.appendPlanTool(tools)
             if (includeTaskTools && includeGoalTools) AgentTaskToolCatalog.appendGoalTools(tools)
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)
