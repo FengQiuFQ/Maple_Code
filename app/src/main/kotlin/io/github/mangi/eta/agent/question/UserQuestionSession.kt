@@ -10,6 +10,7 @@ internal class UserQuestionSession(private val controller: AgentRunController) {
     private class Entry(val request: UserQuestionnaire) {
         val ready = CountDownLatch(1)
         var answer: UserQuestionAnswer? = null
+        var answeredAtMillis: Long = 0L
     }
 
     private val lock = Any()
@@ -36,7 +37,7 @@ internal class UserQuestionSession(private val controller: AgentRunController) {
             entry.ready.await()
             controller.throwIfCancelled()
             val snapshot = synchronized(lock) {
-                UserQuestionSnapshot(entry.request, checkNotNull(entry.answer))
+                UserQuestionSnapshot(entry.request, checkNotNull(entry.answer), entry.answeredAtMillis)
             }
             return AgentModelClient.ToolResult(content = snapshot.resultJson(), command = snapshot.encode())
         } catch (_: InterruptedException) {
@@ -61,13 +62,14 @@ internal class UserQuestionSession(private val controller: AgentRunController) {
             if (previous != null) {
                 return QuestionAnswerReceipt(
                     if (previous == answer) QuestionAnswerStatus.Accepted else QuestionAnswerStatus.AlreadyAnswered,
-                    UserQuestionSnapshot(entry.request, previous),
+                    UserQuestionSnapshot(entry.request, previous, entry.answeredAtMillis),
                 )
             }
             if (pendingId != toolCallId) return QuestionAnswerReceipt(QuestionAnswerStatus.NotPending)
             entry.answer = answer
+            entry.answeredAtMillis = System.currentTimeMillis()
             pendingId = null
             entry.ready.countDown()
-            QuestionAnswerReceipt(QuestionAnswerStatus.Accepted, UserQuestionSnapshot(entry.request, answer))
+            QuestionAnswerReceipt(QuestionAnswerStatus.Accepted, UserQuestionSnapshot(entry.request, answer, entry.answeredAtMillis))
         }
 }

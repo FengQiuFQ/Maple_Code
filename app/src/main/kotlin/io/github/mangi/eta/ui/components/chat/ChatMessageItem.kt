@@ -426,6 +426,23 @@ private fun UserMessageBubble(
     val clipboardManager = LocalClipboardManager.current
     val tooltipState = rememberTooltipState(isPersistent = true)
     val haptic = LocalHapticFeedback.current
+    var showSentTime by rememberSaveable(message.id) { mutableStateOf(false) }
+    val timeAction = stringResource(
+        if (showSentTime) R.string.maple_chat_message_time_hide else R.string.maple_chat_message_time_show,
+    )
+    val onExpandItem = LocalOnChatItemExpand.current
+    val timeHaptics = rememberMapleHaptics()
+    val timeClick = if (message.sentAtMillis > 0L && LocalChatSelection.current?.active != true) {
+        Modifier.clickable(
+            interactionSource = remember(message.id) { MutableInteractionSource() },
+            indication = null,
+            onClickLabel = timeAction,
+        ) {
+            if (!showSentTime) onExpandItem()
+            showSentTime = !showSentTime
+            timeHaptics.click()
+        }
+    } else Modifier
     LaunchedEffect(actionsEnabled) {
         if (!actionsEnabled) {
             tooltipState.dismiss()
@@ -494,7 +511,7 @@ private fun UserMessageBubble(
         }
     }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(
@@ -503,7 +520,7 @@ private fun UserMessageBubble(
                 top = if (assistantOverlay) 4.dp else 16.dp,
                 bottom = if (assistantOverlay) 4.dp else 6.dp,
             ),
-        horizontalArrangement = Arrangement.End,
+        horizontalAlignment = Alignment.End,
     ) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
@@ -602,6 +619,7 @@ private fun UserMessageBubble(
                         modifier = Modifier
                             .widthIn(max = 316.dp)
                             .then(bubbleSurface)
+                            .then(timeClick)
                             .padding(
                                 horizontal = if (assistantOverlay) 14.dp else 16.dp,
                                 vertical = if (assistantOverlay) 9.dp else 10.5.dp,
@@ -617,6 +635,12 @@ private fun UserMessageBubble(
                     )
                 }
             }
+        }
+        MapleExpand(visible = showSentTime && message.sentAtMillis > 0L) {
+            MessageSentTime(
+                sentAtMillis = message.sentAtMillis,
+                modifier = Modifier.padding(top = MapleDimens.MessageTimeGap, end = MapleDimens.MessageTimeEndInset),
+            )
         }
     }
 }

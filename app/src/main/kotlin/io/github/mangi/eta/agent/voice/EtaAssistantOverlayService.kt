@@ -522,11 +522,13 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         inputText.clearText()
         activeRunId = UUID.randomUUID().toString()
         val runId = activeRunId ?: return
+        val sentAtMillis = System.currentTimeMillis()
         uiState = uiState.copy(
             phase = EtaVoicePhase.PROCESSING,
             messages = uiState.messages + UserMessageUi(
                 id = "user-$runId",
                 content = normalized,
+                sentAtMillis = sentAtMillis,
             ),
         )
         updateSoftInput(visible = false)
@@ -539,6 +541,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 userText = normalized,
                 conversationKey = conversationKey,
                 title = normalized.take(40),
+                sentAtMillis = sentAtMillis,
             )
             val result = runtimeClient.run(
                 request = AgentRuntimeWire.RunRequest(

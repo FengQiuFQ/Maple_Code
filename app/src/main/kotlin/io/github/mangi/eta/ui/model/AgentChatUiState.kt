@@ -90,6 +90,8 @@ data class UserMessageUi(
     val content: String,
     val images: List<String> = emptyList(),
     val isEdited: Boolean = false,
+    /** Original send time; zero means an older/imported message has no recorded timestamp. */
+    val sentAtMillis: Long = 0L,
 ) : AgentChatMessageUi
 
 @Immutable

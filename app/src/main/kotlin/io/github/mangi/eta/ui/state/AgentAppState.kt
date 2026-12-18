@@ -1195,6 +1195,7 @@ internal class AgentAppState(
                         id = "user-$runId",
                         content = payload.userText,
                         images = archivedRun.userImagePreviews,
+                        sentAtMillis = payload.sentAtMillis,
                     ) +
                     AgentMessageUi(
                         id = "assistant-$runId",
@@ -1749,10 +1750,12 @@ internal class AgentAppState(
                 messageId = "import-$id-$index",
             )
         }
-        val uiMessages = transcript.map { message ->
+        val uiMessages = transcript.mapIndexed { index, message ->
             val messageId = message.messageId
             if (message.role == io.github.mangi.eta.data.share.SharedChatMessage.ROLE_USER) {
-                UserMessageUi(id = messageId, content = message.content)
+                val seconds = document.messages[index].createdAt
+                UserMessageUi(id = messageId, content = message.content,
+                    sentAtMillis = if (seconds in 1..Long.MAX_VALUE / 1_000) seconds * 1_000 else 0L)
             } else {
                 AgentMessageUi(messageId, message.content)
             }
@@ -2185,6 +2188,7 @@ internal class AgentAppState(
             content = runtimePrompt,
             images = pendingImages.map { it.dataUrl },
             isEdited = editBoundary != null,
+            sentAtMillis = editBoundary?.userMessage?.sentAtMillis ?: System.currentTimeMillis(),
         )
         val history = editBoundary?.historyPrefix ?: state.history
         val messages = if (editBoundary == null) {

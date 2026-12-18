@@ -25,7 +25,7 @@ class UserQuestionProjectionTest {
     private val question = multipleQuestionsFixture()
     private val snapshot = UserQuestionSnapshot(question, question.answer(listOf(
         question.questions[0].answer(listOf("web"), "保存到手机"), question.questions[1].answer(listOf("offline"), ""),
-    )))
+    )), answeredAtMillis = 1_798_000_123_456L)
     private val started = AgentEvent.ToolStarted(1, "call-choice", UserQuestion.TOOL_NAME, "",
         AgentTraceFormatter().displayCommand(AgentModelClient.ToolCall("call-choice", UserQuestion.TOOL_NAME,
             UserQuestion.json.encodeToString(question))))
@@ -41,6 +41,7 @@ class UserQuestionProjectionTest {
         assertEquals(ToolActivityStatusUi.Success, (completed.first() as ToolActivityMessageUi).status)
         assertEquals(UserQuestion.answerMessageId("run", "call-choice"), (completed.last() as UserMessageUi).id)
         assertEquals(snapshot.answer!!.message, (completed.last() as UserMessageUi).content)
+        assertEquals(snapshot.answeredAtMillis, (completed.last() as UserMessageUi).sentAtMillis)
         assertEquals(completed, projector.applyEvent("run", finished, completed))
     }
 

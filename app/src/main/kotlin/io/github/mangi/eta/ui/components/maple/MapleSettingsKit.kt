@@ -86,6 +86,10 @@ object MapleDimens {
     val CommandMenuHeight: Dp = 240.dp
     val InlineButtonPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 
+    /** Small message timestamps sit just below the bubble's trailing edge. */
+    val MessageTimeGap: Dp = 4.dp
+    val MessageTimeEndInset: Dp = 4.dp
+
     /** 聊天内浏览器与分屏工作台共用的布局。 */
     object Browser {
         val StageCorner: Dp = 24.dp

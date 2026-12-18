@@ -41,4 +41,9 @@
     <string name="maple_chat_output_show_less">收起</string>
     <string name="maple_reply_regenerate_keep">將產生一個新版本。原回覆和後續對話會保留，可在回覆下方切換。</string>
     <string name="maple_reply_position">%1$d / %2$d</string>
+    <string name="maple_chat_message_time_today">HH:mm</string>
+    <string name="maple_chat_message_time_week">EEEE HH:mm</string>
+    <string name="maple_chat_message_time_date">yyyy-MM-dd HH:mm</string>
+    <string name="maple_chat_message_time_show">顯示傳送時間</string>
+    <string name="maple_chat_message_time_hide">收起傳送時間</string>
 </resources>

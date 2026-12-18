@@ -140,6 +140,7 @@ internal fun AgentChatMessageUi.toSharedMessage(): SharedChatMessage? = when (th
     is UserMessageUi -> SharedChatMessage(
         role = SharedChatMessage.ROLE_USER,
         content = AppContextPromptCodec.parse(AgentFileReferencePromptCodec.parse(content).request).request.trim(),
+        createdAt = sentAtMillis.coerceAtLeast(0L) / 1_000,
     )
     is AgentMessageUi -> SharedChatMessage(role = SharedChatMessage.ROLE_ASSISTANT, content = content.trim())
     else -> null

@@ -35,6 +35,27 @@ class AgentConversationPersistenceTest {
     }
 
     @Test
+    fun messageSendTimesSurviveRestartAndEditingWhileLegacyTimesStayUnknown() = runBlocking {
+        val original = UserMessageUi("sent-user", "请求", sentAtMillis = 1_798_000_123_456L)
+        val legacy = UserMessageUi("legacy-user", "旧请求")
+        val conversation = state("active").copy(messages = listOf(legacy, original))
+        AgentConversationPersistence().save(context, snapshot(mapOf("active" to conversation)))
+        EtaDatabase.closeForTests()
+
+        assertEquals(listOf(legacy, original), AgentConversationStore.loadAllMessages(context, "active"))
+        val edited = original.copy(content = "编辑后的请求", isEdited = true)
+        val loaded = AgentConversationStore.load(context)
+        assertTrue(loaded.conversationsById.getValue("active").isConversationLoaded)
+        AgentConversationPersistence(loaded).save(context, loaded.copy(conversationsById = mapOf("active" to
+            loaded.conversationsById.getValue("active").copy(messages = listOf(legacy, edited)))))
+        EtaDatabase.closeForTests()
+
+        assertEquals(listOf(legacy, edited), AgentConversationStore.loadAllMessages(context, "active"))
+        assertEquals(0L, legacy.sentAtMillis)
+        assertEquals(original.sentAtMillis, edited.sentAtMillis)
+    }
+
+    @Test
     fun assistantMessageSourcesRoundTripThroughConversationStorage() = runBlocking {
         val sources = listOf(
             io.github.mangi.eta.ui.model.MessageSourceUi("https://example.com/a", "来源 A"),

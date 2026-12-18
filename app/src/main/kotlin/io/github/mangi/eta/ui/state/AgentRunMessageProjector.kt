@@ -714,11 +714,12 @@ internal class AgentRunMessageProjector(
             imageCount = event.imageCount,
         ))
         if (event.name == UserQuestion.TOOL_NAME && status == ToolActivityStatusUi.Success) {
-            val answer = UserQuestionSnapshot.decode(nextCommand)?.answer ?: return updated
+            val snapshot = UserQuestionSnapshot.decode(nextCommand) ?: return updated
+            val answer = snapshot.answer ?: return updated
             val answerId = UserQuestion.answerMessageId(runId, event.toolCallId)
             if (updated.any { it.id == answerId }) return updated
             return updated.toMutableList().apply {
-                add(targetIndex + 1, UserMessageUi(id = answerId, content = answer.message))
+                add(targetIndex + 1, UserMessageUi(id = answerId, content = answer.message, sentAtMillis = snapshot.answeredAtMillis))
             }
         }
         return updated
