@@ -32,12 +32,12 @@ class PhoneTaskInactivityTest {
         val child = AgentRunController()
         val looper = shadowOf(Looper.getMainLooper())
         try {
-            PhoneTaskMonitor.ensureStarted(context, "main", main)
-            PhoneTaskMonitor.ensureStarted(context, "parent", parent)
+            PhoneTaskMonitor.ensureStarted("main", main)
+            PhoneTaskMonitor.ensureStarted("parent", parent)
             // The first action itself can create the virtual display.
             displays.value = VirtualDisplaySnapshot(active = true, displayId = 7)
             PhoneTaskMonitor.recordStep(context, "parent", PhoneActionKind.TAP, null, PhoneStepOutcome.DONE)
-            PhoneTaskMonitor.ensureStarted(context, "child", child)
+            PhoneTaskMonitor.ensureStarted("child", child)
             looper.idleFor(Duration.ofMinutes(4))
             assertFalse(parent.isCancelled)
             assertFalse(child.isCancelled)

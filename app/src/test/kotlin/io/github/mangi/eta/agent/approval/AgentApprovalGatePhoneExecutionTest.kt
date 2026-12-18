@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.approval
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Looper
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.phone.PhoneControlSettings
@@ -29,7 +30,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [34])
+@Config(application = Application::class, sdk = [33, 34, 36])
 class AgentApprovalGatePhoneExecutionTest {
     private lateinit var context: Application
     private val runId = "phone-execution-test"
@@ -108,15 +109,38 @@ class AgentApprovalGatePhoneExecutionTest {
     }
 
     @Test
-    fun lockedScreenStillStopsPhoneExecution() {
+    fun lockedScreenDoesNotStopPhoneExecution() {
         PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
         shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        val call = AgentModelClient.ToolCall("observe", "observe_screen", "{}")
 
-        val actual = gate().execute(AgentModelClient.ToolCall("observe", "observe_screen", "{}"))
+        assertSame(result, gate().execute(call))
 
-        assertEquals("SCREEN_LOCKED", JSONObject(actual.content).getString("code"))
-        assertEquals(emptyList<AgentModelClient.ToolCall>(), calls)
-        assertEquals(PhoneTaskEnd.LOCKED, PhoneTaskMonitor.pendingEnd(runId))
+        assertEquals(listOf(call), calls)
+        assertFalse(controller.isCancelled)
+        assertNull(PhoneTaskMonitor.task(runId)?.ended)
+        assertEquals(PhoneStepOutcome.DONE, PhoneTaskMonitor.task(runId)?.recent?.single()?.outcome)
+    }
+
+    @Test
+    fun runningPhoneTaskContinuesAfterScreenOffAndLock() {
+        PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
+        val executor = gate()
+        val launch = AgentModelClient.ToolCall("launch", "launch_app", """{"package_name":"fixture.target"}""")
+        val observe = AgentModelClient.ToolCall("observe", "observe_screen", "{}")
+        val looper = shadowOf(Looper.getMainLooper())
+        assertSame(result, executor.execute(launch))
+        looper.idle()
+
+        shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        context.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        looper.idle()
+
+        assertFalse(controller.isCancelled)
+        assertSame(result, executor.execute(observe))
+        assertEquals(listOf(launch, observe), calls)
+        assertNull(PhoneTaskMonitor.task(runId)?.ended)
+        assertEquals(2, PhoneTaskMonitor.task(runId)?.recent?.size)
     }
 
     @Test
@@ -193,8 +217,8 @@ class AgentApprovalGatePhoneExecutionTest {
         PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
         val otherRun = "$runId-other"
         val otherController = AgentRunController()
-        PhoneTaskMonitor.ensureStarted(context, runId, controller)
-        PhoneTaskMonitor.ensureStarted(context, otherRun, otherController)
+        PhoneTaskMonitor.ensureStarted(runId, controller)
+        PhoneTaskMonitor.ensureStarted(otherRun, otherController)
         try {
             PhoneControlSettingsStore.update(context) { it.copy(enabled = false) }
 

@@ -1,6 +1,5 @@
 package io.github.mangi.eta.agent.approval
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -90,7 +89,7 @@ internal class AgentApprovalGate(
         if (backend == null || identity == null) {
             return failure("NO_PRIVILEGED_CONNECTION", "没有可用的连接方式（Shizuku 或 Root），本次未执行")
         }
-        PhoneTaskMonitor.ensureStarted(appContext, runId, controller)
+        PhoneTaskMonitor.ensureStarted(runId, controller)
         phoneControlOff()?.let { return it }
         val action = ApprovalAction(category = ApprovalCategory.ANDROID_SHELL, toolName = call.name)
         val verdict = ApprovalPolicy.evaluate(action, ApprovalSettingsStore.current(appContext), grants, appContext.packageName)
@@ -125,14 +124,10 @@ internal class AgentApprovalGate(
         kind: PhoneActionKind,
     ): AgentModelClient.ToolResult {
         phoneControlOff()?.let { return it }
-        PhoneTaskMonitor.ensureStarted(appContext, runId, controller)
+        PhoneTaskMonitor.ensureStarted(runId, controller)
         phoneControlOff()?.let { return it }
         usedPhoneSkill?.let { PhoneTaskMonitor.noteSkillUsed(runId, it) }
         val onVirtualDisplay = VirtualDisplayController.snapshots.value.active
-        if (!onVirtualDisplay && isLocked()) {
-            PhoneTaskMonitor.stop(runId, PhoneTaskEnd.LOCKED)
-            return failure("SCREEN_LOCKED", "屏幕已锁定，手机任务已结束")
-        }
         val targetPackage = targetPackage(call.name, args, kind, onVirtualDisplay)
         val node = PhoneObservationRegistry.node(args.optString("observation_id"), args.optIntOrNull("index"))
         val inputNode = node ?: if (kind == PhoneActionKind.INPUT) PhoneObservationRegistry.focusedEditable() else null
@@ -302,9 +297,6 @@ internal class AgentApprovalGate(
             .firstOrNull { it.loadLabel(pm).toString().equals(appName, ignoreCase = true) }
             ?.activityInfo?.packageName
     }.getOrNull()
-
-    private fun isLocked(): Boolean =
-        appContext.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
     private fun titleFor(reason: ApprovalReason, appLabel: String?): String {
         val app = appLabel ?: appContext.getString(R.string.maple_phone_unknown_app)
