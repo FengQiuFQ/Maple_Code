@@ -60,6 +60,8 @@ import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.MainActivity
 import io.github.mangi.eta.ui.conversationHandoffStartMode
+import io.github.mangi.eta.ui.conversationHandoffOptions
+import io.github.mangi.eta.agent.overlay.AgentScreenshotOverlays
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import io.github.mangi.eta.ui.state.AgentRunEventCoalescer
 import io.github.mangi.eta.ui.state.AgentRunMessageProjector
@@ -444,7 +446,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             title = "EtaAssistantOverlay"
         }
-        runCatching { wm.addView(view, params) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(view), params) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("eta_assistant_overlay_add_failed") {
                 "Maple_Code assistant overlay addView failed: type=${throwable.javaClass.simpleName}"
             }
@@ -861,10 +863,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             creatorOptions.toBundle(),
         )
-        val senderOptions = ActivityOptions.makeBasic().apply {
-            pendingIntentBackgroundActivityStartMode = conversationHandoffStartMode()
-        }
-        runCatching { pendingIntent.send(this, 0, null, null, null, null, senderOptions.toBundle()) }
+        runCatching { pendingIntent.send(this, 0, null, null, null, null, conversationHandoffOptions()) }
             .onFailure {
                 handoffInProgress = false
                 AndroidAgentLogger.warn("Maple_Code assistant handoff activity launch failed")

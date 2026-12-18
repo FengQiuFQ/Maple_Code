@@ -26,7 +26,7 @@ import org.robolectric.shadows.ShadowPowerManager
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class)
+@Config(sdk = [33, 34, 36], application = Application::class)
 class AgentRuntimeScreenOnTest {
     @Test
     fun pauseResumeAndCancellationUpdateWindowAndWakeLockState() {

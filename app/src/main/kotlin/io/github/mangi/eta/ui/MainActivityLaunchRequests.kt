@@ -19,6 +19,13 @@ internal fun conversationHandoffStartMode(): Int =
         ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
     }
 
+internal fun conversationHandoffOptions(): Bundle = ActivityOptions.makeBasic().apply {
+    // Android 13 retains its native PendingIntent launch behavior; the explicit mode starts at API 34.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        pendingIntentBackgroundActivityStartMode = conversationHandoffStartMode()
+    }
+}.toBundle()
+
 data class IncomingShareRequest(
     val uris: List<String> = emptyList(),
     val mimeType: String? = null,

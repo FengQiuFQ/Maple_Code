@@ -9,6 +9,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.core.content.IntentCompat
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import java.io.File
@@ -74,7 +75,7 @@ internal object AppUpdateInstaller {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.trim()?.takeIf { it.isNotEmpty() }
                 when (status) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                        val confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                        val confirmation = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
                         if (confirmation != null) {
                             trySend(AppInstallEvent.NeedsConfirmation(confirmation))
                         } else {

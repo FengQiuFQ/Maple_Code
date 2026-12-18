@@ -7,13 +7,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
+import io.github.mangi.eta.core.startTaskForeground
 import io.github.mangi.eta.ui.app.MainActivity
 
 /**
@@ -58,10 +58,9 @@ internal class McpServerForegroundService : Service() {
     private fun ensureForeground() {
         if (foregroundActive) return
         try {
-            startForeground(
+            startTaskForeground(
                 NOTIFICATION_ID,
                 buildNotification(this, EtaMcpServerHost.status.value),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             )
             foregroundActive = true
         } catch (failure: RuntimeException) {

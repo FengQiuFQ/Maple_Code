@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
 import android.os.UserManager
@@ -276,8 +277,9 @@ internal class AccessibilityServiceEnforcer(
 
     private fun createControlReceiver(): BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(receiverContext: Context, intent: Intent) {
-            // 保护控制只信任系统附带的发送者 UID。
-            val senderUid = sentFromUid
+            // API 34+ uses sender identity; API 33 also requires the signature-gated receiver and creator proof.
+            val senderUid = if (Build.VERSION.SDK_INT >= 34) sentFromUid
+                else AccessibilityProtectionProtocol.legacyCallerUid(intent)
             val ordered = isOrderedBroadcast
             val action = intent.action
             val protocolVersion = intent.getIntExtra(

@@ -10,13 +10,18 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Looper
+import android.os.Build
 import android.os.SystemClock
 import android.view.WindowManager
+import android.view.Display
 import android.view.accessibility.AccessibilityWindowInfo
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.core.safeLogType
+import io.github.mangi.eta.agent.overlay.AgentScreenshotOverlays
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -26,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class AccessibilityScreenshotCapturer(
     private val service: AccessibilityService,
     private val screenshotExecutor: ExecutorService,
+    private val toSoftwareBitmap: (AccessibilityService.ScreenshotResult) -> Bitmap? = ::convertScreenshotToSoftwareBitmap,
 ) {
 
     fun captureDisplayScreenshot(displayId: Int): AgentAccessibilityService.ScreenshotCaptureResult {
@@ -35,6 +41,8 @@ internal class AccessibilityScreenshotCapturer(
         val latch = CountDownLatch(1)
         var bitmap: Bitmap? = null
         var failureCode: Int? = null
+        val lock = Any()
+        var acceptingResults = true
         runCatching {
             service.takeScreenshot(
                 displayId,
@@ -42,20 +50,33 @@ internal class AccessibilityScreenshotCapturer(
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         try {
-                            bitmap = convertToSoftwareBitmap(screenshot)
+                            val captured = toSoftwareBitmap(screenshot)
+                                ?: throw IllegalStateException("screenshot bitmap unavailable")
+                            val retained = synchronized(lock) {
+                                if (acceptingResults) {
+                                    bitmap = captured
+                                    true
+                                } else false
+                            }
+                            if (!retained) captured.recycle()
+                        } catch (error: Exception) {
+                            synchronized(lock) {
+                                if (acceptingResults) failureCode = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
+                            }
+                            AndroidAgentLogger.warn("Screenshot conversion failed: type=${error.safeLogType()}")
                         } finally {
                             latch.countDown()
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        failureCode = errorCode
+                        synchronized(lock) { if (acceptingResults) failureCode = errorCode }
                         latch.countDown()
                     }
                 },
             )
         }.onFailure {
-            failureCode = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
+            synchronized(lock) { if (acceptingResults) failureCode = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR }
             latch.countDown()
         }
         val completed = try {
@@ -64,14 +85,17 @@ internal class AccessibilityScreenshotCapturer(
             Thread.currentThread().interrupt()
             false
         }
-        val captured = bitmap
+        val (captured, failure) = synchronized(lock) {
+            acceptingResults = false
+            bitmap to failureCode
+        }
         return AgentAccessibilityService.ScreenshotCaptureResult(
             bitmap = captured,
             complete = completed && captured != null,
             expectedWindows = 1,
             capturedWindows = if (captured != null) 1 else 0,
             missingWindowIds = if (captured != null) emptyList() else listOf(displayId),
-            failureCodes = failureCode?.let { mapOf(displayId to it) }.orEmpty(),
+            failureCodes = failure?.let { mapOf(displayId to it) }.orEmpty(),
             timedOut = !completed,
             criticalWindowMissing = captured == null,
         )
@@ -170,6 +194,40 @@ internal class AccessibilityScreenshotCapturer(
             allWindows.forEach { window -> runCatching { window.recycle() } }
             return AgentAccessibilityService.ScreenshotCaptureResult.unavailable().also { signalWindowsSubmitted() }
         }
+        if (Build.VERSION.SDK_INT < 34) {
+            // An external entry window must actually disappear before a display-wide screenshot.
+            val excludedVisible = allWindows.filter { window ->
+                windowDecisions[window.id] == ScreenshotWindowPolicy.Decision.EXCLUDE &&
+                    !(window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+                        windowPackages[window.id] == service.packageName)
+            }.map { it.id }
+            allWindows.forEach { window -> runCatching { window.recycle() } }
+            return try {
+                if (excludedVisible.isNotEmpty()) {
+                    AgentAccessibilityService.ScreenshotCaptureResult.blockedByUnknownWindow(
+                        captureWindows.size + excludedVisible.size, excludedVisible,
+                    )
+                } else {
+                    try {
+                        AgentScreenshotOverlays.withoutOverlays { captureDisplayScreenshot(Display.DEFAULT_DISPLAY) }
+                    } catch (error: Exception) {
+                        AndroidAgentLogger.warn("Screenshot overlay capture failed: type=${error.safeLogType()}")
+                        AgentAccessibilityService.ScreenshotCaptureResult(
+                            bitmap = null,
+                            complete = false,
+                            expectedWindows = 1,
+                            capturedWindows = 0,
+                            missingWindowIds = listOf(Display.DEFAULT_DISPLAY),
+                            failureCodes = mapOf(Display.DEFAULT_DISPLAY to AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR),
+                            timedOut = error is TimeoutException,
+                            criticalWindowMissing = true,
+                        )
+                    }
+                }
+            } finally {
+                signalWindowsSubmitted()
+            }
+        }
         val topApplicationWindowId = captureWindows
             .filter { window -> window.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .maxByOrNull(ScreenshotWindow::layer)
@@ -197,7 +255,7 @@ internal class AccessibilityScreenshotCapturer(
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                             try {
-                                val sw = convertToSoftwareBitmap(screenshot)
+                                val sw = toSoftwareBitmap(screenshot)
                                     ?: throw IllegalStateException("screenshot bitmap unavailable")
                                 var retained = false
                                 synchronized(lock) {
@@ -282,23 +340,6 @@ internal class AccessibilityScreenshotCapturer(
         )
     }
 
-    private fun convertToSoftwareBitmap(screenshot: AccessibilityService.ScreenshotResult): Bitmap? =
-        screenshot.hardwareBuffer.use { hardwareBuffer ->
-            val wrapped = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace)
-                ?: return@use null
-            try {
-                if (wrapped.config == Bitmap.Config.HARDWARE) {
-                    wrapped.copy(Bitmap.Config.ARGB_8888, false)
-                } else {
-                    wrapped
-                }
-            } finally {
-                if (wrapped.config == Bitmap.Config.HARDWARE && !wrapped.isRecycled) {
-                    wrapped.recycle()
-                }
-            }
-        }
-
     private fun mergeScreenshots(
         screenshots: Map<Int, Pair<Bitmap, Rect>>,
         sortedWindows: List<ScreenshotWindow>,
@@ -345,3 +386,13 @@ internal class AccessibilityScreenshotCapturer(
         val focused: Boolean,
     )
 }
+
+private fun convertScreenshotToSoftwareBitmap(screenshot: AccessibilityService.ScreenshotResult): Bitmap? =
+    screenshot.hardwareBuffer.use { hardwareBuffer ->
+        val wrapped = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.colorSpace) ?: return@use null
+        try {
+            if (wrapped.config == Bitmap.Config.HARDWARE) wrapped.copy(Bitmap.Config.ARGB_8888, false) else wrapped
+        } finally {
+            if (wrapped.config == Bitmap.Config.HARDWARE && !wrapped.isRecycled) wrapped.recycle()
+        }
+    }

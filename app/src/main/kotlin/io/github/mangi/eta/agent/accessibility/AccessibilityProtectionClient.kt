@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
+import android.os.Build
 import android.os.Looper
 import android.provider.Settings
 import java.util.concurrent.CountDownLatch
@@ -113,6 +114,16 @@ internal object AccessibilityProtectionClient {
 
         try {
             // Android 14 起广播默认不共享发送者身份；保护后端必须取得真实 UID 才接受请求。
+            if (Build.VERSION.SDK_INT < 34) {
+                intent.putExtra(AccessibilityProtectionProtocol.EXTRA_CALLER_IDENTITY,
+                    AccessibilityProtectionProtocol.callerIdentity(context))
+                @Suppress("DEPRECATION")
+                context.sendOrderedBroadcast(
+                    intent, null, resultReceiver, scheduler,
+                    AccessibilityProtectionProtocol.RESULT_UNAVAILABLE, null, null,
+                )
+                return
+            }
             val options = BroadcastOptions.makeBasic()
                 .setShareIdentityEnabled(true)
                 .toBundle()

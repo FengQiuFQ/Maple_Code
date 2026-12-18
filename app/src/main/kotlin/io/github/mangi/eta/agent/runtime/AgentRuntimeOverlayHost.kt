@@ -31,6 +31,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
+import io.github.mangi.eta.agent.overlay.AgentScreenshotOverlays
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayCapsule
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
@@ -281,7 +282,7 @@ internal class AgentRuntimeOverlayHost(
             }
         }
         val glowLp = glowLayoutParams()
-        runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(glow), glowLp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
                 "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
             }
@@ -345,7 +346,7 @@ internal class AgentRuntimeOverlayHost(
         self = capsule
         val capsuleLp = capsuleLayoutParams()
         capsule.keepScreenOn = isKeepScreenOn()
-        runCatching { wm.addView(capsule, capsuleLp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(capsule), capsuleLp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_capsule_add_view_failed") {
                 "Agent runtime capsule addView failed: type=${throwable.safeLogType()}"
             }
@@ -380,7 +381,7 @@ internal class AgentRuntimeOverlayHost(
             )
         }
         val lp = resultCardLayoutParams()
-        runCatching { wm.addView(card, lp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(card), lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_result_card_add_view_failed") {
                 "Agent runtime result card addView failed: type=${throwable.safeLogType()}"
             }
@@ -658,7 +659,7 @@ internal class AgentRuntimeOverlayHost(
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = navigationBarHeightPx()
         }
-        runCatching { wm.addView(view, lp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(view), lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_approval_add_view_failed") {
                 "Agent runtime approval addView failed: type=${throwable.safeLogType()}"
             }
@@ -725,7 +726,7 @@ internal class AgentRuntimeOverlayHost(
             y = (icon.y - size / 2).coerceIn(statusBarHeightPx(), (screenHeightPx() - size).coerceAtLeast(0))
             windowAnimations = 0
         }
-        runCatching { wm.addView(ball, lp) }.onFailure { throwable ->
+        runCatching { wm.addView(AgentScreenshotOverlays.register(ball), lp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_ball_add_view_failed") {
                 "Agent runtime ball addView failed: type=${throwable.safeLogType()}"
             }

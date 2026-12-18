@@ -5,10 +5,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import android.annotation.SuppressLint
 import android.app.Service
-import android.app.ActivityOptions
 import android.app.PendingIntent
 import io.github.mangi.eta.ui.app.MainActivity
-import io.github.mangi.eta.ui.conversationHandoffStartMode
+import io.github.mangi.eta.ui.conversationHandoffOptions
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -1187,14 +1186,12 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     }
                 }
             }
-        val options = ActivityOptions.makeBasic().apply {
-            pendingIntentBackgroundActivityStartMode = conversationHandoffStartMode()
-        }
+        val options = conversationHandoffOptions()
         val launched = runCatching {
             PendingIntent.getActivity(
                 this, RESULT_OPEN_REQUEST_CODE, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            ).send(this, 0, null, null, null, null, options.toBundle())
+            ).send(this, 0, null, null, null, null, options)
         }
         if (launched.isFailure) {
             AndroidAgentLogger.warn("Agent runtime result open failed: type=${launched.exceptionOrNull()?.safeLogType()}")
