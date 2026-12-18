@@ -285,6 +285,29 @@ class DirectImageRunTest {
     }
 
     @Test
+    fun imageSupplementBecomesTheReferenceForTheNextGeneration() {
+        val controller = AgentRunController()
+        val image = AgentModelClient.ModelImage("data:image/png;base64,aW1hZ2U=", "image/png", 5)
+        val calls = mutableListOf<AgentModelClient.ToolCall>()
+        val result = DirectImageRun.execute(
+            request = request(), runController = controller,
+            executeTool = { call ->
+                calls += call
+                if (calls.size == 1) {
+                    assertTrue(controller.steer(AgentRunController.SteeringMessage("", listOf(image))))
+                } else {
+                    assertEquals(listOf(image), controller.currentTurnUserImages)
+                }
+                successfulResult()
+            }, onEvent = {},
+        )
+        assertEquals(2, calls.size)
+        assertEquals("latest_user_images", JSONObject(calls[1].argumentsJson).getJSONArray("reference_images").getString(0))
+        assertEquals("user-direct-image-test-supplement-1", result.transcript.single { it.role == "user" }.messageId)
+        assertFalse(AgentConversationCodec.encodeTranscriptForStorage(result.transcript).contains(image.reference))
+    }
+
+    @Test
     fun textOnlyImageModelDoesNotInheritPreviousGeneratedImageAsAnEdit() {
         val previous = DirectImageRun.execute(
             request = request(),

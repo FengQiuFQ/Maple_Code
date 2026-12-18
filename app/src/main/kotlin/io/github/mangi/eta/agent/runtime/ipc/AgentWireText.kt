@@ -5,6 +5,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import androidx.core.os.BundleCompat
 import java.io.File
 
 /** 大文本通过已取消目录链接的只读文件传输；Binder 只携带描述符与长度。 */
@@ -37,7 +38,7 @@ internal object AgentWireText {
     fun hasDescriptor(bundle: Bundle, key: String): Boolean = bundle.containsKey(key + FD_SUFFIX)
 
     fun read(bundle: Bundle, key: String): String? {
-        val descriptor = bundle.getParcelable(key + FD_SUFFIX, ParcelFileDescriptor::class.java)
+        val descriptor = BundleCompat.getParcelable(bundle, key + FD_SUFFIX, ParcelFileDescriptor::class.java)
             ?: return bundle.getString(key)
         bundle.remove(key + FD_SUFFIX)
         return ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
@@ -64,12 +65,14 @@ internal object AgentWireText {
         try {
             if (target == null) return
             if (target.binder is Binder) {
-                val copy = Bundle(original)
-                localCopy = copy
-                original.keySet().filter { it.endsWith(FD_SUFFIX) }.forEach { key ->
-                    copy.putParcelable(key, original.getParcelable(key, ParcelFileDescriptor::class.java)!!.dup())
+                val descriptors = mutableListOf<ParcelFileDescriptor>()
+                localCopy = try {
+                    duplicateDescriptors(original, descriptors)
+                } catch (failure: Exception) {
+                    descriptors.forEach { runCatching { it.close() } }
+                    throw failure
                 }
-                message.data = copy
+                message.data = localCopy
             }
             target.send(message)
             localCopy = null
@@ -79,10 +82,32 @@ internal object AgentWireText {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun duplicateDescriptors(bundle: Bundle, descriptors: MutableList<ParcelFileDescriptor>): Bundle {
+        val copy = Bundle(bundle)
+        bundle.keySet().forEach { key ->
+            when (val value = bundle.get(key)) {
+                is ParcelFileDescriptor -> copy.putParcelable(key, value.dup().also(descriptors::add))
+                is Bundle -> copy.putBundle(key, duplicateDescriptors(value, descriptors))
+                is ArrayList<*> -> if (value.all { it is Bundle }) {
+                    copy.putParcelableArrayList(key, ArrayList(value.map { duplicateDescriptors(it as Bundle, descriptors) }))
+                }
+            }
+        }
+        return copy
+    }
+
+    @Suppress("DEPRECATION")
     fun close(bundle: Bundle) {
-        bundle.keySet().filter { it.endsWith(FD_SUFFIX) }.forEach { key ->
-            bundle.getParcelable(key, ParcelFileDescriptor::class.java)?.close()
-            bundle.remove(key)
+        bundle.keySet().toList().forEach { key ->
+            when (val value = bundle.get(key)) {
+                is ParcelFileDescriptor -> {
+                    value.close()
+                    bundle.remove(key)
+                }
+                is Bundle -> close(value)
+                is ArrayList<*> -> value.filterIsInstance<Bundle>().forEach(::close)
+            }
         }
     }
 }

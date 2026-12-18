@@ -59,6 +59,8 @@ internal class AgentRunStore(
 
     fun wasStoppedByUser(runId: String): Boolean = entries[runId]?.stoppedByUser == true
 
+    fun isSettling(runId: String): Boolean = entries[runId]?.settling == true
+
     fun beginSettlement(runId: String): Boolean {
         val entry = entries[runId] ?: return false
         if (entry.settling) return false

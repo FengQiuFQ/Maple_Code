@@ -9,12 +9,58 @@ import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import io.github.mangi.eta.ui.model.UserMessageUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentPendingResultRecoveryTest {
+    @Test
+    fun imageOnlySupplementRestoresTheAttachmentAndPendingUserTurn() {
+        val image = "data:image/png;base64,aW1hZ2U="
+        val payload = AgentUiHandoffPayload("conversation", supplements = listOf(
+            AgentUiHandoffPayload.Supplement(1, "", 1L, imageReferences = listOf(image)),
+        ))
+        val restored = AgentUiHandoffPayload.from(payload.toJson())
+        val outcome = AgentPendingResultRecovery.apply(
+            state = AgentChatUiState(emptyList(), input = "", isStreaming = true, thinkingEnabled = false),
+            runId = "run", result = AgentRuntimeWire.RunResult("run", false, "", "Stopped"),
+            supplements = restored.supplements,
+        )
+        val user = outcome.state.messages.filterIsInstance<io.github.mangi.eta.ui.model.UserMessageUi>().single()
+        assertEquals("user-run-supplement-1", user.id)
+        assertEquals("", user.content)
+        assertEquals(listOf(image), user.images)
+        assertEquals(user.id, outcome.state.history.single().messageId)
+        assertEquals("user", outcome.state.history.single().role)
+    }
+
+    @Test
+    fun supplementReplayFillsMissingImagesWithoutDuplicatingACompletedAttachment() {
+        val id = AgentPendingResultRecovery.supplementMessageId("run", 1)
+        val initial = listOf(io.github.mangi.eta.ui.model.UserMessageUi(id, "补充图片"))
+        val supplement = AgentUiHandoffPayload.Supplement(1, "补充图片", 1L, listOf("data:image/png;base64,aW1hZ2U="))
+        val merged = AgentPendingResultRecovery.mergeSupplements("run", listOf(supplement), initial)
+        val replay = AgentPendingResultRecovery.mergeSupplements("run", listOf(supplement), merged)
+        assertEquals(1, replay.size)
+        assertEquals(supplement.imageReferences, (replay.single() as io.github.mangi.eta.ui.model.UserMessageUi).images)
+        assertEquals(supplement.createdAt, (replay.single() as UserMessageUi).sentAtMillis)
+        assertTrue(merged === replay)
+    }
+
+    @Test
+    fun supplementReplayRestoresItsOriginalTimeWithoutReplacingItWithTheReplayClock() {
+        val id = AgentPendingResultRecovery.supplementMessageId("run", 1)
+        val original = UserMessageUi(id, "继续", sentAtMillis = 1_798_000_123_456L)
+        val legacy = AgentUiHandoffPayload.Supplement(1, "继续", 0L)
+        val existing = listOf(original)
+        assertTrue(existing === AgentPendingResultRecovery.mergeSupplements("run", listOf(legacy), existing))
+        val missing = listOf(original.copy(sentAtMillis = 0L))
+        val restored = AgentPendingResultRecovery.mergeSupplements("run", listOf(legacy.copy(createdAt = original.sentAtMillis)), missing)
+        assertEquals(original, restored.single())
+    }
+
     @Test
     fun recoveryDoesNotReplaceFailedAttemptOrRetryNotice() {
         val partial = AgentMessageUi(id = "assistant-retry-run-1-0", content = "半截回答")
@@ -335,5 +381,6 @@ class AgentPendingResultRecoveryTest {
         )
         assertEquals(listOf("user", "assistant"), recovered.state.history.map { it.role })
         assertEquals("继续检查", recovered.state.history.first().content)
+        assertEquals(prompt.createdAt, (recovered.state.messages.first() as UserMessageUi).sentAtMillis)
     }
 }

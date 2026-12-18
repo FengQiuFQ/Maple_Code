@@ -1454,7 +1454,6 @@
   <string name="chat_queue_status_count">Queued · %1$d</string>
   <string name="chat_queue_interrupting">Sending interjection</string>
   <string name="chat_queue_steer_now">Send as interjection now</string>
-  <string name="chat_queue_steer_images_deferred">Messages with images will be sent next after the current task finishes</string>
   <string name="chat_queue_remove">Remove queued message</string>
   <string name="chat_queue_images_only">[%1$d images]</string>
   <string name="chat_queue_files_only">[%1$d files]</string>

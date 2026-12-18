@@ -151,7 +151,7 @@ internal class AgentRuntimeRunExecutor(
                     context = appContext,
                     conversationId = conversationId,
                     sessionKey = request.effectiveModelSessionId,
-                    currentTurnUserImages = { request.images },
+                    currentTurnUserImages = { runController.currentTurnUserImages ?: request.images },
                     runController = runController,
                     runtimeConfigOverride = DirectImageRun.runtimeConfig(
                         request.config,
@@ -486,7 +486,7 @@ internal class AgentRuntimeRunExecutor(
                 currentTurnUserImages = {
                     // 助手浮层自动采集的屏幕截图不属于用户授权附件，避免误传给第三方生图服务。
                     if (isVoiceOverlay) emptyList()
-                    else request.images.filterNot { it.preserveOriginal }
+                    else (runController.currentTurnUserImages ?: request.images).filterNot { it.preserveOriginal }
                 },
                 runController = runController,
             )

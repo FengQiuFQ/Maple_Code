@@ -710,15 +710,17 @@ internal class AgentLoop(
         }
     }
 
-    private fun steeringPrompt(supplement: String): String =
-        "用户补充指令：$supplement\n\n以这次补充为准。若用户取消、暂停或改变方向，停止不再适用的工作；其余部分复用仍有效的结果，操作状态不明时先核实。"
+    private fun steeringPrompt(supplement: AgentRunController.SteeringMessage): String {
+        val instruction = supplement.text.ifBlank { "请结合附图继续处理。" }
+        return "用户补充指令：$instruction\n\n以这次补充为准。若用户取消、暂停或改变方向，停止不再适用的工作；其余部分复用仍有效的结果，操作状态不明时先核实。"
+    }
 
-    private fun steeringMessage(supplement: String): JSONObject =
-        AgentConversationCodec.userTextMessage(steeringPrompt(supplement))
+    private fun steeringMessage(supplement: AgentRunController.SteeringMessage): JSONObject =
+        AgentConversationCodec.userMessage(steeringPrompt(supplement), supplement.images)
             .put("_eta_message_id", "user-$operationId-supplement-${++supplementIndex}")
             .also {
-                skillReferences?.bind(it.getString("_eta_message_id"), supplement)
-                mcpReferences?.bind(it.getString("_eta_message_id"), supplement)
+                skillReferences?.bind(it.getString("_eta_message_id"), supplement.text)
+                mcpReferences?.bind(it.getString("_eta_message_id"), supplement.text)
             }
             .put("_eta_steering", true)
 

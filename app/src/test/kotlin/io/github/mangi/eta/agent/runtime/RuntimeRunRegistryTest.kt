@@ -133,7 +133,32 @@ class RuntimeRunRegistryTest {
         a.session.controller.cancel()
         assertTrue(a.session.controller.isCancelled)
         assertFalse(b.session.controller.isCancelled)
-        assertEquals("补充 B", b.session.controller.pollSteeringMessage())
+        assertEquals("补充 B", b.session.controller.pollSteeringMessage()?.text)
+    }
+
+    @Test
+    fun imageOnlySupplementKeepsImagesAndDeduplicatesTheClientMessage() {
+        val run = RuntimeRunRegistry().accept("image-run", "conversation")
+        val image = AgentModelClient.ModelImage("data:image/png;base64,aW1hZ2U=", "image/png", 5)
+        val preview = "data:image/jpeg;base64,cHJldmlldw=="
+        val request = AgentRuntimeWire.SteerRequest(
+            runId = run.runId, text = "", images = listOf(image), clientMessageId = "queue-image",
+            displayImageReferences = listOf(preview),
+        )
+
+        val first = requireNotNull(run.supplement(request))
+        assertEquals(first, run.supplement(request))
+        assertEquals("queue-image", first.clientMessageId)
+        assertEquals(listOf(preview), first.images)
+        val queued = requireNotNull(run.session.controller.pollSteeringMessage())
+        assertEquals(listOf(image), queued.images)
+        assertEquals("", queued.text)
+        assertFalse(run.session.controller.hasPendingSteering)
+        val restored = AgentUiHandoffPayload.from(run.snapshotRequest().handoff!!.payload)
+        assertEquals(1, restored.supplements.size)
+        assertEquals(listOf(preview), restored.supplements.single().imageReferences)
+        assertTrue(first.sentAtMillis > 0L)
+        assertEquals(first.sentAtMillis, restored.supplements.single().createdAt)
     }
 
     @Test

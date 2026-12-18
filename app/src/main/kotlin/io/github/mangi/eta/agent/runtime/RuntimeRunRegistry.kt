@@ -10,6 +10,7 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.core.AppStrings
+import kotlinx.coroutines.sync.Mutex
 
 /** 请求摄取前占位；同一会话直到终态提交完成都只有一个写入者。 */
 internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
@@ -45,6 +46,8 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
         private val ingested = AtomicBoolean(false)
         private var pendingIncoming = incoming
         private val supplementsLock = Any()
+        val steeringMutex = Mutex()
+        private val supplementReceipts = mutableMapOf<String, AgentEvent.UserSupplementReceived>()
         private val supplements = initialRequest.handoff
             ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
             ?.let { AgentUiHandoffPayload.from(it.payload).supplements }
@@ -88,17 +91,37 @@ internal class RuntimeRunRegistry(private val capacity: Int = MAX_ACTIVE_RUNS) {
             onRequestIngested()
         }
 
-        fun supplement(text: String): AgentEvent.UserSupplementReceived? = session.steer(text) {
+        fun supplement(request: AgentRuntimeWire.SteerRequest): AgentEvent.UserSupplementReceived? =
             synchronized(supplementsLock) {
-                val supplement = AgentUiHandoffPayload.Supplement(
-                    index = nextSupplementIndex++,
-                    text = text,
-                    createdAt = System.currentTimeMillis(),
-                )
-                supplements += supplement
-                AgentEvent.UserSupplementReceived(supplement.index, supplement.text)
+                request.clientMessageId.takeIf(String::isNotBlank)?.let(supplementReceipts::get)?.let { return it }
+                session.steer(
+                    AgentRunController.SteeringMessage(
+                        text = request.text,
+                        images = request.images,
+                    ),
+                ) {
+                    val supplement = AgentUiHandoffPayload.Supplement(
+                        index = nextSupplementIndex++,
+                        text = request.text,
+                        createdAt = System.currentTimeMillis(),
+                        imageReferences = request.displayImageReferences,
+                    )
+                    supplements += supplement
+                    AgentEvent.UserSupplementReceived(
+                        index = supplement.index,
+                        text = supplement.text,
+                        images = supplement.imageReferences,
+                        clientMessageId = request.clientMessageId,
+                        sentAtMillis = supplement.createdAt,
+                    ).also { event ->
+                        request.clientMessageId.takeIf(String::isNotBlank)?.let { supplementReceipts[it] = event }
+                    }
+                }
             }
-        }
+
+        fun supplement(text: String): AgentEvent.UserSupplementReceived? = supplement(
+            AgentRuntimeWire.SteerRequest(runId, text, emptyList(), ""),
+        )
 
         fun snapshotRequest(request: AgentRuntimeWire.RunRequest = this.request): AgentRuntimeWire.RunRequest {
             val handoff = request.handoff ?: return request
