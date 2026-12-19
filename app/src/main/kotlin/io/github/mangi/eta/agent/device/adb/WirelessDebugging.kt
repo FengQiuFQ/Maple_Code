@@ -1,8 +1,6 @@
 package io.github.mangi.eta.agent.device.adb
 
 import android.content.Context
-import android.net.nsd.NsdManager
-import android.net.nsd.NsdServiceInfo
 import android.net.ssl.SSLSockets
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -24,8 +22,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal fun pairingCode(input: CharSequence?): String? =
+    input?.toString()?.trim()?.takeIf { it.length == 6 && it.all { digit -> digit in '0'..'9' } }
 
 internal data class WirelessEndpoint(val host: String, val port: Int) {
+    val address: String get() = if (host.contains(':')) "[$host]:$port" else "$host:$port"
     companion object {
         fun parse(value: String): WirelessEndpoint? = runCatching {
             val uri = URI("tcp://${value.trim()}")
@@ -39,9 +45,10 @@ internal data class WirelessEndpoint(val host: String, val port: Int) {
 
 /** App-scoped pairing/connection state. No pairing code or plaintext private key is persisted. */
 internal object WirelessDebugging {
-    enum class Phase { IDLE, PAIRING, PAIRED, CONNECTING, CONNECTED, FAILED }
+    enum class Phase { IDLE, SEARCHING, CODE_REQUIRED, PAIRING, PAIR_FAILED, PAIRED, CONNECTING, CONNECTED, FAILED }
     data class State(val phase: Phase = Phase.IDLE, val paired: Boolean = false, val endpoint: String = "", val error: String? = null) {
-        val busy: Boolean get() = phase == Phase.PAIRING || phase == Phase.CONNECTING
+        val searching: Boolean get() = phase == Phase.SEARCHING || phase == Phase.CODE_REQUIRED
+        val busy: Boolean get() = searching || phase == Phase.PAIRING || phase == Phase.CONNECTING
     }
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
@@ -85,20 +92,52 @@ internal object WirelessDebugging {
         }
     }
 
-    fun pair(context: Context, address: String, code: String) = operation(context) {
-        checkNetworkPermission(context)
-        val endpoint = WirelessEndpoint.parse(address) ?: error(context.getString(R.string.maple_virtual_invalid_address))
-        require(code.length == 6 && code.all { it in '0'..'9' }) { context.getString(R.string.maple_virtual_invalid_code) }
-        disconnect()
-        mutableState.value = state.value.copy(phase = Phase.PAIRING, error = null)
-        AdbPairing(tls(checkNotNull(identities).forPairing())).pair(endpoint.host, endpoint.port, code)
-        check(preferences(context).edit().putBoolean("paired", true).commit())
-        mutableState.value = state.value.copy(phase = Phase.PAIRED, paired = true)
-        // Pairing and connection ports are different. Never reuse the pairing port as a connection port.
-        connectLocked(context, "")
+    fun beginSearch(context: Context): Boolean {
+        init(context)
+        if (!operationLock.tryLock()) return false
+        try {
+            if (state.value.busy || ready) return false
+            mutableState.value = state.value.copy(phase = Phase.SEARCHING, error = null)
+            return true
+        } finally { operationLock.unlock() }
     }
 
-    fun connect(context: Context, address: String = state.value.endpoint) = operation(context) {
+    fun showPairingInput(available: Boolean, error: String? = null) {
+        mutableState.update {
+            if (!it.searching) it
+            else it.copy(phase = if (available) Phase.CODE_REQUIRED else Phase.SEARCHING, error = error)
+        }
+    }
+
+    fun endSearch(error: String? = null) {
+        mutableState.update {
+            if (!it.searching) it else it.copy(
+                phase = when {
+                    error != null -> Phase.PAIR_FAILED
+                    it.paired -> Phase.PAIRED
+                    else -> Phase.IDLE
+                },
+                error = error,
+            )
+        }
+    }
+
+    fun pair(context: Context, address: String, code: String, fromNotification: Boolean = false) =
+        operation(context, fromNotification) {
+            mutableState.value = state.value.copy(phase = Phase.PAIRING, error = null)
+            checkNetworkPermission(context)
+            val endpoint = WirelessEndpoint.parse(address) ?: error(context.getString(R.string.maple_virtual_invalid_address))
+            val password = pairingCode(code) ?: error(context.getString(R.string.maple_virtual_invalid_code))
+            connection?.close()
+            connection = null
+            AdbPairing(tls(checkNotNull(identities).forPairing())).pair(endpoint.host, endpoint.port, password)
+            // Pairing can succeed even when the connection service has not appeared yet.
+            check(preferences(context).edit().putBoolean("paired", true).remove("endpoint").commit())
+            mutableState.value = State(Phase.PAIRED, paired = true)
+            connectLocked(context, "", pairingPort = endpoint.port)
+        }
+
+    fun connect(context: Context, address: String? = null) = operation(context) {
         connectLocked(context, address)
     }
 
@@ -122,34 +161,41 @@ internal object WirelessDebugging {
         return AdbStreamProcess(link.exec(command))
     }
 
-    private fun connectLocked(context: Context, address: String) {
+    private fun connectLocked(context: Context, address: String?, pairingPort: Int? = null) {
         if (ready) { mutableState.value = state.value.copy(phase = Phase.CONNECTED); return }
         checkNetworkPermission(context)
         check(state.value.paired) { context.getString(R.string.maple_virtual_pair_first) }
         mutableState.value = state.value.copy(phase = Phase.CONNECTING, error = null)
-        val endpoints = buildList {
-            if (address.isNotBlank()) add(WirelessEndpoint.parse(address)
-                ?: error(context.getString(R.string.maple_virtual_invalid_address)))
-            addAll(discover(context))
+        val manual = address?.takeIf { it.isNotBlank() }?.let {
+            WirelessEndpoint.parse(it) ?: error(context.getString(R.string.maple_virtual_invalid_address))
+        }
+        // A cached address may belong to yesterday's Wi-Fi. Never let it block fresh discovery.
+        val endpoints = sequence {
+            if (manual != null) yield(manual)
+            yieldAll(discover(context, pairingPort))
+            if (address == null) WirelessEndpoint.parse(state.value.endpoint)?.let { yield(it) }
         }.distinct()
-        check(endpoints.isNotEmpty()) { context.getString(R.string.maple_virtual_enter_connect_address) }
         var failure: Exception? = null
         for (endpoint in endpoints) {
             try {
-                connection = AdbConnection.open(endpoint.host, endpoint.port, tls(checkNotNull(identities).forConnect()), timeoutMs = 7_000)
-                val value = if (endpoint.host.contains(':')) "[${endpoint.host}]:${endpoint.port}" else "${endpoint.host}:${endpoint.port}"
-                check(preferences(context).edit().putString("endpoint", value).commit())
+                val link = AdbConnection.open(endpoint.host, endpoint.port, tls(checkNotNull(identities).forConnect()), timeoutMs = 7_000)
+                val value = endpoint.address
+                preferences(context).edit().putString("endpoint", value).apply()
+                connection = link
                 mutableState.value = State(Phase.CONNECTED, paired = true, endpoint = value)
                 return
             } catch (error: Exception) { failure = error }
         }
-        throw checkNotNull(failure)
+        throw failure ?: IllegalStateException(context.getString(R.string.maple_virtual_enter_connect_address))
     }
 
-    private fun operation(context: Context, action: () -> Unit) {
+    private fun operation(context: Context, fromNotification: Boolean = false, action: () -> Unit) {
         init(context)
         if (!operationLock.tryLock()) return
         try {
+            if (fromNotification) {
+                if (state.value.phase != Phase.CODE_REQUIRED) return
+            } else if (state.value.searching) return
             action()
         } catch (error: Exception) {
             val reason = when (error) {
@@ -170,55 +216,24 @@ internal object WirelessDebugging {
                 is AdbKeyUnreadableException -> context.getString(R.string.maple_virtual_pair_again)
                 else -> error.message ?: error.javaClass.simpleName
             }
-            mutableState.value = state.value.copy(phase = Phase.FAILED, error = reason)
+            val failed = if (state.value.phase == Phase.PAIRING) Phase.PAIR_FAILED else Phase.FAILED
+            mutableState.value = state.value.copy(phase = failed, error = reason)
         } finally { operationLock.unlock() }
     }
 
-    @Suppress("DEPRECATION")
-    private fun discover(context: Context): List<WirelessEndpoint> {
-        val manager = context.getSystemService(NsdManager::class.java) ?: return emptyList()
-        val found = java.util.concurrent.CopyOnWriteArrayList<WirelessEndpoint>()
-        val done = CountDownLatch(1)
-        val resolving = java.util.concurrent.atomic.AtomicBoolean(false)
-        val expired = java.util.concurrent.atomic.AtomicBoolean(false)
-        val pending = java.util.concurrent.ConcurrentLinkedQueue<NsdServiceInfo>()
-        lateinit var resolveNext: () -> Unit
-        resolveNext = {
-            if (!expired.get() && resolving.compareAndSet(false, true)) {
-                val info = pending.poll()
-                if (info == null) resolving.set(false)
-                else runCatching {
-                    manager.resolveService(info, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(info: NsdServiceInfo, code: Int) { resolving.set(false); resolveNext() }
-                        override fun onServiceResolved(info: NsdServiceInfo) {
-                            val host = info.host?.hostAddress
-                            if (!expired.get() && host != null && info.port in 1..65535 && AdbHosts.ownAddress(host) != null) {
-                                found += WirelessEndpoint(host, info.port)
-                                done.countDown()
-                            }
-                            resolving.set(false)
-                            resolveNext()
-                        }
-                    })
-                }.onFailure { resolving.set(false); resolveNext() }
-            }
+    private fun discover(context: Context, pairingPort: Int?): List<WirelessEndpoint> = try {
+        runBlocking {
+            withTimeoutOrNull(5_000) {
+                wirelessEndpoints(context, AdbServiceTypes.CONNECT)
+                    .first { records -> records.any { it.port != pairingPort } }
+                    .filterNot { it.port == pairingPort }
+            }.orEmpty()
         }
-        val listener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(type: String) = Unit
-            override fun onDiscoveryStopped(type: String) = Unit
-            override fun onServiceLost(info: NsdServiceInfo) = Unit
-            override fun onStartDiscoveryFailed(type: String, code: Int) { done.countDown() }
-            override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
-            override fun onServiceFound(info: NsdServiceInfo) {
-                pending.offer(info)
-                resolveNext()
-            }
-        }
-        try {
-            manager.discoverServices(AdbServiceTypes.CONNECT, NsdManager.PROTOCOL_DNS_SD, listener)
-            done.await(3_500, TimeUnit.MILLISECONDS)
-        } finally { expired.set(true); runCatching { manager.stopServiceDiscovery(listener) } }
-        return found.toList()
+    } catch (e: SecurityException) {
+        error(context.getString(R.string.maple_virtual_local_network))
+    } catch (_: RuntimeException) {
+        // NSD is optional for a previously paired phone with a still-valid local address.
+        emptyList()
     }
 
     private fun tls(identity: AdbIdentity) = AdbTls(identity, KeyingMaterialExporter { socket, label, size ->

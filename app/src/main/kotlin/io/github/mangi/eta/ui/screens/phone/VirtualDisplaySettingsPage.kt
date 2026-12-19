@@ -1,9 +1,14 @@
 package io.github.mangi.eta.ui.screens.phone
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,7 +21,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +35,8 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.device.LocalNetworkPermission
 import io.github.mangi.eta.agent.device.adb.WirelessDebugging
+import io.github.mangi.eta.agent.device.adb.WirelessPairingService
+import io.github.mangi.eta.agent.device.adb.pairingCode
 import io.github.mangi.eta.agent.device.privileged.PrivilegedConnections
 import io.github.mangi.eta.agent.device.privileged.ShizukuStatus
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
@@ -50,6 +56,7 @@ import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.settingsGroup
+import io.github.mangi.eta.ui.screens.permissions.BackgroundRunAccess
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -184,38 +191,142 @@ private fun WirelessDebuggingControls(context: Context) {
     val operationScope = rememberPhoneOperationScope(context)
     val state by WirelessDebugging.state.collectAsStateWithLifecycle()
     val display by VirtualDisplayController.snapshots.collectAsStateWithLifecycle()
-    val pairAddress = remember { TextFieldState() }
-    val code = remember { TextFieldState() }
-    val connectAddress = remember { TextFieldState(state.endpoint) }
     val controlsEnabled = !state.busy && !display.active
+    var manual by remember { mutableStateOf(false) }
+    var uiError by remember { mutableStateOf<String?>(null) }
     var networkDenied by remember { mutableStateOf(LocalNetworkPermission.accessState(context) == LocalNetworkPermission.AccessState.DENIED) }
+    var notificationsBlocked by remember { mutableStateOf(false) }
+
+    fun openSettings(intent: Intent) {
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { uiError = context.getString(R.string.maple_virtual_settings_failed) }
+    }
+    fun openDebugging() = openSettings(
+        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            .putExtra(":settings:fragment_args_key", "toggle_adb_wireless"),
+    )
+    fun startSearch() {
+        notificationsBlocked = !WirelessPairingService.notificationsEnabled(context)
+        if (notificationsBlocked) return
+        uiError = null
+        manual = false
+        runCatching { context.startForegroundService(WirelessPairingService.startIntent(context)) }
+            .onSuccess { openDebugging() }
+            .onFailure { uiError = context.getString(R.string.maple_virtual_search_failed) }
+    }
+    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startSearch() else notificationsBlocked = true
+    }
+    fun prepareSearch() {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            startSearch()
+        } else {
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val requestNetwork = rememberLocalNetworkPermissionRequest {
         networkDenied = LocalNetworkPermission.accessState(context) == LocalNetworkPermission.AccessState.DENIED
+        if (!networkDenied && !state.paired && !manual) prepareSearch()
     }
     LifecycleResumeEffect(context) {
         networkDenied = LocalNetworkPermission.accessState(context) == LocalNetworkPermission.AccessState.DENIED
+        if (WirelessPairingService.notificationsEnabled(context)) notificationsBlocked = false
         onPauseOrDispose { }
-    }
-    LaunchedEffect(state.endpoint) {
-        if (state.endpoint.isNotBlank()) connectAddress.edit { replace(0, length, state.endpoint) }
     }
     BasicComponent(
         title = stringResource(wirelessLabel(state.phase)),
-        summary = stringResource(R.string.maple_virtual_pair_guide),
+        summary = when {
+            state.phase == WirelessDebugging.Phase.CODE_REQUIRED -> stringResource(R.string.maple_virtual_reply_guide)
+            state.phase == WirelessDebugging.Phase.CONNECTED -> state.endpoint
+            state.paired && !state.busy -> stringResource(R.string.maple_virtual_reconnect_guide)
+            else -> stringResource(R.string.maple_virtual_pair_guide)
+        },
     )
-    if (networkDenied) MapleActionRow(
+    if (networkDenied && (state.paired || manual)) MapleActionRow(
         text = stringResource(R.string.permission_local_network_title),
+        summary = stringResource(R.string.maple_virtual_local_network),
         icon = null,
         enabled = controlsEnabled,
         onClick = requestNetwork,
     )
-    MapleActionRow(
-        text = stringResource(R.string.maple_virtual_open_debugging),
+    if (state.searching) {
+        MapleActionRow(text = stringResource(R.string.maple_virtual_open_debugging), icon = null, onClick = ::openDebugging)
+        MapleActionRow(
+            text = stringResource(R.string.maple_virtual_stop_search),
+            icon = Icons.Rounded.Stop,
+            onClick = { context.stopService(WirelessPairingService.startIntent(context)) },
+        )
+    } else if (!state.busy && state.phase != WirelessDebugging.Phase.CONNECTED) {
+        if (state.paired && !networkDenied) MapleActionRow(
+            text = stringResource(R.string.maple_virtual_connect),
+            icon = null,
+            primary = true,
+            enabled = controlsEnabled,
+            onClick = { operationScope.launch(Dispatchers.IO) { WirelessDebugging.connect(context) } },
+        )
+        MapleActionRow(
+            text = stringResource(if (state.paired) R.string.maple_virtual_repair else R.string.maple_virtual_auto_pair),
+            summary = if (networkDenied) stringResource(R.string.maple_virtual_local_network) else null,
+            icon = Icons.Rounded.Usb,
+            primary = !state.paired,
+            enabled = controlsEnabled && !(networkDenied && (state.paired || manual)),
+            onClick = { if (networkDenied) requestNetwork() else prepareSearch() },
+        )
+        if (notificationsBlocked) MapleActionRow(
+            text = stringResource(R.string.maple_virtual_allow_notifications),
+            icon = null,
+            onClick = {
+                val channel = context.getSystemService(NotificationManager::class.java)
+                    .getNotificationChannel(WirelessPairingService.CHANNEL)
+                val settings = if (channel?.importance == NotificationManager.IMPORTANCE_NONE) {
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, WirelessPairingService.CHANNEL)
+                } else BackgroundRunAccess.notificationSettingsIntent(context)
+                openSettings(settings)
+            },
+        )
+        MapleActionRow(
+            text = stringResource(if (manual) R.string.maple_virtual_manual_hide else R.string.maple_virtual_manual),
+            icon = null,
+            enabled = controlsEnabled,
+            onClick = { manual = !manual },
+        )
+    }
+    MapleExpand(visible = manual && !state.searching && state.phase != WirelessDebugging.Phase.CONNECTED) {
+        Column {
+            ManualWirelessControls(context, state, controlsEnabled && !networkDenied, ::openDebugging)
+        }
+    }
+    if (state.paired && !state.busy) MapleActionRow(
+        text = stringResource(R.string.maple_virtual_forget),
         icon = null,
         enabled = controlsEnabled,
-        onClick = {
-            runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        },
+        onClick = { operationScope.launch(Dispatchers.IO) { WirelessDebugging.forget(context) } },
+    )
+    MapleExpand(visible = state.busy && state.phase != WirelessDebugging.Phase.CODE_REQUIRED) {
+        MapleLoadingState(text = stringResource(wirelessLabel(state.phase)))
+    }
+    val error = uiError ?: state.error
+    MapleExpand(visible = error != null) { MapleInlineError(message = error.orEmpty()) }
+}
+
+@Composable
+private fun ManualWirelessControls(
+    context: Context,
+    state: WirelessDebugging.State,
+    enabled: Boolean,
+    openDebugging: () -> Unit,
+) {
+    val operationScope = rememberPhoneOperationScope(context)
+    val pairAddress = remember { TextFieldState() }
+    val code = remember { TextFieldState() }
+    val connectAddress = remember(state.endpoint) { TextFieldState(state.endpoint) }
+    MapleActionRow(
+        text = stringResource(R.string.maple_virtual_open_debugging),
+        summary = stringResource(R.string.maple_virtual_manual_guide),
+        icon = null,
+        onClick = openDebugging,
     )
     Column(Modifier.fillMaxWidth().padding(MapleDimens.CardContentPadding)) {
         GlassTextField(
@@ -236,7 +347,7 @@ private fun WirelessDebuggingControls(context: Context) {
         text = stringResource(R.string.maple_virtual_pair),
         icon = null,
         primary = true,
-        enabled = controlsEnabled && !networkDenied && code.text.length == 6 && code.text.all { it in '0'..'9' } && pairAddress.text.isNotBlank(),
+        enabled = enabled && pairingCode(code.text) != null && pairAddress.text.isNotBlank(),
         onClick = {
             val address = pairAddress.text.toString()
             val password = code.text.toString()
@@ -255,20 +366,12 @@ private fun WirelessDebuggingControls(context: Context) {
     MapleActionRow(
         text = stringResource(R.string.maple_virtual_connect),
         icon = null,
-        enabled = controlsEnabled && !networkDenied && state.paired,
+        enabled = enabled && state.paired,
         onClick = {
             val address = connectAddress.text.toString()
             operationScope.launch(Dispatchers.IO) { WirelessDebugging.connect(context, address) }
         },
     )
-    if (state.paired) MapleActionRow(
-        text = stringResource(R.string.maple_virtual_forget),
-        icon = null,
-        enabled = controlsEnabled,
-        onClick = { operationScope.launch(Dispatchers.IO) { WirelessDebugging.forget(context) } },
-    )
-    MapleExpand(visible = state.busy) { MapleLoadingState(text = stringResource(wirelessLabel(state.phase))) }
-    MapleExpand(visible = state.error != null) { MapleInlineError(message = state.error.orEmpty()) }
 }
 
 internal fun startupLabel(value: VirtualDisplayStartup): Int = when (value) {
@@ -281,6 +384,9 @@ internal fun startupLabel(value: VirtualDisplayStartup): Int = when (value) {
 
 private fun wirelessLabel(value: WirelessDebugging.Phase): Int = when (value) {
     WirelessDebugging.Phase.IDLE -> R.string.maple_virtual_not_paired
+    WirelessDebugging.Phase.SEARCHING -> R.string.maple_virtual_searching
+    WirelessDebugging.Phase.CODE_REQUIRED -> R.string.maple_virtual_service_found
+    WirelessDebugging.Phase.PAIR_FAILED -> R.string.maple_virtual_pair_failed
     WirelessDebugging.Phase.PAIRING -> R.string.maple_virtual_pairing
     WirelessDebugging.Phase.PAIRED -> R.string.maple_virtual_paired
     WirelessDebugging.Phase.CONNECTING -> R.string.maple_virtual_connecting

@@ -112,7 +112,7 @@ class Spake2ConstantsTest {
 class Spake2GoldenTest {
     private fun cases(): List<Map<String, String>> {
         val text = javaClass.getResource("/adb/spake2-vectors.txt")!!.readText()
-        return text.split("\n\n").map { block ->
+        return text.replace("\r\n", "\n").split("\n\n").map { block ->
             block.lines().filter { it.isNotBlank() && !it.startsWith("#") }.associate { it.substringBefore('=') to it.substringAfter('=') }
         }.filter { it.isNotEmpty() }
     }
