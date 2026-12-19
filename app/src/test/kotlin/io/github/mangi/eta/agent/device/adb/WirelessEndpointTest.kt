@@ -5,6 +5,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WirelessEndpointTest {
+    @Test fun pairingCodeKeepsLeadingZeroesAndRejectsNonDigits() {
+        assertEquals("003901", pairingCode(" 003901\n"))
+        listOf(null, "", "12345", "1234567", "00a100", "12 345", "１２３４５６").forEach {
+            assertNull(pairingCode(it))
+        }
+    }
+
     @Test fun acceptsLocalIpv4AndIpv6ConnectionAddresses() {
         assertEquals(WirelessEndpoint("127.0.0.1", 37123), WirelessEndpoint.parse("127.0.0.1:37123"))
         assertEquals(WirelessEndpoint("::1", 37123), WirelessEndpoint.parse("[::1]:37123"))

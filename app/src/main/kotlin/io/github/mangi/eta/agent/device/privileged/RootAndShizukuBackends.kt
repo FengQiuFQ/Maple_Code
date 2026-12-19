@@ -2,12 +2,16 @@ package io.github.mangi.eta.agent.device.privileged
 
 import android.content.Context
 import android.content.pm.PackageManager
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.root.describeRootFailure
 import io.github.mangi.eta.core.AndroidAgentLogger
+import java.lang.reflect.InvocationTargetException
+import java.util.concurrent.TimeUnit
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuRemoteProcess
 
 /** Root：复用已有的 su 执行器与失败说明。 */
 internal class RootPrivilegedBackend(private val context: Context) : PrivilegedBackend {
@@ -99,7 +103,7 @@ internal class ShizukuPrivilegedBackend(private val context: Context) : Privileg
             return PrivilegedShellResult(null, "", "", timedOut = false, truncated = false, error = NOT_READY)
         }
         val process = runCatching { startProcess(command) }.getOrElse { failure ->
-            val reason = (failure.cause ?: failure).message ?: failure.javaClass.simpleName
+            val reason = failure.message ?: context.getString(R.string.maple_virtual_shizuku_setup)
             return PrivilegedShellResult(null, "", "", timedOut = false, truncated = false, error = reason)
         }
         return BoundedProcessReader.run(process, timeoutMs, maxOutputBytes, controller)
@@ -107,25 +111,26 @@ internal class ShizukuPrivilegedBackend(private val context: Context) : Privileg
 
     /** Keeps shell and virtual-display process startup on the same granted Shizuku connection. */
     fun startProcess(command: String): Process {
-        check(isReady()) { NOT_READY }
-        // API 13 keeps newProcess internal; resolve its exact signature rather than shelling out to su.
-        return run {
-            val stringArray: Class<*> = arrayOf<String>().javaClass
-            val method = Class.forName("rikka.shizuku.Shizuku").getDeclaredMethod(
-                "newProcess",
-                stringArray,
-                stringArray,
-                String::class.java,
-            )
-            method.isAccessible = true
-            method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+        check(isReady()) { context.getString(R.string.maple_virtual_shizuku_setup) }
+        val remote = try {
+            processMethod().invoke(null, arrayOf("sh", "-c", command), null, null) as ShizukuRemoteProcess
+        } catch (e: InvocationTargetException) {
+            throw IllegalStateException(e.targetException.message ?: context.getString(R.string.maple_virtual_shizuku_setup), e.targetException)
+        } catch (e: ReflectiveOperationException) {
+            throw IllegalStateException(context.getString(R.string.maple_virtual_shizuku_api_missing), e)
         }
+        return ShizukuProcess(remote)
     }
 
     companion object {
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         private const val REQUEST_CODE = 4_711
         private const val NOT_READY = "Shizuku not authorized"
+
+        // Keep the signature in sync with app/proguard-rules.pro.
+        internal fun processMethod() = Shizuku::class.java.getDeclaredMethod(
+            "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
+        ).apply { isAccessible = true }
 
         /** Sui 以 Magisk/KernelSU 模块提供同一套接口；有则初始化，没有不影响 Shizuku。 */
         fun initSui(context: Context) {
@@ -136,4 +141,17 @@ internal class ShizukuPrivilegedBackend(private val context: Context) : Privileg
             }
         }
     }
+}
+
+// Process.isAlive()/waitFor(timeout) poll exitValue(), whose running-state exception
+// cannot reliably cross Binder. Use the corresponding remote operations instead.
+private class ShizukuProcess(private val remote: ShizukuRemoteProcess) : Process() {
+    override fun getInputStream() = remote.inputStream
+    override fun getOutputStream() = remote.outputStream
+    override fun getErrorStream() = remote.errorStream
+    override fun waitFor() = remote.waitFor()
+    override fun waitFor(timeout: Long, unit: TimeUnit) = remote.waitForTimeout(timeout, unit)
+    override fun isAlive() = remote.alive()
+    override fun exitValue() = remote.exitValue()
+    override fun destroy() = remote.destroy()
 }

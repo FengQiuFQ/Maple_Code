@@ -3,6 +3,7 @@ package io.github.mangi.eta.ui.components
 import io.github.mangi.eta.ui.components.MapleIcons
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import androidx.compose.foundation.Image
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +56,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,6 +82,7 @@ import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
 import io.github.mangi.eta.ui.components.maple.MapleTone
 import io.github.mangi.eta.ui.components.maple.color
+import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.model.AgentModelProviderGroupUi
 import io.github.mangi.eta.ui.screens.account.formatRatio
@@ -96,6 +99,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
@@ -110,6 +115,7 @@ import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
  * 聊天首页顶栏的复合标题与模型切换入口：
@@ -445,6 +451,8 @@ internal class ModelSheetRequest(
     val providerFilter: String?,
     val followOption: ModelPickerFollowOption?,
     val showKeyMissing: Boolean,
+    /** 服务商切换模式：列表一次只显示一个服务商，缺 Key 提示等前置行照常列在最前。 */
+    val providerTabs: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean = other is ModelSheetRequest &&
         pickerState.providerGroups === other.pickerState.providerGroups &&
@@ -452,7 +460,7 @@ internal class ModelSheetRequest(
         pickerState.selectedModel == other.pickerState.selectedModel &&
         selectedModelId == other.selectedModelId && query == other.query &&
         providerFilter == other.providerFilter && followOption == other.followOption &&
-        showKeyMissing == other.showKeyMissing
+        showKeyMissing == other.showKeyMissing && providerTabs == other.providerTabs
 
     // 目录只按引用识别，缓存查询不遍历模型列表。
     override fun hashCode(): Int =
@@ -493,6 +501,7 @@ internal fun rememberModelSheetState(
     providerFilter: String?,
     followOption: ModelPickerFollowOption?,
     showKeyMissing: Boolean,
+    providerTabs: Boolean = false,
 ): ModelSheetState {
     val request = remember(
         PageDataKey(pickerState.providerGroups),
@@ -503,8 +512,9 @@ internal fun rememberModelSheetState(
         providerFilter,
         followOption,
         showKeyMissing,
+        providerTabs,
     ) {
-        ModelSheetRequest(pickerState, selectedModelId, query, providerFilter, followOption, showKeyMissing)
+        ModelSheetRequest(pickerState, selectedModelId, query, providerFilter, followOption, showKeyMissing, providerTabs)
     }
     val cached = remember(request) { ModelSheetProjectionCache.get(request) }
     val prepared by produceState(cached, request) {
@@ -520,7 +530,8 @@ internal fun rememberModelSheetState(
     val filters = query to providerFilter
     SideEffect {
         if (projection != null && displayedFilters != filters) {
-            val initialPosition = if (displayedFilters == null && query.isBlank() && providerFilter == null) {
+            // 切换服务商后，回到当前模型所在的服务商时同样定位到它；其他服务商从顶部开始。
+            val initialPosition = if (query.isBlank() && (providerTabs || (displayedFilters == null && providerFilter == null))) {
                 (projection.selectedIndex - 2).coerceAtLeast(0)
             } else {
                 0
@@ -535,7 +546,7 @@ internal fun rememberModelSheetState(
 
 internal fun projectModelSheet(request: ModelSheetRequest): ModelSheetProjection = with(request) {
     val entries = buildList<ModelSheetEntry> {
-        if (query.isBlank() && providerFilter == null) {
+        if (query.isBlank() && (providerFilter == null || providerTabs)) {
             followOption?.let { add(ModelSheetEntry.Follow(it)) }
             val missing = pickerState.selectedKeyMissing
             val selected = pickerState.selectedModel
@@ -575,9 +586,19 @@ private fun ModelSheetContent(
         onSelectModel = { modelId ->
             if (modelId != null) onModelSelected(modelId)
         },
-        header = { MapleGroupSwitcher(providerGroups = state.providerGroups) },
+        header = { groups -> MapleGroupSwitcher(providerGroups = groups) },
         onFixKey = { onFixKey() },
+        providerTabs = true,
     )
+}
+
+/** 只预览服务商；已停用或被移除时优先回到当前模型所在的服务商。 */
+internal fun AgentModelPickerUiState.providerTab(previewId: String?): AgentModelProviderGroupUi? {
+    val groups = availableProviderGroups
+    if (groups.size < 2) return null
+    return groups.firstOrNull { it.providerId == previewId }
+        ?: groups.firstOrNull { it.providerId == selectedModel?.providerId }
+        ?: groups.first()
 }
 
 @Composable
@@ -586,25 +607,55 @@ internal fun ModelPickerSheetContent(
     selectedModelId: String?,
     followOption: ModelPickerFollowOption?,
     onSelectModel: (String?) -> Unit,
-    /** 搜索框下方的附加内容（对话页与设置里的默认模型用来放 Maple_AI 分组切换）；其他入口不传。 */
-    header: (@Composable () -> Unit)? = null,
+    /**
+     * 搜索框下方的附加内容（对话页与设置里的默认模型用来放 Maple_AI 分组切换）；其他入口不传。
+     * 参数是列表当前显示的服务商，切到 Maple_AI 以外的服务商时分组切换据此收起。
+     */
+    header: (@Composable (listedGroups: List<AgentModelProviderGroupUi>) -> Unit)? = null,
     /**
      * 默认模型所在服务商没填 Key 时，把它列在最前并在点按时打开该服务商。
      * 只有选择的就是默认模型的入口（对话顶栏、设置里的默认模型）才传；其余入口不显示这一行。
      */
     onFixKey: ((providerId: String) -> Unit)? = null,
+    /**
+     * 显示服务商设置项（对话顶栏与设置里的默认模型）：搜索框下方一整行显示当前列出的服务商，点按弹出
+     * 服务商面板，可选全部已配置好的服务商。默认停在当前模型所在的那个；选了别的服务商面板自动收起，
+     * 列表换成它的模型，选了模型才真正换过去。
+     */
+    providerTabs: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
-    var providerFilter by remember { mutableStateOf<String?>(null) }
+    val hasTabs = providerTabs && pickerState.availableProviderGroups.size > 1
+    var providerFilter by remember(hasTabs, pickerState.selectedModel?.providerId) { mutableStateOf<String?>(null) }
+    var showProviderSheet by remember(hasTabs) { mutableStateOf(false) }
+    var providerSheetSession by remember { mutableIntStateOf(0) }
+    val tab = if (hasTabs) pickerState.providerTab(providerFilter) else null
+    val activeFilter = tab?.providerId ?: providerFilter?.takeIf { id ->
+        !providerTabs && pickerState.providerGroups.any { it.providerId == id }
+    }
+    val listedGroups = remember(PageDataKey(pickerState.providerGroups), PageDataKey(tab), activeFilter) {
+        when {
+            tab != null -> listOf(tab)
+            activeFilter == null -> pickerState.providerGroups
+            else -> pickerState.providerGroups.filter { it.providerId == activeFilter }
+        }
+    }
+    // 只在当前服务商内搜索，复用目录的模型列表，切换预览不提交模型选择。
+    val sheetState = remember(PageDataKey(pickerState), PageDataKey(listedGroups)) {
+        if (tab != null) pickerState.copy(providerGroups = listedGroups) else pickerState
+    }
     val accountIdentity by MapleAccountRepository.sessionIdentity.collectAsStateWithLifecycle()
     val refreshMapleGroups = header != null &&
-        (providerFilter ?: pickerState.providerGroups.singleOrNull()?.providerId ?: pickerState.selectedModel?.providerId) == MapleBrand.PROVIDER_ID
+        (activeFilter ?: sheetState.providerGroups.singleOrNull()?.providerId ?: sheetState.selectedModel?.providerId) == MapleBrand.PROVIDER_ID
     // 每次进入 Maple_AI 面板刷新一次；分组结果和选择变化不触发重复请求。
     LaunchedEffect(accountIdentity, refreshMapleGroups) {
         if (accountIdentity != null && refreshMapleGroups) MapleAccountRepository.refreshGroups()
     }
     val list = rememberModelSheetState(
-        pickerState, selectedModelId, query, providerFilter, followOption, showKeyMissing = onFixKey != null,
+        sheetState, selectedModelId, query, activeFilter, followOption,
+        // 当前模型所在服务商缺 Key 的提示只放在默认那一页，不在每个服务商下重复。
+        showKeyMissing = onFixKey != null && (tab == null || tab === pickerState.providerTab(null)),
+        providerTabs = hasTabs,
     )
     val entries = list.projection?.entries.orEmpty()
     val select = rememberConfirmedSelection(onSelectModel)
@@ -636,8 +687,17 @@ internal fun ModelPickerSheetContent(
                 .padding(horizontal = 16.dp)
                 .padding(top = 4.dp, bottom = 8.dp),
         )
-        header?.invoke()
-        if (pickerState.providerGroups.size > 1) {
+        if (tab != null) {
+            ModelProviderSwitchRow(
+                group = tab,
+                onClick = {
+                    providerSheetSession += 1
+                    showProviderSheet = true
+                },
+            )
+        }
+        header?.invoke(listedGroups)
+        if (tab == null && pickerState.providerGroups.size > 1) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -646,7 +706,7 @@ internal fun ModelPickerSheetContent(
                 item(key = "all") {
                     ChoiceChip(
                         text = stringResource(R.string.model_picker_filter_all),
-                        selected = providerFilter == null,
+                        selected = activeFilter == null,
                         onClick = { providerFilter = null },
                     )
                 }
@@ -654,9 +714,9 @@ internal fun ModelPickerSheetContent(
                     ChoiceChip(
                         text = BuiltinProviders.defaultNameRes(group.providerId, group.providerName)
                             ?.let { stringResource(it) } ?: group.providerName,
-                        selected = providerFilter == group.providerId,
+                        selected = activeFilter == group.providerId,
                         onClick = {
-                            providerFilter = if (providerFilter == group.providerId) null else group.providerId
+                            providerFilter = if (activeFilter == group.providerId) null else group.providerId
                         },
                     )
                 }
@@ -711,9 +771,7 @@ internal fun ModelPickerSheetContent(
                     )
                     is ModelSheetEntry.Option -> ModelPickerOptionRow(
                         title = entry.model.displayName,
-                        subtitle = entry.model.modelId.takeIf {
-                            !it.equals(entry.model.displayName, ignoreCase = true)
-                        },
+                        subtitle = entry.model.modelId.takeUnless { isSameModelName(it, entry.model.displayName) },
                         modelId = entry.model.modelId,
                         sourceType = entry.model.providerSourceType,
                         selected = entry.model.id == effectiveSelectedId,
@@ -722,6 +780,20 @@ internal fun ModelPickerSheetContent(
                 }
             }
         }
+    }
+    if (providerTabs) {
+        ModelProviderPickerSheet(
+            // 打开期间可选服务商减到一个时面板随设置项一起收起。
+            show = showProviderSheet,
+            session = providerSheetSession,
+            groups = pickerState.availableProviderGroups,
+            selectedProviderId = activeFilter,
+            onSelect = { providerId ->
+                providerFilter = providerId
+                showProviderSheet = false
+            },
+            onDismissRequest = { showProviderSheet = false },
+        )
     }
 }
 
@@ -761,6 +833,148 @@ private fun rememberConfirmedSelection(onConfirm: (String?) -> Unit): ConfirmedS
     return remember { ConfirmedSelection({ currentOnConfirm(it) }) { block -> scope.launch { block() } } }
 }
 
+/**
+ * 模型面板里的服务商设置项：一条细长行，左边是“模型提供商”，右边是当前列出的服务商（标识与名称），
+ * 点按弹出服务商面板。底色与搜索框相同，高度压到最低，不抢模型列表的位置。
+ */
+@Composable
+private fun ModelProviderSwitchRow(
+    group: AgentModelProviderGroupUi,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MapleDimens.CardContentPadding)
+            .padding(bottom = MapleDimens.PageTopSpacing),
+        cornerRadius = MapleDimens.ButtonCorner,
+        insideMargin = PaddingValues(horizontal = MapleDimens.CardContentPadding),
+        colors = CardDefaults.defaultColors(color = glassOverlayFieldBackgroundColor()),
+        pressFeedbackType = PressFeedbackType.Sink,
+        showIndication = true,
+        onClick = rememberHapticClick(onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = MapleDimens.CommandRowHeight),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.ui_model_provider_e8c7f5),
+                style = MiuixTheme.textStyles.footnote1,
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.width(MapleDimens.GroupSpacing))
+            MapleCrossfade(
+                state = group,
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd,
+                contentKey = { it.providerId },
+            ) { shown ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ModelProviderMark(
+                        providerId = shown.providerId,
+                        providerName = shown.providerName,
+                        sourceType = shown.providerSourceType,
+                        size = MapleDimens.ButtonIconSize,
+                    )
+                    Spacer(modifier = Modifier.width(MapleDimens.IconEndPadding))
+                    Text(
+                        text = BuiltinProviders.defaultNameRes(shown.providerId, shown.providerName)
+                            ?.let { stringResource(it) } ?: shown.providerName,
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(MapleDimens.IconEndPadding))
+            Icon(
+                imageVector = MapleIcons.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(MapleDimens.ButtonIconSize),
+                tint = colors.onSurfaceVariantActions,
+            )
+        }
+    }
+}
+
+/**
+ * 服务商面板：叠在模型面板上方，行样式与模型面板一致，列出全部已配置好的服务商，对勾标出当前列出的那个。
+ * 点选后对勾先移过去，停留片刻自动收起，回到模型面板显示它的模型；点当前服务商同样直接收回。
+ * [session] 每次打开递增，确认状态与滚动位置随之重置。
+ */
+@Composable
+private fun ModelProviderPickerSheet(
+    show: Boolean,
+    session: Int,
+    groups: List<AgentModelProviderGroupUi>,
+    selectedProviderId: String?,
+    onSelect: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    GlassBottomSheet(
+        show = show,
+        backdrop = currentGlassOverlayBackdrop(),
+        progressiveBlur = false,
+        title = stringResource(R.string.maple_model_picker_provider_title),
+        onDismissRequest = onDismissRequest,
+        insideMargin = DpSize(0.dp, 0.dp),
+    ) { _ ->
+        key(session) {
+            val haptics = rememberMapleHaptics()
+            val select = rememberConfirmedSelection { providerId -> if (providerId != null) onSelect(providerId) }
+            val shownId = select.pending?.modelId ?: selectedProviderId
+            val listState = rememberLazyListState(
+                initialFirstVisibleItemIndex = (groups.indexOfFirst { it.providerId == selectedProviderId } - 2)
+                    .coerceAtLeast(0),
+            )
+            val maxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.68f
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(bottom = MapleDimens.CardContentPadding),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .navigationBarsPadding(),
+            ) {
+                items(groups, key = { it.providerId }) { group ->
+                    ModelPickerOptionRow(
+                        title = BuiltinProviders.defaultNameRes(group.providerId, group.providerName)
+                            ?.let { stringResource(it) } ?: group.providerName,
+                        subtitle = pluralStringResource(
+                            R.plurals.provider_models_count,
+                            group.models.size,
+                            group.models.size,
+                        ),
+                        modelId = null,
+                        sourceType = group.providerSourceType,
+                        selected = group.providerId == shownId,
+                        selectedDescription = stringResource(R.string.provider_selected),
+                        leading = {
+                            ModelProviderMark(
+                                providerId = group.providerId,
+                                providerName = group.providerName,
+                                sourceType = group.providerSourceType,
+                                size = MapleDimens.ButtonIconSize,
+                            )
+                        },
+                        onClick = {
+                            if (select.pending == null && group.providerId != shownId) haptics.step()
+                            select(group.providerId)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ModelProviderLabel(name: String, horizontalPadding: Dp = 24.dp) {
     Text(
@@ -785,6 +999,10 @@ private fun ModelPickerOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
     horizontalPadding: Dp = 12.dp,
+    /** 对勾的无障碍说明；模型行默认读作“当前模型”。 */
+    selectedDescription: String? = null,
+    /** 行首标识；不传时按模型 ID 与服务商类型取品牌图标。 */
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val containerColor = if (selected) {
@@ -809,11 +1027,15 @@ private fun ModelPickerOptionRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ModelBrandMark(
-            modelId = modelId,
-            sourceType = sourceType,
-            size = 20.dp,
-        )
+        if (leading != null) {
+            leading()
+        } else {
+            ModelBrandMark(
+                modelId = modelId,
+                sourceType = sourceType,
+                size = 20.dp,
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -839,7 +1061,7 @@ private fun ModelPickerOptionRow(
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 imageVector = checkIcon,
-                contentDescription = stringResource(R.string.ui_current_model_a0af8f),
+                contentDescription = selectedDescription ?: stringResource(R.string.ui_current_model_a0af8f),
                 modifier = Modifier.size(18.dp),
                 tint = contentColor,
             )
@@ -878,6 +1100,68 @@ internal fun ModelBrandMark(
             )
         }
     }
+}
+
+/**
+ * 服务商标识：Maple_AI 用枫叶，已知厂商用品牌图标，自定义服务商（以及没有品牌图标的类型）用名称首字。
+ * Maple_AI 走 OpenAI 兼容协议，必须先按固定 ID 识别，否则会被当成 OpenAI。
+ */
+@Composable
+internal fun ModelProviderMark(
+    providerId: String,
+    providerName: String,
+    sourceType: String?,
+    size: Dp,
+) {
+    if (isMapleProvider(providerId)) {
+        MapleLeafMark(size = size)
+        return
+    }
+    val logo = sourceType?.let(::providerBrandLogoRes)
+    if (logo != null) {
+        Image(
+            painter = painterResource(logo),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape),
+        )
+        return
+    }
+    // 中文首字的字号取直径的六成。
+    val glyph = (size.value * 0.6f).sp
+    Box(
+        modifier = Modifier
+            .size(size)
+            .background(MiuixTheme.colorScheme.primaryContainer, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = providerInitial(providerName),
+            color = MiuixTheme.colorScheme.primary,
+            fontSize = glyph,
+            lineHeight = glyph,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 名称的第一个字符（按码点取，中文与表情不会被截半）；名称为空时用“?”。 */
+internal fun providerInitial(name: String): String {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return "?"
+    return String(Character.toChars(trimmed.codePointAt(0))).uppercase()
+}
+
+/**
+ * 显示名只是把模型 ID 换了大小写、空格或连字符（如 DeepSeek V4 / deepseek-v4、Claude Opus 5.5 /
+ * claude-opus-5-5）时视为同名，模型行不再在名称下重复列出 ID；带了别的信息（如路由前缀）才显示。
+ */
+internal fun isSameModelName(modelId: String, displayName: String): Boolean {
+    fun String.nameKey() = filter(Char::isLetterOrDigit).lowercase()
+    return modelId.nameKey() == displayName.nameKey()
 }
 
 private const val SelectionConfirmMs = 140L

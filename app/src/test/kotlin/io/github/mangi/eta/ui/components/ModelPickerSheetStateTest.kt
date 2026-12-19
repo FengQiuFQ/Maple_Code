@@ -210,6 +210,43 @@ class ModelPickerSheetStateTest {
         }
     }
 
+    @Test
+    fun previewFallsBackToSelectedProviderThenClosesWhenOnlyOneRemains() {
+        val selected = option("selected", 1)
+        val first = group("first", listOf(option("first", 1)))
+        val current = group("selected", listOf(selected))
+        val preview = group("preview", listOf(option("preview", 1)))
+        val source = picker(listOf(current), selected).copy(availableProviderGroups = listOf(first, current, preview))
+        assertSame(current, source.providerTab(null))
+        assertSame(preview, source.providerTab("preview"))
+        assertSame(selected, source.selectedModel)
+
+        val removed = source.copy(availableProviderGroups = listOf(first, current))
+        assertSame(current, removed.providerTab("preview"))
+        assertNull(removed.copy(availableProviderGroups = listOf(current)).providerTab("preview"))
+        assertSame(first, source.copy(availableProviderGroups = listOf(first, preview)).providerTab(null))
+    }
+
+    @Test
+    fun providerTabsListOneProviderWithoutHeadersAndKeepTheMissingKeyRow() {
+        val maple = option("maple", 1)
+        val other = option("other", 1)
+        val missing = option("missing", 1)
+        val source = picker(listOf(group("maple", listOf(maple)), group("other", listOf(other))), missing).copy(
+            selectedKeyMissing = AgentModelSetupTarget("missing", "Missing key", missing.displayName),
+        )
+        fun sheet(selected: String, filter: String, showKeyMissing: Boolean) = projectModelSheet(
+            ModelSheetRequest(source, selected, "", filter, null, showKeyMissing, providerTabs = true),
+        )
+
+        assertEquals(
+            listOf("key_missing:missing:${missing.id}", "model:maple:${maple.id}"),
+            sheet(missing.id, "maple", showKeyMissing = true).entries.map { it.key },
+        )
+        assertEquals(listOf("model:other:${other.id}"), sheet(missing.id, "other", showKeyMissing = false).entries.map { it.key })
+        assertEquals(0, sheet(other.id, "other", showKeyMissing = false).selectedIndex)
+    }
+
     private class BlockingModels(private val models: List<AgentModelOptionUi>) : AbstractList<AgentModelOptionUi>() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -312,6 +349,23 @@ class ModelPickerSheetStateTest {
             controller.pause().stop().destroy()
             shadowOf(Looper.getMainLooper()).idle()
         }
+    }
+
+    @Test
+    fun modelIdIsHiddenOnlyWhenItRepeatsTheDisplayName() {
+        assertTrue(isSameModelName("deepseek-v4", "DeepSeek V4"))
+        assertTrue(isSameModelName("claude-opus-5-5", "Claude Opus 5.5"))
+        assertTrue(isSameModelName("gpt-6.3-astra", "GPT-6.3 Astra"))
+        assertTrue(!isSameModelName("openai/gpt-4o", "GPT-4o"))
+        assertTrue(!isSameModelName("gpt-4o", "我的助手"))
+    }
+
+    @Test
+    fun customProviderMarkUsesTheFirstCharacterOfItsName() {
+        assertEquals("M", providerInitial("  my relay"))
+        assertEquals("枫", providerInitial("枫叶中转"))
+        assertEquals("\uD83D\uDE80", providerInitial("\uD83D\uDE80 rocket"))
+        assertEquals("?", providerInitial("   "))
     }
 
     private fun option(providerId: String, index: Int) = AgentModelOptionUi(

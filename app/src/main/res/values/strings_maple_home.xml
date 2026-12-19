@@ -9,4 +9,5 @@
     <string name="maple_model_key_missing_row">%1$s has no API key · Tap to add one</string>
     <string name="maple_model_key_missing_summary">%1$s · %2$s has no API key</string>
     <string name="maple_provider_key_missing">No API key</string>
+    <string name="maple_model_picker_provider_title">Choose provider</string>
 </resources>
