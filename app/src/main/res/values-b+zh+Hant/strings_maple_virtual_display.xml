@@ -42,6 +42,7 @@
     <string name="maple_virtual_connection_failed">連線失敗</string>
     <string name="maple_virtual_connection_lost">虛擬螢幕連線已結束或權限已撤銷，請重新啟動並檢查後繼續。</string>
     <string name="maple_virtual_pair_guide">在開發人員選項 → 無線偵錯中開啟「使用配對碼配對裝置」，將其中的位址和六位配對碼填到這裡。連線位址位於無線偵錯主頁，連接埠與配對連接埠不同。配對後 Maple Code 也會嘗試自動探索連線位址。</string>
+    <string name="maple_virtual_shizuku_api_missing">目前版本缺少 Shizuku 處理程序介面，請更新應用程式後重試。</string>
     <string name="maple_virtual_open_debugging">開啟開發人員選項</string>
     <string name="maple_virtual_pair_address">配對 IP 位址:連接埠</string>
     <string name="maple_virtual_pair_code">六位配對碼</string>

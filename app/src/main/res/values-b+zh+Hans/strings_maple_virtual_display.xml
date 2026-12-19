@@ -42,6 +42,7 @@
     <string name="maple_virtual_connection_failed">连接失败</string>
     <string name="maple_virtual_connection_lost">虚拟屏连接已结束或权限已撤销，请重新启动并检查后继续。</string>
     <string name="maple_virtual_pair_guide">在开发者选项 → 无线调试中打开“使用配对码配对设备”，将其中的地址和六位配对码填到这里。连接地址位于无线调试主页，端口与配对端口不同。配对后 Maple Code 也会尝试自动发现连接地址。</string>
+    <string name="maple_virtual_shizuku_api_missing">当前版本缺少 Shizuku 进程接口，请更新应用后重试。</string>
     <string name="maple_virtual_open_debugging">打开开发者选项</string>
     <string name="maple_virtual_pair_address">配对 IP 地址:端口</string>
     <string name="maple_virtual_pair_code">六位配对码</string>

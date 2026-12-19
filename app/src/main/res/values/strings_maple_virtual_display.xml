@@ -42,6 +42,7 @@
     <string name="maple_virtual_connection_failed">Connection failed</string>
     <string name="maple_virtual_connection_lost">The virtual screen connection ended or its permission was revoked. Start and check a new screen before continuing.</string>
     <string name="maple_virtual_pair_guide">In Developer options → Wireless debugging, open Pair device with pairing code. Enter its address and six-digit code here. The connection address is on the main Wireless debugging page and uses a different port. After pairing, Maple Code also tries to discover it automatically.</string>
+    <string name="maple_virtual_shizuku_api_missing">The Shizuku process interface is missing from this build. Update the app and retry.</string>
     <string name="maple_virtual_open_debugging">Open Developer options</string>
     <string name="maple_virtual_pair_address">Pairing IP address:port</string>
     <string name="maple_virtual_pair_code">Six-digit pairing code</string>

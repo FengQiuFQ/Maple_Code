@@ -151,6 +151,13 @@ jobs:
 
           "$apksigner_path" verify "${release_apks[0]}"
 
+          # The Shizuku process entry is reflection-only; Debug tests alone do not exercise R8.
+          if ! grep -Eq 'rikka\.shizuku\.ShizukuRemoteProcess newProcess\(java\.lang\.String\[\],java\.lang\.String\[\],java\.lang\.String\).* -> newProcess$' \
+              app/build/outputs/mapping/release/mapping.txt; then
+            echo "::error::Release 缺少 Shizuku 进程启动入口。"
+            exit 1
+          fi
+
           # 发版标签必须与 versionName 一致，避免标签与安装包版本错位
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version_name="$(jq -r '.elements[0].versionName' \
