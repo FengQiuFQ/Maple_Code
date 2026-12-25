@@ -3,7 +3,6 @@ package io.github.mangi.eta.ui.components
 import android.app.Application
 import android.os.Looper
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,6 +141,8 @@ class BackdropSamplingDemandTest {
     }
 
     private fun idleFor(millis: Long) {
-        shadowOf(Looper.getMainLooper()).idleFor(millis, TimeUnit.MILLISECONDS)
+        // 在指定边界一次性推进时钟，再处理到期任务，避免逐个执行无关帧回调时额外推进时间。
+        ShadowSystemClock.advanceBy(Duration.ofMillis(millis))
+        shadowOf(Looper.getMainLooper()).idle()
     }
 }

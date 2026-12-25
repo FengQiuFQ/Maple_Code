@@ -118,8 +118,12 @@ class GrokResponsesRequestTest {
             customBody = listOf(CustomBody("instructions", JsonPrimitive("overridden-instructions"))),
         )
         for (purpose in ProviderRequestPurpose.entries.filter { it != ProviderRequestPurpose.CHAT }) {
+            val pluginText = purpose == ProviderRequestPurpose.PLUGIN_TEXT
             val body = OpenAiResponsesProvider.buildHttpRequest(
-                ProviderRequest(configured, userMessages(), fullToolCatalog(), purpose = purpose),
+                ProviderRequest(
+                    configured, userMessages(), fullToolCatalog(), purpose = purpose,
+                    maxOutputTokens = if (pluginText) 256 else null,
+                ),
             ).jsonBody()
 
             if (purpose == ProviderRequestPurpose.COMPACTION) {
@@ -129,7 +133,8 @@ class GrokResponsesRequestTest {
                 assertFalse(purpose.name, body.has("tools"))
                 assertFalse(purpose.name, body.has("tool_choice"))
             }
-            assertEquals("系统约束", body.getString("instructions"))
+            assertEquals(if (pluginText) "" else "系统约束", body.getString("instructions"))
+            if (pluginText) assertEquals(256, body.getInt("max_output_tokens"))
             assertEquals("测试请求", body.getJSONArray("input").getJSONObject(0).getString("content"))
             assertTrue(body.getJSONArray("include").strings().contains("reasoning.encrypted_content"))
         }
