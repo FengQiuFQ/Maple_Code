@@ -50,18 +50,33 @@ class T3UpdateTest {
     }
 
     @Test fun strongUpdateVariableDecidesWhetherUpdateIsForced() {
-        // 远程变量 StrongUpdate：1 强制；0 与其他值不强制；取不到（null、错误码、内容为空）强制。
         assertTrue(parseT3StrongUpdate(reply("""{"code":200,"msg":"1"}""")))
+        assertTrue(parseT3StrongUpdate(reply("""{"code":200,"msg":1}""")))
         assertTrue(parseT3StrongUpdate(reply("""{"code":"200","msg":" 1 "}""")))
         assertFalse(parseT3StrongUpdate(reply("""{"code":200,"msg":"0"}""")))
         assertFalse(parseT3StrongUpdate(reply("""{"code":200,"msg":0}""")))
         assertFalse(parseT3StrongUpdate(reply("""{"code":200,"msg":"2"}""")))
         assertFalse(parseT3StrongUpdate(reply("""{"code":200,"msg":"否"}""")))
-        assertTrue(parseT3StrongUpdate(reply("""{"code":200,"msg":""}""")))
-        assertTrue(parseT3StrongUpdate(reply("""{"code":200}""")))
-        assertTrue(parseT3StrongUpdate(reply("""{"code":201,"msg":"0"}""")))
-        assertTrue(parseT3StrongUpdate(reply("""{"code":201,"msg":"用户名或密码错误"}""")))
-        assertTrue(parseT3StrongUpdate(null))
+        assertFalse(parseT3StrongUpdate(reply("""{"code":200,"msg":""}""")))
+        assertFalse(parseT3StrongUpdate(reply("""{"code":200,"msg":"  "}""")))
+        assertFalse(parseT3StrongUpdate(reply("""{"code":200}""")))
+        assertFalse(parseT3StrongUpdate(reply("""{"code":201,"msg":"1"}""")))
+        assertFalse(parseT3StrongUpdate(reply("""{"code":201,"msg":"0"}""")))
+        assertFalse(parseT3StrongUpdate(reply("""{"code":201,"msg":"用户名或密码错误"}""")))
+        assertFalse(parseT3StrongUpdate(null))
+    }
+
+    @Test fun cachedUpdateUsesOnlyTheCurrentStrongUpdateReply() = runBlocking {
+        val release = AppLatestRelease("3.1.1", "https://example.com/t3", source = AppUpdateSource.T3)
+        val on = reply("""{"code":200,"msg":"1"}""")
+        val off = reply("""{"code":200,"msg":"0"}""")
+        val forced = release.copy(mandatory = true)
+        assertEquals(forced, resolveT3Update(on, null) { release })
+        assertEquals(release, resolveT3Update(null, null) { release })
+        assertEquals(release, resolveT3Update(off, forced) { throw IOException("offline") })
+        assertEquals(release, resolveT3Update(null, forced) { throw IOException("offline") })
+        assertEquals(forced, resolveT3Update(on, release) { throw IOException("offline") })
+        assertNull(resolveT3Update(on, forced) { null })
     }
 
     @Test fun serviceLatestResponseIsAcceptedButErrorsAreNotLatest() {

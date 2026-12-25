@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -51,8 +52,10 @@ import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 class T3UpdateDialogTest {
     @Test fun lightDialogKeepsItsFullWidthActionVisibleWithLongNotes() = verify(dark = false)
     @Test fun darkDialogKeepsItsFullWidthActionVisibleWithLongNotes() = verify(dark = true)
+    @Test fun optionalUpdateCanBePostponedWithLongNotes() = verify(dark = false, mandatory = false)
 
-    private fun verify(dark: Boolean) {
+    private fun verify(dark: Boolean, mandatory: Boolean = true) {
+        var postponed = false
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).apply { get().setTheme(R.style.Theme_Eta) }.setup().visible()
         val activity = controller.get()
         val view = ComposeView(activity)
@@ -70,9 +73,9 @@ class T3UpdateDialogTest {
                     CompositionLocalProvider(LocalSquircleEnabled provides false) {
                         T3UpdateDialog(
                             show = true,
-                            release = AppLatestRelease("3.0.0", "https://example.invalid/update", notes = "更新条目\n".repeat(100), source = AppUpdateSource.T3, mandatory = true),
+                            release = AppLatestRelease("3.0.0", "https://example.invalid/update", notes = "更新条目\n".repeat(100), source = AppUpdateSource.T3, mandatory = mandatory),
                             currentVersion = "2.9.6",
-                            onPostpone = {},
+                            onPostpone = { postponed = true },
                         )
                     }
                 }
@@ -97,7 +100,16 @@ class T3UpdateDialogTest {
             val actions = nodes.filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button }
             val action = actions.single { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == activity.getString(R.string.maple_t3_update_now) } }
             val card = nodes.single { it.config.getOrNull(SemanticsProperties.TestTag) == "t3-version-card" }
-            assertEquals("T3 update has one full-width primary action", 1, actions.size)
+            assertEquals(if (mandatory) 1 else 2, actions.size)
+            if (!mandatory) {
+                val later = actions.single { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == activity.getString(R.string.maple_t3_update_later) }
+                }
+                assertTrue(later.boundsInRoot.bottom <= metrics.heightPixels)
+                assertTrue(later.boundsInRoot.height >= metrics.density * 48)
+                assertTrue(later.config[SemanticsActions.OnClick].action?.invoke() == true)
+                assertTrue(postponed)
+            }
             assertTrue("Version card must be laid out", card.boundsInRoot.width > metrics.density * 200)
             assertEquals("Update action spans the dialog", card.boundsInRoot.width, action.boundsInRoot.width, 1f)
             assertTrue("Update action remains reachable", action.boundsInRoot.bottom <= metrics.heightPixels)
@@ -107,7 +119,8 @@ class T3UpdateDialogTest {
                 val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
                 try {
                     decor.draw(Canvas(bitmap))
-                    File(directory, "t3-update-${if (dark) "dark" else "light"}.png").outputStream().use {
+                    val variant = if (!mandatory) "optional" else if (dark) "dark" else "light"
+                    File(directory, "t3-update-$variant.png").outputStream().use {
                         assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
                 } finally { bitmap.recycle() }

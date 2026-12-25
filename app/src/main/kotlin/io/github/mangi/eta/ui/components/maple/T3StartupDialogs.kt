@@ -77,8 +77,7 @@ internal fun T3UpdateDialog(
     val uriHandler = LocalUriHandler.current
     val resources = LocalResources.current
     var error by remember(release.url) { mutableStateOf<String?>(null) }
-    // 强制更新（远程变量 StrongUpdate 为 1，或没有取到）：只有“立即更新”，返回键与点空白处都关不掉。
-    // 不强制（0 或其他值）：下方多一个“下次再说”，返回键与点空白处同样算下次再说。
+    // 只有成功读到 StrongUpdate = 1 时隐藏“下次再说”；其余情况返回或点空白处也可推迟。
     val optional = !release.mandatory
     T3BrandDialog(
         show = show,

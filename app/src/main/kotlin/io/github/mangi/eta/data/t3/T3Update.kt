@@ -50,16 +50,22 @@ internal fun t3DownloadUrl(raw: String): String {
     return if (usable) candidate else MapleBrand.TELEGRAM_CHANNEL_URL
 }
 
-/**
- * 强制更新开关：T3 远程变量 StrongUpdate 的内容（获取远程变量接口成功时在 msg 里）。返回是否强制。
- * - 1：强制更新，弹窗只有“立即更新”，返回键与点空白处都关不掉；
- * - 0，以及 0 和 1 以外的其他值：不强制，弹窗多一个“下次再说”，返回键同样算下次再说；
- * - 没有取到（没配置调用码、还没有 T3 账号、请求失败、返回错误码或内容为空，即 [reply] 为 null 或不成功）：强制更新。
- */
-internal fun parseT3StrongUpdate(reply: T3Reply?): Boolean {
-    if (reply == null || !reply.successful) return true
-    val value = reply.message.trim()
-    return value.isEmpty() || value == "1"
+/** 仅当本次成功读到 StrongUpdate = 1 时强制；未配置或读取失败时允许稍后更新。 */
+internal fun parseT3StrongUpdate(reply: T3Reply?): Boolean =
+    reply?.successful == true && reply.message.trim() == "1"
+
+/** 版本查询失败时仅复用版本信息，不继承缓存中的强制状态。 */
+internal suspend fun resolveT3Update(
+    strongUpdate: T3Reply?,
+    cached: AppLatestRelease?,
+    checkVersion: suspend () -> AppLatestRelease?,
+): AppLatestRelease? {
+    val release = try {
+        checkVersion()
+    } catch (failure: IOException) {
+        cached ?: throw failure
+    }
+    return release?.copy(mandatory = parseT3StrongUpdate(strongUpdate))
 }
 
 /** T3 后台在客户端版本与后台一致时返回的提示（文档为“已是最新版”），兼容几种常见写法。 */

@@ -117,7 +117,7 @@ internal class T3Api(
 
         /**
          * “获取变量数据”（获取远程变量）接口的调用码，用户模式：user、pass、valueid、valuename 缺一不可，
-         * 不带账号时 T3 返回“用户名参数格式不正确”。留空表示没有配置：不发请求，T3 更新一律按强制处理。
+         * 不带账号时 T3 返回“用户名参数格式不正确”。调用码留空时不发请求，允许稍后更新。
          */
         const val GET_VARIABLE = "AA7410BBDEFEC7EE"
 

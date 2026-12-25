@@ -83,19 +83,10 @@ internal class T3Repository private constructor(context: Context) {
         scope.launch { storage.preferences.edit().putString("consumed_notice", text).apply() }
     }
 
-    /**
-     * 与 Maple 检测一致：每次检查先取强制更新开关（远程变量 StrongUpdate），再查版本。开关取不到时按强制处理；
-     * 版本请求失败时沿用上次查到的新版本，并恢复为强制。
-     */
     suspend fun checkUpdate(currentVersion: String): AppLatestRelease? = updateMutex.withLock {
-        val mandatory = parseT3StrongUpdate(fetchStrongUpdate())
-        try {
+        resolveT3Update(fetchStrongUpdate(), cachedUpdate) {
             parseT3Update(api.update(currentVersion), currentVersion)
-                ?.copy(mandatory = mandatory)
-                .also { cachedUpdate = it }
-        } catch (failure: IOException) {
-            cachedUpdate?.copy(mandatory = true) ?: throw failure
-        }
+        }.also { cachedUpdate = it }
     }
 
     /**
