@@ -14,6 +14,16 @@
     <string name="maple_account_manual_key">手動填寫金鑰</string>
     <string name="maple_account_manual_key_summary">在模型服務商中填寫 Maple_AI 金鑰</string>
 
+    <!-- 未登录：使用规定与支持地区 -->
+    <string name="maple_account_legal_title">使用規定與支援地區</string>
+    <string name="maple_account_legal_summary">使用 %1$s 前，請完整閱讀以下規定：\n%2$s、%3$s</string>
+    <string name="maple_account_legal_terms">《服務條款》</string>
+    <string name="maple_account_legal_aup">《可接受使用政策》</string>
+    <string name="maple_account_legal_regions_heading">不支援的國家和地區</string>
+    <string name="maple_account_legal_regions_quote">中國大陸、中國香港、中國澳門。\n阿富汗、白俄羅斯、古巴、伊朗、緬甸、北韓、俄羅斯、敘利亞、委內瑞拉、葉門。\n克里米亞、頓內茨克、赫爾松、盧甘斯克、扎波羅熱。\n科索沃、西撒哈拉、南極洲。</string>
+    <string name="maple_account_legal_agree">我已閱讀並同意以上規定</string>
+    <string name="maple_account_legal_continue">同意並繼續</string>
+
     <!-- 未登录：表单 -->
     <string name="maple_account_tab_register">註冊</string>
     <string name="maple_account_field_username">使用者名稱</string>

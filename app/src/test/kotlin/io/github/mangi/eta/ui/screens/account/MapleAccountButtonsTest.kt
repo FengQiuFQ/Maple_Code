@@ -2,13 +2,14 @@ package io.github.mangi.eta.ui.screens.account
 
 import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.Role
@@ -17,11 +18,14 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.core.MapleBrand
 import io.github.mangi.eta.data.account.MapleOAuthProvider
 import io.github.mangi.eta.data.account.MapleResult
 import io.github.mangi.eta.data.account.MapleServiceStatus
+import io.github.mangi.eta.data.account.MapleSignInResult
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -56,11 +60,76 @@ class MapleAccountButtonsTest {
         assertNotNull(fixture.button(fixture.activity.getString(R.string.maple_account_send_code)).config.getOrNull(SemanticsProperties.Disabled))
     }
 
-    @Test fun gitHubButtonNavigatesToTheExistingInAppOAuthRoute() = withForm(MapleAuthTab.SignIn) { fixture ->
+    @Test fun gitHubButtonNavigatesToTheExistingInAppOAuthRouteOnlyAfterConsent() = withForm(MapleAuthTab.SignIn) { fixture ->
         val github = fixture.button(fixture.githubLabel)
         assertNull(github.config.getOrNull(SemanticsProperties.ContentDescription))
         assertEquals(true, github.config[SemanticsActions.OnClick].action?.invoke())
+        fixture.waitForConsent()
+        assertTrue(fixture.routes.isEmpty())
+        fixture.agree()
         assertEquals(listOf(AppRoute.MapleAccountOAuth("github")), fixture.routes)
+    }
+
+    @Config(qualifiers = "zh-rCN-w375dp-h850dp-xxhdpi")
+    @Test fun signInWaitsForExplicitConsentAndSubmitsOnlyOnce() = withForm(MapleAuthTab.SignIn) { fixture ->
+        fixture.fields.signInUsername.setTextAndPlaceCursorAtEnd("maple")
+        fixture.fields.signInPassword.setTextAndPlaceCursorAtEnd("password")
+        fixture.submit(R.string.maple_action_sign_in)
+        fixture.waitForConsent()
+        fixture.tapScrim()
+        fixture.waitForConsent()
+        fixture.activity.onBackPressedDispatcher.onBackPressed()
+        fixture.waitForConsent()
+        assertFalse(fixture.activity.isFinishing)
+        fixture.toggleConsent(true)
+        fixture.toggleConsent(false)
+        assertTrue(fixture.requests.isEmpty())
+        fixture.agree()
+        assertEquals(listOf("login:maple"), fixture.requests)
+        fixture.submitByKeyboard()
+        fixture.waitForConsent()
+        assertEquals(listOf("login:maple"), fixture.requests)
+    }
+
+    @Test fun websiteSignInAlsoRequiresConsent() = withForm(
+        MapleAuthTab.SignIn, publicStatus.copy(passwordLoginEnabled = false),
+    ) { fixture ->
+        fixture.submit(R.string.maple_account_open_website)
+        fixture.waitForConsent()
+        assertTrue(fixture.links.isEmpty())
+        fixture.agree()
+        assertEquals(listOf(MapleBrand.ACCOUNT_BASE_URL), fixture.links)
+    }
+
+    @Test fun registrationWithoutPriorCodeRequestNeedsConsent() = withForm(MapleAuthTab.Register) { fixture ->
+        fixture.fillRegistration()
+        fixture.submit(R.string.maple_account_register_submit)
+        fixture.waitForConsent()
+        assertTrue(fixture.requests.isEmpty())
+        fixture.agree()
+        assertEquals(listOf("register:maple"), fixture.requests)
+    }
+
+    @Test fun emailAndRegistrationShareConsentOnlyForTheSameForm() = withForm(MapleAuthTab.Register) { fixture ->
+        fixture.fillRegistration()
+        fixture.submit(R.string.maple_account_send_code)
+        fixture.waitForConsent()
+        assertTrue(fixture.requests.isEmpty())
+        fixture.agree()
+        assertEquals(listOf("code:maple@example.invalid"), fixture.requests)
+        fixture.submit(R.string.maple_account_register_submit)
+        assertEquals(listOf("code:maple@example.invalid", "register:maple"), fixture.requests)
+    }
+
+    @Test fun changingAccountAfterEmailVerificationRequiresNewConsent() = withForm(MapleAuthTab.Register) { fixture ->
+        fixture.fillRegistration()
+        fixture.submit(R.string.maple_account_send_code)
+        fixture.waitForConsent()
+        fixture.agree()
+        fixture.fields.registerEmail.setTextAndPlaceCursorAtEnd("other@example.invalid")
+        fixture.submitByKeyboard()
+        fixture.waitForConsent()
+        assertEquals(listOf("code:maple@example.invalid"), fixture.requests)
     }
 
     @Test fun registrationCodeAcceptsOnlySixAsciiDigitsAndPreservesLeadingZeroes() = withForm(MapleAuthTab.Register) { fixture ->
@@ -107,7 +176,7 @@ class MapleAccountButtonsTest {
         fixture.assertUniformButtons(R.string.maple_account_register_submit)
     }
 
-    private fun withForm(tab: MapleAuthTab, assertions: (Fixture) -> Unit) {
+    private fun withForm(tab: MapleAuthTab, status: MapleServiceStatus = publicStatus, assertions: (Fixture) -> Unit) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         val activity = controller.get()
         val view = ComposeView(activity)
@@ -116,20 +185,24 @@ class MapleAccountButtonsTest {
         val recomposer = Recomposer(scope.coroutineContext)
         val fixture = Fixture(activity, frameClock)
         try {
-            val store = MapleAuthStore(scope, initialTab = tab, readStatus = { MapleResult.Success(publicStatus) },
-                sendCodeRequest = { _, _ -> MapleResult.Success(Unit) })
+            val store = MapleAuthStore(
+                scope, initialTab = tab, readStatus = { MapleResult.Success(status) },
+                signInRequest = { name, _, _ -> fixture.requests += "login:$name"; MapleSignInResult.Success },
+                sendCodeRequest = { email, _ -> fixture.requests += "code:$email"; MapleResult.Success(Unit) },
+                registerRequest = { request, _ -> fixture.requests += "register:${request.username}"; MapleResult.Success(Unit) },
+            )
             fixture.store = store
             scope.launch { recomposer.runRecomposeAndApplyChanges() }
             view.setParentCompositionContext(recomposer)
             view.setContent {
-                AgentAppTheme(appearance = AppearanceSettings()) {
+                AgentAppTheme(appearance = AppearanceSettings(), provideGlassHost = true) {
                     val fields = rememberMapleAuthFields()
                     fixture.fields = fields
                     MapleAccountSignedOutContent(
                         store = store,
                         fields = fields,
                         linkError = null,
-                        onOpenLink = { error("Native authentication must not open a website") },
+                        onOpenLink = fixture.links::add,
                         onNavigate = fixture.routes::add,
                     )
                 }
@@ -155,7 +228,68 @@ class MapleAccountButtonsTest {
         lateinit var fields: MapleAuthFields
         lateinit var store: MapleAuthStore
         val routes = mutableListOf<AppRoute>()
+        val requests = mutableListOf<String>()
+        val links = mutableListOf<String>()
         val githubLabel: String get() = activity.getString(R.string.maple_account_oauth_continue, "GitHub")
+        private val continueLabel get() = activity.getString(R.string.maple_account_legal_continue)
+
+        fun fillRegistration() = with(fields) {
+            registerUsername.setTextAndPlaceCursorAtEnd("maple")
+            registerPassword.setTextAndPlaceCursorAtEnd("password")
+            registerConfirm.setTextAndPlaceCursorAtEnd("password")
+            registerEmail.setTextAndPlaceCursorAtEnd("maple@example.invalid")
+            registerCode.setTextAndPlaceCursorAtEnd("001234")
+        }
+
+        fun submit(id: Int) {
+            val label = activity.getString(id)
+            settle { !button(label).config.contains(SemanticsProperties.Disabled) }
+            assertTrue(button(label).config[SemanticsActions.OnClick].action?.invoke() == true)
+        }
+
+        fun submitByKeyboard() {
+            settle { nodes().any { it.config.getOrNull(SemanticsProperties.ImeAction) == ImeAction.Done } }
+            val field = nodes().single { it.config.getOrNull(SemanticsProperties.ImeAction) == ImeAction.Done }
+            assertTrue(field.config[SemanticsActions.OnImeAction].action?.invoke() == true)
+        }
+
+        fun tapScrim() {
+            val decor = activity.window.decorView
+            val start = SystemClock.uptimeMillis()
+            settle { SystemClock.uptimeMillis() - start >= 500 }
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, decor.width / 2f, decor.height * 0.05f, 0)
+                try { assertTrue(decor.dispatchTouchEvent(event)) } finally { event.recycle() }
+            }
+            settle { SystemClock.uptimeMillis() - down >= 500 }
+        }
+
+        fun waitForConsent() {
+            val regions = activity.getString(R.string.maple_account_legal_regions_quote)
+            settle { nodes().any { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == regions }
+            } }
+            val button = button(continueLabel)
+            assertTrue(button.config.contains(SemanticsProperties.Disabled))
+            button.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
+        }
+
+        fun toggleConsent(checked: Boolean) {
+            val row = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Checkbox }
+            assertTrue(row.config[SemanticsActions.OnClick].action?.invoke() == true)
+            settle { button(continueLabel).config.contains(SemanticsProperties.Disabled) != checked }
+        }
+
+        fun agree() {
+            toggleConsent(true)
+            val confirm = button(continueLabel).config[SemanticsActions.OnClick].action!!
+            assertTrue(confirm())
+            confirm()
+            settle { nodes().none { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == continueLabel }
+            } }
+        }
 
         fun codeNode(value: String): SemanticsNode? = nodes().singleOrNull {
             it.config.contains(SemanticsActions.SetText) && it.config.getOrNull(SemanticsProperties.EditableText)?.text == value

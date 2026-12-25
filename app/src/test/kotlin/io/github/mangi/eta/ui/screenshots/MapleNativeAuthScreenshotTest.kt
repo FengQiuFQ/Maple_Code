@@ -30,6 +30,7 @@ import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.screens.account.MapleAccountLegalDialog
 import io.github.mangi.eta.ui.screens.account.MapleAccountSignedOutContent
 import io.github.mangi.eta.ui.screens.account.MapleAuthStore
 import io.github.mangi.eta.ui.screens.account.MapleAuthTab
@@ -55,7 +56,7 @@ import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 /**
  * 人机验证与 GitHub 已开启时的真实原生表单，不发在线请求、不模拟验证或登录成功。
  *
- * 显式传入 -Pmaple.screenshots.dir=<dir> 时输出四张首屏图及两张注册页滚动到底图。
+ * 显式传入 -Pmaple.screenshots.dir=<dir> 时输出四张首屏图、两张使用规定弹窗和两张注册页滚动到底图。
  * 使用与 MapleScreenshotTest 相同的软件绘制回退，设备上的玻璃效果与触控另行验收。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -91,6 +92,7 @@ class MapleNativeAuthScreenshotTest {
         val looper = shadowOf(Looper.getMainLooper())
         var tab by mutableStateOf(MapleAuthTab.SignIn)
         var dark by mutableStateOf(false)
+        var showLegal by mutableStateOf(false)
         var rendered: RenderedForm? = null
         val failures = mutableListOf<String>()
 
@@ -104,9 +106,11 @@ class MapleNativeAuthScreenshotTest {
                             themeMode = if (currentDark) AppearanceThemeMode.DARK else AppearanceThemeMode.LIGHT,
                             progressiveBlurEnabled = false,
                         ),
+                        provideGlassHost = true,
                     ) {
                         CompositionLocalProvider(LocalSquircleEnabled provides false) {
                             NativeForm(currentTab, currentDark) { rendered = it }
+                            MapleAccountLegalDialog(show = showLegal, onOpenLink = {}, linkError = null, onAgree = {})
                         }
                     }
                 }
@@ -135,6 +139,11 @@ class MapleNativeAuthScreenshotTest {
                             // 实际触摸滚动让 ScaffoldPage 的嵌套滚动同步折叠大标题。
                             scrollToBottom(activity, looper, form.listState)
                             capture(activity.window.decorView, File(directory, "$prefix-$theme-bottom.png"))
+                        } else {
+                            showLegal = true
+                            settle(activity, looper)
+                            capture(activity.window.decorView, File(directory, "$prefix-$theme-legal.png"))
+                            showLegal = false
                         }
                     }.onFailure { failures += "${file.name}: ${it.stackTraceToString()}" }
                 }

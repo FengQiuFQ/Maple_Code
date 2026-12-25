@@ -14,6 +14,16 @@
     <string name="maple_account_manual_key">Enter a key manually</string>
     <string name="maple_account_manual_key_summary">Add a Maple_AI key in Model providers</string>
 
+    <!-- 未登录：使用规定与支持地区 -->
+    <string name="maple_account_legal_title">Terms and regions</string>
+    <string name="maple_account_legal_summary">Before using %1$s, please read the %2$s and %3$s in full.</string>
+    <string name="maple_account_legal_terms">Terms of Service</string>
+    <string name="maple_account_legal_aup">Acceptable Use Policy</string>
+    <string name="maple_account_legal_regions_heading">Unsupported countries and regions</string>
+    <string name="maple_account_legal_regions_quote">Mainland China, Hong Kong, and Macao.\nAfghanistan, Belarus, Cuba, Iran, Myanmar, North Korea, Russia, Syria, Venezuela, and Yemen.\nCrimea, Donetsk, Kherson, Luhansk, and Zaporizhzhia.\nKosovo, Western Sahara, and Antarctica.</string>
+    <string name="maple_account_legal_agree">I have read and agree to these terms.</string>
+    <string name="maple_account_legal_continue">Agree and continue</string>
+
     <!-- 未登录：表单 -->
     <string name="maple_account_tab_register">Register</string>
     <string name="maple_account_field_username">Username</string>

@@ -19,7 +19,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 弹窗底部 OS4 操作按钮行：取消在左、确认在右，平分整行。
  *
  * @param confirmText 确认按钮文案。
- * @param onCancel 取消回调。
+ * @param onCancel 取消回调；为 null 时只显示整行确认按钮。
  * @param onConfirm 确认回调。
  * @param modifier 根修饰符。
  * @param cancelText 取消按钮文案。
@@ -30,7 +30,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun DialogActions(
     confirmText: String,
-    onCancel: () -> Unit,
+    onCancel: (() -> Unit)?,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     cancelText: String? = null,
@@ -44,21 +44,23 @@ fun DialogActions(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        GlassDialogButton(
-            onClick = {
-                haptics.click()
-                onCancel()
-            },
-            enabled = cancelEnabled,
-            role = GlassDialogButtonRole.Normal,
-            modifier = Modifier.weight(1f),
-        ) {
-            Text(
-                text = cancelText ?: stringResource(R.string.action_cancel),
-                style = MiuixTheme.textStyles.button,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (onCancel != null) {
+            GlassDialogButton(
+                onClick = {
+                    haptics.click()
+                    onCancel()
+                },
+                enabled = cancelEnabled,
+                role = GlassDialogButtonRole.Normal,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = cancelText ?: stringResource(R.string.action_cancel),
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         GlassDialogButton(
             onClick = {

@@ -18,7 +18,10 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +82,15 @@ internal fun MapleAccountSignedOutContent(
     onOpenLink: (String) -> Unit,
     onNavigate: (AppRoute) -> Unit,
 ) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    // 只保留本次点击，离开表单时丢弃。确认后再从表单读取密码和验证码。
+    var pendingAction by remember(store, fields, store.tab) { mutableStateOf<(() -> Unit)?>(null) }
+    val requireLegalAgreement: (() -> Unit) -> Unit = { action ->
+        if (!store.busy && pendingAction == null) {
+            keyboard?.hide()
+            pendingAction = action
+        }
+    }
     LaunchedEffect(store) {
         store.loadStatus()
         store.resumeCooldown()
@@ -110,11 +122,22 @@ internal fun MapleAccountSignedOutContent(
                 store = store,
                 fields = fields,
                 linkError = linkError,
-                onOpenLink = onOpenLink,
+                onOpenLink = { url -> requireLegalAgreement { onOpenLink(url) } },
                 onNavigate = onNavigate,
+                requireLegalAgreement = requireLegalAgreement,
             )
         }
     }
+    MapleAccountLegalDialog(
+        show = pendingAction != null,
+        onOpenLink = onOpenLink,
+        linkError = linkError,
+        onAgree = {
+            val action = pendingAction
+            pendingAction = null
+            action?.invoke()
+        },
+    )
 }
 
 /** 登录选项读取失败：写明原因并可重试，表单留在下方照常可用。 */
@@ -184,6 +207,7 @@ private fun AuthForms(
     linkError: String?,
     onOpenLink: (String) -> Unit,
     onNavigate: (AppRoute) -> Unit,
+    requireLegalAgreement: (() -> Unit) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -215,6 +239,7 @@ private fun AuthForms(
                     linkError = linkError,
                     onOpenLink = onOpenLink,
                     onNavigate = onNavigate,
+                    requireLegalAgreement = requireLegalAgreement,
                 )
                 MapleAuthTab.Register -> RegisterForm(
                     enabled = enabled,
@@ -223,10 +248,15 @@ private fun AuthForms(
                     fields = fields,
                     linkError = linkError,
                     onOpenLink = onOpenLink,
+                    requireLegalAgreement = requireLegalAgreement,
                 )
             }
         }
-        OAuthSection(status = status, enabled = !store.busy, onNavigate = onNavigate)
+        OAuthSection(
+            status = status,
+            enabled = !store.busy,
+            onNavigate = { route -> requireLegalAgreement { onNavigate(route) } },
+        )
     }
 }
 
@@ -315,6 +345,7 @@ private fun SignInForm(
     linkError: String?,
     onOpenLink: (String) -> Unit,
     onNavigate: (AppRoute) -> Unit,
+    requireLegalAgreement: (() -> Unit) -> Unit,
 ) {
     if (!enabled) {
         WebOnlyNotice(
@@ -326,13 +357,11 @@ private fun SignInForm(
         )
         return
     }
-    val keyboard = LocalSoftwareKeyboardController.current
     val passwordFocus = remember { FocusRequester() }
     val busy = store.busy
-    val canSubmit = fields.signInUsername.text.isNotBlank() && fields.signInPassword.text.isNotEmpty()
+    val canSubmit = !busy && fields.signInUsername.text.isNotBlank() && fields.signInPassword.text.isNotEmpty()
     val submit: () -> Unit = {
-        if (canSubmit) {
-            keyboard?.hide()
+        if (canSubmit) requireLegalAgreement {
             store.signIn(fields.signInUsername.text.toString(), fields.signInPassword.text.toString())
         }
     }
@@ -386,6 +415,7 @@ private fun RegisterForm(
     fields: MapleAuthFields,
     linkError: String?,
     onOpenLink: (String) -> Unit,
+    requireLegalAgreement: (() -> Unit) -> Unit,
 ) {
     if (!enabled) {
         WebOnlyNotice(
@@ -399,6 +429,22 @@ private fun RegisterForm(
     }
     val needsEmail = status.emailVerificationRequired
     val keyboard = LocalSoftwareKeyboardController.current
+    // 同一注册表单发码后无需再次确认；更换用户名、邮箱或离开注册页即失效。
+    var registrationAgreed by remember(
+        store.tab,
+        fields.registerUsername.text.toString(),
+        fields.registerEmail.text.toString(),
+    ) { mutableStateOf(false) }
+    val confirmRegistration: (() -> Unit) -> Unit = { action ->
+        if (registrationAgreed) {
+            action()
+        } else {
+            requireLegalAgreement {
+                registrationAgreed = true
+                action()
+            }
+        }
+    }
     val passwordFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
     val emailFocus = remember { FocusRequester() }
@@ -406,12 +452,12 @@ private fun RegisterForm(
     val inviteFocus = remember { FocusRequester() }
     val busy = store.busy
     val issue = MapleRegistrationIssue.check(fields.registerUsername.text, fields.registerPassword.text)
-    val canSubmit = issue == null &&
+    val canSubmit = !busy && issue == null &&
         fields.registerConfirm.text.isNotEmpty() &&
         (!needsEmail || (fields.registerEmail.text.isNotBlank() && isMapleEmailVerificationCode(fields.registerCode.text)))
     val mismatchMessage = stringResource(R.string.maple_account_password_mismatch)
     val submit: () -> Unit = {
-        if (canSubmit) {
+        if (canSubmit) confirmRegistration {
             keyboard?.hide()
             store.register(
                 request = MapleRegisterRequest(
@@ -482,6 +528,7 @@ private fun RegisterForm(
                     store = store,
                     email = fields.registerEmail,
                     enabled = !busy,
+                    requireLegalAgreement = confirmRegistration,
                     modifier = Modifier
                         .padding(top = MapleDimens.GroupSpacing)
                         .padding(horizontal = FormPadding),
@@ -545,6 +592,7 @@ private fun SendCodeButton(
     store: MapleAuthStore,
     email: TextFieldState,
     enabled: Boolean,
+    requireLegalAgreement: (() -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = when {
@@ -554,7 +602,7 @@ private fun SendCodeButton(
     }
     MapleSecondaryButton(
         text = label,
-        onClick = { store.sendCode(email.text.toString()) },
+        onClick = { requireLegalAgreement { store.sendCode(email.text.toString()) } },
         enabled = enabled && !store.sendingCode && store.cooldownSeconds == 0 && email.text.isNotBlank(),
         modifier = modifier,
     )

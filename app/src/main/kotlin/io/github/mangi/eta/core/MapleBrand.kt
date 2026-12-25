@@ -27,6 +27,8 @@ object MapleBrand {
     const val CONSOLE_URL = "$ACCOUNT_BASE_URL/dashboard"
     const val WALLET_URL = "$ACCOUNT_BASE_URL/wallet"
     const val SUPPORT_URL = "$ACCOUNT_BASE_URL/about"
+    const val TERMS_URL = "$ACCOUNT_BASE_URL/legal/terms"
+    const val ACCEPTABLE_USE_URL = "$ACCOUNT_BASE_URL/legal/aup"
 
     /** 官方 Telegram 频道的用户名：关于页的频道入口；T3 宣布了新版本但没给出可用下载地址时也打开这里。 */
     const val TELEGRAM_CHANNEL = "MapleAutumn"
