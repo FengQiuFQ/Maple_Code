@@ -108,8 +108,12 @@ class AdbConnection private constructor(
                         }
                     }
                     AdbMessage.WRTE -> if (s != null) {
-                        s.incoming.offer(m.data)
-                        send(AdbMessage(AdbMessage.OKAY, s.localId, s.remoteId))
+                        // 先确认收到这一帧，再唤醒可能立即写回命令的读者。确认失败时仍交付已收到的数据。
+                        try {
+                            send(AdbMessage(AdbMessage.OKAY, s.localId, s.remoteId))
+                        } finally {
+                            s.incoming.offer(m.data)
+                        }
                     }
                     AdbMessage.CLSE -> if (s != null) {
                         streams.remove(s.localId)
