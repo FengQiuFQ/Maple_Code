@@ -1,0 +1,453 @@
+{
+  "cases": [
+    {
+      "name": "dsh-codemod",
+      "version": "3.0.7",
+      "archive": [
+        "dsh-codemod-3.0.7.tgz",
+        "sha512-BLnTq6Bu5mHFfWayBQpHHb10sHzU4a4aaNGZNQ06cWa2MckKWcEsz0QgrT35niPROvv3CMuMDBnKOuHXQ9htbg=="
+      ],
+      "archiveSha256": "e29462925a21c80d56c3038f188c706c65408a49af25d1fbe593ded1cf444267",
+      "main": "./index.mjs",
+      "originalFileCount": 42,
+      "registeredSkills": 1,
+      "registeredPrompts": 0,
+      "tools": [],
+      "skills": [
+        {
+          "name": "plugin-upgrade",
+          "base": "skills/plugin-upgrade",
+          "contentSha256": "97b9ff7d75218819e03831bca32d3efcb4e08d91cad2917d089f515c9b6201a4",
+          "source": "bundled",
+          "provider": "runtime",
+          "resources": [
+            "SKILL.md",
+            "references/v0.1.3-alpha.1-to-v0.1.5-rc.1.md",
+            "references/v0.1.5-rc.2-to-v0.1.6-alpha.2.md",
+            "references/v0.1.6-alpha.2-to-v0.2.x.md",
+            "references/v0.2.1-to-v0.2.2-advisory.md",
+            "scripts/scan-0.1.5.mjs"
+          ],
+          "reads": [
+            {
+              "path": "SKILL.md",
+              "sha256": "a5c59b4db579bdb87e58244c02b6360791a20f60065dcfbf412457bc5a065d6e"
+            },
+            {
+              "path": "references/v0.1.3-alpha.1-to-v0.1.5-rc.1.md",
+              "sha256": "9e16b821216bfaf74cb65773234a22d8b8278a5e6fede969a945d0be778364be"
+            },
+            {
+              "path": "references/v0.1.5-rc.2-to-v0.1.6-alpha.2.md",
+              "sha256": "5805e09e3559fde3e97226bd4a7ccf84207d57b0a2ca9a3e37ddc355f8bbbe97"
+            },
+            {
+              "path": "references/v0.1.6-alpha.2-to-v0.2.x.md",
+              "sha256": "2bc8a970f27713818fe273c9cb626a721f3f7df498221de34482238df5b85dcf"
+            },
+            {
+              "path": "references/v0.2.1-to-v0.2.2-advisory.md",
+              "sha256": "64eefc542f99cbdbde6acea141df53eb825c5bddf48061ba81be8a6ab56f296b"
+            },
+            {
+              "path": "scripts/scan-0.1.5.mjs",
+              "sha256": "ebc1816c7a754ebba5c90894edcb3b48929ae7adf5315b21bf8a2f7adf16859e"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dsh-forge-pack",
+      "version": "0.2.0",
+      "archive": [
+        "dsh-forge-pack-0.2.0.tgz",
+        "sha512-KDwOcU0kbQmpUCPWqY9l594T+WOsextZ+ASIQvvu04RTrutvM5kqnvf6p+TWNPwyh5XSh6A64OMmvyMaJWU9dQ=="
+      ],
+      "archiveSha256": "1182eed55091e3156ea303b5ccefbbfabbb81e610716f61ffe3d06af5904d783",
+      "main": "./lib/index.js",
+      "originalFileCount": 314,
+      "registeredSkills": 2,
+      "registeredPrompts": 0,
+      "tools": [],
+      "skills": [
+        {
+          "name": "meta-forge",
+          "base": "skills/meta-forge",
+          "contentSha256": "1e6d224a4b33f65e76ec03bb62b59dee22d52a7a00f6b03b3fe3952b464d6d37",
+          "source": "dsh-forge-pack",
+          "provider": "runtime",
+          "resources": [
+            "SKILL.md",
+            "references/adopt.md",
+            "references/bootstrap.md",
+            "references/experience.md",
+            "references/iteration.md",
+            "references/metrics.md"
+          ],
+          "reads": [
+            {
+              "path": "SKILL.md",
+              "sha256": "899673dc89048ea0d9b1cca36acfd970ec8771d9d19bde442c21a263b61248a9"
+            },
+            {
+              "path": "references/adopt.md",
+              "sha256": "7659084ce9b3ea7c45484c0bf81d0b0e5ba004b783f6fdb50ee6f3683301af08"
+            },
+            {
+              "path": "references/bootstrap.md",
+              "sha256": "5e80453af4b7cabfb1416c17b6cd72aa2dafbd29b2278cddb8d1951fc5e467ae"
+            },
+            {
+              "path": "references/experience.md",
+              "sha256": "7b8f7fbac80a4959454105bb6b87361444c722962dd229146fc6bb90d0ea177b"
+            },
+            {
+              "path": "references/iteration.md",
+              "sha256": "b62a16842e3848f85a2156f4739133ed2aeac71107078580cda1969c1d36f953"
+            },
+            {
+              "path": "references/metrics.md",
+              "sha256": "b8c9a9c0bfc88a9285eec879be4a706d9876b4d744dc436f8945656320ac3b98"
+            }
+          ]
+        },
+        {
+          "name": "game-forge",
+          "base": "skills/game-forge",
+          "contentSha256": "72a56826a5756a95283de8685e1702197839c61ecd6de53f73f094a2b1194371",
+          "source": "dsh-forge-pack",
+          "provider": "runtime",
+          "resources": [
+            "SKILL.md",
+            "references/add-content.md",
+            "references/art-generation.md",
+            "references/asset-guide.md",
+            "references/audio-video.md",
+            "references/content-schema.md",
+            "references/deploy.md",
+            "references/engine-api.md",
+            "references/experience-contract.md",
+            "references/iterate.md",
+            "references/lab-os.md",
+            "references/opponent-growth.md",
+            "references/player-perception.md",
+            "references/session-lifecycle.md",
+            "references/story-cutscene.md",
+            "references/team-lead.md"
+          ],
+          "reads": [
+            {
+              "path": "SKILL.md",
+              "sha256": "3665ca972f21c236f192b583207da090863887a885eb280ce40beb882b7d8680"
+            },
+            {
+              "path": "references/add-content.md",
+              "sha256": "1cfe1d879bc5e2d0d68564b6292119dbfe78456ac11e2540f7a2a7e80c44fbb0"
+            },
+            {
+              "path": "references/art-generation.md",
+              "sha256": "b3ce27bbacac3002e1181ce0129744aeacbb750abba40738271f49a354b3f648"
+            },
+            {
+              "path": "references/asset-guide.md",
+              "sha256": "d840c66e3f21c69f69b5cbeb00c4387d1eec9f073cffac728fa9dedaa1080b38"
+            },
+            {
+              "path": "references/audio-video.md",
+              "sha256": "04706ca2f14af8cf919e8feceb41327b4fb8786059352e6a929d229b19060476"
+            },
+            {
+              "path": "references/content-schema.md",
+              "sha256": "cebcee4200f27a0b42f7793bb491f0f65a4e786020699a56b5a134105b68f941"
+            },
+            {
+              "path": "references/deploy.md",
+              "sha256": "bb6a4bfd82635fea286e490602196306347560743aaa18b7b5dfeee1055e379a"
+            },
+            {
+              "path": "references/engine-api.md",
+              "sha256": "aae78f33ce01ae100bef13d10b02265e56581279a0c5338d76bc8be334a090ca"
+            },
+            {
+              "path": "references/experience-contract.md",
+              "sha256": "46a948e28c496ca77e0081c0e544cba1a66d8cd5e5d2be1e327533aab0ed9424"
+            },
+            {
+              "path": "references/iterate.md",
+              "sha256": "f1e1d615ec87b9d910c8f35a4837b10336c745824734cd590a4c28b35768f110"
+            },
+            {
+              "path": "references/lab-os.md",
+              "sha256": "d7c7bc5ab50bf07ea747f72285dc25c94e4fff65872d51c722c5cabfb594a9a5"
+            },
+            {
+              "path": "references/opponent-growth.md",
+              "sha256": "0daaee3f59d7b07bcd05c85869e7014f82a20e73a057fb1140ca3de8971d84ad"
+            },
+            {
+              "path": "references/player-perception.md",
+              "sha256": "cf675fb167d6d7b8ea8822654d3ce54bcd67ba7d0fb3ea223074f6669ad6ad37"
+            },
+            {
+              "path": "references/session-lifecycle.md",
+              "sha256": "26b4570546bb19ed68b4d1d9f054e5a160b548b302809a2f22e701b16f828055"
+            },
+            {
+              "path": "references/story-cutscene.md",
+              "sha256": "8613d27a94896d176a281162318a8db32d0fb0a5f8819340ecdc97f721febc8d"
+            },
+            {
+              "path": "references/team-lead.md",
+              "sha256": "ee75f98a48bfaebd7760fde90d7a0716573bcd0e88759ff5e414615ddc913cff"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-guide",
+      "version": "0.6.6",
+      "archive": [
+        "dsh-plugin-guide-0.6.6.tgz",
+        "sha512-YI5yN9rm+/DsefrdP23DTpNj83+BkQCtXfDpqsm/8OHAidTMIbhVYRU1n4ZRXiXDdAQSGkn5qvYHw2EdRy16og=="
+      ],
+      "archiveSha256": "6c6e74c612002112effa06e01437f0303601eb5556a31dbe41925ff436f390da",
+      "main": "index.js",
+      "originalFileCount": 42,
+      "registeredSkills": 1,
+      "registeredPrompts": 0,
+      "tools": [],
+      "skills": [
+        {
+          "name": "dsh-plugin-guide",
+          "base": "",
+          "contentSha256": "87ec2d52352f79d0317e5694e87331636f63984cb97a6e280a50b5a4b2aa0afb",
+          "source": "bundled",
+          "provider": "runtime",
+          "resources": [
+            "LICENSE",
+            "NOTICE.md",
+            "PRIVACY.md",
+            "README-en.md",
+            "README-es.md",
+            "README-hi.md",
+            "README-pt.md",
+            "README.md",
+            "SKILL.md",
+            "STANDARDS.md",
+            "cordis.patch.yml",
+            "docs/assets/dsh-plugin-guide-demo.gif",
+            "docs/assets/dsh-plugin-guide-flow-dark.svg",
+            "docs/assets/dsh-plugin-guide-flow-light.svg",
+            "docs/assets/dsh-plugin-guide-flow-v3-dark.svg",
+            "docs/assets/dsh-plugin-guide-flow-v3-light.svg",
+            "docs/assets/dsh-plugin-guide-flow-v4-dark.svg",
+            "docs/assets/dsh-plugin-guide-flow-v4-light.svg",
+            "docs/assets/dsh-plugin-guide-hero-en-dark.webp",
+            "docs/assets/dsh-plugin-guide-hero-en-light.webp",
+            "docs/assets/dsh-plugin-guide-hero-zh-dark.webp",
+            "docs/assets/dsh-plugin-guide-hero-zh-light.webp",
+            "docs/assets/dsh-plugin-guide-plugins-card-2026-12-13.png",
+            "docs/boost.md",
+            "docs/composition.md",
+            "docs/entry.md",
+            "docs/flow.md",
+            "docs/forms.md",
+            "docs/host-delta.md",
+            "docs/levels.md",
+            "docs/rc3-notes.md",
+            "docs/recipes.md",
+            "docs/release-checklist.md",
+            "docs/routes.json",
+            "docs/rules.md",
+            "docs/security.md",
+            "docs/social-preview.png",
+            "icon.svg",
+            "index.js",
+            "locale/en.json",
+            "locale/zh.json",
+            "package.json"
+          ],
+          "reads": [
+            {
+              "path": "SKILL.md",
+              "sha256": "d68a858decbb4257178b5500182a8ef7951df6d10be9b23b78607e733736f945"
+            },
+            {
+              "path": "docs/boost.md",
+              "sha256": "259dc370ca042d735383944fa05b4a2edd87fa5bce439696661b20a8f1615bb0"
+            },
+            {
+              "path": "docs/composition.md",
+              "sha256": "36ba9307e66f818190077bec618bf42676925027fb41802e727dad8b628c54a8"
+            },
+            {
+              "path": "docs/entry.md",
+              "sha256": "67939adb61d9386348ccdec62d6ecb31bbe74ead70758cbbf3d026ef9ddb3c03"
+            },
+            {
+              "path": "docs/flow.md",
+              "sha256": "8c08d221cd8085805dba7e1c21d00cbbebfe2a41ee6f9e4d3c7953baa910f721"
+            },
+            {
+              "path": "docs/forms.md",
+              "sha256": "376e9ead2c0f09804e6be8000c27535520a2b728e40e005800a58ebb1910cf8e"
+            },
+            {
+              "path": "docs/host-delta.md",
+              "sha256": "70a5a13249bd07a57d9a498d632242657de864846af93cc8067c0926f7ffd4f4"
+            },
+            {
+              "path": "docs/levels.md",
+              "sha256": "5325a950a5bc6d869eecebbbb0dbbe0186248a8e6c4624a8ade9e24549bdf8ad"
+            },
+            {
+              "path": "docs/rc3-notes.md",
+              "sha256": "000445be42986f5368d2b01ca4cea71071494c3886ec3e291f5fab10d9d5a0b7"
+            },
+            {
+              "path": "docs/recipes.md",
+              "sha256": "4a3974e79f10930129310016d493aad810163c22a8afb0fe9b129cd6e9b47fbe"
+            },
+            {
+              "path": "docs/release-checklist.md",
+              "sha256": "d28a844ded296e49ca246263e614b478d408f334cc56db623befdcbda526031e"
+            },
+            {
+              "path": "docs/routes.json",
+              "sha256": "981f7d2096437f15fe2615a9a259ab265e5cc192a7079a1cae9f1ce7d5552e3d"
+            },
+            {
+              "path": "docs/rules.md",
+              "sha256": "e50e25d87ea4d489396084e5b1f5ddcfd1226aee82ebd50a1774e11cca3ff01c"
+            },
+            {
+              "path": "docs/security.md",
+              "sha256": "1bbc0cc2904246f411faa8bb302a3bbfdc64c6d8a16edee6a1710b606b1b1f27"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dsh-ipa-build",
+      "version": "1.4.4",
+      "archive": [
+        "dsh-ipa-build-1.4.4.tgz",
+        "sha512-E7H0dUmJ+WRz5lMq+GwJ1w1BO/nmCRcEhcnnQK1jKE3UNoF4hrQyKfeBP/Seo9zVY23xLrvcPN6bq+rGZiG2Ug=="
+      ],
+      "archiveSha256": "d9da58919fa70ee2845658ce117dd5c6802a68e20e92c62ffec2eddef70e501c",
+      "main": "index.js",
+      "originalFileCount": 31,
+      "registeredSkills": 1,
+      "registeredPrompts": 0,
+      "tools": [],
+      "skills": [
+        {
+          "name": "dsh-ipa-build",
+          "base": "",
+          "contentSha256": "17ccc22380bb82ca8bc376cb18d4db1c47cdd56115e054aa7d86d1c8bd2198d1",
+          "source": "bundled",
+          "provider": "dsh-ipa-build",
+          "resources": [
+            "LICENSE",
+            "NOTICE",
+            "POLICY.md",
+            "README.md",
+            "SKILL.md",
+            "cordis.patch.yml",
+            "index.js",
+            "package.json",
+            "scripts/bootstrap.ps1",
+            "scripts/bootstrap.sh",
+            "scripts/examples/HelloApp/main.m",
+            "scripts/ipa",
+            "scripts/ipa.ps1",
+            "scripts/templates/Info.plist",
+            "scripts/templates/entitlements.plist",
+            "vendor/ldid-master/COMMIT",
+            "vendor/ldid-master/COPYING",
+            "vendor/ldid-master/Makefile",
+            "vendor/ldid-master/PKCS11.md",
+            "vendor/ldid-master/README.md",
+            "vendor/ldid-master/_ldid",
+            "vendor/ldid-master/docs/ldid.1",
+            "vendor/ldid-master/docs/ldid.zh_CN.1",
+            "vendor/ldid-master/docs/ldid.zh_TW.1",
+            "vendor/ldid-master/ldid.cpp",
+            "vendor/ldid-master/ldid.hpp",
+            "vendor/ldid-master/machine.h"
+          ],
+          "reads": [
+            {
+              "path": "POLICY.md",
+              "sha256": "71ebc436a1b6f20d552737fae32d11f7f90ac70b118e2b11d20865413c92763a"
+            },
+            {
+              "path": "SKILL.md",
+              "sha256": "412c67105eaffa5a2e002253d42b6d140eab8e41908d74fa292c25c7c46a5b6d"
+            },
+            {
+              "path": "scripts/bootstrap.ps1",
+              "sha256": "905960b53475f7f1801312bad2c21971d290b5baa2c77cee5fd239129b7df328"
+            },
+            {
+              "path": "scripts/bootstrap.sh",
+              "sha256": "01ea35c67b4073b905e72fabaaab4c34506a9d745e6ce242c172a2558174478d"
+            },
+            {
+              "path": "scripts/examples/HelloApp/main.m",
+              "sha256": "e32f66023a6c1fd40217e52fb4689fbb4ff15bfaf53e312bd44fcc335191fd17"
+            },
+            {
+              "path": "scripts/ipa",
+              "sha256": "8d02feb2bbd11a55e40c5e636f14682c28208e25fb3c85a51012543f2db092aa"
+            },
+            {
+              "path": "scripts/ipa.ps1",
+              "sha256": "70ffb1f66b145decb2cdd51c07abb5f7c9d2449a9aafd345584a16ca274dc438"
+            },
+            {
+              "path": "scripts/templates/Info.plist",
+              "sha256": "227e9c3ce3a66bfc52484abe3944921ce113b19553f9b3f1313eeeaab1babe52"
+            },
+            {
+              "path": "scripts/templates/entitlements.plist",
+              "sha256": "def5aca7cb19885a642df7d732bc9017a020c93f57e178d9118755940e0abd30"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dsh-trip-agent",
+      "version": "1.0.1",
+      "archive": [
+        "dsh-trip-agent-1.0.1.tgz",
+        "sha512-qEmC4hYQfPDq63zcglQ6gsGdXMOmFhLl3micYF5ztuc1guDZKOzCoMK9jGsJWh2M5MsKxn8MUmqTPnYiChutHA=="
+      ],
+      "archiveSha256": "50fa55b18f9a84341ba9f736f34141089f9c9f4d8554730db0b15a4d09568ca2",
+      "main": "dist/index.js",
+      "originalFileCount": 17,
+      "registeredSkills": 0,
+      "registeredPrompts": 1,
+      "tools": [
+        "get_weather",
+        "search_map_poi",
+        "get_reviews",
+        "search_hotels_realtime",
+        "search_flights_realtime",
+        "search_tickets_realtime",
+        "search_trains_realtime",
+        "search_trains_12306",
+        "get_real_distance_matrix",
+        "save_itinerary_to_file",
+        "set_api_keys",
+        "generate_amap_marker_link"
+      ],
+      "skills": [],
+      "promptSha256": "991554c6d989c06fc32eb0cd930ac97123c1d96ce6ed2b8b149b6fa56ba72fc1"
+    }
+  ]
+}

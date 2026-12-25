@@ -1,0 +1,16 @@
+{
+  "name": "dsh-finops-suite",
+  "version": "0.2.8",
+  "type": "module",
+  "dependencies": {
+    "dsh-einvoice": "0.3.2",
+    "dsh-bankrec": "0.2.2",
+    "dsh-ap-three-way": "0.2.3",
+    "dsh-travel-recon": "0.2.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

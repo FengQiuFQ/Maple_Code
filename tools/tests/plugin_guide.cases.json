@@ -1,0 +1,82 @@
+{
+  "cases": [
+    {
+      "issues": [],
+      "main": "./index.js",
+      "version": "0.1.23",
+      "originalFileCount": 25,
+      "tools": [
+        "laya_ask",
+        "laya_plan"
+      ],
+      "name": "dsh-laya",
+      "archive": [
+        "dsh-laya-0.1.23.tgz",
+        "sha512-i05Ra26FUtp799pf7JEBx2sHCv0T2bTafM+hGlPSmxDEB8jXt1qCWMl1qSNSatbAQQEfrr3LnEEuhoNxx+gY0Q=="
+      ]
+    },
+    {
+      "issues": [],
+      "main": "./lib/index.js",
+      "version": "0.7.2",
+      "originalFileCount": 92,
+      "tools": [
+        "dsh_fast_adapt_audit",
+        "dsh_fast_adapt_doctor",
+        "dsh_fast_adapt_smoke",
+        "dsh_fast_adapt_batch"
+      ],
+      "name": "plugin-fast-adapt",
+      "archive": [
+        "plugin-fast-adapt-0.7.2.tgz",
+        "sha512-7e0PxmF+CqlofILTW3Rey7/IoD/NuYGHU7Y/LGygM5NTOVOSQYdI6Ojp2PzfPtzjRHZmdniP8sukncJ0Fw1B3g=="
+      ]
+    },
+    {
+      "issues": [],
+      "main": "index.js",
+      "version": "0.1.3",
+      "originalFileCount": 35,
+      "tools": [
+        "reunion_inspect",
+        "reunion_read",
+        "reunion_import",
+        "reunion_continue",
+        "reunion_digest",
+        "reunion_compose",
+        "reunion_commit",
+        "reunion_load",
+        "reunion_unload",
+        "reunion_list",
+        "reunion_delete"
+      ],
+      "name": "dsh-reunion-import",
+      "archive": [
+        "dsh-reunion-import-0.1.3.tgz",
+        "sha512-U2cb0OQk6vvoR2RvnGcvC6XwSbi8qjAxoGAsof7ALxdsPp1f6nE9+pjcGJ3JfQIFxyRL8PLODmxVcNAyDjGMEQ=="
+      ]
+    },
+    {
+      "issues": [
+        "Unsupported host service: webServer",
+        "Web client contributions require the original web host"
+      ],
+      "main": "./index.mjs",
+      "version": "0.4.30",
+      "originalFileCount": 54,
+      "tools": [
+        "claude_scan",
+        "import_claude",
+        "claude_export",
+        "move_detect",
+        "move_preview",
+        "move_run"
+      ],
+      "name": "dsh-claude-move",
+      "archive": [
+        "dsh-claude-move-0.4.30.tgz",
+        "sha512-vkamu57BoZn0GdKEGM/3QxIt0r718bS54oansaKwy2dhMzlXnbQPl23LITy77mnbT3b2TX2l0at5k7mA0BttcQ=="
+      ]
+    }
+  ]
+}

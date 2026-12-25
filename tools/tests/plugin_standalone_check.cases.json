@@ -1,0 +1,524 @@
+{
+  "marketIndexSha256": "15df73ee9576a56cfe5fd0801133d91405fee390d45b5c48a86c1261be987276",
+  "marketMetadataSha256": "13b944d217fe4858ad1c29f7ab82f9aacbd8141323e93211caba9c9b459d3925",
+  "cases": [
+    {
+      "name": "dsh-aqua-input-check",
+      "version": "0.2.28",
+      "suiteVersion": "0.2.27",
+      "archive": [
+        "dsh-aqua-input-check-0.2.28.tgz",
+        "sha512-8yY1FTB/CIPIWD4E/7Tmgu+W0Rv5v2N9QNMYCJnA9oSGt6kvFYSTJNRkHdKPwQXiiaFl0GYrgxR6/Ci27ROzwA=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "ea7430e182265dbd7c2c1dcc082d849a011f9b5405be4c2aacea3345f0ff8e19",
+      "tool": "aqua_input_check",
+      "sample": "samples/quickstart/input/AQ-001-unsafe.json",
+      "sampleSha256": "6860a193b9c57ee7145a4d6c2bad73b049264a9b5df9d5646200b77355a1bf8d",
+      "expectedSha256": "0bbec3189b03742eed82e3035c129fef233be80940decaaec908385d8a88d6c1",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "AQ-001",
+          "pondNo、species 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-archive-check",
+      "version": "0.2.26",
+      "suiteVersion": "0.2.24",
+      "archive": [
+        "dsh-archive-check-0.2.26.tgz",
+        "sha512-WNEUCi92bzpi+C5ZFSQj2HgEffUF6uP0A1dubAQsU0LJcbEIDumT2JdF7qAYPxOe5iH/4eobBHgexUQigbw31Q=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "94c910cd69bcb49952f2e95598ce8d04679cf76dae16efb8dff4b4f362b56ebd",
+      "tool": "archive_check",
+      "sample": "samples/quickstart/input/AR-001-unsafe.json",
+      "sampleSha256": "93df4855c2e53a74920ac44234bfe22207d5b67e311c9bdfd2cabda70f83724b",
+      "expectedSha256": "14b75fc50ec101ac59496d42207e5847591163618778dae323c25f03fa6d939c",
+      "rulesetVersion": "2026.1",
+      "issues": [],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-bid-ca-precheck",
+      "version": "0.2.25",
+      "suiteVersion": "0.2.24",
+      "archive": [
+        "dsh-bid-ca-precheck-0.2.25.tgz",
+        "sha512-+oZdC3zhrC75TEBJ8eRvSRkkklKruHotee/DsuUaDduBrR/CGgUlsWuK1vhHy8fOUdPfP+JX2gJl+4BrSK5Jew=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "95fdd1d301187fba93781c6e950e125160180db9130272d796f6961ebe696d98",
+      "tool": "bid_ca_precheck",
+      "sample": "samples/quickstart/input/BC-001-unsafe.json",
+      "sampleSha256": "e3dd5474d3a729a98269b5c2a9272bbedf22109204ce811df3d7a541c5565ee8",
+      "expectedSha256": "9ad4081d2d953cf153bfba469e322663817daeab6165379b61e4b3ccc87f656f",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "BC-001",
+          "「response」为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-bid-qual-check",
+      "version": "0.2.24",
+      "suiteVersion": "0.2.23",
+      "archive": [
+        "dsh-bid-qual-check-0.2.24.tgz",
+        "sha512-m4TzpxYbWv+pFV3eMd0a+4fmwRlBqmweYDW5yABM+OsasF4vpRpvByKuBD2n0d0GTrPvJXmmDf5+ChjLlcuNEw=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "9b8e80f0ae214e653f0ff9601b827f6d83be6ca06c829b3ed1e8020e9a2b1c61",
+      "tool": "bid_qual_check",
+      "sample": "samples/quickstart/input/BQ-001-unsafe.json",
+      "sampleSha256": "a710915a4f4f4096f4085d7da333551af36558c3f982005e55c2b01e81a5f6a2",
+      "expectedSha256": "d171c53a7fe0d563d702457d7af32986cb09b664fd05f1331010f0ceb9ec2f9b",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "BQ-001",
+          "required、criterion 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-contract-stance",
+      "version": "0.2.23",
+      "suiteVersion": "0.2.22",
+      "archive": [
+        "dsh-contract-stance-0.2.23.tgz",
+        "sha512-Ic663rZLz523Uiv8KzXbrEqtL7jpUfzL7H/B22XQCAl9GMdTNg/TtqHfl1Xc/JXXz0sHaHIBxWD05U+GeptoPQ=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "c781fc9539e3368eb610703c17912b26eca08aec425b01277d905f834199741f",
+      "tool": "contract_stance",
+      "sample": "samples/quickstart/input/CS-001-unsafe.json",
+      "sampleSha256": "5f65f6edddb853a512d4d0330e2633891b38d924e5b69d519158d7ec60f1ba3c",
+      "expectedSha256": "3eefadbfa698a73988e19f8f50b0dfbb791637243391c8431df7248e4cd2b860",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "CS-001",
+          "「text」为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-customs-doc-check",
+      "version": "0.2.24",
+      "suiteVersion": "0.2.23",
+      "archive": [
+        "dsh-customs-doc-check-0.2.24.tgz",
+        "sha512-YtOGs7/HBFA4gI1CEt2PPp4GHI8bWi4UgFzqt30aNWjymRTB5P4YmnfdTEF9DE9VnQ/GHBSQjMs8uWyzT4qYng=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "e00ccbe9a2e63ddfa66dd42306ac723966a5cbbe51ddacaed267c703d988944b",
+      "tool": "customs_doc_check",
+      "sample": "samples/quickstart/input/CD-001-unsafe.json",
+      "sampleSha256": "48414fbbbc9e384c2069b8d1329fa3a283873f37063cfafa5638208eee06a7a5",
+      "expectedSha256": "bc9141729e35b31afbb73d92e0e9979890a767c856f1a75fe04ca6b6a87ac2cb",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "CD-001",
+          "goodsName、amount 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-demurrage-ledger",
+      "version": "0.2.23",
+      "suiteVersion": "0.2.22",
+      "archive": [
+        "dsh-demurrage-ledger-0.2.23.tgz",
+        "sha512-BY0LRmYxvstJ+BpnKaGjx3qSz0qQKUF0wwP5GmmbiBlTn/1pph8fWuJ0cQwGIx4+UR/kFjab5/gGzmRLr+e7zQ=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "52b8a9f9a141f8ada9fa746dca32cc07931b51f1125803d4a444e14b2869c1e7",
+      "tool": "demurrage_ledger",
+      "sample": "samples/quickstart/input/DL-001-unsafe.json",
+      "sampleSha256": "8540accbac707350e184e03ae8ef957ccff2378e793332acbf917674f8237637",
+      "expectedSha256": "77127cc19152bdef89964be0cafb481e5c07888fd5299b12253a4571cc7f7283",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "DL-001",
+          "containerNo、blNo 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-drill-script-check",
+      "version": "0.2.23",
+      "suiteVersion": "0.2.21",
+      "archive": [
+        "dsh-drill-script-check-0.2.23.tgz",
+        "sha512-e+EfzSeZNQH9bs8aguC7/OfGhTGqwg9iCSb+oenqABbYzV3QTw/u69okzUxDJdTZ2xv7f9arLv+NG5Y9lkPdUA=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "34730fb809d40f2f7c3abf5d6641092d56532ff964da35f0f8aa83de69fdcdd0",
+      "tool": "drill_script_check",
+      "sample": "samples/quickstart/input/DR-001-unsafe.json",
+      "sampleSha256": "1d3d16e2e436057f43dc36800d6e51fcdf84622271a3c2698b1b65d7c6301b76",
+      "expectedSha256": "3418a7661d8e5191bedb11979a0deb94fe79228243e163aa1e3c12b5bcb91984",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "DR-001",
+          "phase、script 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-eia-guide-check",
+      "version": "0.2.25",
+      "suiteVersion": "0.2.23",
+      "archive": [
+        "dsh-eia-guide-check-0.2.25.tgz",
+        "sha512-a41KUzTWJrhge3SVXnhMUfCt6q7XhonaqVbQsvZfLTP49Tucn75tQQP4jO6IwgeASOu1BD/s1XwFzY430oIiVA=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "69e05f2c9338a0ec7aaa7b695be45c87dd3f5549f9f182e520caac623f4d2c43",
+      "tool": "eia_guide_check",
+      "sample": "samples/quickstart/input/EG-001-unsafe.json",
+      "sampleSha256": "0fa5bc5dfa74e32b662a21aa79188f294112894ad0caf425248f5407ebf18388",
+      "expectedSha256": "4eb34ca2ca45b450f9a5193103c9c9819988b613f7b3a7ff1413cdb78dc94bef",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "EG-001",
+          "guideName、guideCode 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-emergency-plan",
+      "version": "0.2.23",
+      "suiteVersion": "0.2.21",
+      "archive": [
+        "dsh-emergency-plan-0.2.23.tgz",
+        "sha512-ittNkjzSj+6cYO5MbUK7P7wZTOnLOeeAZb7krgRfAmOswTsxCsoyJOFsn1AzEvMUh45+qrmBTPE9XT7sk5SfTw=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "98ce854b35ba64a3682f113e00cbbec568f88ed10644415e9fc5fcd6db6cd132",
+      "tool": "emergency_plan",
+      "sample": "samples/quickstart/input/EP-001-unsafe.json",
+      "sampleSha256": "1b806a049d3a3f26681f444bf928b9fd7476ec48ce1100e53d3c75e7a54306c1",
+      "expectedSha256": "dd454f0325aeea60a9902bb717567e20a23145d90036b3ad78c874949d6d5811",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "EP-001",
+          "未找到要素「处置措施」"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-essay-rubric-check",
+      "version": "0.2.23",
+      "suiteVersion": "0.2.21",
+      "archive": [
+        "dsh-essay-rubric-check-0.2.23.tgz",
+        "sha512-M//M30KSqovu4ODnu0hfzeavGXv+Ql8fzzrDPjtGRlMpCF1DJlwycos7LuW3LufQwLG1e6N/lZtGhzjs9yLhrg=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "9abdd8b5bf4d43df4c07f32d9e839b885ab38d46c662852ee3c017cc5f54de49",
+      "tool": "essay_rubric_check",
+      "sample": "samples/quickstart/input/ER-001-unsafe.json",
+      "sampleSha256": "9310cfda3c69c5857bcd63f13f7d9418f22b64d6d4af2c3466d0294140762929",
+      "expectedSha256": "2518592be3077bff698d0134ebc76da9a1b102dbc50ed9d8eb67312f2880cfd5",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "ER-001",
+          "criterion、levelDesc 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-evidence-check",
+      "version": "0.2.27",
+      "suiteVersion": "0.2.25",
+      "archive": [
+        "dsh-evidence-check-0.2.27.tgz",
+        "sha512-tslKYMnM9nGV3ng7ATflXmSrTNJreGa3EJgVCOU/GNLi60s9Ot5Wu31AI09Q2m/MFVMqh5CcB5y/IRRdNBSq3w=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "96a95f5a615758ed24c53f40dc3a963291012c8a7932dacefd37547672d86abf",
+      "tool": "evidence_check",
+      "sample": "samples/quickstart/input/EV-001-unsafe.json",
+      "sampleSha256": "f88e0bbd62d5789ab2dad8839fecf6c12121dc29b7245e8b2cf4bcee1b019c04",
+      "expectedSha256": "f69b598ea3a9806b2f57562fe8d2cfc3c65dadebb171a999766ac01eb627d1a7",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "EV-001",
+          "claim、exhibitName 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-export-ctl-check",
+      "version": "0.2.26",
+      "suiteVersion": "0.2.24",
+      "archive": [
+        "dsh-export-ctl-check-0.2.26.tgz",
+        "sha512-jY+xprcLigz5EX051EHgyCjpMcfYZ7M1kGil71MpY2VqEBqqsDjMmWvSm9oSmEug6jq2VDelAmkAPTA5g9rz1A=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "ad60699ad9e960828cb22cbc7c771193f98f558f256e09f2a7802efa2380c6a3",
+      "tool": "export_ctl_check",
+      "sample": "samples/quickstart/input/EC-001-unsafe.json",
+      "sampleSha256": "c1354e610d86a08003498fd585b0e19cfa5a7fd4838adb4a10886d4c75190b20",
+      "expectedSha256": "f6ef3de496a1f1255bd15edf5130402caee2d452c8352ade6717217a826d5275",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "EC-001",
+          "「controlled」为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-forecast-penalty",
+      "version": "0.2.24",
+      "suiteVersion": "0.2.22",
+      "archive": [
+        "dsh-forecast-penalty-0.2.24.tgz",
+        "sha512-BH+qn1fclFipLF8B5MovKtBekvD6Vcdc52WPKIQWIMqX/DBzsDzNXGsImk2dlv6faceZx3ReS5t2AC1fi83Dhg=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "a7164ac66070fffc3a2a957e6f141df311788b1251887ff3fc4f9e95cd9e8526",
+      "tool": "forecast_penalty",
+      "sample": "samples/quickstart/input/FP-001-unsafe.json",
+      "sampleSha256": "025ce4a32455fa8198689b014becd81ec3a83ddeb92d8e8f42c46a71eb5f8242",
+      "expectedSha256": "d5ddbf169f316dbd9b3bd76fe3d6e6c1d94984047770e574d88a49b909b66871",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "FP-001",
+          "材料表头缺少 subject"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-gongwen-flow-check",
+      "version": "0.2.25",
+      "suiteVersion": "0.2.23",
+      "archive": [
+        "dsh-gongwen-flow-check-0.2.25.tgz",
+        "sha512-WsOmFmJaBucYbFgRli1KpS8FqZgwOKAu3PadDTSNEgtA97+N0eq5vlpeRt0w8MdRyEpLPv0kD5A9l8ilbmFg6w=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "bbb476c226311b4f24e3a7b56bd78a106cad2e92df3a0c56dcfb84093c139efa",
+      "tool": "gongwen_flow_check",
+      "sample": "samples/quickstart/input/GF-001-unsafe.json",
+      "sampleSha256": "5562c4af484bcb565b95cac8ad1adce6a47b516b7d66a5f2048fede8cab882a3",
+      "expectedSha256": "c2981a9ddfbbb201e756d8ac0d2e42c10ef56b22688ee0a8174e63b2fe1e47ab",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "GF-001",
+          "「handler」为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-gongwen-word-check",
+      "version": "0.3.8",
+      "suiteVersion": "0.3.3",
+      "archive": [
+        "dsh-gongwen-word-check-0.3.8.tgz",
+        "sha512-/OtLY1JEihOAgNsQxYQsSHDBhSthB6CU9CNaJh+JAilbM6zISpdJrIcyxv0sV5VKHxSzslrUOuoaqtOHNgCZ3w=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "b716b8a3aa5ead94b5d79f8626184844771331649980a3a2577f757a0532a63f",
+      "tool": "gongwen_word_check",
+      "sample": "samples/quickstart/input/GW-001-unsafe.json",
+      "sampleSha256": "0af4b41c8036eefc96a9db15f7aa3e98d11a8d13265e8c25d3f166646548341b",
+      "expectedSha256": "09cfe54cf92af12b62d8debc805f5c71177ee026d7f36c1e7b224047c1a3ff44",
+      "rulesetVersion": "2026.2",
+      "issues": [
+        [
+          "GW-001",
+          "「某政发[2026]15号」不符合配置的形式"
+        ]
+      ],
+      "hostIssues": [
+        "Web client contributions require the original web host"
+      ],
+      "commands": [
+        "gongwen"
+      ],
+      "goldenMetadata": {
+        "version": "0.3.8"
+      }
+    },
+    {
+      "name": "dsh-guard-plan-qc",
+      "version": "0.2.24",
+      "suiteVersion": "0.2.22",
+      "archive": [
+        "dsh-guard-plan-qc-0.2.24.tgz",
+        "sha512-ZsNhNwY0VnHq/tr028+STibfZu5H/cf9MVMDMSZ2tIY19QZB1Jvi8IBCNiZ3ZyE7GS08/3QSKbzkgqBNRl1Izg=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "1f8657bf6235cd25561a9f298fd60b9d74d1f9dc3c9bfcf5a873c06b47fa5529",
+      "tool": "guard_plan_qc",
+      "sample": "samples/quickstart/input/GP-001-unsafe.json",
+      "sampleSha256": "c5ffd1ac9c9e869c65a0fb4abacd0b4dcb0596f3600812bafadd456bf1135604",
+      "expectedSha256": "bdf1340b969d3593941427fcee64262a676e58e5287bc414439b8c864828dda1",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "GP-001",
+          "缺少 规格型号"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-hazchem-check",
+      "version": "0.2.27",
+      "suiteVersion": "0.2.25",
+      "archive": [
+        "dsh-hazchem-check-0.2.27.tgz",
+        "sha512-iu11bbq/3qrC92Sl7CKy7xyJEwJWu2IVjeIzw4XWtDMAFP5N6pTLif8STOn8gDKThbDQsfIDBcI61RGHd24MPg=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "caf10568342e703e39d1e5bb387029b9d7918af873ac8b7dd09a560508e186d8",
+      "tool": "hazchem_check",
+      "sample": "samples/quickstart/input/HZ-001-unsafe.json",
+      "sampleSha256": "91963d99e3260cf2c0952c88b5f1293472f7d9c389a19f3f9f7fe527544a3c93",
+      "expectedSha256": "9b14a46980836c0b6f98e19711d79efa651577607e66bf9b48465544b93550fc",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "HZ-001",
+          "chemicalName、hazardClass 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-nsfc-form-check",
+      "version": "0.2.25",
+      "suiteVersion": "0.2.23",
+      "archive": [
+        "dsh-nsfc-form-check-0.2.25.tgz",
+        "sha512-ldPZA2FwKQEGSzCJNVODlFnKIyFDaCj3b6v7aexMCpOJqp31tOhn7A2isjZWMYqoNrbfCq7oNEswNyZVs4m1Kw=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "b5cf3fdf3cc2c44bd5c249af29aec15483bddbddcf9480bec63f77867b0fdbe8",
+      "tool": "nsfc_form_check",
+      "sample": "samples/quickstart/input/NF-002-unsafe.json",
+      "sampleSha256": "ef7cae5840e66b5994ae032fc3267f1bd06837dc327465d2dd90e4f596edb380",
+      "expectedSha256": "728eef01579dafb217c77e19cae26d04c03d63cfcf9700706d0162c76169610a",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "NF-002",
+          "张伟"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": [],
+      "fileArguments": {
+        "authorNames": [
+          "张伟"
+        ],
+        "institutionNames": [
+          "示例大学",
+          "示例大学附属第一医院"
+        ],
+        "advisorNames": [
+          "李建国"
+        ]
+      }
+    },
+    {
+      "name": "dsh-ppap-check",
+      "version": "0.2.24",
+      "suiteVersion": "0.2.22",
+      "archive": [
+        "dsh-ppap-check-0.2.24.tgz",
+        "sha512-OrLGCzqI9ju4wtxLiUk5Mqzs6CTC18amm9eFbhgJrULF2dJqZaIaJC1YSzlB/RNeCSqp/UMMtWiMQDL1FDmV4w=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "b8f85b5d283d451365c8f2afba4c3c37b7ba30b4a052e3468d3d5e49c7301e67",
+      "tool": "ppap_check",
+      "sample": "samples/quickstart/input/PP-001-unsafe.json",
+      "sampleSha256": "b58283cd917c094961d73dc9d15d5454a69a8d1f25610ca8f47a5106cf7f4b57",
+      "expectedSha256": "47d00ed5104674322e49ddd920e7ec0ecbb4a12440ef039445e6cb27303f6d69",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "PP-001",
+          "第 2 行「required」为「是」，但缺 submitted"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    },
+    {
+      "name": "dsh-spc-gbt-adapter",
+      "version": "0.2.23",
+      "suiteVersion": "0.2.21",
+      "archive": [
+        "dsh-spc-gbt-adapter-0.2.23.tgz",
+        "sha512-RAlLTwPOt26xIzZ0WD80D7dJrgPIuPR5wNDZT1JLKJC7QJrJtLoDoM2+3n5xySNPGN/yTB3pLjf76izObtOV4Q=="
+      ],
+      "main": "lib/index.mjs",
+      "sourceSha256": "06ed05627309f662316a18685c00565dd1b75b405fb561a089ea63d2f54fa795",
+      "tool": "spc_gbt_adapter",
+      "sample": "samples/quickstart/input/SP-001-unsafe.json",
+      "sampleSha256": "b6c2f40d8c1ab66e19287cbd8476daafbde5b0ad0aed7fe4367fa34d6e4c0864",
+      "expectedSha256": "e6f4a41757b2044e6acd06350be220fa9d52892d65e574629621262b9d8cb040",
+      "rulesetVersion": "2026.1",
+      "issues": [
+        [
+          "SP-001",
+          "characteristic、chartType 都为空"
+        ]
+      ],
+      "hostIssues": [],
+      "commands": []
+    }
+  ]
+}

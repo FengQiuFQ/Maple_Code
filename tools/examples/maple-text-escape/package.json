@@ -1,0 +1,29 @@
+{
+  "name": "maple-text-escape",
+  "version": "1.0.0",
+  "description": "Convert draft text to and from JSON strings, HTML entities and URL components.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "files": ["lib", "locales", "licenses", "cordis.patch.yml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "dshGo": {
+    "v": 1,
+    "title": { "en": "Text Escape", "zh": "文本转义", "zh-Hans": "文本转义", "zh-Hant": "文字跳脫" },
+    "icon": "code",
+    "wants": ["draft"],
+    "contributes": {
+      "composer.actions": [{
+        "id": "read-draft",
+        "label": { "en": "Escape", "zh": "文本转义", "zh-Hans": "文本转义", "zh-Hant": "文字跳脫" },
+        "icon": "code"
+      }],
+      "panels": [{
+        "id": "escape",
+        "title": { "en": "Text Escape", "zh": "文本转义", "zh-Hans": "文本转义", "zh-Hant": "文字跳脫" },
+        "icon": "code",
+        "placement": ["session.tab", "features", "chat.panel"]
+      }]
+    }
+  }
+}

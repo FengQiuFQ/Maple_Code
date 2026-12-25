@@ -1,0 +1,17 @@
+{
+  "name": "maple-plugin-runtime-fixture",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "dshGo": {
+    "v": 1,
+    "capabilities": ["hooks", "before-send", "micro", "overlay"],
+    "contributes": {
+      "panels": [{ "id": "status", "title": "Runtime", "micro": "caption" }],
+      "micro": [{ "id": "caption" }],
+      "overlays": [{ "id": "subtitle", "channel": "caption", "text": "Fallback caption" }],
+      "settings.items": [{ "id": "enabled", "label": "Enabled", "kind": "toggle", "group": "plugins" }]
+    }
+  }
+}

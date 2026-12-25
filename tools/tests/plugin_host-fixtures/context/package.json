@@ -1,0 +1,13 @@
+{
+  "name": "maple-plugin-context-fixture",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "dshGo": {
+    "v": 1,
+    "contributes": {
+      "panels": [{ "id": "context", "title": "Context" }],
+      "composer.strip": [{ "id": "context-strip" }]
+    }
+  }
+}

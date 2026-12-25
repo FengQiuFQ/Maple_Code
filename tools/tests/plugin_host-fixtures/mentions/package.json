@@ -1,0 +1,16 @@
+{
+  "name": "maple-mentions-fixture",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "dshGo": {
+    "v": 1,
+    "title": "Mention fixture",
+    "contributes": {
+      "composer.mentions": [
+        { "id": "memo", "prefix": "memo", "label": "Memo" },
+        { "id": "docs", "prefix": "docs", "label": "Documents" }
+      ]
+    }
+  }
+}

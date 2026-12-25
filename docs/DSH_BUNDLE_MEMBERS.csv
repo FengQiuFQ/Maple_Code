@@ -1,0 +1,60 @@
+﻿套件,套件版本,成员,成员版本,实际调用工具,调用次数,样例范围和差异,重启验证,原包预期 skippedCount,实际 skippedCount,SHA512-SRI
+dsh-check-pack,0.2.18,dsh-aqua-input-check,0.2.27,aqua_input_check,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-uFzNH9Ok2OfPwYp+jWylFfEkYPncaL+2IwG5mrfx+SQymIdXIjLlhVxysSGhpc8e79uKU123tNLR+U2FDk86SA==
+dsh-check-pack,0.2.18,dsh-archive-check,0.2.24,archive_check,2,官方样例匹配,报告一致（忽略时间）,4,4,sha512-WaKhzCWt2uHqmMwBynrorEiCMKPPTtVyHAmvXJkKOF6/79wMoZO8WW/I2LPgqLSVMU2n4ntJOo4DOhaSdUAeew==
+dsh-check-pack,0.2.18,dsh-bid-ca-precheck,0.2.24,bid_ca_precheck,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-7O6EAgyPMkbbn5aGMtqBxK5MrbkW67yto2mJT2moL7O1xsbolH1L/hLvPqdSMmJoGiVN0NYohuJ9QMV4EuS19Q==
+dsh-check-pack,0.2.18,dsh-bid-qual-check,0.2.23,bid_qual_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-VHdKquFTi+bnhVsNx3KmmYG9WotKoj/JE5kWYJFjuMPH8gGDZuAFEDlsHfySiZ76lksaz80vrbWeQXHLs7doow==
+dsh-check-pack,0.2.18,dsh-contract-stance,0.2.22,contract_stance,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-pm0+TE4yLL5tK0VlA3JK/C/ZsL392UPQZN1ZU/lPpGZ7j6r5IuNpFwBE+tvvCbMafD2axYcL9kwbAK5vaywx4A==
+dsh-check-pack,0.2.18,dsh-customs-doc-check,0.2.23,customs_doc_check,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-lsFADHQCdHjWrwkd66brHq1pUz3Q1aFSb33eTg2bvZ1sQ6syqEBKLra98j8AbT58m7c2967uUvtQ76x2oiBfDg==
+dsh-check-pack,0.2.18,dsh-demurrage-ledger,0.2.22,demurrage_ledger,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-aWVCMnL3UBQ4IYPMaUF+xgmPO5bMTRxGcHyzH8q7s3O6j5IyxaIuk2IeQZ87TS+6swyc3b8loPU9IolNRE5E1w==
+dsh-check-pack,0.2.18,dsh-drill-script-check,0.2.21,drill_script_check,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-wW2CCEvojS3PIs7FGo2OqfU06/5GYGP0nUvrOF5RDnHl3wLfSed1QOVtVfYQmYngRQeTsCMBi7dnkhKf1x2HeQ==
+dsh-check-pack,0.2.18,dsh-eia-guide-check,0.2.23,eia_guide_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-Z+o5AZEZRycURl6WjlqoKulfqcNdIGcLSCgjNagIo4WdgmBtxZMh39nZKih8o2kNfV0vGrEhf4fzdHxFzCbe4w==
+dsh-check-pack,0.2.18,dsh-emergency-plan,0.2.21,emergency_plan,2,官方样例匹配,报告一致（忽略时间）,5,5,sha512-v7KQCs/JonFAXhLr/8G+TzKz4QdCkFxvHKj4UT/mfPKVS1oNAbh4yNKmkELPqMfok1qKzWfhEmvF1bkjWrY5Ww==
+dsh-check-pack,0.2.18,dsh-essay-rubric-check,0.2.21,essay_rubric_check,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-3gBn5cbox1V6uJE8/WHxjorNd6duZKkNSeBHiaE9jrLsNoxvidrzDBoxoYuTkr2FHT9VM8MC2PtzBzwLRQV4SQ==
+dsh-check-pack,0.2.18,dsh-evidence-check,0.2.25,evidence_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-Q1NZMsyRlmB8BL46/44nDWKiNG8tnIF3eaZMDmSrYe8Th4ou51/rTWkjxoOPN+yOwVWe6hB1SMxIRQeIj/UF/A==
+dsh-check-pack,0.2.18,dsh-export-ctl-check,0.2.24,export_ctl_check,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-hmOEbjQixX46RoULpiMxPl1Fdjmt4aWiv4LgeZI/9wvak65+ywRMhkw8SCjjE79Ppsc7+7Prt3WWQPpDT3z6/w==
+dsh-check-pack,0.2.18,dsh-fmea-table-check,0.2.21,fmea_table_check,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-nl2j0uq1QzqbncYcqYsQbBVK/v96NyhLrGCM4uTrGPFZx+yav/9y+14qdosNgL8bc/Fw60gjhy0dPgKejPgm2A==
+dsh-check-pack,0.2.18,dsh-forecast-penalty,0.2.22,forecast_penalty,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-WGt7Y7HOCySHfqRortwlKkr+60a+sX4xEJzI+FcRYj5EPpuAI2hcrdXsRloc/pXMnMtR1YhqR+JP9mBlZr5kcg==
+dsh-check-pack,0.2.18,dsh-gongwen-flow-check,0.2.23,gongwen_flow_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-53vdAkH5zd1qU4jjfY7fydvJcTSNs6wdunJr2tp3TkqYVjl3E8fHdzQPN0U301YYl1uAP436MUUVomHoqwOZAg==
+dsh-check-pack,0.2.18,dsh-gongwen-word-check,0.3.3,gongwen_word_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-UiK4aCnyiLT6KQqfAKNwWbsjR5VJY2iEvCRmZMSJ7PbYnU8qw/ynPTKgDDYk5s3ocm4lJXLyAm8oG4HxcNnqaw==
+dsh-check-pack,0.2.18,dsh-guard-plan-qc,0.2.22,guard_plan_qc,2,官方样例匹配,报告一致（忽略时间）,3,3,sha512-C5ri/URcUVzGiXCkvC3awtLaJwOnHFL1BwOllos7sPOLpifN1RO5P769RUuU0lJtqmbqP5rfhMC/IebzUZ3p9Q==
+dsh-check-pack,0.2.18,dsh-hazchem-check,0.2.25,hazchem_check,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-18BnQ/AfxYXiUEDKariaMYalb3wS+aKAsw/u1ceJQGgipYjXNNsO5a17gNPeItqsoI0gQgyjp/zW7YxfvPKwzA==
+dsh-check-pack,0.2.18,dsh-hazplan-check,0.2.23,hazplan_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-ex6yrumUdnsdH1XD5/b3bfqqEjSk7fKZT8hqhKp1QNgQTs3tZxyDe9tIMvW5UWUYmRlz74pCFh3SDmmMY4PRZA==
+dsh-check-pack,0.2.18,dsh-hidden-risk-map,0.2.22,hidden_risk_map,2,官方样例匹配,报告一致（忽略时间）,3,3,sha512-3IFT6gLUz5nF+q6g5kncIO3vGhotP5qV4XbSYIj1HGmrdRZj8Sk8Pr35S63Ll1VXsSAEbrF4QRFOhN6F7HX47w==
+dsh-check-pack,0.2.18,dsh-hs-classify,0.2.23,hs_classify,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-Huok7ahKm79aL0kYjnm4NPa87qnAbmX2PP4vQ8yxc6mGNmbDbPlqssNavrjumrG+PA+c/4uGxxOIfwWywIRbQw==
+dsh-check-pack,0.2.18,dsh-icd-rule-check,0.2.25,icd_rule_check,2,官方样例匹配,报告一致（忽略时间）,7,7,sha512-3g6jHmAO3aspfmhaFMhqrvi4GG3dDdgSRex7PvLckIK9eW9RKUVcnsLOIBckojWkkjYDBPTV07DH65vR1bVdQQ==
+dsh-check-pack,0.2.18,dsh-lawcite-adapter,0.2.25,lawcite_adapter,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-T5ONAJqgrX5+TvF9QPCO/8aKHzN2d/9AvvKgemgVfghQA+sNPQiBdJlD+FWkWBI0pQ5flRhBdPNie8ZFdE1oog==
+dsh-check-pack,0.2.18,dsh-lc-doc-check,0.2.22,lc_doc_check,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-1hwI7z1RfQvSwVIUEbclyPycmsZb9+vnZMl7uQQtYFfMUiAtqYD4kSnFhDfdMXex6HDeiDtO9f60vLRo4GZWLQ==
+dsh-check-pack,0.2.18,dsh-learning-gap-check,0.2.21,learning_gap_check,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-Za3veCeUyzgkyCGiRfJbIyQ5CAp1FrGGepjdQymPlZvVWHBx6Hl8BMWnMMWoWtUhdSSNxSt9YJ24slwg+bdW5Q==
+dsh-check-pack,0.2.18,dsh-medrec-qc,0.2.24,medrec_qc,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-gHb7AgN5E/RmUzBRGwcdtyZAtR2bnQGBrQOwNGYs/qEg8iLDtN4WKxYHLjg0XTdg5AjtPaPStC3YYdUoRtR/5g==
+dsh-check-pack,0.2.18,dsh-nsfc-form-check,0.2.23,nsfc_form_check,2,官方样例匹配,报告一致（忽略时间）,7,7,sha512-HVs6UtvMaUQhZziQA5+kaVXXns0JjmSBLs7PIYtPrHpLaVQmxj1mnBuwkGfurBbZpuxW31VGdumfDJCkqo+GBQ==
+dsh-check-pack,0.2.18,dsh-nurse-record-check,0.2.24,nurse_record_check,2,官方样例匹配,报告一致（忽略时间）,9,9,sha512-LzscMumZLje5D/zYKJu7NQpOPLCooLuE2vTSIXzOnFZxXQNTLVxHZQ2qADFJiE65bQdI+A6jWt0zpC3jV6z7sA==
+dsh-check-pack,0.2.18,dsh-origin-rvc-check,0.2.24,origin_rvc_check,2,官方样例匹配,报告一致（忽略时间）,5,5,sha512-ovkooacQT2R7XP7nSrrEF7kL7jCSW/nCGE59yAqkqqoZu5EZuJoqFwURgvZK6W6A+I9w0arvRWbm8WHux3JD/g==
+dsh-check-pack,0.2.18,dsh-ota-review-check,0.2.23,ota_review_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-OhqD4quOfsJlXyvPETTdHvPDxQqLnVjaQtau7CeHDd6KdDDOzU8r0HXbF16tLSW2sGrq8vrIrPUh8Q53HjojBA==
+dsh-check-pack,0.2.18,dsh-paper-doc-adapter,0.2.21,paper_doc_adapter,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-OBdgRp1KFkMqcwBR+CwghzWCqlVbJtoyEUixWu9oSG+nN8Qb/irDgFDD/RX7pfRe89l6IkaceW3MpZjAaoAErA==
+dsh-check-pack,0.2.18,dsh-permit-report-check,0.2.25,permit_report_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-xmKB6oPD5/Cg/tuyo80R0okKmPbIhgFujo5j06UbiBQo3JfokePebmWBiFon9UCjqaESTsgf7FnR7YZK0+EsVg==
+dsh-check-pack,0.2.18,dsh-pipeline-check,0.2.20,pipeline_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-1kSL+0mBfQ/2fnHmf39sKwbUAzYEIFnKFIcxCbSGvLA9trZYEnErOkJ0XQs5E+zuWt9AQMB46MOZHnsxZ/kEYw==
+dsh-check-pack,0.2.18,dsh-pleading-draft,0.2.22,pleading_draft,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-XBLyZw/XjzsCEgMiWs9PnwDFM+DchFkrUCn9LtP5OxkM4nkjEZ/vV0Xp+EpR5VrMovJFD/yjRzl6AS0H4V9YCg==
+dsh-check-pack,0.2.18,dsh-policy-brief-draft,0.2.23,policy_brief_draft,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-JKW7eF2gKxahds3xAMeV2kPtKE7ADCP6KdGV3PsFrdwOe0FSF4K7PGolJkmwAVmBN2KQ1E9bnl39t7Utk7gg0A==
+dsh-check-pack,0.2.18,dsh-power-loss-split,0.3.10,power_loss_split,2,官方样例匹配,报告一致（忽略时间）,3,3,sha512-v42OSKqnHgLARmvAwytOwm/MeSlFVLAscKPfkoDaZO2u8dEGeTC7sSwx0/z1S77ZC02eepna+5a4MhCtq5eQTg==
+dsh-check-pack,0.2.18,dsh-power-ticket-check,0.2.21,power_ticket_check,2,仅 skippedCount 与原包预期不同，单包也复现,报告一致（忽略时间）,5,4,sha512-tdQYUvzyxmk7v/ay+0dhTuelhJlfkYASD5PU+Y5Rad2vy/9g2R/ZTajk/8/EQUqotfdwvyJLoKcRl8ZBhQZQtg==
+dsh-check-pack,0.2.18,dsh-ppap-check,0.2.22,ppap_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-xnzskvctHTFyd7yq1bWgPOKmbjYS1vhdgL+VB0n6AjnbQFXuSnUnFGPq4jwXIFdjjivf2g6NhlUPKTsHdglKYA==
+dsh-check-pack,0.2.18,dsh-protest-deadline,0.2.22,protest_deadline,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-44prev5PFesPFPUh6R+QH7QAlwQd4+Hq8YrDOakHrtIEYW5EXPQmgy4SE9FTdRwC/FIphdis8/qlhDvdwaIqhg==
+dsh-check-pack,0.2.18,dsh-railway-window,0.2.20,railway_window,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-5YxErJVFaZAoPfCrrljoZVYcu4zmlb1NoCBkCGkbU+5+iWXyuoqY0BbnGTawGdW3iz+gqAvd43ZP9kfLy53nVw==
+dsh-check-pack,0.2.18,dsh-repair-order-qc,0.2.23,repair_order_qc,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-REYd8OHNEQiLQ/Se/kfVIpirch5GrjcDqyn7A3DSf16RTsiW14DfFD+pnTkdXIv2vM9gx8EmEq74s1Xz2zx0Jg==
+dsh-check-pack,0.2.18,dsh-review-reply-check,0.2.21,review_reply_check,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-i8F71+XTTQT6dpiiaR911EEKHt0jF2tBr+uW4v8riAqUk8/ujPI4J2m5CaqeIPbgJVK1bVTt0FreZhDLBVqzPQ==
+dsh-check-pack,0.2.18,dsh-rulefile-check,0.2.21,rulefile_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-ehi5kr3FhinGFKUfhyIgoPU2EDRdkXCJs3JkNFno3MMUCQraZXOp9mI/BA8vYIQ692//1d5YNEN/vy5LC4uAFQ==
+dsh-check-pack,0.2.18,dsh-safety-brief-check,0.2.21,safety_brief_check,2,仅 skippedCount 与原包预期不同，单包也复现,报告一致（忽略时间）,5,2,sha512-qKVt8oWZxDhbqyhQe8fI/YrPk5W1BaKJBGlarr7f0jjVBAaVXVyymlPKNomKd/91SXkzkm/sEMb+iVfKbd0jVg==
+dsh-check-pack,0.2.18,dsh-site-log-check,0.3.12,site_log_check,2,仅 skippedCount 与原包预期不同，单包也复现,报告一致（忽略时间）,12,7,sha512-q/aCXfg0c+VRVvtX0lXDH+kyeCDxFiHclKH0rOz4NRMcD2DaQOK14PcYVpAxfCyRHsWljy6SK1PmaEvfrQBztg==
+dsh-check-pack,0.2.18,dsh-soe-decision-check,0.2.26,soe_decision_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-hU8f3w5BdP/CrXFMRn945M4GNc/Py2ydshi/f+r4no93lRoDlsiTsWXvMuJ/k91eOX1W1xgpkCmyeU2PRPo8Yg==
+dsh-check-pack,0.2.18,dsh-soilwater-check,0.2.20,soilwater_check,2,官方样例匹配,报告一致（忽略时间）,0,0,sha512-WV3PaeA9tUbzJJHGGS8F1dKe7q6sYP345Q2NcvQKvFMx9oCZacLweEgps68zsekLg6CQrZJxJAC9YFqIPLP7AA==
+dsh-check-pack,0.2.18,dsh-sop-sync-check,0.2.20,sop_sync_check,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-FmZgoMDfDbm3EDv0yq5r4SDnjcsplsvoh9A20WK3xq1DCl46wOesi/zt3AlrtVvBhQpAGd8WgiYm4srhwt/4Gg==
+dsh-check-pack,0.2.18,dsh-spc-gbt-adapter,0.2.21,spc_gbt_adapter,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-PGJxXibtUxUifOrQkNo+u+O2GULLsVEI9IBywtA6kl0AqSBb5bLsqgsmJh6ub0/hkmW+GXyF4MIr6jPKUzSZpw==
+dsh-check-pack,0.2.18,dsh-tender-extract,0.2.24,tender_extract,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-Hj8Rc7wFRl+yT0/DXuZjdE81USDnskPIssOUE9GES2JqZjhYfdI4ByynGYXI+8G5C1qlQ9kxSVWDjknUVkXFjw==
+dsh-check-pack,0.2.18,dsh-tender-matrix,0.2.27,tender_matrix,2,官方样例匹配,报告一致（忽略时间）,2,2,sha512-ALjrxl6Zw5u29G+S6NpffoWRxRFiSBYHoqtMEgkNAd2L/m36kCdXrAk8WTp739wh9bgNV9PDKtGxXa36IZaAug==
+dsh-check-pack,0.2.18,dsh-warranty-calc,0.2.22,warranty_calc,2,官方样例匹配,报告一致（忽略时间）,1,1,sha512-/qjnHCpsXDUwDI5sx7DVec0o81t26eNKDs7x5LnTHtZLvc3raujcYyLCmeg/iIOCDhIEgppL59XyNFuq/Uekiw==
+dsh-contract-suite,0.1.13,dsh-legal-intake,0.2.2,legal_intake; legal_intake_doctor,5,邮件去重与分类,私有记录恢复，公开工具复查,,,sha512-4IWIa6ngQC+/4jzBITLu1eH+XfLrT2ruiKoW0IBwaZJKg6wswQ2ZzlsCEh2V3RWQBvOXIocuGvZWU1XoGmiqnw==
+dsh-contract-suite,0.1.13,dsh-legal-clause,0.2.3,legal_clause_integrity; legal_clause_tree; legal_coverage_check; legal_playbook; legal_playbook_check,8,NDA 解析、覆盖率和编号检查,私有记录恢复，公开工具复查,,,sha512-DweEyymsgBeZjJ1t5xc+0WFZbeet6SxVEYkcxKdTnlzskRo5SZ0sC+giScJvvO4tXH/avg19bbXtB14Wrh57EQ==
+dsh-finops-suite,0.2.8,dsh-einvoice,0.3.2,invoice_query,2,合成只读调用；套件每次拦截 3 次 worker_threads 探测,重启后复查,,,sha512-N+OgqiC5ZXtxpzEyQGTJNQ9U1iI/eCRxyfXOOzy/X7KZcOm9kWYXoVHzTdG5j20CUojM0o4c0TEsy0h0yNg5Mw==
+dsh-finops-suite,0.2.8,dsh-bankrec,0.2.2,bankrec_ingest; bankrec_match,5,合成对账 6+6 笔，匹配 5 笔；套件每次拦截 3 次 worker_threads 探测,重启后跳过重复 12 笔,,,sha512-GIlRsvRfrTIVP5vOsCxFrr533f+B41snYGWKkS5hhUg/gqRqB3WEI9HgTG6i8yhgxdLcYHttmb26gwAzxNALGg==
+dsh-finops-suite,0.2.8,dsh-ap-three-way,0.2.3,ap_duplicate_check,1,合成只读调用；套件每次拦截 3 次 worker_threads 探测,只确认套件重启重新注册,,,sha512-3mG/n4dIej3/ZD+SQuNNawiUdM4cLFyQd6MqtaIIo8QBrjrpzaCSQTuQn6YvazGHqC/7EmcMDPG3F0KtoScAyg==
+dsh-finops-suite,0.2.8,dsh-travel-recon,0.2.2,travel_reuse_check,1,合成只读调用；套件每次拦截 3 次 worker_threads 探测,只确认套件重启重新注册,,,sha512-bMnF2ybIpVLDjSWIPnMuGc4QUF/wh1vmSpdGR5faLH+8/45A2T6SkQvkgRkq3dsvAKCkHZtQPBznxhksolv7jA==

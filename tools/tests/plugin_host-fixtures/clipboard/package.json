@@ -1,0 +1,69 @@
+{
+  "name": "dsh-go-clipboard-toolbox",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "license": "MIT",
+  "author": "xiaoyuaizaolian",
+  "description": "剪贴板工具箱：读取剪贴板，识别 JSON / URL / Base64 / 时间戳等并一键转换、复制。",
+  "keywords": [
+    "dsh-go",
+    "clipboard",
+    "剪贴板",
+    "json",
+    "base64",
+    "toolbox"
+  ],
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"
+  },
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "剪贴板工具箱",
+      "en": "Clipboard Toolbox"
+    },
+    "icon": "paste",
+    "wants": [
+      "clipboard"
+    ],
+    "contributes": {
+      "composer.actions": [
+        {
+          "id": "clip-tools",
+          "label": {
+            "zh": "剪贴板",
+            "en": "Clipboard"
+          },
+          "icon": "paste"
+        }
+      ],
+      "panels": [
+        {
+          "id": "clipboard",
+          "title": {
+            "zh": "剪贴板工具箱",
+            "en": "Clipboard Kit"
+          },
+          "icon": "paste",
+          "placement": [
+            "session.tab",
+            "features",
+            "chat.panel"
+          ]
+        }
+      ]
+    }
+  }
+}

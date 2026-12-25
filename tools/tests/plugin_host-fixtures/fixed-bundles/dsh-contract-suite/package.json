@@ -1,0 +1,14 @@
+{
+  "name": "dsh-contract-suite",
+  "version": "0.1.13",
+  "type": "module",
+  "dependencies": {
+    "dsh-legal-intake": "0.2.2",
+    "dsh-legal-clause": "0.2.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "maple-plugin-static-fixture",
+  "version": "1.0.0",
+  "dshGo": {
+    "v": 1,
+    "title": { "zh": "静态", "en": "Static" },
+    "contributes": {
+      "composer.actions": [{ "id": "insert", "label": "Insert", "effect": { "type": "insert", "text": "Static text" } }],
+      "panels": [{ "id": "static", "title": "Static", "view": "./view.json" }]
+    }
+  }
+}

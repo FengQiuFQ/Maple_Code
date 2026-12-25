@@ -1,0 +1,15 @@
+{
+  "name": "maple-plugin-fence-fixture",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "dshGo": {
+    "v": 1,
+    "contributes": {
+      "message.fences": [
+        { "id": "card", "languages": ["maple-card", "maple-note"], "label": "Card" },
+        { "id": "ordinary", "languages": ["json"], "label": "Reserved" }
+      ]
+    }
+  }
+}

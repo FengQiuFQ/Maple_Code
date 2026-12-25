@@ -1,0 +1,9 @@
+- insert:
+    - id: perrylink-einvoice
+      name: dsh-einvoice
+    - id: perrylink-bankrec
+      name: dsh-bankrec
+    - id: perrylink-ap-three-way
+      name: dsh-ap-three-way
+    - id: perrylink-travel-recon
+      name: dsh-travel-recon
