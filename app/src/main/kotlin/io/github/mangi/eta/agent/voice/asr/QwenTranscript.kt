@@ -13,14 +13,23 @@ internal class QwenTranscript {
             "conversation.item.input_audio_transcription.text" -> if (id !in completed) {
                 items[id] = event.optString("text") + event.optString("stash")
             }
-            "conversation.item.input_audio_transcription.completed" -> {
-                items[id] = event.optString("transcript")
-                if (completed.add(id)) {
-                    items[id]?.trim()?.takeIf(String::isNotBlank)?.let { onSegment?.invoke(it) }
-                }
+            "conversation.item.input_audio_transcription.completed" -> if (id !in completed) {
+                val text = event.optString("transcript")
+                if (text.isNotBlank()) {
+                    completed.add(id)
+                    items[id] = text
+                    onSegment?.invoke(text.trim())
+                } else items.remove(id)
             }
         }
-        return items.values.joinToString("")
+        if (onSegment == null) return items.values.joinToString("")
+        // 持续会话的已确认文本不再作为草稿；仅留最近的 ID 防止迟到事件重播。
+        while (items.size > 64) {
+            val first = items.keys.first()
+            items.remove(first)
+            completed.remove(first)
+        }
+        return items.entries.lastOrNull { it.key !in completed }?.value.orEmpty()
     }
 
     fun result(): String = items.filterKeys { it in completed }.values.joinToString("").trim()

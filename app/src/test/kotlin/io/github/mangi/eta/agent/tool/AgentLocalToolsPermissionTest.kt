@@ -15,6 +15,8 @@ import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
 import io.github.mangi.eta.agent.tool.device.GuiInteractionTools
+import io.github.mangi.eta.agent.tool.device.diveEditor
+import io.github.mangi.eta.agent.tool.device.normalizedPixel
 import io.github.mangi.eta.agent.tool.device.PhoneObservationRegistry
 import io.github.mangi.eta.core.AgentLogger
 import java.util.concurrent.CountDownLatch
@@ -781,6 +783,82 @@ class AgentLocalToolsPermissionTest {
             assertEquals("example.app", after(true).getString("package"))
             assertFalse(after(false).has("package"))
             assertEquals(listOf(AgentScreenObservationContract.MAX_MAX_NODES, 30), limits)
+        }
+    }
+
+    @Test
+    fun diveReturnsOnlyTheCurrentImageWithTheActionAndNeverDuringInternalSteps() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val image = AgentModelClient.ModelImage(
+            reference = "data:image/webp;base64,AA==", mimeType = "image/webp",
+            bytes = 1, width = 540, height = 1200, source = "screen",
+        )
+        val reads = mutableListOf<Boolean>()
+        var vision = true
+        RootShellDeviceController(NoOpLogger).use { device ->
+            val gui = GuiInteractionTools(context, NoOpLogger, device,
+                screenObservationProvider = { opts ->
+                    reads += opts.includeScreenshot
+                    observation("o${reads.size}", opts.includeScreenshot, image.takeIf { opts.includeScreenshot })
+                },
+                requireContext = { context }, activeDisplayId = { 0 }, setActiveDisplayId = {},
+                isClosed = { false }, checkCancellation = {}, mapleDive = true, supportsImageInput = { vision })
+            val ok = """{"ok":true}"""
+            gui.observeScreen(JSONObject(), 7)
+            val response = gui.afterAction(ok)
+            val after = JSONObject(response.content).getJSONObject("after")
+            assertEquals(listOf(image), response.images)
+            assertEquals("o2", after.getString("observation_id"))
+            assertTrue(after.getJSONObject("screenshot").getBoolean("attached"))
+            assertTrue(gui.matchesGeneration(7))
+            assertTrue(gui.afterAction(ok, forPlan = true).images.isEmpty())
+            vision = false
+            assertTrue(gui.afterAction(ok).images.isEmpty())
+            assertTrue(gui.afterAction("""{"ok":false}""").images.isEmpty())
+            assertEquals(listOf(false, true, false, false), reads)
+        }
+    }
+
+    @Test
+    fun normalizedCoordinatesRoundToTheClosestPhysicalPixel() {
+        for (extent in listOf(1080, 1272, 2800, 3200)) {
+            for (index in 0..999) {
+                val mapped = normalizedPixel(index, extent)
+                assertTrue(mapped in 0 until extent)
+                assertEquals(index * (extent - 1) / 999.0, mapped.toDouble(), 0.5)
+            }
+        }
+    }
+
+    @Test
+    fun diveRejectsMismatchedLabelsAndBindsImplicitInputOnlyToASafeEditor() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val raw = projectionObservation()
+        val snapshot = requireNotNull(raw.elementObservation)
+        val node = snapshot.nodes.single()
+        val field = node.copy(editable = true, text = "", index = 6)
+        fun editor(vararg nodes: RootShellDeviceController.UiNode, truncated: Boolean = false) =
+            snapshot.copy(nodes = nodes.toList(), truncated = truncated).diveEditor()
+        assertEquals(6, editor(node, field)?.index)
+        PhoneObservationRegistry.publish(snapshot.copy(nodes = listOf(node, field)))
+        assertEquals(snapshot.id to field.index, PhoneObservationRegistry.diveInputTarget(null))
+        assertNull(PhoneObservationRegistry.diveInputTarget("old"))
+        assertNull(editor(field, field.copy(index = 7)))
+        assertNull(editor(field.copy(password = true)))
+        assertNull(editor(field.copy(enabled = false)))
+        assertNull(editor(field.copy(packageName = "other")))
+        assertNull(editor(field, truncated = true))
+        assertNull(editor(field.copy(text = "existing")))
+        assertEquals(6, editor(field.copy(focused = true, text = "existing"))?.index)
+        RootShellDeviceController(NoOpLogger).use { device ->
+            val gui = GuiInteractionTools(context, NoOpLogger, device, { raw },
+                { context }, { 0 }, {}, { false }, {}, mapleDive = true)
+            gui.observeScreen(JSONObject(), 1)
+            val args = JSONObject().put("observation_id", snapshot.id).put("index", node.index)
+            assertEquals("TARGET_MISMATCH",
+                JSONObject(gui.tapElement(args.put("expected_label", "Cancel"))).getString("code"))
+            assertEquals("STALE_OBSERVATION", JSONObject(gui.typeText(
+                JSONObject().put("observation_id", "stale").put("text", "hello"))).getString("code"))
         }
     }
 

@@ -150,6 +150,9 @@ class MapleDiveOverlayTest {
             field("activeRunId").set(service, "spoken")
             field("diveListening").set(service, true)
             field("diveSpeechDraft").set(service, "请")
+            service.javaClass.getDeclaredMethod("setDiveExpanded", Boolean::class.java, Boolean::class.java)
+                .apply { isAccessible = true }.invoke(service, false, false)
+            assertTrue(field("diveListening").getBoolean(service))
             val queued = field("diveSegments").get(service) as ArrayDeque<*>
             segment.invoke(service, "打开搜索")
             assertEquals(listOf("请打开搜索"), queued.toList())

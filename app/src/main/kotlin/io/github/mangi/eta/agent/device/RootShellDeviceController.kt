@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.device
 import io.github.mangi.eta.agent.phone.privacy.ScreenTextMasker
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.media.AgentImageCodec
+import io.github.mangi.eta.agent.media.AgentModelImageEncoder
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract.TextWindow
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -124,6 +125,7 @@ internal class RootShellDeviceController(
         displayId: Int = Display.DEFAULT_DISPLAY,
         allowAutoScreenshotFallback: Boolean = false,
         textWindow: TextWindow = TextWindow(),
+        captureAlongsideTree: Boolean = false,
     ): Observation {
         val accessibility = AgentAccessibilityService.current()
         if (accessibility == null && !rootAvailable()) {
@@ -132,11 +134,20 @@ internal class RootShellDeviceController(
         val nodeLimit = maxNodes.coerceIn(1, 120)
         val display = screenSize(displayId)
         val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
-        val accessibilityObservation = accessibility?.observeNodeSnapshot(
-            maxNodes = nodeLimit,
-            displayId = displayId,
-            includeNodes = includeUiTree,
-        )
+        val excludedPackages = screenshotExcludedPackages()
+        val tree by lazy(LazyThreadSafetyMode.NONE) {
+            accessibility?.observeNodeSnapshot(
+                maxNodes = nodeLimit,
+                displayId = displayId,
+                includeNodes = includeUiTree,
+            )
+        }
+        // 窗口截图请求已提交、回调尚未收齐时读树，避免串行等待。排除名单只消费一次。
+        val simultaneous = if (captureAlongsideTree && includeScreenshot && !isVirtual &&
+            accessibility != null && excludedPackages.isEmpty()) {
+            captureScreenshot(displayId, excludedPackages, actionFrame = true) { tree }
+        } else null
+        val accessibilityObservation = tree
         // 系统 uiautomator 会暂时抑制其他无障碍服务，不能因活跃服务返回空树而反复启动它。
         val mayUseUiAutomator = ScreenObservationMetadata.mayUseUiAutomator(
             requested = includeUiTree,
@@ -200,7 +211,6 @@ internal class RootShellDeviceController(
             }
         }
         val observedPkg = focus.optString("package")
-        val excludedPackages = screenshotExcludedPackages()
         val autoScreenshotFallback = ScreenObservationMetadata.shouldAutoAttachScreenshot(
             includeScreenshotRequested = includeScreenshot,
             includeUiTree = includeUiTree,
@@ -209,8 +219,13 @@ internal class RootShellDeviceController(
             isExcludedPackage = observedPkg.isNotBlank() && observedPkg in excludedPackages,
             allowAutoFallback = allowAutoScreenshotFallback,
         )
-        val shouldCaptureScreenshot = includeScreenshot || autoScreenshotFallback
-        val capture = if (shouldCaptureScreenshot) captureScreenshot(displayId) else ScreenCapture.notRequested()
+        val capture = when {
+            simultaneous != null -> simultaneous
+            captureAlongsideTree && excludedPackages.isNotEmpty() &&
+                (isVirtual || observedPkg.isBlank() || observedPkg in excludedPackages) -> ScreenCapture.notRequested()
+            includeScreenshot || autoScreenshotFallback -> captureScreenshot(displayId, excludedPackages, captureAlongsideTree)
+            else -> ScreenCapture.notRequested()
+        }
         val image = capture.image
         val coordinateSpace = if (image?.width != null && image.height != null) {
             CoordinateSpace(
@@ -923,13 +938,20 @@ internal class RootShellDeviceController(
         return inputCommand(command, "open_system_panel")
     }
 
-    private fun captureScreenshot(displayId: Int = Display.DEFAULT_DISPLAY): ScreenCapture {
+    private fun captureScreenshot(
+        displayId: Int,
+        excludedPackages: Set<String>,
+        actionFrame: Boolean,
+        onWindowsSubmitted: (() -> Unit)? = null,
+    ): ScreenCapture {
+        fun encode(bitmap: android.graphics.Bitmap) = if (actionFrame) AgentModelImageEncoder.actionFrame(bitmap)
+            else AgentImageCodec.fromScreenBitmap(bitmap, source = "screen")
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
             val vdBitmap = VirtualDisplayController.captureScreenshotBitmap()
             if (vdBitmap != null) {
                 val image = try {
                     runCatching {
-                        AgentImageCodec.fromScreenBitmap(vdBitmap, source = "screen")
+                        encode(vdBitmap)
                     }.getOrNull()
                 } finally {
                     vdBitmap.recycle()
@@ -950,7 +972,7 @@ internal class RootShellDeviceController(
             if (a11yBitmap != null) {
                 val image = try {
                     runCatching {
-                        AgentImageCodec.fromScreenBitmap(a11yBitmap, source = "screen")
+                        encode(a11yBitmap)
                     }.getOrNull()
                 } finally {
                     a11yBitmap.recycle()
@@ -968,20 +990,19 @@ internal class RootShellDeviceController(
             }
             return ScreenCapture.failed(source = "virtual_display", code = "SCREENSHOT_UNAVAILABLE")
         }
-        val excludedPackages = screenshotExcludedPackages()
         // 优先逐窗口截图以排除 Maple_Code 浮层。
         val service = AgentAccessibilityService.current()
         if (service != null) {
             val captureStartedAt = SystemClock.elapsedRealtime()
             val result = runCatching {
-                service.captureScreenshotExcludingOverlays(excludedPackages)
+                service.captureScreenshotExcludingOverlays(excludedPackages, onWindowsSubmitted)
             }.getOrNull()
             val bitmap = result?.bitmap
             if (bitmap != null) {
                 val capturedAt = SystemClock.elapsedRealtime()
                 val image = try {
                     runCatching {
-                        AgentImageCodec.fromScreenBitmap(bitmap, source = "screen")
+                        encode(bitmap)
                     }.onFailure { throwable ->
                         logger.warn(
                             "Agent device action=encode_screenshot outcome=failed " +
@@ -1034,7 +1055,7 @@ internal class RootShellDeviceController(
             }
         }
         if (
-            !rootAvailable() ||
+            actionFrame || !rootAvailable() ||
             !ScreenshotOutcomePolicy.mayFallbackToRoot(
                 excludedPackagesPresent = excludedPackages.isNotEmpty(),
                 criticalWindowMissing = false,

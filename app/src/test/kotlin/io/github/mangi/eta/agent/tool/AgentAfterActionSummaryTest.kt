@@ -52,6 +52,15 @@ class AgentAfterActionSummaryTest {
     }
 
     @Test
+    fun unchangedLabelsDoNotHideNewFocusOrToggleState() {
+        val old = node(0, "蓝牙").copy(checked = false)
+        val before = observation("o1", "app", listOf(old))
+        for (updated in listOf(old.copy(checked = true), old.copy(focused = true), old.copy(enabled = false))) {
+            assertTrue(summarize(before, observation("o2", "app", listOf(updated))).getBoolean("screen_changed"))
+        }
+    }
+
+    @Test
     fun toggleStateAndHintAreVisibleToTheModel() {
         val toggle = node(0, "蓝牙").copy(checked = false)
         val field = node(1, "").copy(editable = true, hint = "搜索联系人")

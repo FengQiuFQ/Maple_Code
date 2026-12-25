@@ -102,6 +102,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class MapleDiveScreenshotTest {
     private enum class Panel(val fileName: String) {
         Input("input"), Draft("input-long"), CollapsedEmpty("collapsed-empty"), CollapsedLong("collapsed-long"),
+        Markdown("markdown"), CollapsedMic("collapsed-mic"),
         Listening("listening"), Recognizing("recognizing"), Running("running"), Steering("steering"), NoVoice("voice-off"),
         FocusFlag("focus-flag"), CaptionOnly("caption-only"), CaptionInput("caption-input"), LongCaption("caption-long"),
         Clear("caption-clear"), Charcoal("caption-charcoal"), Paused("caption-paused"), GlowOff("caption-no-glow"),
@@ -117,6 +118,7 @@ class MapleDiveScreenshotTest {
     ) {
         val topInput: Boolean get() = width == 392
         val caption: String? get() = when (panel) {
+            Panel.Markdown -> "## 搜索结果\n\n- **北京**：晴\n- *上海*：多云\n- [详情](https://example.test)"
             Panel.LongCaption -> LONG_CAPTION
             Panel.Charcoal -> "MapleDive 🍁\n路线已整理。\n下一站：图书馆。"
             Panel.Clear, Panel.Paused, Panel.GlowOff, Panel.CaptionOnly, Panel.CaptionInput -> CAPTION
@@ -244,7 +246,7 @@ class MapleDiveScreenshotTest {
                                             Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.TopCenter)
                                                 .onGloballyPositioned { composerBounds = it.boundsInRoot() }) {
                                                 val phase = when (current.panel) {
-                                                    Panel.Listening -> EtaSpeechPhase.LISTENING
+                                                    Panel.Listening, Panel.CollapsedMic -> EtaSpeechPhase.LISTENING
                                                     Panel.Recognizing -> EtaSpeechPhase.RECOGNIZING
                                                     else -> EtaSpeechPhase.IDLE
                                                 }
@@ -256,7 +258,7 @@ class MapleDiveScreenshotTest {
                                                             else -> ""
                                                         },
                                                     ),
-                                                    expanded = expanding || current.panel !in listOf(Panel.CollapsedEmpty, Panel.CollapsedLong),
+                                                    expanded = expanding || current.panel !in listOf(Panel.CollapsedEmpty, Panel.CollapsedLong, Panel.CollapsedMic),
                                                     lastInput = if (current.panel == Panel.CollapsedEmpty) "" else LONG_INPUT,
                                                     speech = EtaSpeechState(phase = phase),
                                                     speechLevel = 0.68f,
@@ -315,18 +317,27 @@ class MapleDiveScreenshotTest {
                 assertEquals("Scene did not finish composing", next, rendered)
                 if (next.panel == Panel.Settings) {
                     // 档位由后台读取模型后投影，虚拟的帧时钟不会推进数据库线程。
-                    val high = activity.getString(R.string.maple_chat_effort_name_high)
+                    val defaultEffort = activity.getString(R.string.maple_chat_effort_name_default)
                     val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
-                    while (!requireNotNull(findRoot(decor)).semanticsOwner.unmergedRootSemanticsNode.hasText(high) &&
+                    while (!requireNotNull(findRoot(decor)).semanticsOwner.unmergedRootSemanticsNode.hasText(defaultEffort) &&
                         System.nanoTime() < deadline) {
                         Thread.sleep(5)
                         advanceFrame()
                     }
                     repeat(30) { advanceFrame() }
                 }
+                val captionText = if (next.panel == Panel.Markdown) "搜索结果\n• 北京：晴\n• 上海：多云\n• 详情" else next.caption
+                if (next.panel == Panel.Markdown) {
+                    val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+                    while (!requireNotNull(findRoot(decor)).semanticsOwner.unmergedRootSemanticsNode.hasText(requireNotNull(captionText))
+                        && System.nanoTime() < deadline) {
+                        Thread.sleep(5)
+                        advanceFrame()
+                    }
+                }
                 capture(decor, File(directory, "${next.fileName}.png"))
                 val root = requireNotNull(findRoot(decor)).semanticsOwner.unmergedRootSemanticsNode
-                next.caption?.let { text ->
+                captionText?.let { text ->
                     val node = root.textNode(text)
                     val layout = node.layoutResult()
                     assertEquals("Full answer should be visible on $next", layout.size.height.toFloat(), node.boundsInRoot.height, 2f)
@@ -358,7 +369,7 @@ class MapleDiveScreenshotTest {
                             val firstGroup = root.textNode(activity.getString(R.string.maple_dive_group_input))
                             root.textNode(activity.getString(R.string.maple_dive_group_reasoning))
                             root.textNode(activity.getString(R.string.maple_dive_reasoning_summary))
-                            root.textNode(activity.getString(R.string.maple_chat_effort_name_high))
+                            root.textNode(activity.getString(R.string.maple_chat_effort_name_default))
                             assertTrue("Preview obscured first group on $next",
                                 firstPreview.boundsInRoot.bottom < firstGroup.boundsInRoot.top)
                             root.textNode(activity.getString(R.string.maple_dive_caption_ink))
@@ -408,7 +419,7 @@ class MapleDiveScreenshotTest {
                             }
                         }
                     }
-                    Panel.CaptionOnly, Panel.LongCaption, Panel.Charcoal, Panel.Clear, Panel.Paused, Panel.GlowOff -> {
+                    Panel.Markdown, Panel.CaptionOnly, Panel.LongCaption, Panel.Charcoal, Panel.Clear, Panel.Paused, Panel.GlowOff -> {
                         assertTrue("Caption-only mode contains an input bar", composerBounds == null)
                         assertTrue("Caption-only mode exposes an editable field", root.editableNodes().isEmpty())
                     }
@@ -483,6 +494,12 @@ class MapleDiveScreenshotTest {
                                     transition(true, 38, "reopen")
                                     assertEquals(maximumWidth, last.width, 1f)
                                     expanding = false
+                                }
+                                Panel.CollapsedMic -> {
+                                    root.describedNode(activity.getString(R.string.maple_dive_composer_speech_finish)).click()
+                                    assertEquals(1, micActivations)
+                                    assertTrue(root.editableNodes().isEmpty())
+                                    assertTrue(!root.hasText(LONG_INPUT))
                                 }
                                 Panel.CollapsedLong -> {
                                     val text = root.textNode(LONG_INPUT)

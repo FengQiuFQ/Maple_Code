@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -57,7 +58,8 @@ internal fun MapleDiveCaption(
     onExpired: () -> Unit,
 ) {
     val expire by rememberUpdatedState(onExpired)
-    val content = text.completeCaptionCharacters()
+    val (rich, renderedComplete) = rememberDiveMarkdown(text.completeCaptionCharacters(), complete)
+    val content = rich.text
     // 续写保留当前页与逐字进度；替换正文才开始新的播放序列。
     val sequence = remember { MapleDiveCaptionSequence() }.accept(content)
     key(sequence) {
@@ -74,10 +76,11 @@ internal fun MapleDiveCaption(
             val fitter = remember(pageStart, body, measurer, constraints.maxWidth, constraints.maxHeight) {
                 MapleDivePageFitter(pageStart, body.fontSize.value, constraints.maxHeight)
             }
-            val (page, style) = remember(fitter, content) {
+            val (page, style) = remember(fitter, rich) {
                 fitter.fit(content) { text, size ->
                     measurer.measure(
-                        text, style = body.copy(fontSize = size.sp, lineHeight = (size * 1.45f).sp),
+                        rich.subSequence(pageStart, pageStart + text.length),
+                        style = body.copy(fontSize = size.sp, lineHeight = (size * 1.45f).sp),
                         constraints = Constraints(maxWidth = constraints.maxWidth),
                     )
                 }
@@ -94,7 +97,7 @@ internal fun MapleDiveCaption(
             LaunchedEffect(pageStart, page) {
                 if (opacity.value < 1f) opacity.animateTo(1f, MapleMotion.fast())
             }
-            val ready = page.isNotEmpty() && shown == page && (pageEnd < content.length || complete)
+            val ready = page.isNotEmpty() && shown == page && (pageEnd < content.length || renderedComplete)
             // 已满的一页不因后续分片重新计时；每页显示完才开始留出阅读时间。
             LaunchedEffect(pageStart, page, ready) {
                 if (!ready) return@LaunchedEffect
@@ -106,7 +109,8 @@ internal fun MapleDiveCaption(
             val visible = shown.take(page.length).trimEnd('\r', '\n')
             if (visible.isNotEmpty()) {
                 // 换行仍计入正文偏移；页尾换行不再额外排出一条空白字行。
-                CaptionGlyphs(visible, appearance, style, Modifier.graphicsLayer { alpha = opacity.value })
+                CaptionGlyphs(rich.subSequence(pageStart, pageStart + visible.length), appearance, style,
+                    Modifier.graphicsLayer { alpha = opacity.value })
             }
         }
     }
@@ -116,7 +120,7 @@ internal fun MapleDiveCaption(
 @Composable
 internal fun MapleDiveCaptionText(text: String, appearance: MapleDiveCaptionStyle, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(horizontal = MapleDimens.CardContentPadding, vertical = MapleDimens.PageTopSpacing)) {
-        CaptionGlyphs(text, appearance, captionTextStyle(appearance))
+        CaptionGlyphs(AnnotatedString(text), appearance, captionTextStyle(appearance))
     }
 }
 
@@ -133,7 +137,7 @@ private fun captionTextStyle(appearance: MapleDiveCaptionStyle): TextStyle {
 }
 
 @Composable
-private fun CaptionGlyphs(text: String, appearance: MapleDiveCaptionStyle, style: TextStyle, modifier: Modifier = Modifier) {
+private fun CaptionGlyphs(text: AnnotatedString, appearance: MapleDiveCaptionStyle, style: TextStyle, modifier: Modifier = Modifier) {
     // 字幕是覆盖在其他应用上的内容，选定的颜色不随本应用深浅主题反转。
     val ink = when (appearance.ink) {
         Ink.BLACK -> Color.Black

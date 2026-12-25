@@ -20,12 +20,12 @@ class MapleDiveEffortTest {
     )
 
     @Test
-    fun defaultHighOverridesTheTaskConfigWhileLeavingNormalConfigIntact() {
+    fun providerDefaultOverridesTheTaskConfigWhileLeavingNormalConfigIntact() {
         val normal = config(capabilities).copy(reasoningEffort = ReasoningEffort.OFF, thinkingEnabled = false)
 
         val task = MapleDiveEffort.apply(normal, MapleDiveSettings())
 
-        assertEquals(normal.copy(reasoningEffort = ReasoningEffort.HIGH, thinkingEnabled = true), task)
+        assertEquals(normal.copy(reasoningEffort = ReasoningEffort.DEFAULT, thinkingEnabled = true), task)
         assertEquals(ReasoningEffort.OFF, normal.effectiveReasoningEffort)
         assertFalse(normal.thinkingEnabled)
     }
@@ -45,7 +45,7 @@ class MapleDiveEffortTest {
         ProviderReasoning.applyOpenAiCompatibleRequest(request, task)
 
         assertFalse(task.ultraMode)
-        assertEquals("high", request.getString("reasoning_effort"))
+        assertFalse(request.has("reasoning_effort"))
         assertTrue(normal.ultraMode)
         val unsupported = config(null).copy(ultraMode = true)
         assertEquals(unsupported.copy(ultraMode = false), MapleDiveEffort.apply(unsupported, MapleDiveSettings()))
@@ -80,7 +80,7 @@ class MapleDiveEffortTest {
     }
 
     @Test
-    fun providerCatalogLevelsProduceValidRequestParametersForDefaultHigh() {
+    fun providerCatalogLevelsProduceValidRequestParametersForExplicitHigh() {
         val cases = listOf(
             Triple(ProviderSourceTypes.OPENAI, "gpt-6-sol", ReasoningEffort.HIGH),
             Triple(ProviderSourceTypes.DEEPSEEK, "deepseek-v4-pro", ReasoningEffort.HIGH),
@@ -92,7 +92,7 @@ class MapleDiveEffortTest {
         for ((source, model, expected) in cases) {
             val declared = requireNotNull(ReasoningCapabilityResolver.catalogCapabilities(source, model))
             val task = MapleDiveEffort.apply(config(declared).copy(providerSourceType = source, model = model),
-                MapleDiveSettings())
+                MapleDiveSettings(reasoningEffort = ReasoningEffort.HIGH))
             assertEquals("$source/$model", expected, task.effectiveReasoningEffort)
             val request = JSONObject()
             ProviderReasoning.applyOpenAiCompatibleRequest(request, task)

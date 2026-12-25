@@ -189,6 +189,54 @@ class AccessibilityWindowObservationTest {
     }
 
     @Test
+    fun directWriteToAnUnfocusedEditorWaitsForTheSameNodeWithoutTypingOrPasting() = withService { service ->
+        val value = StringBuilder()
+        val actions = mutableListOf<Int>()
+        val root = AccessibilityNodeInfo().apply {
+            packageName = "editor.app"
+            className = "android.widget.EditText"
+            isEditable = true
+            isEnabled = true
+            isVisibleToUser = true
+            text = value
+            setBoundsInScreen(android.graphics.Rect(5, 10, 400, 100))
+        }
+        shadowOf(root).setOnPerformActionListener { action, args ->
+            actions += action
+            if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
+                val replacement = args.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                android.os.Handler(Looper.getMainLooper()).postDelayed({
+                    value.append(replacement)
+                    service.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))
+                }, 30)
+                true
+            } else false
+        }
+        val window = window(1, 0, "editor.app")
+        shadowOf(window).setRoot(root)
+        shadowOf(service).setWindowsOnDisplay(0, listOf(window))
+        val snapshot = requireNotNull(query { service.captureNodeSnapshot(10) })
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            val pending = caller.submit<AgentAccessibilityService.NodeActionResult> {
+                service.setTextNode(snapshot, snapshot.nodes.single().index, "北京🍁")
+            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!pending.isDone && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(5))
+                Thread.sleep(1L)
+            }
+            val result = pending.get(1, TimeUnit.SECONDS)
+            assertTrue(result.toString(), result.ok)
+            assertEquals(true, result.verified)
+            assertEquals("北京🍁", value.toString())
+            assertEquals(listOf(AccessibilityNodeInfo.ACTION_SET_TEXT), actions)
+        } finally {
+            caller.shutdownNow()
+        }
+    }
+
+    @Test
     fun forcedClipboardPasteSkipsSetTextPastesAndRestoresClipboard() = withService { service ->
         val clipboard = service.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("original", "原内容"))

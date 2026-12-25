@@ -86,6 +86,7 @@ internal object MapleDivePlan {
         var launchStatus: String? = null
         val started = System.nanoTime()
         var latestId: String? = null
+        var feedback = emptyList<AgentModelClient.ModelImage>()
         fun finish(code: String? = null, cause: String? = null, reply: String? = null): AgentModelClient.ToolResult {
             val verified = (0 until results.length()).count { results.getJSONObject(it).optBoolean("verified") }
             logger?.debug {
@@ -103,6 +104,7 @@ internal object MapleDivePlan {
                         code?.let { put("code", it) }
                         cause?.let { put("cause_code", it) }
                     }.toString(),
+                images = if (code == null && reply == null) feedback else emptyList(),
                 sensitive = true,
                 isError = code != null,
                 verifiedPlanReply = reply,
@@ -144,6 +146,7 @@ internal object MapleDivePlan {
                 stopUnless(observations < MAX_OBSERVATIONS, "PLAN_WAIT_LIMIT")
                 prepareObservationWait()
                 observations++
+                feedback = emptyList()
                 val result = delegate.execute(call.copy(
                     id = "${call.id}:observe:$observations", name = "observe_screen",
                     planObservation = true,
@@ -170,6 +173,7 @@ internal object MapleDivePlan {
                 stopUnless(launch.verifiedPlanReply != null, "PLAN_LAUNCH_UNCONFIRMED")
                 launchStatus = "window_observed"
             }
+            val lastWrite = plan.steps.indexOfLast { it.action != "verify_text" }
             var screen = observe()
             for ((index, step) in plan.steps.withIndex()) {
                 checkpoint()
@@ -239,9 +243,11 @@ internal object MapleDivePlan {
                 val result = delegate.execute(call.copy(
                     id = "${call.id}:step:${index + 1}", name = step.action, argumentsJson = args.toString(),
                     planObservation = true,
+                    planFeedback = index == lastWrite && !(allowFinish && plan.finishOnSuccess),
                     preparedPlan = null,
                 ))
                 checkCancellation()
+                if (index == lastWrite) feedback = result.images
                 val raw = parseObject(result.content, "PLAN_TOOL_RESULT_INVALID")
                 if (raw.opt("ok") == false && raw.optString("code") in notDispatchedCodes) entry.put("dispatched", false)
                 val content = readResult(result, raw)

@@ -172,8 +172,13 @@ internal fun MapleDiveComposer(
             DiveComposerAction.Starting, DiveComposerAction.Recognizing -> Unit
         }
     }
-    val collapsedLabel = if (lastInput.isBlank()) stringResource(R.string.maple_dive_title)
-        else lastInput.take(160).replace('\n', ' ').replace('\r', ' ')
+    val collapsedLabel = when {
+        speech.phase == EtaSpeechPhase.STARTING -> stringResource(R.string.maple_dive_composer_speech_starting)
+        speech.phase == EtaSpeechPhase.RECOGNIZING -> stringResource(R.string.maple_dive_composer_speech_recognizing)
+        speech.active -> stringResource(R.string.voice_listening)
+        lastInput.isBlank() -> stringResource(R.string.maple_dive_title)
+        else -> lastInput.take(160).replace('\n', ' ').replace('\r', ' ')
+    }
     val measurer = rememberTextMeasurer()
     val hint = stringResource(R.string.maple_dive_composer_input_hint)
     val inputStyle = MiuixTheme.textStyles.body1
@@ -297,7 +302,9 @@ internal fun MapleDiveComposer(
                         onClick = activateInput,
                         enabled = !editing,
                     ) { Icon(Icons.Rounded.Keyboard, null, Modifier.size(MapleDimens.ButtonIconSize)) }
-                    DiveComposerIconButton(
+                    if (speech.active) {
+                        DiveComposerActionButton(action, speechLevel, false, rememberHapticClick(onMic))
+                    } else DiveComposerIconButton(
                         description = stringResource(R.string.maple_dive_composer_speech_start),
                         onClick = rememberHapticClick(onMic),
                         enabled = !editing && recognitionEnabled,

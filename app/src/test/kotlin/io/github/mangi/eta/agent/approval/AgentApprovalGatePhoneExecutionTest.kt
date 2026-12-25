@@ -5,7 +5,9 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import io.github.mangi.eta.agent.device.RootShellDeviceController
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.tool.device.PhoneObservationRegistry
 import io.github.mangi.eta.agent.phone.PhoneControlSettings
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import io.github.mangi.eta.agent.phone.connectMapleDiveAccessibility
@@ -236,6 +238,31 @@ class AgentApprovalGatePhoneExecutionTest {
         }
         assertEquals("ACCESSIBILITY_UNAVAILABLE", JSONObject(dive.execute(call).content).getString("code"))
         assertEquals(listOf(call), calls)
+    }
+
+    @Test
+    fun diveBindsTheOnlyEmptyEditorBeforeEvaluatingTheInput() {
+        val service = connectMapleDiveAccessibility()
+        try {
+            val editor = RootShellDeviceController.UiNode(
+                4, "", "", "EditText", "example.app", "search", android.graphics.Rect(5, 5, 100, 50),
+                clickable = true, longClickable = false, scrollable = false, focused = false, editable = true,
+                password = false, enabled = true,
+            )
+            PhoneObservationRegistry.publish(RootShellDeviceController.ElementObservation(
+                "o3", RootShellDeviceController.ElementSource.ACCESSIBILITY, "example.app", 1, listOf(editor), 60, false,
+            ))
+            val call = AgentModelClient.ToolCall("input", "type_text", """{"text":"北京🍁"}""")
+            assertSame(result, gate(mapleDive = true).execute(call))
+            val args = JSONObject(calls.single().argumentsJson)
+            assertEquals("o3", args.getString("observation_id"))
+            assertEquals(4, args.getInt("index"))
+            assertEquals("北京🍁", args.getString("text"))
+            assertFalse(args.optBoolean("submit"))
+        } finally {
+            PhoneObservationRegistry.publish(null)
+            service.destroy()
+        }
     }
 
     @Test

@@ -9,10 +9,10 @@ class SpeechPcmSegmenterTest {
         endpoint.accept(pcm(100, 0))
         val voice = pcm(240, 2_000)
         assertTrue(endpoint.accept(voice).isEmpty())
-        assertTrue(endpoint.accept(pcm(580, 0)).isEmpty())
+        assertTrue(endpoint.accept(pcm(340, 0)).isEmpty())
         val segment = endpoint.accept(pcm(20, 0)).single()
         assertArrayEquals(voice, segment.copyOfRange(100 * 32, (100 + 240) * 32))
-        assertEquals((100 + 240 + 600) * 32, segment.size)
+        assertEquals((100 + 240 + 360) * 32, segment.size)
         assertNull(endpoint.finish())
     }
 
@@ -20,7 +20,7 @@ class SpeechPcmSegmenterTest {
         val endpoint = SpeechPcmSegmenter()
         val first = pcm(200, 1_500)
         val second = pcm(300, 2_500)
-        assertEquals(1, endpoint.accept(first + pcm(600, 0)).size)
+        assertEquals(1, endpoint.accept(first + pcm(360, 0)).size)
         assertTrue(endpoint.accept(second).isEmpty())
         assertArrayEquals(second, endpoint.finish())
         assertNull(endpoint.finish())
@@ -36,25 +36,24 @@ class SpeechPcmSegmenterTest {
     @Test fun longInitialSilenceIsBounded() {
         val endpoint = SpeechPcmSegmenter()
         assertTrue(endpoint.accept(pcm(12_000, 0)).isEmpty())
-        assertTrue(endpoint.shouldFinish)
+        assertTrue(endpoint.accept(pcm(120, 165)).isEmpty())
+        assertEquals(1, endpoint.accept(pcm(360, 0)).size)
         assertNull(endpoint.finish())
     }
 
-    @Test fun continuousSpeechStopsAtTotalLimitWithoutPrematureSegments() {
+    @Test fun continuousSpeechBoundsEachSegmentWithoutStoppingTheMic() {
         val endpoint = SpeechPcmSegmenter()
         val all = pcm(60_200, 1_500)
         val segments = endpoint.accept(all)
         val tail = endpoint.finish()
-        assertTrue(endpoint.shouldFinish)
-        assertTrue(segments.isEmpty())
-        assertEquals(SpeechRecorder.MAX_BYTES, tail!!.size)
-        assertArrayEquals(all.copyOf(SpeechRecorder.MAX_BYTES), tail)
+        assertEquals(SpeechRecorder.MAX_BYTES, segments.single().size)
+        assertArrayEquals(all, segments.single() + requireNotNull(tail))
     }
 
     @Test fun irregularPcmChunksStillPreserveSpeechAndCloseAtThePause() {
         val endpoint = SpeechPcmSegmenter()
         val voice = pcm(300, 1_500)
-        val source = voice + pcm(600, 0)
+        val source = voice + pcm(360, 0)
         val complete = mutableListOf<ByteArray>()
         var offset = 0
         while (offset < source.size) {
@@ -63,6 +62,24 @@ class SpeechPcmSegmenterTest {
             offset = end
         }
         assertArrayEquals(source, complete.single())
+        assertNull(endpoint.finish())
+    }
+
+    @Test fun quietSpeechOverBackgroundAndAnInternalPauseStaysTogether() {
+        val endpoint = SpeechPcmSegmenter()
+        assertTrue(endpoint.accept(pcm(2_000, 75)).isEmpty())
+        assertTrue(endpoint.accept(pcm(120, 190) + pcm(240, 80) + pcm(120, 210)).isEmpty())
+        assertEquals(1, endpoint.accept(pcm(360, 75)).size)
+        assertNull(endpoint.finish())
+    }
+
+    @Test fun steadyFanNoiseDoesNotPreventTheNextUtteranceFromEnding() {
+        val endpoint = SpeechPcmSegmenter()
+        assertTrue(endpoint.accept(pcm(1_500, 210)).isEmpty())
+        assertTrue(endpoint.accept(pcm(240, 850)).isEmpty())
+        val speech = endpoint.accept(pcm(360, 210)).single()
+        assertTrue(speech.size <= (200 + 240 + 360) * 32)
+        assertTrue(endpoint.accept(pcm(1_500, 210)).isEmpty())
         assertNull(endpoint.finish())
     }
 

@@ -197,6 +197,7 @@ internal class AgentLocalTools(
         isClosed = closed::get,
         checkCancellation = ::checkCancellation,
         mapleDive = mapleDive,
+        supportsImageInput = { supportsImageInput() && isToolEnabled("observe_screen") },
         requireVirtualDisplay = { requiresVirtualScreen },
     )
     private val appLaunchTools = AppLaunchTools(
@@ -344,13 +345,13 @@ internal class AgentLocalTools(
                 }
                 "tap" -> guiTools.afterAction(guiTools.tap(args))
                 "tap_area" -> guiTools.afterAction(guiTools.tapArea(args))
-                "tap_element" -> guiTools.afterAction(guiTools.tapElement(args), toolCall.planObservation)
+                "tap_element" -> guiTools.afterAction(guiTools.tapElement(args), toolCall.planObservation, toolCall.planFeedback)
                 "long_press" -> guiTools.afterAction(guiTools.longPress(args))
                 "long_press_element" -> guiTools.afterAction(guiTools.longPressElement(args))
                 "swipe" -> guiTools.afterAction(guiTools.swipe(args))
                 "scroll" -> guiTools.afterAction(guiTools.scroll(args))
                 "scroll_element" -> guiTools.afterAction(guiTools.scrollElement(args))
-                "type_text" -> guiTools.afterAction(guiTools.typeText(args), toolCall.planObservation)
+                "type_text" -> guiTools.afterAction(guiTools.typeText(args), toolCall.planObservation, toolCall.planFeedback)
                 // 细粒度文本工具：与 type_text 并列出现在模型目录（AgentTextSystemToolCatalog）里，
                 // input_text 在光标处追加，replace_text 整体替换，clear_text 清空。
                 "input_text" -> guiTools.afterAction(guiTools.inputText(args))
@@ -426,7 +427,7 @@ internal class AgentLocalTools(
 
     private fun observeWithRuntime(args: JSONObject, generation: Long?, forModel: Boolean): AgentModelClient.ToolResult {
         val observed = guiTools.observeScreen(args, generation, artseekObservation, forModel = forModel)
-        if (!forModel || !args.isNull("index") || !AgentScreenObservationContract.resolve(args).includeUiTree || !rootAvailable() ||
+        if (mapleDive || !forModel || !args.isNull("index") || !AgentScreenObservationContract.resolve(args).includeUiTree || !rootAvailable() ||
             !PhoneControlSettingsStore.current(context).runtimeInspectionEnabled || !isToolEnabled("runtime_inspect")) return observed
         val content = runCatching { JSONObject(observed.content) }.getOrNull() ?: return observed
         if (content.has("runtime_view")) return observed

@@ -41,7 +41,7 @@ internal suspend fun recognizeSpeechStream(
 
 private const val DEFAULT_SENTENCE_SILENCE_MS = 800
 
-/** 保持同一条音频流；完成事件逐句交付，累计预览始终仅用于显示。 */
+/** 持续会话由用户结束；单次听写仍保留总时限。 */
 internal suspend fun recognizeSpeechSegmentsStream(
     settings: SpeechSettings,
     credentials: SpeechCredentials,
@@ -49,7 +49,7 @@ internal suspend fun recognizeSpeechSegmentsStream(
     onReady: () -> Unit,
     onPreview: (String) -> Unit,
     onSegment: (String) -> Unit,
-): Unit = withTimeout<Unit>(90_000) {
+): Unit = coroutineScope {
     if (settings.asr == AsrProvider.DOUBAO) {
         recognizeDoubao(settings, credentials, frames, onReady, onPreview, {}, false,
             SpeechPcmSegmenter.ENDPOINT_SILENCE_MS, onSegment)
@@ -68,7 +68,7 @@ private suspend fun recognizeQwen(
     val request = Request.Builder().url(speechBaseUrl(settings.qwenAsr.endpoint())
         .replaceFirst("https://", "wss://") + "/api-ws/v1/realtime?model=qwen3-asr-flash-realtime")
         .header("Authorization", "Bearer ${credentials.qwenAsr.trim()}").build()
-    SpeechSocket(request).use { socket ->
+    SpeechSocket(request, continuous = onSegment != null).use { socket ->
         socket.awaitReady()
         fun event(type: String) = JSONObject().put("type", type).put("event_id", UUID.randomUUID().toString())
         val transcription = JSONObject()
@@ -77,12 +77,16 @@ private suspend fun recognizeQwen(
             .put("input_audio_format", "pcm").put("sample_rate", SpeechRecorder.RATE)
             .put("input_audio_transcription", transcription)
             .put("turn_detection", JSONObject().put("type", "server_vad")
-                .put("threshold", 0.2).put("silence_duration_ms", sentenceSilenceMs))).toString())
+                .put("threshold", if (onSegment == null) 0.2 else 0.15).put("silence_duration_ms", sentenceSilenceMs))).toString())
         val transcript = QwenTranscript()
         var sender: kotlinx.coroutines.Job? = null
         var endpointSent = false
         try {
-            for (bytes in socket.messages) {
+            while (true) {
+                val packet = if (sender == null) withTimeout(15_000) { socket.messages.receiveCatching() }
+                    else socket.messages.receiveCatching()
+                packet.exceptionOrNull()?.let { throw it }
+                val bytes = packet.getOrNull() ?: break
                 val message = JSONObject(bytes.toString(Charsets.UTF_8))
                 when (message.optString("type")) {
                     "session.updated" -> if (sender == null) {
@@ -127,7 +131,7 @@ private suspend fun recognizeDoubao(
     val request = Request.Builder().url(speechBaseUrl(settings.doubaoAsr.baseUrl)
         .replaceFirst("https://", "wss://") + "/api/v3/sauc/bigmodel_async")
         .doubaoHeaders(settings.doubaoAsr, credentials.doubaoAsr, "volc.seedasr.sauc.duration").build()
-    SpeechSocket(request).use { socket ->
+    SpeechSocket(request, continuous = onSegment != null).use { socket ->
         socket.awaitReady()
         socket.binary(DoubaoAsrCodec.configuration(JSONObject()
             .put("user", JSONObject().put("uid", UUID.randomUUID().toString()))
@@ -154,8 +158,9 @@ private suspend fun recognizeDoubao(
                 val message = DoubaoAsrCodec.decode(bytes)
                 val result = message.body.optJSONObject("result")
                 if (result != null) lastResult = result
-                result?.optString("text")?.let { text = it; onPreview(it) }
-                if (onSegment != null) transcript.accept(result ?: lastResult, message.final, onSegment)
+                if (onSegment != null) {
+                    onPreview(transcript.accept(result ?: lastResult, message.final, onSegment))
+                } else result?.optString("text")?.let { text = it; onPreview(it) }
                 val utterances = result?.optJSONArray("utterances")
                 if (automaticEndpoint && !endpointSent && utterances != null &&
                     (0 until utterances.length()).any { utterances.optJSONObject(it)?.optBoolean("definite") == true }) {

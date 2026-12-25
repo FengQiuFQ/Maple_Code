@@ -54,11 +54,18 @@ class SegmentedSpeechLifecycleTest {
             recognizeStream = { _, _, _, _, _, _, _ -> error("Segment mode must use its own stream") },
             recognizeSegmentStream = { _, _, frames, ready, preview, segment ->
                 val capture = captures.last()
+                capture.streamStarts++
                 capture.streamPreview = preview
                 capture.streamSegment = segment
                 ready()
                 try {
-                    for (frame in frames) capture.streamedBytes += frame.size
+                    for (frame in frames) {
+                        if (capture.dropConnection) {
+                            capture.dropConnection = false
+                            throw IOException("connection reset")
+                        }
+                        capture.streamedBytes += frame.size
+                    }
                     capture.finalOnClose?.let(segment)
                 } catch (error: CancellationException) {
                     capture.streamCanceled = true
@@ -85,7 +92,7 @@ class SegmentedSpeechLifecycleTest {
         AppStrings.resetForTest()
     }
 
-    @Test fun deepSeekKeepsRecordingWhileSequentialRequestsDeliverCompleteSegments() {
+    @Test fun deepSeekOverlapsUploadsButDeliversOnlyCompleteSegmentsInOrder() {
         val capture = start()
         assertTrue(capture.shortFrames)
         capture.emit(240, 2_000)
@@ -99,15 +106,14 @@ class SegmentedSpeechLifecycleTest {
         capture.emit(300, 3_000)
         capture.emit(600, 0)
         idle()
-        assertEquals(1, requests.size)
-        assertEquals(1, captures.size)
-        requests[0].result.complete("打开设置")
-        idle()
-        assertEquals(listOf("打开设置"), segments)
         assertEquals(2, requests.size)
+        assertEquals(1, captures.size)
+        requests[1].result.complete("打开网络")
+        idle()
+        assertTrue(segments.isEmpty())
         assertFalse(capture.finished)
         assertEquals(EtaSpeechPhase.LISTENING, controller.state.value.phase)
-        requests[1].result.complete("打开网络")
+        requests[0].result.complete("打开设置")
         idle()
         assertEquals(listOf("打开设置", "打开网络"), segments)
         assertTrue(callbackLoopers.all { it == Looper.getMainLooper() })
@@ -149,7 +155,7 @@ class SegmentedSpeechLifecycleTest {
         idle()
         controller.finish()
         idle()
-        assertEquals(1, requests.size)
+        assertEquals(2, requests.size)
         requests[0].result.complete("第一句")
         idle()
         assertEquals(2, requests.size)
@@ -160,17 +166,22 @@ class SegmentedSpeechLifecycleTest {
         assertFalse(controller.state.value.active)
     }
 
-    @Test fun silenceAndShortNoiseFinishWithoutARequest() {
+    @Test fun longSilenceAndShortNoiseKeepListeningForTheNextQuietCommand() {
         val capture = start()
         capture.emit(60, 2_000)
-        capture.emit(10_000, 0)
+        capture.emit(75_000, 0)
         idle()
-        assertTrue(capture.finished)
-        assertTrue(capture.canceled)
+        assertFalse(capture.finished)
         assertTrue(requests.isEmpty())
-        assertTrue(segments.isEmpty())
-        assertFalse(controller.state.value.active)
-        assertFalse(SpeechAudioLease.active.value)
+        assertTrue(SpeechAudioLease.active.value)
+        capture.emit(120, 160)
+        capture.emit(360, 0)
+        idle()
+        requests.single().result.complete("返回")
+        idle()
+        assertEquals(listOf("返回"), segments)
+        assertEquals("", controller.state.value.preview)
+        assertTrue(controller.state.value.active)
     }
 
     @Test fun cancelDropsPendingAudioAndIgnoresOldProgressAndTranscript() {
@@ -180,7 +191,7 @@ class SegmentedSpeechLifecycleTest {
         oldCapture.emit(300, 3_000)
         oldCapture.emit(600, 0)
         idle()
-        val oldRequest = requests.single()
+        val oldRequest = requests.first()
         controller.cancel()
         idle()
         assertTrue(oldRequest.canceled)
@@ -192,7 +203,8 @@ class SegmentedSpeechLifecycleTest {
         idle()
         assertNotEquals("stale-progress", controller.state.value.progress)
         assertTrue(segments.isEmpty())
-        assertEquals(1, requests.size)
+        assertEquals(2, requests.size)
+        assertTrue(requests.all { it.canceled })
         current.emit(240, 2_000)
         controller.finish()
         idle()
@@ -201,21 +213,23 @@ class SegmentedSpeechLifecycleTest {
         assertEquals(listOf("新指令"), segments)
     }
 
-    @Test fun recognitionFailureReleasesCaptureAndDiscardsQueuedAudio() {
+    @Test fun oneFailedClipDoesNotDiscardTheNextCommand() {
         val capture = start()
         capture.emit(240, 2_000)
         capture.emit(600, 0)
         capture.emit(240, 3_000)
         capture.emit(600, 0)
         idle()
-        requests.single().result.completeExceptionally(IOException("fixture-failure"))
+        requests.first().result.completeExceptionally(IOException("fixture-failure"))
         idle()
-        assertFalse(controller.state.value.active)
-        assertNotNull(controller.state.value.error)
-        assertTrue(capture.canceled)
-        assertFalse(SpeechAudioLease.active.value)
-        assertEquals(1, requests.size)
-        assertEquals(1, captureEnds)
+        assertTrue(controller.state.value.active)
+        assertFalse(capture.canceled)
+        assertEquals(2, requests.size)
+        requests[1].result.complete("下一句")
+        idle()
+        assertEquals(listOf("下一句"), segments)
+        assertTrue(SpeechAudioLease.active.value)
+        assertEquals(0, captureEnds)
     }
 
     @Test fun holdToTalkStillWaitsForReleaseAndUsesItsOrdinaryResultCallback() {
@@ -241,6 +255,7 @@ class SegmentedSpeechLifecycleTest {
         capture.streamSegment("打开设置")
         idle()
         assertEquals(listOf("打开设置"), segments)
+        assertEquals("", controller.state.value.preview)
         assertFalse(capture.finished)
         assertEquals(EtaSpeechPhase.LISTENING, controller.state.value.phase)
         capture.streamSegment("打开网络")
@@ -272,6 +287,22 @@ class SegmentedSpeechLifecycleTest {
         assertEquals(listOf("新指令"), segments)
     }
 
+    @Test fun streamReconnectPreservesMicAndIgnoresOldSocketCallbacks() {
+        val capture = start(settings.copy(asr = AsrProvider.QWEN_REALTIME))
+        val old = capture.streamSegment
+        capture.dropConnection = true
+        capture.emit(40, 0)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(250))
+        assertEquals(2, capture.streamStarts)
+        assertEquals(1, captureStarts)
+        assertFalse(capture.finished)
+        old("旧句")
+        capture.streamSegment("新句")
+        idle()
+        assertEquals(listOf("新句"), segments)
+    }
+
     private fun start(config: SpeechSettings = settings, holdToTalk: Boolean = false): FakeCapture {
         controller.start(config, credentials, holdToTalk, onSegment = {
             callbackLoopers += Looper.myLooper()
@@ -294,6 +325,8 @@ class SegmentedSpeechLifecycleTest {
         var finished = false
         var canceled = false
         var streamedBytes = 0
+        var dropConnection = false
+        var streamStarts = 0
         var shortFrames = false
         var streamCanceled = false
         var streamPreview: (String) -> Unit = {}

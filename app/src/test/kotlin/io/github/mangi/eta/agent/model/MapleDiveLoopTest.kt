@@ -486,6 +486,69 @@ class MapleDiveLoopTest {
     }
 
     @Test
+    fun spokenCorrectionCancelsOnlyStaleInferenceAndKeepsTheLatestObservation() {
+        val controller = AgentRunController()
+        var toolWasClosed = false
+        controller.register { toolWasClosed = true }
+        var modelWasClosed = false
+        var reads = 0
+        val provider = Provider { i, request ->
+            when (i) {
+                0 -> plan().put("tool_calls", JSONArray().put(tool("read", "observe_screen", "{}")))
+                2 -> {
+                    val history = request.messages.toString()
+                    assertTrue(history.contains("改成明天"))
+                    assertTrue(history.contains("_eta_observation"))
+                    assertFalse(history.contains("过期内容"))
+                    reply()
+                }
+                else -> error("Stale request must not finish")
+            }
+        }
+        provider.onRequest = { i, requestController ->
+            if (i == 1) {
+                requestController.register { modelWasClosed = true }
+                assertTrue(controller.steer("改成明天"))
+                assertTrue(modelWasClosed)
+                requestController.throwIfCancelled()
+            }
+        }
+        val result = AgentModelClient.complete(config.copy(supportsImageInput = true), "填写",
+            mapleDive = true, provider = provider, runController = controller,
+            toolExecutor = AgentModelClient.ToolExecutor {
+                reads++
+                AgentModelClient.ToolResult("""{"ok":true}""", images = listOf(AgentModelClient.ModelImage(
+                    reference = "data:image/webp;base64,AA==", mimeType = "image/webp", bytes = 1,
+                    width = 10, height = 20, source = "screen")))
+            })
+        assertFalse(controller.isCancelled)
+        assertFalse(toolWasClosed)
+        assertEquals(1, reads)
+        assertEquals("model reply", result.content)
+        assertEquals(3, provider.count)
+    }
+
+    @Test
+    fun hostedActionAlreadyStartedIsNotInterruptedOrReplayed() {
+        val controller = AgentRunController()
+        var closed = false
+        val provider = Provider { i, _ ->
+            if (i == 0) assertTrue(controller.steer("改为明天"))
+            reply()
+        }
+        provider.onRequest = { i, requestController ->
+            if (i == 0) requestController.register { closed = true }
+        }
+        provider.stream = { i, emit ->
+            if (i == 0) emit(ProviderEvent.HostedToolStarted("lookup", "web_search"))
+        }
+        AgentModelClient.complete(config, "查询", mapleDive = true, provider = provider,
+            runController = controller, toolExecutor = AgentModelClient.ToolExecutor { error("device") })
+        assertFalse(closed)
+        assertEquals(2, provider.count)
+    }
+
+    @Test
     fun severalSpokenCorrectionsAreConsumedTogetherBeforeTheNextRequest() {
         val controller = AgentRunController()
         val provider = Provider { i, request ->
@@ -520,6 +583,7 @@ class MapleDiveLoopTest {
         override val id = "dive-fixture"
         override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, true, false, false, true)
         var count = 0
+        var onRequest: (Int, AgentRunController) -> Unit = { _, _ -> }
         var stream: (Int, (ProviderEvent) -> Unit) -> Unit = { _, _ -> }
         var names = emptyList<String>()
         var toolBytes = 0
@@ -536,6 +600,7 @@ class MapleDiveLoopTest {
             }
             check(count < 3)
             val attempt = count++
+            onRequest(attempt, runController)
             stream(attempt, onEvent)
             return ProviderResponse(script(attempt, request))
         }

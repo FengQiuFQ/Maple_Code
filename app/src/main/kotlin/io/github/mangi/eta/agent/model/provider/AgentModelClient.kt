@@ -545,6 +545,8 @@ internal object AgentModelClient {
         val preparedPlan: MapleDivePlan.Prepared? = null,
         /** 仅执行端按本轮工具目录赋值；模型参数无权启用启动入口。 */
         val planLaunchAvailable: Boolean = false,
+        /** 计划需要下一轮推理时，只在最后一个写操作同时采集画面。 */
+        val planFeedback: Boolean = false,
     )
 
     data class ToolResult(

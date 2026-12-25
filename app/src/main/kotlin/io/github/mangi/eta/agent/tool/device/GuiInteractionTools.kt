@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.Display
+import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootShellDeviceController
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -45,6 +46,7 @@ internal class GuiInteractionTools(
     private val checkCancellation: () -> Unit,
     private val mapleDive: Boolean = false,
     private val requireVirtualDisplay: () -> Boolean = { false },
+    private val supportsImageInput: () -> Boolean = { false },
 ) {
 
     private val publishedObservation = AtomicReference(PublishedObservation())
@@ -83,15 +85,11 @@ internal class GuiInteractionTools(
                 includeUiTree = options.includeUiTree,
                 maxNodes = options.maxNodes,
                 displayId = displayId,
-                allowAutoScreenshotFallback = true,
+                allowAutoScreenshotFallback = forModel,
                 textWindow = options.textWindow,
             )
         publishObservation(
-            PublishedObservation(
-                elements = observation.elementObservation,
-                coordinateSpace = observation.coordinateSpace,
-                generation = generation.takeIf { JSONObject(observation.content).optBoolean("ok") },
-            ),
+            observation.snapshot(generation),
         )
         logger.debug {
             "Agent local tool action=observe_screen outcome=completed " +
@@ -114,24 +112,28 @@ internal class GuiInteractionTools(
     }
 
     /**
-     * 成功的 GUI 动作附带一次轻量观察：只读 UI 树、不截图，节点数减半。
+     * 动作后只读一次；MapleDive 视觉模型随结果获得截图，本地计划的中间步骤只校验节点。
      * 模型据此确认动作生效并直接用新的 observation_id 继续操作，不必再单独 observe_screen；
      * 失败或结果未知的动作不附带，保持"先重新观察"的既有约束。
      */
-    fun afterAction(raw: String, forPlan: Boolean = false): AgentModelClient.ToolResult {
+    fun afterAction(raw: String, forPlan: Boolean = false, planFeedback: Boolean = false): AgentModelClient.ToolResult {
         checkCancellation()
         val result = runCatching { JSONObject(raw) }.getOrNull()
         if (result == null || !result.optBoolean("ok")) return AgentModelClient.ToolResult(raw)
         val before = publishedObservation.get().elements
         // 本地计划按全树核对唯一性，使用和首次观察一样的上限，避免轻量回读在第 31 个节点截断。
-        val options = if (forPlan) PLAN_ACTION_OPTIONS else AFTER_ACTION_OPTIONS
+        val base = if (forPlan) PLAN_ACTION_OPTIONS else AFTER_ACTION_OPTIONS
+        val options = if (mapleDive && (!forPlan || planFeedback) && supportsImageInput()) {
+            base.copy(includeScreenshot = true)
+        } else base
         val startedAt = SystemClock.elapsedRealtime()
         val after = runCatching {
             val displayId = currentActiveDisplayId()
             screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(options)
                 ?: deviceController.observe(
-                    includeScreenshot = false,
+                    includeScreenshot = options.includeScreenshot,
                     includeUiTree = true,
+                    captureAlongsideTree = options.includeScreenshot,
                     maxNodes = options.maxNodes,
                     displayId = displayId,
                 )
@@ -155,13 +157,13 @@ internal class GuiInteractionTools(
         // 新快照取代动作前的快照：旧 index 在界面变化后本就不可靠，继续保留只会让模型误用。
         if (mapleDive) logger.debug { "MapleDive after_ms=${SystemClock.elapsedRealtime() - startedAt} plan=$forPlan" }
         publishObservation(
-            if (after.elementObservation == null) PublishedObservation()
-            else publishedObservation.get().copy(elements = after.elementObservation, coordinateSpace = after.coordinateSpace),
+            if (after.elementObservation == null && after.coordinateSpace == null) PublishedObservation()
+            else after.snapshot(publishedObservation.get().generation),
         )
         // 计划只在本机读取原始节点（包括跨包信息），不生成给模型的压缩副本。
         result.put("after", if (forPlan && after.elementObservation != null) JSONObject(after.content)
             else AgentAfterActionSummary.build(before, after))
-        return AgentModelClient.ToolResult(result.toString())
+        return AgentModelClient.ToolResult(result.toString(), images = listOfNotNull(after.image.takeIf { options.includeScreenshot }))
     }
 
     fun tap(args: JSONObject): String {
@@ -205,10 +207,16 @@ internal class GuiInteractionTools(
 
     fun tapElement(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
-        val index = args.optInt("index", -1)
+        val index = args.optNullableInt("index") ?: -1
         val observation = requireElementObservation(args) ?: return observationError(args)
         val node = observation.nodes.firstOrNull { it.index == index }
             ?: return errorResult("INVALID_NODE_INDEX", "观察快照中不存在节点 index=$index")
+        if (mapleDive && !args.isNull("expected_label")) {
+            val label = args.getString("expected_label").trim()
+            if (label.isEmpty() || label != node.text.trim() && label != node.desc.trim()) {
+                return errorResult("TARGET_MISMATCH", "标签与节点不一致，未点击。请核对最新节点或重新观察")
+            }
+        }
         return clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
             deviceController.tapElement(
                 observation = observation,
@@ -225,7 +233,7 @@ internal class GuiInteractionTools(
 
     fun longPressElement(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
-        val index = args.optInt("index", -1)
+        val index = args.optNullableInt("index") ?: -1
         val observation = requireElementObservation(args) ?: return observationError(args)
         val node = observation.nodes.firstOrNull { it.index == index }
         val durationMs = args.optInt("duration_ms", 800)
@@ -322,7 +330,7 @@ internal class GuiInteractionTools(
     fun scrollElement(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
         val observation = requireElementObservation(args) ?: return observationError(args)
-        val index = args.optInt("index", -1)
+        val index = args.optNullableInt("index") ?: -1
         val direction = args.optString("direction")
         val amount = args.optString("amount")
         val node = observation.nodes.firstOrNull { it.index == index }
@@ -373,7 +381,16 @@ internal class GuiInteractionTools(
         val text = args.requiredText("text")
         val mode = args.optString("mode", "replace").trim().lowercase(Locale.ROOT).ifBlank { "replace" }
         val written = when (mode) {
-            "replace" -> replaceText(args)
+            "replace" -> {
+                if (mapleDive && args.isNull("index")) {
+                    val current = publishedObservation.get().elements
+                    if (current == null || !args.isNull("observation_id") && args.optString("observation_id") != current.id) {
+                        return observationError(args)
+                    }
+                    return errorResult("EDITOR_REQUIRED",
+                        "未确定唯一输入框。请从最新观察选 editable 节点，传 observation_id 和 index 直接写入")
+                } else replaceText(args)
+            }
             "append" -> {
                 if (text.isEmpty()) return errorResult("INVALID_ARGUMENT", "append 模式的 text 不能为空")
                 if (args.optNullableInt("index") != null) {
@@ -518,7 +535,18 @@ internal class GuiInteractionTools(
         coordinateSpace: String,
         displayId: Int = Display.DEFAULT_DISPLAY,
     ): ScreenPoint {
-        val space = publishedObservation.get().coordinateSpace
+        val latest = publishedObservation.get()
+        val space = latest.coordinateSpace
+        if (mapleDive) {
+            val window = latest.windowId?.let {
+                AgentAccessibilityService.current()?.observeNodeSnapshot(1, displayId, includeNodes = false)?.window
+            }
+            if (latest.displayId != displayId || latest.dimensions != deviceController.screenDimensions(displayId) ||
+                latest.windowId != null && (window?.windowId != latest.windowId || window.packageName != latest.packageName)) {
+                clearObservation()
+                throw InvalidToolArgumentException("屏幕尺寸、方向或窗口已改变，请重新观察后定位")
+            }
+        }
         val requestedSpace = coordinateSpace.trim().lowercase(Locale.ROOT)
         if (requestedSpace.isBlank()) {
             throw InvalidToolArgumentException(
@@ -532,8 +560,8 @@ internal class GuiInteractionTools(
             val (width, height) = space?.let { it.screenWidth to it.screenHeight }
                 ?: deviceController.screenDimensions(displayId)
             return ScreenPoint(
-                x = (x.toLong() * (width - 1) / NORMALIZED_MAX).toInt(),
-                y = (y.toLong() * (height - 1) / NORMALIZED_MAX).toInt(),
+                x = normalizedPixel(x, width),
+                y = normalizedPixel(y, height),
             )
         }
         if (requestedSpace == "screen") {
@@ -662,7 +690,8 @@ internal class GuiInteractionTools(
     }
 
     private fun JSONObject.optNullableInt(name: String): Int? =
-        if (has(name) && !isNull(name)) optInt(name) else null
+        if (isNull(name)) null else opt(name)?.toString()?.toIntOrNull()
+            ?: throw InvalidToolArgumentException("$name 必须是整数")
 
     private fun errorResult(code: String, message: String): String =
         JSONObject()
@@ -673,12 +702,44 @@ internal class GuiInteractionTools(
 
     private data class ScreenPoint(val x: Int, val y: Int)
 
+    private fun RootShellDeviceController.Observation.snapshot(generation: Long?): PublishedObservation {
+        val metadata = JSONObject(content)
+        val focus = metadata.optJSONObject("focus")
+        val screen = metadata.optJSONObject("screen")
+        return PublishedObservation(
+            elements = elementObservation,
+            coordinateSpace = coordinateSpace,
+            generation = generation.takeIf { metadata.optBoolean("ok") },
+            displayId = metadata.optInt("display_id", Display.DEFAULT_DISPLAY),
+            dimensions = screen?.let { it.optInt("width") to it.optInt("height") }
+                ?: coordinateSpace?.let { it.screenWidth to it.screenHeight },
+            windowId = focus?.optNullableInt("window_id"),
+            packageName = focus?.optString("package"),
+        )
+    }
+
     private data class PublishedObservation(
         val elements: RootShellDeviceController.ElementObservation? = null,
         val coordinateSpace: RootShellDeviceController.CoordinateSpace? = null,
         val generation: Long? = null,
+        val displayId: Int? = null,
+        val dimensions: Pair<Int, Int>? = null,
+        val windowId: Int? = null,
+        val packageName: String? = null,
     )
 }
+
+/** 缺少 index 时不猜多个编辑框，也不覆盖未聚焦的已有内容。最终写入仍走快照身份复核。 */
+internal fun RootShellDeviceController.ElementObservation.diveEditor(): RootShellDeviceController.UiNode? {
+    if (truncated || packageName.isBlank()) return null
+    val fields = nodes.filter { it.editable }
+    val target = fields.singleOrNull { it.focused } ?: fields.singleOrNull() ?: return null
+    return target.takeIf { it.enabled && !it.password && it.packageName == packageName &&
+        (it.focused || it.text.isEmpty()) }
+}
+
+internal fun normalizedPixel(value: Int, extent: Int): Int =
+    ((value.toLong() * (extent - 1) + NORMALIZED_MAX / 2) / NORMALIZED_MAX).toInt()
 
 private val AFTER_ACTION_OPTIONS = AgentScreenObservationContract.Options(
     includeScreenshot = false,

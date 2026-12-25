@@ -1040,7 +1040,7 @@ class AgentAccessibilityService : AccessibilityService() {
                 if (!node.isEditable) {
                     NodeActionResult.failure("NOT_EDITABLE", "指定节点不可编辑")
                 } else {
-                    setNodeText(node, text, text.length, requiredSnapshot.serviceToken)
+                    setNodeText(node, text, text.length, requiredSnapshot.serviceToken, requiredSnapshot.displayId)
                 }
             }
         }
@@ -1276,6 +1276,7 @@ class AgentAccessibilityService : AccessibilityService() {
         text: String,
         cursor: Int,
         connectionToken: Long,
+        indexedDisplay: Int? = null,
     ): NodeActionResult {
         val setTextArgs = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -1291,11 +1292,17 @@ class AgentAccessibilityService : AccessibilityService() {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, safeCursor)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, safeCursor)
         }
+        val sequence = indexedDisplay?.let(::currentUiActivitySequence)
         val refreshed = runAccessibilityQuery { node.refresh() } == true
         if (!node.isPassword && (!refreshed || node.realText() != text)) {
-            return NodeActionResult.outcomeUnknown()
+            // 部分应用下一帧才应用文本。只复核原节点一次，不重放写入，也不通过点击抢焦点。
+            if (!refreshed || indexedDisplay == null || sequence == null) return NodeActionResult.outcomeUnknown()
+            awaitUiActivity(sequence, 100L, indexedDisplay)
+            if (connectionToken != serviceToken || runAccessibilityQuery {
+                    node.refresh() && node.isUsableInputTarget() && !node.isPassword && node.realText() == text
+                } != true) return NodeActionResult.outcomeUnknown()
         }
-        val selectionRestored = refreshed && performNodeAction(
+        val selectionRestored = refreshed && (indexedDisplay == null || node.isFocused) && performNodeAction(
             node,
             AccessibilityNodeInfo.ACTION_SET_SELECTION,
             selectionArgs,
@@ -1885,8 +1892,9 @@ class AgentAccessibilityService : AccessibilityService() {
                 packageName = packageName,
                 viewId = viewId,
                 bounds = bounds,
-                clickable = clickable,
-                longClickable = longClickable,
+                // 文字经常在列表行的子节点上，执行时会复核并点击该行的祖先节点。
+                clickable = clickable || enabled && clickTarget != null,
+                longClickable = longClickable || enabled && longClickTarget != null,
                 scrollable = scrollable,
                 focused = focused,
                 editable = editable,

@@ -10,9 +10,11 @@ import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import io.github.mangi.eta.agent.voice.ui.EtaSpeechPhase
 import io.github.mangi.eta.agent.voice.audio.SpeechAudioCapture
 import io.github.mangi.eta.agent.voice.audio.SpeechAudioLease
@@ -254,9 +257,9 @@ internal class SpeechInputController(
         audio.enableShortFrames()
         recorder = audio
         val streaming = config.asr == AsrProvider.QWEN_REALTIME || config.asr == AsrProvider.DOUBAO
-        // 采集总量至多 60 秒 PCM；网络慢时队列仍有同一上限，不阻塞麦克风读取。
-        val inputs = Channel<ByteArray>(Channel.UNLIMITED)
-        val transcripts = Channel<String>(Channel.UNLIMITED)
+        // 连接和重连不重启录音；限长缓存只保留最近 4 秒，文件识别最多排队 4 句。
+        val inputs = if (streaming) Channel<ByteArray>(100, BufferOverflow.DROP_OLDEST) else Channel(4)
+        val transcripts = Channel<String>(16)
         fun update(transform: (SpeechInputState) -> SpeechInputState) {
             scope.launch(Dispatchers.Main.immediate) {
                 if (generation == session) mutableState.value = transform(mutableState.value)
@@ -266,10 +269,21 @@ internal class SpeechInputController(
             coroutineContext.ensureActive()
             if (generation != session) throw CancellationException("Speech session replaced")
         }
-        val recording = launch(start = CoroutineStart.LAZY) {
+        fun report(error: Exception) {
+            if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
+            checkSession()
+            val failure = error.speechFailure()
+            when (failure.code) {
+                SpeechErrorCode.NETWORK, SpeechErrorCode.TIMEOUT, SpeechErrorCode.NO_SPEECH,
+                SpeechErrorCode.PROTOCOL, SpeechErrorCode.BACKPRESSURE, SpeechErrorCode.SERVER -> {
+                    update { it.copy(preview = "", error = failure.userMessage) }
+                }
+                else -> throw error
+            }
+        }
+        val recording = launch {
             beforeCapture()
             capturing = true
-            val limit = launch { delay(65_000); audio.finish() }
             try {
                 audio.record(
                     onReady = {
@@ -279,7 +293,6 @@ internal class SpeechInputController(
                     onLevel = { level -> update { it.copy(level = level) } },
                 )
             } finally {
-                limit.cancel()
                 audio.finish()
                 if (generation == session) releaseCapture()
                 update { it.copy(phase = EtaSpeechPhase.RECOGNIZING, level = 0f,
@@ -287,21 +300,21 @@ internal class SpeechInputController(
             }
         }
         val collecting = launch {
-            val endpoint = SpeechPcmSegmenter()
+            val endpoint = if (streaming) null else SpeechPcmSegmenter()
             try {
                 for (frame in audio.frames) {
                     checkSession()
-                    val complete = endpoint.accept(frame)
-                    if (streaming) inputs.send(frame) else complete.forEach { inputs.send(pcmToWav(it)) }
-                    if (endpoint.shouldFinish) {
-                        audio.finish()
-                        break
+                    if (endpoint == null) inputs.send(frame)
+                    else for (pcm in endpoint.accept(frame)) {
+                        if (!inputs.trySend(pcmToWav(pcm)).isSuccess) {
+                            report(SpeechFailure(SpeechErrorCode.BACKPRESSURE,
+                                AppStrings.get(R.string.voice_i18n_upload_backpressure, "网络上传不及时，请重试")))
+                        }
                     }
                 }
                 checkSession()
-                if (!streaming) endpoint.finish()?.let { inputs.send(pcmToWav(it)) }
+                endpoint?.finish()?.let { inputs.send(pcmToWav(it)) }
             } catch (failure: CancellationException) {
-                // 取消不能伪装成正常 EOF，否则流服务会提交尚未完成的尾句。
                 inputs.cancel(failure)
                 throw failure
             } finally {
@@ -311,36 +324,87 @@ internal class SpeechInputController(
         val recognizing = launch {
             try {
                 if (streaming) {
-                    recognizeSegmentStream(config, secrets, inputs, { recording.start() },
-                        { preview -> update { it.copy(preview = preview) } },
-                        { text -> if (generation == session) transcripts.trySend(text) })
-                } else {
-                    recording.start()
-                    for (wav in inputs) {
-                        checkSession()
-                        val text = recognizeFile(context, config, secrets, wav) { progress ->
-                            update { if (capturing) it else it.copy(progress = progress) }
+                    var backoff = 200L
+                    do {
+                        var connected = true
+                        try {
+                            recognizeSegmentStream(config, secrets, inputs,
+                                { update { it.copy(error = null) } },
+                                { preview -> if (connected) update { it.copy(preview = preview) } },
+                                { text ->
+                                    if (connected && generation == session && text.isNotBlank()) {
+                                        backoff = 200L
+                                        update { it.copy(preview = "", error = null) }
+                                        if (!transcripts.trySend(text).isSuccess) {
+                                            report(SpeechFailure(SpeechErrorCode.BACKPRESSURE,
+                                                AppStrings.get(R.string.voice_i18n_socket_receive_backpressure, "语音数据处理不及时，请重试")))
+                                        }
+                                    }
+                                })
+                        } catch (error: Exception) {
+                            report(error)
+                        } finally {
+                            connected = false
                         }
-                        transcripts.send(text)
+                        if (finishRequested || !recording.isActive) break
+                        update { it.copy(preview = "") }
+                        delay(backoff)
+                        backoff = (backoff * 2).coerceAtMost(3_200L)
+                        checkSession()
+                    } while (!finishRequested && recording.isActive)
+                } else {
+                    // 无缓冲交接：上一句等待结果时，下一句已可上传；仍严格按录音顺序交付。
+                    val pending = Channel<Deferred<String>>()
+                    launch {
+                        try {
+                            for (wav in inputs) {
+                                checkSession()
+                                pending.send(async {
+                                    try {
+                                        withTimeout(if (config.asr == AsrProvider.QWEN_FILE) 30_000L else 12_000L) {
+                                            recognizeFile(context, config, secrets, wav) { progress ->
+                                                update { if (capturing) it else it.copy(progress = progress) }
+                                            }
+                                        }
+                                    } catch (error: Exception) {
+                                        report(error)
+                                        ""
+                                    }
+                                })
+                            }
+                        } finally {
+                            pending.close()
+                        }
+                    }
+                    for (request in pending) {
+                        val text = request.await()
+                        if (text.isNotBlank()) transcripts.send(text)
+                        else if (mutableState.value.error == null) report(SpeechFailure(SpeechErrorCode.NO_SPEECH,
+                            AppStrings.get(R.string.voice_i18n_no_speech_recognized, "没有识别到语音，请重试")))
                     }
                 }
-            } catch (error: Throwable) {
-                transcripts.close(error)
-                throw error
             } finally {
                 transcripts.close()
             }
         }
+        // 只在停止收音后限制等待尾包的时间，活跃麦克风没有会话倒计时。
+        val drainTimeout = if (streaming) launch {
+            recording.join()
+            delay(5_000)
+            recognizing.cancel()
+        } else null
         try {
             for (text in transcripts) {
                 checkSession()
-                if (text.isBlank()) continue
-                val final = refined(session, config.refineTranscript, text, showProgress = !capturing)
+                val final = if (config.refineTranscript) {
+                    withTimeoutOrNull(500L) { refined(session, true, text, showProgress = false) } ?: text
+                } else text
                 checkSession()
-                mutableState.value = mutableState.value.copy(preview = final)
+                mutableState.value = mutableState.value.copy(error = null)
                 onSegment(final)
             }
         } finally {
+            drainTimeout?.cancel()
             audio.cancel()
             recording.cancel()
             collecting.cancel()

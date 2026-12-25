@@ -39,6 +39,7 @@ class MapleDivePlanTest {
         assertTrue(result.sensitive)
         assertFalse(result.content.contains("private value"))
         assertTrue(result.images.isEmpty())
+        assertEquals(listOf(false, false, false, true), device.calls.map { it.planFeedback })
         assertTrue(device.calls.all { it.round == 6 })
         assertEquals(device.calls.size, device.calls.map { it.id }.distinct().size)
         assertFalse(content.getJSONArray("steps").getJSONObject(3).getBoolean("dispatched"))
@@ -79,9 +80,30 @@ class MapleDivePlanTest {
         assertFalse(result.verifiedPlanReply.orEmpty().contains("private value"))
         assertFalse(result.content.contains("private value"))
         assertEquals(listOf(true, true), success.calls.map { it.planObservation })
+        assertTrue(success.calls.none { it.planFeedback })
         assertEquals(null, execute(device("wrong"), args).verifiedPlanReply)
         assertEquals(null, MapleDivePlan.execute(call(args), device("private value"), allowFinish = false) {}.verifiedPlanReply)
         assertEquals(null, execute(device("private value"), plan(step("type_text", "private value"))).verifiedPlanReply)
+    }
+
+    @Test
+    fun onlyTheLastVerifiedActionFrameReachesTheFollowingRequest() {
+        val frame = AgentModelClient.ModelImage(reference = "data:image/jpeg;base64,AA==", mimeType = "image/jpeg",
+            bytes = 1, width = 640, height = 1200, source = "screen")
+        val device = Device(
+            screen("o1", node(1, "Go", clickable = true)),
+            action(screen("o2", editor(2, ""), node(3, "Ready"))),
+            action(screen("o3", editor(2, "value"))),
+        )
+        val result = MapleDivePlan.execute(call(plan(tap("Go", "Ready"), step("type_text", "value"))),
+            AgentModelClient.ToolExecutor { step ->
+                val raw = device.execute(step)
+                if (step.planFeedback) raw.copy(images = listOf(frame)) else raw
+            }) {}
+        assertTrue(result.content, JSONObject(result.content).getBoolean("ok"))
+        assertEquals(listOf(frame), result.images)
+        assertEquals(listOf(false, false, true), device.calls.map { it.planFeedback })
+        assertFalse(result.content.contains("value"))
     }
 
     @Test

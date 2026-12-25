@@ -128,6 +128,12 @@ internal object AgentModelImageEncoder {
         budget = budget,
     )
 
+    /** 只用于连续操作的瞬时画面；主动查看细节仍返回原尺寸 PNG。 */
+    fun actionFrame(bitmap: Bitmap): AgentModelClient.ModelImage = encodeBitmapWithinBudget(
+        bitmap, "screen", ModelImageBudget(maxEncodedBytes = 768 * 1024, maxPixels = 1_200_000,
+            maxEdgePx = 1_600, initialQuality = 88), flattenAlpha = false,
+    )
+
     fun screen(
         bitmap: Bitmap,
         source: String,
@@ -434,7 +440,8 @@ internal object AgentModelImageEncoder {
         val file = when (uri.scheme) {
             "file" -> uri.path?.let(::File)
             null, "" -> File(trimmed)
-            else -> null
+            // Windows 上的 Robolectric 产生带盘符的绝对路径，Uri 会把盘符当成 scheme。
+            else -> File(trimmed).takeIf { it.isAbsolute }
         } ?: return null
         if (!file.isFile) return null
         return { file.inputStream() }

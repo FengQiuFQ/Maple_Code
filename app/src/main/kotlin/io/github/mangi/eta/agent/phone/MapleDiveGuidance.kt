@@ -25,8 +25,8 @@ internal object MapleDiveGuidance {
         appendLine(systemPrompt)
         val canObserve = "observe_screen" in tools
         if (canObserve) {
-            appendLine("读屏可用：无障碍已连接。指代当前页面或问屏幕内容时直接 observe_screen，不让用户发截图。默认取 ui_nodes；看图、颜色或节点缺失用 include_screenshot=true，保留树。只用最新同次 observation_id 和 index。优先节点，图上坐标 normalized 0–999。")
-            appendLine("先读动作的 after；已有可用节点不重复观察。type_text 可直接指定 editable 节点。切屏、接管或过期才刷新。等用户时 release_gui，结束自动释放。")
+            appendLine("读屏可用：无障碍已连接。指代当前页面或问屏幕内容时直接 observe_screen，不让用户发截图。默认取 ui_nodes；看图、颜色或节点缺失用 include_screenshot=true，保留树。只用最新同次 observation_id 和 index。优先 tap_element，带上原文 expected_label 核对；同名看位置和 view_id。图上点目标内部，normalized 0–999 相对整屏，节点 center 用 screen。")
+            appendLine("先读动作的 after 和随附新图，已有可用节点不重复观察。输入优先 type_text(observation_id,index,text,submit=false) 直写 editable，无需先点框或打开输入法，不逐键点击。回读已写入不重输。切屏、接管或过期才刷新。等用户时 release_gui，结束自动释放。")
         } else appendLine("本轮无读屏工具，不猜测当前画面。")
         when (artseek) {
             null -> appendLine("Artseek 未启用，无需理会，不影响无障碍读屏。不要主动提醒。仅用户询问或确需增强布局时，提示到「＋ → MapleDive → 完整设置 → 页面观察 → Artseek」开启。")
@@ -58,8 +58,8 @@ internal object MapleDiveGuidance {
             val description = when (name) {
                 "observe_screen" -> "取得操作权，返回当前应用、尺寸、observation_id 与节点。树截断先提高 max_nodes 至 120。"
                 "launch_app" -> "按包名或唯一应用名启动，歧义时返回候选。window_observed 才是已打开；unconfirmed 先读屏，勿重启。"
-                "tap_element" -> "点击最新观察中的节点。"
-                "type_text" -> "直接写入并回读。replace 覆盖，append 追加。submitted=false 不重复输入。"
+                "tap_element" -> "按最新观察的 index 点击节点。有文字或描述时，用 expected_label 核对目标。"
+                "type_text" -> "指定最新 editable 节点直接写入中文、emoji 或长文本并回读，不用键盘。replace 覆盖，append 仅在当前光标插入。提交另做。"
                 "scroll_element" -> "滚动指定列表。方向指内容浏览方向。"
                 "present_to_user" -> "把虚拟屏交还主屏供用户查看或接管。"
                 else -> continue
@@ -70,6 +70,9 @@ internal object MapleDiveGuidance {
             if (name == "observe_screen" && artseek is ArtseekStatus.Ready) {
                 properties.put("target_label", JSONObject().put("type", "string").put("maxLength", 120)
                     .put("description", "已知控件的精确文字或描述，供布局增强判断。"))
+            } else if (name == "tap_element") {
+                properties.put("expected_label", JSONObject().put("type", "string")
+                    .put("description", "所选节点完整 text 或 desc。与 index 不符时不点击。"))
             } else if (name == "launch_app") {
                 MapleDivePlan.receiptOptions(properties)
             }

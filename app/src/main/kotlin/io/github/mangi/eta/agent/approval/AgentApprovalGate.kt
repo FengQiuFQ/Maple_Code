@@ -61,7 +61,15 @@ internal class AgentApprovalGate(
             runCatching { CustomLinuxTools.find(name) != null }.getOrDefault(false)
         } ?: return delegate.execute(toolCall)
         return if (classified.category == ApprovalCategory.PHONE) {
-            executePhone(toolCall, args, classified.phoneKind ?: PhoneActionKind.TAP)
+            val target = if (mapleDive && toolCall.name == "type_text" && args.isNull("index") &&
+                args.optString("mode", "replace").equals("replace", ignoreCase = true)) {
+                PhoneObservationRegistry.diveInputTarget(args.optString("observation_id"))
+            } else null
+            val bound = if (target == null) toolCall else {
+                args.put("observation_id", target.first).put("index", target.second)
+                toolCall.copy(argumentsJson = args.toString())
+            }
+            executePhone(bound, args, classified.phoneKind ?: PhoneActionKind.TAP)
         } else {
             executeGeneral(toolCall, args, classified.category)
         }

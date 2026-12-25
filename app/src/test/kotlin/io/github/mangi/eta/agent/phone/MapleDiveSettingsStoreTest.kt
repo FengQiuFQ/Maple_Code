@@ -37,7 +37,7 @@ class MapleDiveSettingsStoreTest {
         assertTrue(settings.topInput)
         assertTrue(settings.showInput)
         assertFalse(settings.artseekEnabled)
-        assertEquals(ReasoningEffort.HIGH, settings.reasoningEffort)
+        assertEquals(ReasoningEffort.DEFAULT, settings.reasoningEffort)
         assertEquals(MapleDiveCaptionStyle.Ink.BLACK, settings.caption.ink)
         assertEquals(MapleDiveCaptionStyle.Paper.WHITE, settings.caption.paper)
         assertEquals(MapleDiveCaptionStyle.Outline.SOFT, settings.caption.outline)
@@ -65,7 +65,7 @@ class MapleDiveSettingsStoreTest {
 
     @Test
     fun savedOffAndProviderDefaultRemainExplicitTaskChoices() {
-        for (effort in listOf(ReasoningEffort.OFF, ReasoningEffort.DEFAULT)) {
+        for (effort in listOf(ReasoningEffort.OFF, ReasoningEffort.HIGH, ReasoningEffort.DEFAULT)) {
             MapleDiveSettingsStore.update(context) { it.copy(reasoningEffort = effort) }
             resetStore()
             assertEquals(effort, MapleDiveSettingsStore.current(context).reasoningEffort)
@@ -73,13 +73,13 @@ class MapleDiveSettingsStoreTest {
     }
 
     @Test
-    fun missingOrInvalidTaskReasoningFallsBackToHigh() {
+    fun missingOrInvalidTaskReasoningFallsBackToDefault() {
         val preferences = context.getSharedPreferences("maple_dive", Context.MODE_PRIVATE)
         assertTrue(preferences.edit().putString("reasoning_effort", "unknown").commit())
-        assertEquals(ReasoningEffort.HIGH, MapleDiveSettingsStore.current(context).reasoningEffort)
+        assertEquals(ReasoningEffort.DEFAULT, MapleDiveSettingsStore.current(context).reasoningEffort)
         resetStore()
         assertTrue(preferences.edit().putInt("reasoning_effort", 100).commit())
-        assertEquals(ReasoningEffort.HIGH, MapleDiveSettingsStore.current(context).reasoningEffort)
+        assertEquals(ReasoningEffort.DEFAULT, MapleDiveSettingsStore.current(context).reasoningEffort)
     }
 
     @Test

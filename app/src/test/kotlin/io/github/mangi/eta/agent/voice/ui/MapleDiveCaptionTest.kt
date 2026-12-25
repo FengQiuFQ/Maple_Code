@@ -25,6 +25,23 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MapleDiveCaptionTest {
     @Test
+    fun captionUsesGfmStylesAndOnlyShowsLinkLabels() {
+        val parser = io.github.mangi.eta.ui.markdown.StreamingGfmParserSession()
+        val text = parser.caption("# 标题\n\n- **粗体** 和 *斜体*\n- [说明](https://example.test)\n\n```kt\n**原样**\n```", true)
+        assertEquals("标题\n• 粗体 和 斜体\n• 说明\n**原样**", text.text.trimEnd())
+        assertTrue(text.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+        assertTrue(text.spanStyles.any { it.item.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline })
+        assertTrue(text.spanStyles.any { it.item.fontWeight != null })
+        assertTrue(text.getLinkAnnotations(0, text.length).isEmpty())
+        val open = parser.caption("先**打开设置", false)
+        val closed = parser.caption("先**打开设置**，再输入 `A*B`", true)
+        assertEquals("先打开设置", open.text)
+        assertTrue(closed.text.startsWith(open.text))
+        assertTrue(closed.text.contains("A*B"))
+        assertTrue(closed.subSequence(1, 4).spanStyles.isNotEmpty())
+    }
+
+    @Test
     fun firstCompleteGraphemeIsPublishedBeforeAnyFrame() {
         Frames().use { frames ->
             val first = "👨‍👩‍👧‍👦"

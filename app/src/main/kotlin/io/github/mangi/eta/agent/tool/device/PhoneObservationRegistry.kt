@@ -24,6 +24,14 @@ internal object PhoneObservationRegistry {
         return current.nodes.firstOrNull { it.index == index }
     }
 
+    /** 在确认策略之前绑定目标。确认期间如果屏幕刷新，执行端会拒绝旧快照。 */
+    fun diveInputTarget(observationId: String?): Pair<String, Int>? {
+        val current = latest ?: return null
+        if (!observationId.isNullOrBlank() && observationId != current.id) return null
+        val field = current.diveEditor() ?: return null
+        return current.id to field.index
+    }
+
     /** 没有指定 index 的输入写入当前焦点所在的输入框。 */
     fun focusedEditable(): RootShellDeviceController.UiNode? =
         latest?.nodes?.firstOrNull { it.focused && it.editable }

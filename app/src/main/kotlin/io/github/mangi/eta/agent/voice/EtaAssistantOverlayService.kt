@@ -137,6 +137,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var speechSettings by mutableStateOf<SpeechSettings?>(null)
     private var speechHeld = false
     private var diveSpeechDraft = ""
+    private var unconfirmedDiveDraft = ""
     private var diveListening = false
     private var diveRunReady = false
     private val diveSegments = ArrayDeque<String>()
@@ -262,10 +263,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 speechLevel = state.level
                 if (diveListening && !state.active) endDiveListening()
                 if (mapleDive) captions.listening = windowView == null && state.phase == EtaSpeechPhase.LISTENING
-                if (state.preview.isNotBlank()) {
+                if (state.preview.isNotBlank() || diveListening && state.active) {
                     val preview = if (mapleDive) diveSpeechDraft + state.preview else state.preview
                     if (preview != inputText.text.toString()) inputText.setTextAndPlaceCursorAtEnd(preview)
                 }
+                val newError = state.error != speechState.message
                 speechState = EtaSpeechState(
                     phase = state.phase,
                     // 连接、聆听、识别中的阶段播报由语音条目与波形承担，反馈条只保留错误提示，
@@ -275,7 +277,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     feedbackIsError = state.error != null,
                     holdToTalk = speechHeld && state.active,
                 )
-                if (mapleDive && !state.error.isNullOrBlank()) {
+                if (mapleDive && newError && !state.error.isNullOrBlank()) {
                     if (activeRunId == null) captions.show(MapleDiveEntry.Caption("speech", state.error, complete = true))
                     else Toast.makeText(this@EtaAssistantOverlayService, state.error, Toast.LENGTH_LONG).show()
                 }
@@ -499,6 +501,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         if (!mapleDive || !diveListening || text.isBlank()) return
         diveSegments.addLast((diveSpeechDraft + text).trim())
         diveSpeechDraft = ""
+        if (speechInput.state.value.preview.isEmpty()) inputText.clearText()
         drainDiveSegments()
     }
 
@@ -515,7 +518,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private fun endDiveListening() {
         diveListening = false
         captions.listening = false
-        inputText.setTextAndPlaceCursorAtEnd(diveSpeechDraft)
+        inputText.setTextAndPlaceCursorAtEnd(unconfirmedDiveDraft.ifBlank { diveSpeechDraft })
+        unconfirmedDiveDraft = ""
         diveSpeechDraft = ""
         if (!diveFocus && inputText.text.isBlank() && activeRunId != null) diveExpanded = false
     }
@@ -708,7 +712,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
     private fun setDiveExpanded(expanded: Boolean, focus: Boolean = expanded) {
         if (!mapleDive) return
-        if (!expanded && speechState.active) cancelSpeech()
+        // 收起只是改变外观。明确切换到键盘才退出常听。
+        if (expanded && focus && diveListening) cancelSpeech()
         if (diveExpanded == expanded && diveFocus == (expanded && focus)) return
         diveExpanded = expanded
         diveFocus = expanded && focus
@@ -828,10 +833,19 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     if (!spoken && inputText.text.toString().trim() == prompt) inputText.clearText()
                     drainDiveSegments()
                 } else {
+                    if (spoken && outcome is AgentRuntimeClient.SteerOutcome.Rejected) {
+                        // 旧任务刚好封口，明确未接收的句子在其结束后作为新请求派发。
+                        diveSegments.addFirst(prompt)
+                        diveRunReady = false
+                        if (activeRunId == null) drainDiveSegments()
+                        return@withContext
+                    }
                     if (spoken) {
-                        val unconfirmed = (listOf(prompt) + diveSegments).joinToString("\n")
-                        cancelSpeech()
-                        inputText.setTextAndPlaceCursorAtEnd(unconfirmed)
+                        // 回执丢失的句子只恢复为草稿，不拼入后续口述、不自动重发。
+                        if (diveListening) unconfirmedDiveDraft = listOf(unconfirmedDiveDraft, prompt)
+                            .filter(String::isNotBlank).joinToString("\n")
+                        else inputText.setTextAndPlaceCursorAtEnd(prompt)
+                        drainDiveSegments()
                     }
                     Toast.makeText(this@EtaAssistantOverlayService, R.string.maple_dive_supplement_unconfirmed,
                         Toast.LENGTH_SHORT).show()
@@ -930,7 +944,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 if (isDiveRun) {
                     hiddenForForegroundOperation = false
                     diveRunReady = false
-                    if (!result.ok) cancelSpeech()
                     // 回答恰好在补充输入期间完成时，不打断键盘、听写或覆盖草稿。
                     if (!diveFocus && !speechState.active) setDiveExpanded(false)
                     if (windowView == null && MapleDiveSettingsStore.settings.value.showInput) {
@@ -942,6 +955,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     }
                     val text = MapleDiveEntry.answer(this@EtaAssistantOverlayService, result)
                     captions.show(MapleDiveEntry.Caption(runId, text, complete = true))
+                    drainDiveSegments()
                 }
                 if (!hiddenForForegroundOperation && windowView?.isShown == true && result.ok &&
                     getSystemService(PowerManager::class.java).isInteractive &&

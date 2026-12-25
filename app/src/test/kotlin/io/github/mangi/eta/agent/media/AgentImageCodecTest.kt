@@ -35,6 +35,26 @@ import org.robolectric.shadows.ShadowContentResolver
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AgentImageCodecTest {
     @Test
+    fun actionFramesKeepFullScreenAspectAndBoundTheUploadInBothOrientations() {
+        for ((width, height) in listOf(1272 to 2800, 2800 to 1272)) {
+            val bitmap = patternedBitmap(width, height)
+            try {
+                val frame = AgentModelImageEncoder.actionFrame(bitmap)
+                val w = requireNotNull(frame.width)
+                val h = requireNotNull(frame.height)
+                assertTrue(maxOf(w, h) <= 1600)
+                assertTrue(frame.bytes in 1..786432)
+                assertEquals(width.toDouble() / height, w.toDouble() / h, 0.005)
+                assertEquals("image/jpeg", frame.mimeType)
+                assertTrue(!bitmap.isRecycled)
+                println("DIVE_FRAME screen=${width}x$height image=${w}x$h bytes=${frame.bytes}")
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    @Test
     fun screenBitmapUsesFullResolutionPngWithoutChangingPixels() {
         val bitmap = patternedBitmap(width = 1_200, height = 2_400)
         try {
@@ -291,7 +311,7 @@ class AgentImageCodecTest {
 
         val stagedFile = File(result.image.reference)
         try {
-            assertTrue("暂存引用应为本地文件路径而非 Base64", result.image.reference.startsWith("/"))
+            assertTrue("暂存引用应为本地文件路径而非 Base64", stagedFile.isAbsolute)
             assertTrue(stagedFile.isFile)
             assertEquals(2_400, result.image.width)
             assertEquals(1_600, result.image.height)

@@ -16,7 +16,7 @@ internal data class MapleDiveSettings(
     val showInput: Boolean = true,
     val artseekEnabled: Boolean = false,
     /** 仅用于屏上任务，独立于普通会话的思考设置。 */
-    val reasoningEffort: ReasoningEffort = ReasoningEffort.HIGH,
+    val reasoningEffort: ReasoningEffort = ReasoningEffort.DEFAULT,
     val caption: MapleDiveCaptionStyle = MapleDiveCaptionStyle(),
     val edgeGlow: Boolean = true,
     val glowPalette: GlowPalette = GlowPalette.AURORA,
@@ -103,7 +103,7 @@ internal object MapleDiveSettingsStore {
                 showInput = prefs.getBoolean("show_input", true),
                 artseekEnabled = prefs.getBoolean("artseek_enabled", false),
                 reasoningEffort = ReasoningEffort.fromWireValue(saved["reasoning_effort"] as? String)
-                    ?: ReasoningEffort.HIGH,
+                    ?: ReasoningEffort.DEFAULT,
                 caption = caption,
                 edgeGlow = saved["edge_glow"] as? Boolean ?: true,
                 glowPalette = choice("glow_palette", GlowPalette.entries, GlowPalette.AURORA),

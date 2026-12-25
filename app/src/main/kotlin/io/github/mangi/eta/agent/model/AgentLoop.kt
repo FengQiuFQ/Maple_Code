@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.lore.ContextExtensionsRunContext
@@ -51,8 +52,7 @@ private val screenMutationsWithoutSnapshot = setOf(
  * 单次 Agent run 的纯编排循环。
  *
  * 一次 assistant 响应及其完整工具批次构成一个 turn；
- * steering 只在 turn 结束后注入，不能用取消网络或关闭工具资源来模拟。循环不设置本地轮次上限，
- * 由模型自然结束、取消或错误终止。
+ * 默认在轮次边界注入补充消息；MapleDive 可以先丢弃未提交的推理，已派发的工具仍须完成核验。
  */
 internal class AgentLoop(
     private val config: AgentModelClient.ModelConfig,
@@ -247,15 +247,20 @@ internal class AgentLoop(
             var lastTextBlockChars = 0
             val diveStream = if (mapleDive) MapleDiveStream() else null
             val reasoningLengthBeforeRound = accumulatedReasoning.length
+            val inference = if (mapleDive && purpose.allowsTools && !config.usesHostedWebSearch)
+                runController.DiveInference() else null
+            var interrupted = false
+            var attempt = round
             val completedRound = try {
                 modelRetry.complete(
                     initialRound = round,
                     request = ProviderRequest(config, requestMessages, roundTools, sessionId, purpose, pendingToolResultImages),
                     provider = provider,
-                    controller = runController,
+                    controller = inference?.request ?: runController,
                     onEvent = { event ->
                         diveStream?.flush(onEvent)
                         if (event is AgentEvent.RoundStarted) {
+                            attempt = event.round
                             diveStream?.reset()
                             roundInputTokens = null
                             roundUsage = null
@@ -273,6 +278,8 @@ internal class AgentLoop(
                         onEvent(event)
                     },
                     onProviderEvent = { attemptRound, providerEvent ->
+                        if (providerEvent is ProviderEvent.HostedToolStarted) inference?.commit()
+                        if (inference?.request?.isCancelled == true) inference.request.throwIfCancelled()
                         if (!purpose.allowsTools && (providerEvent is ProviderEvent.HostedToolStarted ||
                                 providerEvent is ProviderEvent.BlockStart && providerEvent.kind == AssistantBlockKind.TOOL_CALL)) {
                             throw AgentModelFailure(
@@ -397,9 +404,18 @@ internal class AgentLoop(
                     rejectContentFilter(response.response)
                     if (purpose == ProviderRequestPurpose.CHAT) validateChatResponse(response.response)
                 }
+            } catch (cancelled: AgentRunCancelledException) {
+                runController.throwIfCancelled()
+                if (inference?.request?.isCancelled != true || !runController.hasPendingSteering) throw cancelled
+                interrupted = true
+                accumulatedReasoning.setLength(reasoningLengthBeforeRound)
+                thinkingBlockStartMs.keys.removeAll { it.first >= round }
+                round = attempt + 1
+                continue
             } finally {
-                // 同一回合的重试仍需原始观察；整个回合结束后才移除截图。
-                clearPendingToolImages()
+                inference?.close()
+                // 改口后的请求继续消费最后一次真实观察，避免重放动作或重复读屏。
+                if (!interrupted) clearPendingToolImages()
             }
             val completedAtMs = monotonicNowMs()
             val stepLlmMs = (completedAtMs - stepStartedAtMs).coerceAtLeast(0L)

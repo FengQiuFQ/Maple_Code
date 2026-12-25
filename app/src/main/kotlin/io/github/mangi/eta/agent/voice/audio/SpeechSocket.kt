@@ -18,11 +18,15 @@ internal class SpeechSocketFrame(val binary: Boolean, val bytes: ByteArray)
 internal class SpeechSocket(
     request: Request,
     private val typed: Boolean = false,
+    continuous: Boolean = false,
 ) : Closeable {
     private val ready = CompletableDeferred<Unit>()
     val messages = Channel<ByteArray>(32)
     val frames = Channel<SpeechSocketFrame>(32)
-    private val socket = SpeechHttp.client.newWebSocket(request, object : WebSocketListener() {
+    // 常听不设置总时限，用 ping 识别没有关闭回调的半开连接。
+    private val client = if (continuous) SpeechHttp.client.newBuilder()
+        .pingInterval(10, java.util.concurrent.TimeUnit.SECONDS).build() else SpeechHttp.client
+    private val socket = client.newWebSocket(request, object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) { ready.complete(Unit) }
         override fun onMessage(webSocket: WebSocket, text: String) =
             receive(webSocket, binary = false, text.toByteArray(Charsets.UTF_8))

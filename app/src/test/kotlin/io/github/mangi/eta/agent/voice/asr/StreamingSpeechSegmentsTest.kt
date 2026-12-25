@@ -14,7 +14,7 @@ class StreamingSpeechSegmentsTest {
         transcript.accept(qwen("one", "completed", "打开设置"), segments::add)
         transcript.accept(qwen("one", "completed", "打开设置"), segments::add)
         transcript.accept(qwen("one", "text", "迟到的草稿"), segments::add)
-        transcript.accept(qwen("two", "text", "返回"), segments::add)
+        assertEquals("返回", transcript.accept(qwen("two", "text", "返回"), segments::add))
         assertEquals(listOf("打开设置"), segments)
         transcript.accept(qwen("two", "completed", "打开设置"), segments::add)
         assertEquals(listOf("打开设置", "打开设置"), segments)
@@ -30,7 +30,7 @@ class StreamingSpeechSegmentsTest {
         first.put("definite", true)
         transcript.accept(doubao(first), false, segments::add)
         val second = utterance(1_000, "返回", false)
-        transcript.accept(doubao(first, second), false, segments::add)
+        assertEquals("返回", transcript.accept(doubao(first, second), false, segments::add))
         assertEquals(listOf("打开设置"), segments)
         second.put("definite", true)
         transcript.accept(doubao(first, second), false, segments::add)
@@ -46,6 +46,17 @@ class StreamingSpeechSegmentsTest {
         transcript.accept(doubao(first), false, segments::add)
         transcript.accept(doubao(first, second), true, segments::add)
         assertEquals(listOf("返回", "返回"), segments)
+    }
+
+    @Test fun doubaoFinalCumulativeTextCanContainANewTailWithoutUtterances() {
+        val transcript = DoubaoTranscript()
+        val segments = mutableListOf<String>()
+        transcript.accept(doubao(utterance(0, "打开设置。", true)), false, segments::add)
+        val tail = JSONObject().put("text", "打开设置。返回。")
+        assertEquals("返回。", transcript.accept(tail, false, segments::add))
+        transcript.accept(tail, true, segments::add)
+        transcript.accept(tail, true, segments::add)
+        assertEquals(listOf("打开设置。", "返回。"), segments)
     }
 
     private fun qwen(id: String, type: String, text: String) = JSONObject()

@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-internal class AgentRunController {
+internal class AgentRunController(private val parent: AgentRunController? = null) {
     data class SteeringMessage(
         val text: String,
         val images: List<AgentModelClient.ModelImage> = emptyList(),
@@ -28,6 +28,7 @@ internal class AgentRunController {
     private val pauseCondition = lock.newCondition()
     private val steeringMessages = ArrayDeque<SteeringMessage>()
     private var acceptingSteering = true
+    private var diveInference: AgentRunController? = null
     private var latestSteeringImages: List<AgentModelClient.ModelImage>? = null
     @Volatile
     private var paused = false
@@ -50,19 +51,42 @@ internal class AgentRunController {
     }
 
     /**
-     * 将补充指令排入下一个 turn。steering 不取消当前模型请求或工具批次。
+     * 普通会话在轮次边界追加。MapleDive 仅打断尚未提交的模型请求，不关闭工具或整次运行。
      */
     fun steer(message: SteeringMessage): Boolean {
         val normalized = message.copy(text = message.text.trim())
         if (normalized.text.isBlank() && normalized.images.isEmpty()) return false
-        lock.withLock {
+        val stale = lock.withLock {
             if (cancelled || !acceptingSteering) return false
             steeringMessages.addLast(normalized)
+            diveInference
         }
+        stale?.cancel()
         return true
     }
 
     fun steer(text: String): Boolean = steer(SteeringMessage(text))
+
+    /** 使用独立资源集合，模型网络和该轮退避可中止；父级停止仍传播给子级。 */
+    inner class DiveInference : AutoCloseable {
+        val request = AgentRunController(this@AgentRunController)
+        private val cancellation = register(request::cancel)
+
+        init {
+            lock.withLock {
+                if (steeringMessages.isEmpty()) diveInference = request else request.cancel()
+            }
+        }
+
+        fun commit() = lock.withLock {
+            if (diveInference === request) diveInference = null
+        }
+
+        override fun close() {
+            commit()
+            cancellation.close()
+        }
+    }
 
     /** 默认逐条消费，避免后来的补充指令越过前一条的模型回合。 */
     fun pollSteeringMessage(): SteeringMessage? = lock.withLock {
@@ -112,6 +136,7 @@ internal class AgentRunController {
      * 在 agent 循环的每轮/每步调用，实现暂停可恢复、取消即终止。
      */
     fun throwIfCancelled() {
+        parent?.throwIfCancelled()
         lock.withLock {
             while (paused && !cancelled) {
                 try {
