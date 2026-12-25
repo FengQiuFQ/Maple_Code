@@ -82,7 +82,7 @@ export function apply(ctx) {
 }
 `;
 
-async function open(t, { files = { 'index.mjs': fixture }, mounts = [{ name }], config = {} } = {}) {
+async function open(t, { files = { 'index.mjs': fixture }, mounts = [{ name }], patch = [{ insert: mounts }], config = {} } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'maple-tool-guards-'));
   const pkg = join(dir, 'package');
   let close = async () => {};
@@ -91,7 +91,7 @@ async function open(t, { files = { 'index.mjs': fixture }, mounts = [{ name }], 
   await writeFile(join(pkg, 'package.json'), JSON.stringify({ name, version: '1.0.0', type: 'module',
     main: 'index.mjs', dsh: { bundle: { patch: 'cordis.patch.yml' } } }));
   // JSON is a YAML subset: the fixture exercises the actual patch parser without a second serializer.
-  await writeFile(join(pkg, 'cordis.patch.yml'), JSON.stringify([{ insert: mounts }]));
+  await writeFile(join(pkg, 'cordis.patch.yml'), JSON.stringify(patch));
   for (const [path, content] of Object.entries(files)) await writeFile(join(pkg, path), content);
   const child = spawn(process.execPath, ['--permission', '--max-old-space-size=192', '--disable-proto=throw',
     '--allow-fs-read=' + dirname(host), '--allow-fs-read=' + pkg, '--allow-fs-write=' + pkg,
@@ -219,6 +219,39 @@ test('expectedGuardCount rejects stale registration snapshots and child disposal
   assert.deepEqual(await p.tool('scoped_value'), { text: 'SCOPED_ALLOWED' });
   assert.deepEqual(await p.tool('legacy_value', { mode: 'string' }), denied('FIRST_DENIAL'));
   assert.deepEqual((await p.state()).executed, ['scoped_value']);
+});
+
+test('Cordis disable selectors skip matching local imports without disabling a replacement or a host service', async t => {
+  const p = await open(t, {
+    patch: [
+      { id: 'active', name: 'retired-package', disabled: true },
+      { id: 'old', disabled: true },
+      { name: 'tools', disabled: true },
+      { insert: [
+        { id: 'active', name },
+        { id: 'old', name: name + '/removed.mjs' },
+        { name: 'cordis:group', group: true, config: [
+          { name: name + '/removed-child.mjs' },
+          { id: 'retired', name: name + '/other.mjs' },
+        ] },
+      ] },
+      { name: name + '/removed-child.mjs', disabled: true },
+      { id: 'retired', name: name + '/other.mjs', disabled: true },
+    ],
+    files: { 'index.mjs': "export function apply(ctx) { ctx.tools.register({ name: 'remaining', execute: () => 'ok' }); }" },
+  });
+  assert.deepEqual(p.init.issues, []);
+  assert.deepEqual(await p.tool('remaining'), { text: 'ok' });
+});
+
+test('incomplete or unsupported disable operations stay diagnostic and do not suppress valid mounts', async t => {
+  const p = await open(t, {
+    patch: [{ disabled: true }, { name, disabled: false }, { name, disabled: true, scope: 'session' }, { insert: { name } }],
+    files: { 'index.mjs': "export function apply(ctx) { ctx.command('active').action(() => 'ok'); }" },
+  });
+  assert.ok(p.init.issues.includes('Unsupported engine patch operation: disabled'));
+  assert.ok(p.init.issues.includes('Unsupported engine patch operation: scope'));
+  assert.equal((await p.command('active')).text, 'ok');
 });
 
 test('cordis:group expands nested local mounts and guards while disabled, scoped, external and config.plugins entries stay unmounted', async t => {

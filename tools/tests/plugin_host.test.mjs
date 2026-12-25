@@ -5,9 +5,10 @@ import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { PluginLoader, parsePatch, jsonSchema, publicConfig } from '../../app/src/main/assets/plugin_host/loader.mjs';
+import { purgeLoadHook } from '../../app/src/main/assets/plugin_host/compat-purge.mjs';
 import { NativeAdapter } from '../../app/src/main/assets/plugin_host/native-adapter.mjs';
 import { SessionContext } from '../../app/src/main/assets/plugin_host/session-context.mjs';
 import { UsageEvents } from '../../app/src/main/assets/plugin_host/usage-events.mjs';
@@ -105,6 +106,32 @@ test('schema validation keeps the form but never starts an invalid plugin or ech
   assert.ok(p.init.issues.includes('Invalid plugin configuration: token'));
   assert.ok(!JSON.stringify(p.init).includes('secret-input'));
   assert.ok(!p.stderr().includes('secret-input'));
+});
+
+test('Purge compatibility edits only the pinned 1.8.24 module bytes', { skip: !process.env.MAPLE_PURGE_ARCHIVE }, async () => {
+  const archive = resolve(process.env.MAPLE_PURGE_ARCHIVE);
+  assert.equal(createHash('sha256').update(await readFile(archive)).digest('hex'),
+    '8d2a5ee76a25b97692bbbf2815fdeef2a2afe0af5ccbe310ab367586cad87b71');
+  const read = file => {
+    const result = spawnSync('tar', ['-xOf', archive, 'package/' + file]);
+    assert.equal(result.status, 0, result.stderr.toString());
+    return result.stdout;
+  };
+  const manifest = JSON.parse(read('package.json'));
+  const load = purgeLoadHook(fixtures, manifest);
+  assert.equal(purgeLoadHook(fixtures, { ...manifest, version: '1.8.25' }), undefined);
+  for (const [file, correction] of [
+    ['lib/identity.js', 'if (desc?.configurable === false) return NOOP_DISPOSE;'],
+    ['lib/index.js', 'readInstalledVersion: () => updater.localVersion(),'],
+  ]) {
+    const url = pathToFileURL(join(fixtures, file)).href;
+    const source = read(file);
+    const original = { format: 'module', source };
+    const changed = { format: 'module', source: Buffer.concat([source, Buffer.from(' ')]) };
+    assert.ok(load(url, {}, () => original).source.includes(correction));
+    assert.equal(load(url, {}, () => changed), changed);
+    assert.equal(load(url + '?other', {}, () => original), original);
+  }
 });
 
 test('market YAML supports inline data and block strings, not executable tags or shared references', () => {

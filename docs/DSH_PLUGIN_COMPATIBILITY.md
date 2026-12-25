@@ -46,6 +46,12 @@ Android 已接入安装器、独立 Node 宿主与 Compose 原生渲染器。下
 - **附件动作**：已声明并协商 attach 的原生动作经用户手势绑定本插件的 asset 图片或 stage 一次性附件。Node 使用上游暂存池，按 24 KiB 顺序读取，到期、换代及读完后释放。Android 逐块校验、暂存到私有 imports，再交既有附件控制器加入当前草稿，不发送消息。静态动作同样须经过宿主绑定。依据上游协议与专项夹具验证，未找到固定市场包的实际附件调用；未做真机入稿、取消和后台恢复。
 - **尚未覆盖**：纯网页 `dsh.client`、独立 Canvas 容器、audio/voice、host-root、完整 DSH 私有服务、复杂 Cordis 多包注入和 YAML 补丁、插件动态注册 MCP。上游 `example-overlay` 是网页示例，与已接入的原生单行字幕不是同一功能。官方样本中没有 themes 声明；styles 示例验证的是面板样式，并非完整主题包。
 
+### Cordis 禁用行与 dsh-purge-community 1.8.24
+
+普通补丁支持按 `id` 或 `name` 指定 `disabled: true`，两者同时出现时需同时匹配。只筛选本次加载的挂载行，含组内条目；不操作其他安装包或宿主服务。固定套件仍校验完整挂载序列。
+
+1.8.24 的两个模块按原文件摘要在内存适配：跳过对冻结 `assemble` 的重复写入，从当前安装目录读取版本。只读 `profileContext.dir` 指向本安装的私有 `DSH_HOME`。不启动桌面 Web 服务，也不模拟连接鉴权、预设或压缩服务。可将 `MAPLE_PURGE_ARCHIVE` 指向原版 `.tgz`，运行下方测试复核模块和摘要。
+
 ### 复验
 
 在项目根目录执行，Android 使用项目指定的 JDK 和 SDK。构建产物在 `app/build/outputs/apk/debug`。

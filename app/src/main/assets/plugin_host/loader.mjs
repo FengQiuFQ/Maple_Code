@@ -728,6 +728,7 @@ export class PluginLoader {
     const bundle = await this.fixedBundle(home);
     let webConfig = {};
     let mounts = bundle?.mounts ?? [];
+    const disabled = [];
     let patches = bundle ? [] : this.manifest.dsh?.bundle?.patch;
     if (typeof patches === 'string') patches = [patches];
     if (patches !== undefined && !Array.isArray(patches)) throw Error('Invalid bundle patch declaration');
@@ -742,6 +743,12 @@ export class PluginLoader {
       if (!Array.isArray(operations)) throw Error('Bundle patch must be a sequence');
       for (const operation of operations) {
         if (!isPlainObject(operation)) throw Error('Invalid bundle patch operation');
+        if (operation.disabled === true && (operation.id !== undefined || operation.name !== undefined)
+            && Object.entries(operation).every(([key, value]) => key === 'disabled' ||
+              (key === 'id' || key === 'name') && typeof value === 'string' && value.trim())) {
+          disabled.push(operation);
+          continue;
+        }
         if (webRuntime && operation.id === 'web' && (operation.name === undefined || operation.name === '@deepseek-ai/dsh-web')
             && Object.keys(operation).every(key => ['id', 'name', 'config'].includes(key))
             && isPlainObject(operation.config) && Object.entries(operation.config).every(([key, value]) =>
@@ -780,6 +787,9 @@ export class PluginLoader {
       const mount = mounts[index];
       if (!isPlainObject(mount) || typeof mount.name !== 'string') throw Error('Patch mount requires a name');
       if (mount.disabled === true) continue;
+      // Select only local rows, including expanded groups. A replacement may reuse an old id.
+      if (disabled.some(({ id, name }) => (id === undefined || id === (mount.id ?? mount.name)) &&
+          (name === undefined || name === mount.name))) continue;
       if (seen.has(mount.id ?? mount.name)) throw Error('Duplicate patch mount');
       seen.add(mount.id ?? mount.name);
       if (mount.name === 'cordis:group' && mount.group === true) {

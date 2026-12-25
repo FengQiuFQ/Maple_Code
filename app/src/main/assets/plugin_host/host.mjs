@@ -46,6 +46,7 @@ import { usageOrbLoadHook } from './compat-usageorb.mjs';
 import { codeartsLoadHook } from './compat-codearts.mjs';
 import { lspLoadHook } from './compat-lsp.mjs';
 import { mementoLoadHook } from './compat-memento.mjs';
+import { purgeLoadHook } from './compat-purge.mjs';
 import { anysearchLoadHook } from './compat-anysearch.mjs';
 import { skymoniLoadHook } from './compat-skymoni.mjs';
 import { xiaoyuLoadHook } from './compat-xiaoyu.mjs';
@@ -235,6 +236,7 @@ async function initialize(params, signal) {
     const mod = await modLoadHook(dir, manifest);
     const shence = await shenceLoadHook(dir, manifest);
     const community = await communityLoadHook(dir, manifest);
+    const purge = purgeLoadHook(dir, manifest);
     // These two adapters import locked peers that require the resolver above.
     const review = ['dsh-auto-review', 'dsh-science-review'].includes(manifest.name)
       ? await (await import('./compat-review.mjs')).reviewLoadHook(dir, manifest) : undefined;
@@ -255,7 +257,7 @@ async function initialize(params, signal) {
       xiaoyuLoadHook(dir, manifest) ?? layoutGuardLoadHook(dir, manifest) ?? await autotierLoadHook(dir, manifest) ??
       await opencodeLoadHook(dir, manifest) ?? await composerHistoryLoadHook(dir, manifest) ??
       await compactManagerLoadHook(dir, manifest, params.compactLabels) ?? await sessionSyncLoadHook(dir, manifest) ??
-      await mediaLoadHook(dir, manifest) ?? locator ?? mod ?? shence ?? community ??
+      await mediaLoadHook(dir, manifest) ?? locator ?? mod ?? shence ?? community ?? purge ??
       await assistLoadHook(dir, manifest) ?? await contextLoadHook(dir, manifest) ??
       await observersLoadHook(dir, manifest) ?? review ?? await chatdemoLoadHook(dir, manifest) ??
       await modelPoolsLoadHook(dir, manifest) ?? await screenConfirmLoadHook(dir, manifest) ??
@@ -345,6 +347,7 @@ async function initialize(params, signal) {
       ? 'node_modules/dsh-gongwen-word-check/skills/gongwen-word-check' : undefined;
     skills = new PluginSkillServices(dir, { report, memberSkill });
     loader.services.set('workingDirectory', sessionContext.workingDirectory);
+    if (purge) loader.readViews.set('profileContext', Object.freeze({ dir: sessionContext.home }));
     // Only these audited readers use the read-only subset. Other clients probe
     // for fs to switch to write/approval APIs that the host does not implement.
     const readOnlyTools = locator || (mod && manifest.name === '@liustack/modlens');
