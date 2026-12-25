@@ -1,5 +1,9 @@
 # 第三方声明
 
+## 插件图标
+
+AndroidSVG 1.4，Copyright 2013 Paul LeBeau, Cave Rock Software Ltd.，采用 [Apache License 2.0](./AndroidSVG-Apache-2.0.txt)。
+
 ## Eta 上游改编
 
 Maple Code 基于 [Mangi-11/Eta](https://github.com/Mangi-11/Eta)，保留 Eta 作者及贡献者的版权声明，按 GNU General Public License v3.0 分发。2026-12-16 合入的浏览器、手机手势、Linux 终端与模型兼容改动以提交 `2e2b81f55d920a92bc48d6b99aa6991eeaefd9ac` 为追踪基准；具体来源提交和 Maple 适配记录见仓库 `docs/ETA_UPSTREAM_20261216.md`。GPL-3.0 全文随应用保留，完整对应源码在应用关于页的源码链接公开。
@@ -180,6 +184,10 @@ Android_CN_OAID 4.2.17 用于读取厂商开放设备标识，按 Mulan PSL v2 �
 | --- | --- | --- |
 | Huawei ads-identifier 3.4.62.300 | [Huawei Maven](https://developer.huawei.com/repo/com/huawei/hms/ads-identifier/3.4.62.300/ads-identifier-3.4.62.300.aar) | `12f9dce5b3f7449069c24a75944c0f2e873c19cf35e9b400665bd79abceaac7d` |
 | Honor ads-identifier 1.0.2.301 | [Honor Maven](https://developer.hihonor.com/repo/com/hihonor/mcs/ads-identifier/1.0.2.301/ads-identifier-1.0.2.301.aar) | `545a423c9eff6e113262a2e4219ee7797d0bfdbd7fdfda5391615b2e42a9d529` |
+
+## 原生插件协议与宿主
+
+原生插件清单、回调与文件选择使用 dsh-Go v2.3.3 的 Bridge 0.5.0 原生协议模块，适配为独立进程。协议及视图实现参考其 plugin-kit。版权归 DSH-TUI (ccch1mneyyy)，两份 MIT 许可正文随应用提供：`dsh-go-bridge.txt`、`dsh-go-plugin-kit-MIT.txt`。插件包本身由用户安装，版权和许可见各包声明。
 
 ## 主题包格式
 

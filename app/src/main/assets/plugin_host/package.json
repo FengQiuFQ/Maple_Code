@@ -1,0 +1,5 @@
+{
+  "name": "maple-plugin-host",
+  "private": true,
+  "type": "module"
+}
