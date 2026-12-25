@@ -63,6 +63,7 @@ jobs:
       - name: Lint 与单元测试
         run: >-
           ./gradlew --no-daemon --no-configuration-cache --max-workers=2 --continue
+          "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
           "-Pkotlin.compiler.execution.strategy=in-process"
           :app:lintDebug :app:testDebugUnitTest
 
@@ -122,7 +123,9 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" && "$PLAIN_VERSION" != "true" ]]; then
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
-          ./gradlew --no-daemon --no-configuration-cache --max-workers=2 \
+          # Debug 和 Release 的 Kotlin 编译共用 Gradle 堆，避免两个后端同时达到峰值。
+          ./gradlew --no-daemon --no-configuration-cache --max-workers=1 \
+            "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             "-Pkotlin.compiler.execution.strategy=in-process" "${metadata_arg[@]}" \
             :app:assembleDebug :app:assembleRelease
 

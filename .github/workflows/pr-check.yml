@@ -43,6 +43,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: >-
           ./gradlew --no-daemon --no-configuration-cache --max-workers=2 --continue
+          "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
           "-Pkotlin.compiler.execution.strategy=in-process"
           "-Peta.buildMetadata=${HEAD_SHA::7}"
           :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
