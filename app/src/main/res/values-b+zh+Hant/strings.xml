@@ -1386,7 +1386,7 @@
   <string name="subagent_usage_output">輸出 %1$s</string>
   <string name="subagent_settings_group_general">一般與模型</string>
   <string name="subagent_settings_enable">啟用子代理</string>
-  <string name="subagent_settings_model">子代理模型</string>
+  <string name="subagent_settings_model">子代理預設模型</string>
   <string name="subagent_settings_follow_primary">跟隨主模型</string>
   <string name="subagent_settings_follow_primary_named">跟隨主模型 (%1$s)</string>
   <string name="subagent_settings_follow_primary_current">目前：%1$s</string>

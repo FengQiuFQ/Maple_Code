@@ -211,6 +211,20 @@ class ModelPickerSheetStateTest {
     }
 
     @Test
+    fun secondaryPickerOpensOnItsOwnProviderAndPreviewsWithoutReplacingPrimary() {
+        val main = option("main", 1)
+        val child = option("child", 2)
+        val primary = group("main", listOf(main))
+        val secondary = group("child", listOf(child))
+        val state = picker(listOf(primary), main).copy(availableProviderGroups = listOf(primary, secondary))
+        assertSame(secondary, state.providerTab(null, child.id))
+        assertSame(primary, state.providerTab("main", child.id))
+        assertSame(primary, state.providerTab(null, null))
+        assertSame(primary, state.providerTab(null, "removed"))
+        assertSame(main, state.selectedModel)
+    }
+
+    @Test
     fun previewFallsBackToSelectedProviderThenClosesWhenOnlyOneRemains() {
         val selected = option("selected", 1)
         val first = group("first", listOf(option("first", 1)))

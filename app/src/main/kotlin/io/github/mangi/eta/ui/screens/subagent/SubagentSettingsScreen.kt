@@ -360,6 +360,7 @@ internal fun SubagentSettingsScreen(
                     selectedSecondaryModelId = resolvedSecondary?.model?.id,
                     followTitle = followPrimaryTitle,
                     followSubtitle = followPrimarySubtitle,
+                    providerTabs = true,
                     onSelectModel = onSelectModel,
                 )
             }

@@ -18,9 +18,12 @@ import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.ProviderModel
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.SubagentModelChoice
 import io.github.mangi.eta.data.model.SubagentSettings
 import io.github.mangi.eta.data.model.enabledModel
+import io.github.mangi.eta.data.model.isUserSelectable
 import io.github.mangi.eta.data.model.runtimeProviderType
 import io.github.mangi.eta.data.model.selectedOrFirstModel
 import io.github.mangi.eta.data.provider.GeminiModelCapabilities
@@ -172,23 +175,41 @@ internal object RuntimeConfigRepository {
         )
     }
 
+    /** 目录和实际派发都读最新配置，不让过期的选择跨服务商回退。 */
+    suspend fun subagentModels(): List<ProviderModel> = withContext(Dispatchers.IO) {
+        availableSubagentModels(ProviderRepository.allProviders()) { provider ->
+            ProviderCredentialRepository.account(provider.id, provider.authMode) != null
+        }
+    }
+
+    internal fun availableSubagentModels(
+        providers: List<ProviderSetting>,
+        signedIn: (ProviderSetting) -> Boolean,
+    ): List<ProviderModel> = providers.filter { provider ->
+        provider.isEnabled && when {
+            provider.authMode == ProviderAuthModes.API_KEY -> provider.apiKey.isNotBlank() && provider.baseUrl.isNotBlank()
+            ProviderAuthModes.isOAuth(provider.authMode) -> signedIn(provider)
+            else -> false
+        }
+    }.flatMap { provider ->
+        provider.models.filter {
+            it.isEnabled && it.isUserSelectable && it.modelId.isNotBlank() && !ImageGenModelCatalog.isImageCapable(it)
+        }.sortedBy { it.sortOrder }.map { ProviderModel(provider, it) }
+    }
+
     /**
-     * 解析 Subagent 实际运行所用的模型配置。
+     * 本次显式指定的组合必须仍然可用，否则告知主模型重新选择。
      *
      * 指定了独立子模型且该模型仍处于启用状态时优先使用子模型，否则平滑回退到主模型；
      * 工具开关继承父请求，并强制关闭 `subagentTools` 防止递归派发。
      */
     suspend fun subagentRuntimeConfig(
         primaryConfig: AgentModelClient.ModelConfig,
+        choice: SubagentModelChoice? = null,
     ): AgentModelClient.ModelConfig {
         val settings = SettingsDataStore.subagentSettings()
-        val secondaryModelId = settings.modelId?.takeIf { it.isNotBlank() }
-        val resolvedSecondary = if (secondaryModelId != null) {
-            ProviderRepository.ensureBuiltInsMerged().enabledModel(secondaryModelId)
-                ?.takeUnless { ImageGenModelCatalog.isImageCapable(it.model) }
-        } else {
-            null
-        }
+        val candidates = if (choice != null || !settings.modelId.isNullOrBlank()) subagentModels() else emptyList()
+        val resolvedSecondary = resolveSubagentModel(candidates, settings.modelId, choice)
         val base = resolvedSecondary?.let { (provider, model) ->
             buildRuntimeConfig(provider, model)
         } ?: primaryConfig
@@ -218,6 +239,17 @@ internal object RuntimeConfigRepository {
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
         )
+    }
+
+    internal fun resolveSubagentModel(
+        candidates: List<ProviderModel>,
+        defaultModelId: String?,
+        choice: SubagentModelChoice?,
+    ): ProviderModel? {
+        if (choice == null) return candidates.firstOrNull { it.model.id == defaultModelId }
+        return requireNotNull(candidates.singleOrNull {
+            it.provider.id == choice.providerId && it.model.id == choice.modelId
+        }) { "Selected provider/model is unavailable. Use subagent_profile(action=list_models) and choose a listed pair." }
     }
 
     suspend fun selectedProvider(): ProviderSetting? {

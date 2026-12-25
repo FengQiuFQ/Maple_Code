@@ -125,6 +125,7 @@ internal object AgentWorkGuidance {
         if ("subagent" in tools) {
             appendLine("\n## 协作")
             appendLine("可调用 subagent 派发子智能体。单步问题直接做；独立调查或边界清楚的实现可同轮连续派发，避免重叠写入。新子任务没有父对话历史，交代目标、已知证据、范围和验收标准。主线继续推进，合并前核验结果并解决冲突。")
+            appendLine("按任务需要可通过 subagent_profile(action=\"list_models\") 查询可用模型，成对传 provider_id、model_id；省略时使用用户默认配置，续接不重选。")
             if ("subagent_profile" in tools) appendLine("临时分工直接用 subagent_type，需要时指定 role 与 tools；只有用户明确要求保存模板才用 subagent_profile(action=\"save\")。")
         }
         if (!roleplay) {

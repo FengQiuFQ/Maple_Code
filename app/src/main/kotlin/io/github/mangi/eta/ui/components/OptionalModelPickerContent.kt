@@ -10,6 +10,7 @@ internal fun OptionalModelPickerContent(
     selectedSecondaryModelId: String?,
     followTitle: String,
     followSubtitle: String,
+    providerTabs: Boolean = false,
     onSelectModel: (String?) -> Unit,
 ) {
     val followOption = remember(
@@ -29,6 +30,7 @@ internal fun OptionalModelPickerContent(
         pickerState = pickerState,
         selectedModelId = selectedSecondaryModelId,
         followOption = followOption,
+        providerTabs = providerTabs,
         onSelectModel = onSelectModel,
     )
 }

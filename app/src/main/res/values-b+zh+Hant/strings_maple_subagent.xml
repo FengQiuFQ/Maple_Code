@@ -16,4 +16,5 @@
     <string name="subagent_shelf_sheet_title">本對話的子代理</string>
     <string name="subagent_shelf_back">返回列表</string>
     <string name="subagent_shelf_open">開啟子代理列表</string>
+    <string name="maple_subagent_list_models">查看可用子代理模型</string>
 </resources>

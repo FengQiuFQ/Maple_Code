@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.subagent
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.data.model.SubagentModelChoice
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -15,6 +16,7 @@ internal object SubagentSessionStore {
     class Entry(
         val subagentId: String,
         val profile: SubagentProfile,
+        val modelChoice: SubagentModelChoice? = null,
         @Volatile var history: List<AgentModelClient.ConversationMessage> = emptyList(),
         val running: AtomicBoolean = AtomicBoolean(false),
     )
@@ -34,10 +36,14 @@ internal object SubagentSessionStore {
         ): Boolean = size > MAX_CONVERSATIONS
     }
 
-    fun create(conversationKey: String, profile: SubagentProfile): Entry = synchronized(lock) {
+    fun create(
+        conversationKey: String,
+        profile: SubagentProfile,
+        modelChoice: SubagentModelChoice? = null,
+    ): Entry = synchronized(lock) {
         val bucket = buckets.getOrPut(conversationKey) { ConversationBucket() }
         val id = "sub_${bucket.sequence.incrementAndGet()}"
-        val entry = Entry(subagentId = id, profile = profile, running = AtomicBoolean(true))
+        val entry = Entry(subagentId = id, profile = profile, modelChoice = modelChoice, running = AtomicBoolean(true))
         bucket.entries[id] = entry
         entry
     }

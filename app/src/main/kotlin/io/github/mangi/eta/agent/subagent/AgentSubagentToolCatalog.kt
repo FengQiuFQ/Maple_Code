@@ -1,6 +1,8 @@
 package io.github.mangi.eta.agent.subagent
 
 import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
+import io.github.mangi.eta.data.model.ProviderModel
+import io.github.mangi.eta.data.model.SubagentModelChoice
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,6 +14,41 @@ internal object AgentSubagentToolCatalog {
     const val PROFILE_TOOL_NAME = "subagent_profile"
 
     val names = setOf(TOOL_NAME, PROFILE_TOOL_NAME)
+    private const val MODEL_PAGE_SIZE = 50
+
+    fun modelChoice(args: JSONObject): SubagentModelChoice? {
+        if (args.isNull("provider_id") && args.isNull("model_id")) return null
+        require(args.optString("resume").isBlank()) { "resume reuses its model; omit provider_id and model_id." }
+        val provider = (args.opt("provider_id") as? String)?.trim()
+        val model = (args.opt("model_id") as? String)?.trim()
+        require(!provider.isNullOrBlank() && !model.isNullOrBlank()) {
+            "Pass both provider_id and model_id from subagent_profile(action=list_models), or omit both."
+        }
+        return SubagentModelChoice(provider, model)
+    }
+
+    /** 按需列出可选组合；只投影模型元数据，不把服务商配置写进工具或提示词。 */
+    fun modelPage(models: List<ProviderModel>, offset: Int): JSONObject {
+        val page = models.drop(offset).take(MODEL_PAGE_SIZE)
+        val items = JSONArray()
+        for ((provider, model) in page) {
+            items.put(JSONObject()
+                .put("provider_id", provider.id)
+                .put("provider", provider.name)
+                .put("model_id", model.id)
+                .put("model", model.modelId)
+                .apply {
+                    if (model.displayName != model.modelId) put("name", model.displayName)
+                    model.toolCall?.let { put("tools", it) }
+                    model.effectiveReasoning?.let { put("reasoning", it) }
+                    model.effectiveContextWindow?.let { put("context_window", it) }
+                })
+        }
+        val end = offset + page.size
+        return JSONObject().put("ok", true).put("action", "list_models")
+            .put("models", items).put("total", models.size)
+            .apply { if (end < models.size) put("next_offset", end) }
+    }
 
     fun appendSchemas(
         tools: JSONArray,
@@ -33,6 +70,7 @@ internal object AgentSubagentToolCatalog {
             append("Include the goal, relevant facts and paths, scope, constraints and expected evidence.\n")
             append("- Group independent `subagent` calls consecutively in one turn for parallel execution. Assign disjoint write scopes. Keep dependent steps in order.\n")
             append("- Use `run_in_background` when you can continue other work. The user can also background a call. Status `background` is not completion: the result arrives automatically. Do not duplicate or resume pending work.\n")
+            append("- For new tasks you may choose a suitable model per call. Discover subagent_profile(action=list_models) via tool_search if needed. Copy both IDs from one entry, or omit both for the user's default. Resume keeps the original choice.\n")
             append("- To follow up, pass the returned `subagent_id` as `resume` with a new prompt and description, omitting `subagent_type`, `role` and `tools`. Verify and integrate findings before replying.\n\n")
             append("Presets (or use a new kebab-case `subagent_type` for an ephemeral role):\n")
             append(profileLines)
@@ -86,6 +124,14 @@ internal object AgentSubagentToolCatalog {
                     ),
             )
             .put(
+                "provider_id",
+                JSONObject().put("type", "string").put("description", "Optional provider_id from list_models; requires model_id."),
+            )
+            .put(
+                "model_id",
+                JSONObject().put("type", "string").put("description", "Exact model_id from the same entry, not the display name."),
+            )
+            .put(
                 "run_in_background",
                 JSONObject()
                     .put("type", "boolean")
@@ -122,8 +168,13 @@ internal object AgentSubagentToolCatalog {
                 "action",
                 JSONObject()
                     .put("type", "string")
-                    .put("enum", JSONArray(listOf("list", "get", "save", "delete")))
-                    .put("description", "Action to perform: list all subagent profiles, get one profile's details, save (create/update) a custom subagent profile in `agents/<name>.md`, or delete a custom profile."),
+                    .put("enum", JSONArray(listOf("list", "list_models", "get", "save", "delete")))
+                    .put("description", "list_models: available provider/model pairs for delegation. Otherwise list, get, save or delete profiles."),
+            )
+            .put(
+                "offset",
+                JSONObject().put("type", "integer").put("minimum", 0)
+                    .put("description", "For list_models only: pass next_offset for the next page."),
             )
             .put(
                 "name",
@@ -176,7 +227,7 @@ internal object AgentSubagentToolCatalog {
             .put("additionalProperties", false)
         return AgentToolSchema.function(
             name = PROFILE_TOOL_NAME,
-            description = "Manage reusable subagent templates (`agents/<name>.md`). Use `save` or `delete` only when the user explicitly requests that action. For a one-off role, call `subagent` with a new `subagent_type` instead.",
+            description = "Discover available subagent providers and models (list_models) or manage templates (`agents/<name>.md`). Use `save` or `delete` only when the user explicitly requests that action. For a one-off role, call `subagent` with a new `subagent_type` instead.",
             parameters = parameters,
         )
     }

@@ -595,10 +595,14 @@ private fun ModelSheetContent(
 }
 
 /** 只预览服务商；已停用或被移除时优先回到当前模型所在的服务商。 */
-internal fun AgentModelPickerUiState.providerTab(previewId: String?): AgentModelProviderGroupUi? {
+internal fun AgentModelPickerUiState.providerTab(
+    previewId: String?,
+    secondaryModelId: String? = null,
+): AgentModelProviderGroupUi? {
     val groups = availableProviderGroups
     if (groups.size < 2) return null
     return groups.firstOrNull { it.providerId == previewId }
+        ?: secondaryModelId?.let { id -> groups.firstOrNull { group -> group.models.any { it.id == id } } }
         ?: groups.firstOrNull { it.providerId == selectedModel?.providerId }
         ?: groups.first()
 }
@@ -628,10 +632,11 @@ internal fun ModelPickerSheetContent(
 ) {
     var query by remember { mutableStateOf("") }
     val hasTabs = providerTabs && pickerState.availableProviderGroups.size > 1
-    var providerFilter by remember(hasTabs, pickerState.selectedModel?.providerId) { mutableStateOf<String?>(null) }
+    val secondaryId = selectedModelId.takeIf { providerTabs && followOption != null }
+    var providerFilter by remember(hasTabs, pickerState.selectedModel?.providerId, secondaryId) { mutableStateOf<String?>(null) }
     var showProviderSheet by remember(hasTabs) { mutableStateOf(false) }
     var providerSheetSession by remember { mutableIntStateOf(0) }
-    val tab = if (hasTabs) pickerState.providerTab(providerFilter) else null
+    val tab = if (hasTabs) pickerState.providerTab(providerFilter, secondaryId) else null
     val activeFilter = tab?.providerId ?: providerFilter?.takeIf { id ->
         !providerTabs && pickerState.providerGroups.any { it.providerId == id }
     }

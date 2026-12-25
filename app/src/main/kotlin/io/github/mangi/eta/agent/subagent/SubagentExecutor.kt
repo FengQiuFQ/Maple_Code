@@ -14,6 +14,7 @@ import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.data.model.SubagentModelChoice
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -28,7 +29,8 @@ import org.json.JSONObject
 internal class SubagentExecutor(
     private val conversationKey: String,
     private val parentController: AgentRunController,
-    private val configProvider: () -> AgentModelClient.ModelConfig,
+    private val configProvider: (SubagentModelChoice?) -> AgentModelClient.ModelConfig,
+    private val modelListProvider: (Int) -> JSONObject,
     private val capabilitiesProvider: () -> AgentToolCapabilities,
     private val baseToolExecutor: AgentModelClient.ToolExecutor,
     private val skillContext: SkillContext,
@@ -77,14 +79,25 @@ internal class SubagentExecutor(
             )
         }
 
-        val entry: SubagentSessionStore.Entry
-        val priorHistory: List<AgentModelClient.ConversationMessage>
-        if (isResume) {
-            val existing = SubagentSessionStore.get(conversationKey, resumeId)
+        val choice = try {
+            AgentSubagentToolCatalog.modelChoice(args)
+        } catch (error: IllegalArgumentException) {
+            return errorResult("INVALID_ARGUMENTS", error.message.orEmpty())
+        }
+        // 先验证模型再占用会话名额，避免无效组合反复重试挤掉可续接的会话。
+        val existing = if (isResume) {
+            SubagentSessionStore.get(conversationKey, resumeId)
                 ?: return errorResult(
                     "SUBAGENT_NOT_FOUND",
                     "未找到可续接的子代理：$resumeId（可能已过期或不属于当前会话）",
                 )
+        } else null
+        val resolvedConfig = runCatching { configProvider(existing?.modelChoice ?: choice) }.getOrElse { throwable ->
+            return errorResult("SUBAGENT_CONFIG_ERROR", throwable.message ?: "无法加载子代理模型配置")
+        }
+        val entry: SubagentSessionStore.Entry
+        val priorHistory: List<AgentModelClient.ConversationMessage>
+        if (existing != null) {
             if (!existing.running.compareAndSet(false, true)) {
                 return errorResult(
                     "SUBAGENT_ALREADY_RUNNING",
@@ -103,7 +116,7 @@ internal class SubagentExecutor(
                 customRole = customRole,
                 customTools = customTools,
             )
-            entry = SubagentSessionStore.create(conversationKey, profile)
+            entry = SubagentSessionStore.create(conversationKey, profile, choice)
             priorHistory = emptyList()
         }
 
@@ -112,12 +125,10 @@ internal class SubagentExecutor(
         val childController = AgentRunController()
         val controllerBinding = parentController.register(childController::cancel)
 
-        val resolvedConfig = runCatching { configProvider() }.getOrElse { throwable ->
-            SubagentSessionStore.releaseRunning(conversationKey, subagentId)
-            controllerBinding.close()
-            return errorResult("SUBAGENT_CONFIG_ERROR", throwable.message ?: "无法加载子代理模型配置")
-        }
-        val modelLabel = resolvedConfig.modelDisplayName.ifBlank { resolvedConfig.model }
+        val modelLabel = listOf(
+            resolvedConfig.providerName,
+            resolvedConfig.modelDisplayName.ifBlank { resolvedConfig.model },
+        ).filter(String::isNotBlank).joinToString(" / ")
         val tracker = StepTracker(
             subagentId = subagentId,
             subagentType = profile.name,
@@ -467,6 +478,12 @@ internal class SubagentExecutor(
         val args = runCatching { JSONObject(toolCall.argumentsJson) }.getOrNull()
             ?: return errorResult("INVALID_ARGUMENTS", "subagent_profile 参数必须是合法的 JSON 对象")
         return when (val action = args.optString("action").trim().lowercase()) {
+            "list_models" -> {
+                val offset = args.optInt("offset", 0)
+                if (offset < 0) return errorResult("INVALID_ARGUMENTS", "offset must be non-negative.")
+                AgentModelClient.ToolResult(content = modelListProvider(offset).toString())
+            }
+
             "list" -> {
                 val profiles = SubagentProfileCatalog.listAll()
                 val items = JSONArray().also { array ->
@@ -567,7 +584,7 @@ internal class SubagentExecutor(
                 )
             }
 
-            else -> errorResult("INVALID_ARGUMENTS", "未知的 action：$action（可选：list, get, save, delete）")
+            else -> errorResult("INVALID_ARGUMENTS", "未知的 action：$action（可选：list, list_models, get, save, delete）")
         }
     }
 

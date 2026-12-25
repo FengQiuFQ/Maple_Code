@@ -494,9 +494,12 @@ internal class AgentRuntimeRunExecutor(
             val subagentExecutor = SubagentExecutor(
                 conversationKey = browserKey,
                 parentController = runController,
-                configProvider = {
+                modelListProvider = { offset ->
+                    AgentSubagentToolCatalog.modelPage(runBlocking { RuntimeConfigRepository.subagentModels() }, offset)
+                },
+                configProvider = { choice ->
                     val rawSubagentConfig = runBlocking {
-                        RuntimeConfigRepository.subagentRuntimeConfig(request.config)
+                        RuntimeConfigRepository.subagentRuntimeConfig(request.config, choice)
                     }
                     AgentRuntimePolicy.constrain(rawSubagentConfig, currentPermissions())
                 },

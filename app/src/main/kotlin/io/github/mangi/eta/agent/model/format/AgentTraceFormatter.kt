@@ -603,6 +603,7 @@ internal class AgentTraceFormatter {
             "save" -> AppStrings.get(R.string.trace_arg_subagent_save, "保存子代理")
             "delete" -> AppStrings.get(R.string.trace_arg_subagent_delete, "删除子代理")
             "get" -> AppStrings.get(R.string.trace_arg_subagent_get, "读取子代理")
+            "list_models" -> AppStrings.get(R.string.maple_subagent_list_models, "查看可用子代理模型")
             else -> AppStrings.get(R.string.trace_arg_subagent_list, "查看子代理列表")
         }
         if (name.isNotBlank() && action != "list") "$label · $name" else label
@@ -610,6 +611,10 @@ internal class AgentTraceFormatter {
 
     private fun summarizeSubagentProfileResult(json: JSONObject): String =
         when (json.optString("action")) {
+            "list_models" -> {
+                val count = json.optInt("total")
+                AppStrings.quantity(R.plurals.provider_models_count, count, "%1\$d 个模型", "%1\$d 个模型", count)
+            }
             "save" -> listOfNotNull(
                 AppStrings.get(R.string.trace_res_saved, "已保存"),
                 json.optString("name").takeIf(String::isNotBlank),

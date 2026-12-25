@@ -16,4 +16,5 @@
     <string name="subagent_shelf_sheet_title">Subagents in this conversation</string>
     <string name="subagent_shelf_back">Back to list</string>
     <string name="subagent_shelf_open">Open subagent list</string>
+    <string name="maple_subagent_list_models">List available subagent models</string>
 </resources>

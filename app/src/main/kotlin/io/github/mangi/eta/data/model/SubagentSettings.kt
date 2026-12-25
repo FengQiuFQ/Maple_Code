@@ -2,6 +2,9 @@ package io.github.mangi.eta.data.model
 
 import kotlinx.serialization.Serializable
 
+/** 一次委派选中的本地服务商和模型记录；不携带凭据，也不写入默认设置。 */
+internal data class SubagentModelChoice(val providerId: String, val modelId: String)
+
 /**
  * Subagent 模型与思考配置。
  *
