@@ -5,18 +5,26 @@ import android.os.Looper
 import java.time.Duration
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 @LooperMode(LooperMode.Mode.PAUSED)
 class BackdropSamplingDemandTest {
+    @Before
+    fun useManualVsync() {
+        // 同一测试进程跑过 Compose 后，写入 isActive 会触发帧请求，自动 vsync 会额外推进虚拟时钟。
+        ShadowChoreographer.setPaused(true)
+    }
+
     @Test
     fun samplingActivatesOutsideDrawAndExpiresAfterIdle() {
         val demand = BackdropSamplingDemand()
