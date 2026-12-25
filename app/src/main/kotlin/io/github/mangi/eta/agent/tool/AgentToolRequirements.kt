@@ -143,14 +143,14 @@ internal object AgentToolRequirements {
     }
 
     /** 复制后收窄，不能修改下一轮或另一个 run 共用的原始 Schema。 */
-    fun project(tools: JSONArray, rootAvailable: Boolean): JSONArray = JSONArray().also { result ->
+    fun project(tools: JSONArray, rootAvailable: Boolean, mapleDive: Boolean = false): JSONArray = JSONArray().also { result ->
         for (index in 0 until tools.length()) {
             val original = tools.getJSONObject(index)
             val name = original.getJSONObject("function").getString("name")
             val requirement = rootRequirement(name)
             if (!rootAvailable && requirement == RootRequirement.REQUIRED) continue
             val tool = JSONObject(original.toString())
-            if (!rootAvailable) projectUnprivileged(tool.getJSONObject("function"))
+            if (!rootAvailable || mapleDive && name == "press_key") projectUnprivileged(tool.getJSONObject("function"))
             result.put(tool)
         }
     }

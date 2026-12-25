@@ -43,6 +43,7 @@ internal data class AgentToolCapabilities(
     val runtimeInspectionEnabled: Boolean = false,
 ) {
     fun unavailableCode(name: String): String? {
+        if (mapleDive && name in DIVE_CLIPBOARD_TOOLS) return "DIRECT_INPUT_REQUIRED"
         if (name == "runtime_inspect" && !runtimeInspectionEnabled) return "RUNTIME_INSPECTION_OFF"
         if (AgentToolRequirements.requiresGuiControl(name) || name == "android_shell") {
             if (mapleDive && !accessibilityAvailable) return "ACCESSIBILITY_UNAVAILABLE"
@@ -73,7 +74,7 @@ internal data class AgentToolCapabilities(
     }
 
     fun project(tools: JSONArray): JSONArray {
-        val rootProjected = AgentToolRequirements.project(tools, rootAvailable)
+        val rootProjected = AgentToolRequirements.project(tools, rootAvailable, mapleDive)
         return JSONArray().also { visible ->
             for (index in 0 until rootProjected.length()) {
                 val tool = rootProjected.getJSONObject(index)
@@ -90,6 +91,8 @@ internal data class AgentToolCapabilities(
     }
 
     companion object {
+        val DIVE_CLIPBOARD_TOOLS = setOf("paste_text", "set_clipboard")
+
         fun isColorOsDevice(): Boolean = Build.MANUFACTURER.lowercase(Locale.ROOT) in
             setOf("oppo", "oneplus", "realme")
 

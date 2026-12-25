@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+    <string name="maple_dive_tap_target_moved">The target could no longer be confirmed at this position. No tap was sent. Observe the screen again.</string>
+    <string name="maple_dive_direct_input_required">Use type_text to write directly to the input field. The clipboard was not changed.</string>
     <string name="maple_dive_composer_expand">Expand input</string>
     <string name="maple_dive_composer_collapse">Collapse input</string>
     <string name="maple_dive_composer_close">End session</string>

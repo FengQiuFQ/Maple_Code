@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+    <string name="maple_dive_tap_target_moved">原位置已核对不到目标，未点击。请重新观察屏幕。</string>
+    <string name="maple_dive_direct_input_required">请用 type_text 直接写入输入框，剪贴板未更改。</string>
     <string name="maple_dive_composer_expand">展开输入</string>
     <string name="maple_dive_composer_collapse">收起输入</string>
     <string name="maple_dive_composer_close">结束会话</string>

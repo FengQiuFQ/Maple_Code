@@ -19,6 +19,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Region
 import android.net.Uri
 import android.os.Build
@@ -67,12 +68,12 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
-import io.github.mangi.eta.agent.runtime.GuiControlStatus
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.model.AppearanceSettings
@@ -100,6 +101,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -163,6 +165,30 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var mapleDive = false
     private var diveExpanded by mutableStateOf(true)
     private var diveFocus by mutableStateOf(false)
+    private val diveTouchRegion = Rect()
+    private val diveClearance = object : AgentOverlayClearance.Host {
+        override fun capsuleTouchBounds(): Rect? {
+            val view = windowView?.takeIf { it.isAttachedToWindow } ?: return null
+            val location = IntArray(2).also(view::getLocationOnScreen)
+            return Rect(diveTouchRegion).apply {
+                if (isEmpty) set(0, 0, view.width, view.height)
+                offset(location[0], location[1])
+            }
+        }
+
+        override fun yieldCapsule() = setTouchable(false)
+        // 保持可见；手势完成就交还麦克风和停止按钮，不等普通胶囊的淡入计时。
+        override fun scheduleCapsuleRestore(delayMs: Long) = setTouchable(true)
+        override fun cancelRestore() = Unit
+
+        private fun setTouchable(enabled: Boolean) {
+            val view = windowView?.takeIf { it.isAttachedToWindow } ?: return
+            val params = windowParams ?: return
+            val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            params.flags = if (enabled) params.flags and flag.inv() else params.flags or flag
+            windowManager?.updateViewLayout(view, params)
+        }
+    }
     private var pendingDiveSupplement: String? = null
     private var mirrorJob: Job? = null
     private var mirrorRunId: String? = null
@@ -262,7 +288,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             speechInput.state.collect { state ->
                 speechLevel = state.level
                 if (diveListening && !state.active) endDiveListening()
-                if (mapleDive) captions.listening = windowView == null && state.phase == EtaSpeechPhase.LISTENING
                 if (state.preview.isNotBlank() || diveListening && state.active) {
                     val preview = if (mapleDive) diveSpeechDraft + state.preview else state.preview
                     if (preview != inputText.text.toString()) inputText.setTextAndPlaceCursorAtEnd(preview)
@@ -315,6 +340,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         entryScreenContext = null
         cancelCurrentRun()
         removeWindow()
+        AgentOverlayClearance.detach(diveClearance)
         scope.cancel()
         cancellationExecutor.shutdown()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -517,7 +543,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
     private fun endDiveListening() {
         diveListening = false
-        captions.listening = false
         inputText.setTextAndPlaceCursorAtEnd(unconfirmedDiveDraft.ifBlank { diveSpeechDraft })
         unconfirmedDiveDraft = ""
         diveSpeechDraft = ""
@@ -658,9 +683,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                             // 窗口尺寸不随动画变化，透明两侧仍交给下方应用。
                             modifier = Modifier.onGloballyPositioned {
                                 val bounds = it.boundsInRoot()
-                                root.rootSurfaceControl?.setTouchableRegion(Region(
-                                    bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt(),
-                                ))
+                                diveTouchRegion.set(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
+                                root.rootSurfaceControl?.setTouchableRegion(Region(diveTouchRegion))
                             },
                             input = inputText,
                             expanded = diveExpanded,
@@ -763,6 +787,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         windowManager = wm
         windowView = view
         windowParams = params
+        if (mapleDive) AgentOverlayClearance.attach(diveClearance)
         registerSystemBackCallback(view)
         if (!mapleDive || diveFocus) view.requestFocus()
     }
@@ -900,6 +925,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 title = normalized.take(40),
                 sentAtMillis = sentAtMillis,
             )
+            // 用户可能在加载模型配置或准备图片时已点停止，勿在取消消息之后再启动旧任务。
+            ensureActive()
             val result = runtimeClient.run(
                 request = AgentRuntimeWire.RunRequest(
                     runId = runId,
@@ -914,7 +941,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                         source = if (isDiveRun) AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE
                             else AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE,
                         payload = payload.toJson(),
-                        dismissEntrySurfaceOnForegroundOperation = true,
+                        dismissEntrySurfaceOnForegroundOperation = !isDiveRun,
                     ),
                 ),
                 onEvent = { event -> handleRuntimeEvent(runId, event) },
@@ -950,7 +977,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                         diveExpanded = diveListening
                         showWindow()
                         MapleDiveEntry.setActive(windowView != null)
-                        captions.listening = false
                         if (windowView == null) cancelSpeech()
                     }
                     val text = MapleDiveEntry.answer(this@EtaAssistantOverlayService, result)
@@ -989,8 +1015,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             }
             if (AgentOverlayVisibilityPolicy.shouldDismissEntrySurfaceFor(event)) {
                 hideForForegroundOperation()
-            } else if (mapleDive && event is AgentEvent.GuiControlChanged && event.status == GuiControlStatus.Released) {
-                hiddenForForegroundOperation = false
             }
             if (event is AgentEvent.AssistantBlockDelta) {
                 if (event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL || event.delta.isEmpty()) return@launch
@@ -1152,22 +1176,22 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     }
 
     private fun hideForForegroundOperation(onComplete: ((Boolean) -> Unit)? = null) {
-        hiddenForForegroundOperation = true
         if (mapleDive) {
-            diveExpanded = false
-            diveFocus = false
+            // 前台应用只需要输入焦点；常听、停止按钮和草稿跟随本次会话。
+            setDiveExpanded(diveExpanded, focus = false)
+            onComplete?.invoke(true)
+            return
         }
-        if (!mapleDive) EtaVoiceInteractionSession.requestHideForForegroundOperation(this)
-        // 让出屏幕不等于取消用户的口述；停麦后也可能还有已确认的短句等待插话回执。
-        removeWindow(onComplete, keepSpeech = mapleDive)
+        hiddenForForegroundOperation = true
+        EtaVoiceInteractionSession.requestHideForForegroundOperation(this)
+        removeWindow(onComplete)
     }
 
-    private fun removeWindow(onComplete: ((Boolean) -> Unit)? = null, keepSpeech: Boolean = false) {
+    private fun removeWindow(onComplete: ((Boolean) -> Unit)? = null) {
         entryShownUptimeMs = 0L
         entryInputPending = false
         playback.stop()
-        if (keepSpeech) captions.listening = diveListening && speechState.phase == EtaSpeechPhase.LISTENING
-        else cancelSpeech()
+        cancelSpeech()
         unregisterSystemBackCallback()
         detachingWindowView?.let { detachingView ->
             onComplete?.let(windowDetachCallbacks::add)
@@ -1223,6 +1247,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             return
         }
 
+        AgentOverlayClearance.detach(diveClearance)
+        diveTouchRegion.setEmpty()
         windowView = null
         windowParams = null
         windowManager = null
@@ -1371,7 +1397,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 if (service.activeRunId != runId) return false
                 service.hideForForegroundOperation()
-                return service.windowView == null && service.detachingWindowView == null
+                return service.mapleDive || service.windowView == null && service.detachingWindowView == null
             }
 
             val completed = CountDownLatch(1)

@@ -82,8 +82,8 @@ internal class RootShellDeviceController(
                 "截图坐标超出范围：($x,$y) not in ${screenshotWidth}x$screenshotHeight"
             }
             return ScreenPoint(
-                x = (x.toFloat() * screenWidth / screenshotWidth).toInt(),
-                y = (y.toFloat() * screenHeight / screenshotHeight).toInt()
+                x = ((2L * x + 1) * screenWidth / (2L * screenshotWidth)).toInt(),
+                y = ((2L * y + 1) * screenHeight / (2L * screenshotHeight)).toInt(),
             )
         }
 
@@ -464,8 +464,8 @@ internal class RootShellDeviceController(
 
     fun inputText(text: String, displayId: Int = Display.DEFAULT_DISPLAY): String {
         if (text.isEmpty()) return errorJson("INVALID_ARGUMENT", "text 不能为空")
-        if (text.length > MAX_INPUT_TEXT_CHARS) {
-            return errorJson("TEXT_TOO_LONG", "input_text 最多支持 $MAX_INPUT_TEXT_CHARS 个字符")
+        if (text.length > MAX_REPLACE_TEXT_CHARS) {
+            return errorJson("TEXT_TOO_LONG", "type_text 最多支持 $MAX_REPLACE_TEXT_CHARS 个字符")
         }
         AgentAccessibilityService.current()?.let { service ->
             val settleAnchor = service.currentUiActivitySequence(displayId)
@@ -1868,7 +1868,6 @@ internal class RootShellDeviceController(
     }
 
     companion object {
-        private const val MAX_INPUT_TEXT_CHARS = 1_000
         private const val MAX_REPLACE_TEXT_CHARS = 4_000
         private const val MAX_CLIPBOARD_TEXT_CHARS = 20_000
         private val ROOT_OBSERVATION_IDS = AtomicLong(0)

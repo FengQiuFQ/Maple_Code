@@ -132,6 +132,7 @@ internal class AgentLocalTools(
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
 
     private val closed = AtomicBoolean(false)
+    private val waitingThreads = mutableSetOf<Thread>()
 
     @Volatile
     private var activeDisplayId: Int =
@@ -227,6 +228,8 @@ internal class AgentLocalTools(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        // 只唤醒仍在本次等待中的线程，勿中断已经归还线程池或正在执行手势的线程。
+        synchronized(waitingThreads) { waitingThreads.forEach(Thread::interrupt) }
         artseekObservation?.close()
         guiTools.clearObservation()
         if (browserSessionRef.isInitialized()) browserSessionRef.value.interruptAgentAction(browserRunId)
@@ -259,6 +262,12 @@ internal class AgentLocalTools(
             if (closed.get()) throw AgentRunCancelledException()
             phoneControlPermissionError(toolCall.name)?.let { return@runCatching it }
             val args = JSONObject(toolCall.argumentsJson.ifBlank { "{}" })
+            if (mapleDive && (toolCall.name in AgentToolCapabilities.DIVE_CLIPBOARD_TOOLS ||
+                    toolCall.name == "press_key" && args.optString("button").trim().equals("paste", true) ||
+                    toolCall.name == "input_text" && args.optString("mode").trim().equals("paste", true))) {
+                return@runCatching textResult(errorResult("DIRECT_INPUT_REQUIRED",
+                    context.getString(R.string.maple_dive_direct_input_required)))
+            }
             if (AgentToolRequirements.find(toolCall.name) != null &&
                 AgentToolRequirements.rootDenied(toolCall.name, args, rootAvailable())
             ) {
@@ -361,9 +370,9 @@ internal class AgentLocalTools(
                 "get_clipboard" -> textResult(guiTools.getClipboard())
                 "paste_text" -> guiTools.afterAction(guiTools.pasteText(args))
                 "press_key" -> guiTools.afterAction(guiTools.pressKey(args))
-                "wait" -> textResult(guiTools.waitMs(args))
-                "wait_for_text" -> textResult(guiTools.waitForText(args))
-                "wait_for_package" -> textResult(guiTools.waitForPackage(args))
+                "wait" -> interruptibleWait { guiTools.waitMs(args) }
+                "wait_for_text" -> interruptibleWait { guiTools.waitForText(args) }
+                "wait_for_package" -> interruptibleWait { guiTools.waitForPackage(args) }
                 "open_system_panel" -> textResult(guiTools.openSystemPanel(args))
                 in DEVICE_TOOL_NAMES ->
                     structuredDeviceTools.execute(toolCall.name, args)
@@ -682,6 +691,25 @@ internal class AgentLocalTools(
                 },
             )
             .toString()
+    }
+
+    private fun interruptibleWait(wait: () -> String): AgentModelClient.ToolResult {
+        val thread = Thread.currentThread()
+        synchronized(waitingThreads) {
+            checkCancellation()
+            waitingThreads.add(thread)
+        }
+        val result = try {
+            wait()
+        } catch (_: InterruptedException) {
+            if (!closed.get()) thread.interrupt()
+            throw AgentRunCancelledException()
+        } finally {
+            synchronized(waitingThreads) { waitingThreads.remove(thread) }
+            if (closed.get()) Thread.interrupted()
+        }
+        checkCancellation()
+        return textResult(result)
     }
 
     private fun checkCancellation() {

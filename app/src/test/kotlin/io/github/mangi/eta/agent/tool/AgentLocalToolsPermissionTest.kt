@@ -569,6 +569,8 @@ class AgentLocalToolsPermissionTest {
             "{\"x\":100,\"y\":200}",
             "{\"x\":100,\"y\":200,\"coordinate_space\":\"pixel\"}",
             "{\"x\":1000,\"y\":200,\"coordinate_space\":\"normalized\"}",
+            """{"x":0.52,"y":0.81,"coordinate_space":"normalized"}""",
+            """{"x":4294967296,"y":5,"coordinate_space":"screen"}""",
         ).forEach { arguments ->
             val result = tools.execute(AgentModelClient.ToolCall(id = "call-1", name = "tap", argumentsJson = arguments))
             assertEquals(arguments, "INVALID_ARGUMENT", JSONObject(result.content).getString("code"))
@@ -817,6 +819,84 @@ class AgentLocalToolsPermissionTest {
             assertTrue(gui.afterAction("""{"ok":false}""").images.isEmpty())
             assertEquals(listOf(false, true, false, false), reads)
         }
+    }
+
+    @Test
+    fun stopReleasesGuiDuringTimedTextAndPackageWaits() {
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            for ((name, args) in listOf(
+                "wait" to """{"duration_ms":30000}""",
+                "wait_for_text" to """{"text":"missing","timeout_ms":60000}""",
+                "wait_for_package" to """{"package_name":"missing.app","timeout_ms":60000}""",
+            )) {
+                val controller = AgentRunController()
+                val coordinator = GuiControlCoordinator()
+                val control = coordinator.openRun(name, controller) {}
+                val entered = CountDownLatch(1)
+                val tools = tools(mapleDive = true, guiControl = control, beforeToolExecution = {
+                    entered.countDown()
+                    ToolExecutionDecision.Allow
+                })
+                val binding = controller.register(tools::close)
+                try {
+                    val waiting = pool.submit<Throwable?> {
+                        runCatching { tools.execute(AgentModelClient.ToolCall("wait", name, args)) }.exceptionOrNull()
+                    }
+                    assertTrue(name, entered.await(2, TimeUnit.SECONDS))
+                    Thread.sleep(80)
+                    assertFalse(name, waiting.isDone)
+                    controller.cancel()
+                    assertTrue(name, waiting.get(1, TimeUnit.SECONDS) is AgentRunCancelledException)
+                    assertNull(coordinator.state.value.ownerRunId)
+                } finally {
+                    binding.close()
+                    tools.close()
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun cancelledDiveDoesNotDispatchNodeTapAfterOverlayClearance() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val raw = projectionObservation()
+        RootShellDeviceController(NoOpLogger, rootAvailable = { error("unexpected dispatch") }).use { device ->
+            var cancelled = false
+            val gui = GuiInteractionTools(context, NoOpLogger, device, { raw }, { context }, { 0 }, {},
+                { false }, { if (cancelled) throw AgentRunCancelledException() }, mapleDive = true)
+            gui.observeScreen(JSONObject(), 1)
+            cancelled = true
+            assertThrows(AgentRunCancelledException::class.java) {
+                gui.tapElement(JSONObject().put("observation_id", raw.elementObservation!!.id).put("index", 5))
+            }
+        }
+    }
+
+    @Test
+    fun diveRejectsOldClipboardRoutesEvenWithRoot() {
+        tools(mapleDive = true, rootAvailable = { true }).use { tools ->
+            for ((name, args) in listOf(
+                "paste_text" to """{"text":"hello"}""",
+                "set_clipboard" to """{"text":"hello"}""",
+                "input_text" to """{"mode":"paste","text":"hello"}""",
+                "press_key" to """{"button":" paste "}""",
+            )) {
+                val result = JSONObject(tools.execute(AgentModelClient.ToolCall("legacy", name, args)).content)
+                assertEquals(result.toString(), "DIRECT_INPUT_REQUIRED", result.optString("code"))
+            }
+        }
+    }
+
+    @Test
+    fun scaledScreenshotMapsPixelCentersNotTopLeftCorners() {
+        val space = RootShellDeviceController.CoordinateSpace(1272, 2800, 636, 1400)
+        assertEquals(RootShellDeviceController.ScreenPoint(1, 1), space.fromScreenshot(0, 0))
+        assertEquals(RootShellDeviceController.ScreenPoint(1271, 2799), space.fromScreenshot(635, 1399))
+        val native = space.copy(screenshotWidth = 1272, screenshotHeight = 2800)
+        assertEquals(RootShellDeviceController.ScreenPoint(20, 50), native.fromScreenshot(20, 50))
     }
 
     @Test

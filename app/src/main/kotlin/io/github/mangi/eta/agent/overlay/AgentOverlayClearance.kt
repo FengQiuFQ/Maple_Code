@@ -4,8 +4,9 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.TimeoutException
 
 /**
  * Agent 手势与状态胶囊的避让协调。
@@ -30,15 +31,17 @@ internal object AgentOverlayClearance {
         fun cancelRestore()
     }
 
-    @Volatile
-    private var host: Host? = null
+    private val hosts = CopyOnWriteArraySet<Host>()
+    // 在主线程维护。重叠手势全部结束后才交还触摸。
+    private val holds = mutableMapOf<Host, Int>()
 
     fun attach(host: Host) {
-        this.host = host
+        hosts.add(host)
     }
 
     fun detach(host: Host) {
-        if (this.host === host) this.host = null
+        hosts.remove(host)
+        holds.remove(host)
     }
 
     /**
@@ -46,35 +49,42 @@ internal object AgentOverlayClearance {
      * 调用方在工具线程同步执行手势，这里会等待淡出过半再放行，让点击反馈出现在干净的画面上。
      */
     fun <T> around(area: Rect, gesture: () -> T): T {
-        val current = host ?: return gesture()
-        if (Looper.myLooper() == Looper.getMainLooper()) return gesture()
-        val yielded = AtomicBoolean(false)
+        if (hosts.isEmpty() || Looper.myLooper() == Looper.getMainLooper()) return gesture()
+        val yielded = mutableListOf<Host>()
         val ready = CountDownLatch(1)
-        current.post {
-            val bounds = current.capsuleTouchBounds()
-            if (bounds != null && Rect.intersects(bounds, area)) {
-                current.cancelRestore()
-                current.yieldCapsule()
-                yielded.set(true)
+        mainHandler.post {
+            for (host in hosts) {
+                val bounds = host.capsuleTouchBounds() ?: continue
+                if (!Rect.intersects(bounds, area)) continue
+                val count = holds[host] ?: 0
+                if (count == 0) {
+                    host.cancelRestore()
+                    host.yieldCapsule()
+                }
+                holds[host] = count + 1
+                yielded.add(host)
             }
             ready.countDown()
         }
-        ready.await(MAX_WAIT_MS, TimeUnit.MILLISECONDS)
-        // 触摸在 yieldCapsule 时已放行；稍等淡出让出视觉空间，避免手势指示与胶囊叠在一起。
-        if (yielded.get()) Thread.sleep(FADE_HEAD_START_MS)
         return try {
+            if (!ready.await(MAX_WAIT_MS, TimeUnit.MILLISECONDS)) throw TimeoutException("Overlay clearance timed out")
+            if (yielded.isNotEmpty()) Thread.sleep(FADE_HEAD_START_MS)
             gesture()
         } finally {
-            // 主线程按投递顺序执行：即使等待超时、避让晚于手势发生，这里的恢复也排在它之后。
-            current.post { if (yielded.get()) current.scheduleCapsuleRestore(RESTORE_DELAY_MS) }
+            // 即使等待或淡出被取消，也要恢复触摸。已拆除的窗口不再参与恢复。
+            mainHandler.post {
+                for (host in yielded) {
+                    val count = holds[host] ?: continue
+                    if (count > 1) holds[host] = count - 1 else {
+                        holds.remove(host)
+                        host.scheduleCapsuleRestore(RESTORE_DELAY_MS)
+                    }
+                }
+            }
         }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    private fun Host.post(block: () -> Unit) {
-        mainHandler.post(block)
-    }
 
     private const val MAX_WAIT_MS = 300L
     private const val FADE_HEAD_START_MS = 90L

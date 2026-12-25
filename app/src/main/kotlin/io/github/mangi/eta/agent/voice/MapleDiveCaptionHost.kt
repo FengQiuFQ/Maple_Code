@@ -4,15 +4,11 @@ import android.content.Context
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -22,16 +18,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
@@ -41,13 +33,11 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
 import io.github.mangi.eta.agent.overlay.ui.screenCornerRadii
 import io.github.mangi.eta.agent.phone.MapleDiveSettings
-import io.github.mangi.eta.agent.phone.MapleDiveCaptionStyle
 import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
 import io.github.mangi.eta.agent.runtime.glowLayoutParams
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.agent.voice.ui.MapleDiveCaption
-import io.github.mangi.eta.agent.voice.ui.MapleDiveCaptionText
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
@@ -64,7 +54,6 @@ internal class MapleDiveCaptionHost(
 ) {
     private var view: ComposeView? = null
     private var frame by mutableStateOf<MapleDiveEntry.Caption?>(null)
-    var listening by mutableStateOf(false)
     // 只有光带时仍应立即刷新首个正文分片。
     val visible: Boolean get() = view != null && !frame?.text.isNullOrBlank()
     fun needsFirstText(round: Int): Boolean = !visible || frame?.round != round
@@ -123,12 +112,6 @@ internal class MapleDiveCaptionHost(
         val settings by MapleDiveSettingsStore.settings.collectAsStateWithLifecycle()
         val inputActive by MapleDiveEntry.active.collectAsStateWithLifecycle()
         val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
-        val listeningVisibility = remember { MutableTransitionState(false) }
-        listeningVisibility.targetState = listening
-        var listeningHeight by remember { mutableIntStateOf(0) }
-        val listeningGap = if (listeningVisibility.currentState || listeningVisibility.targetState) {
-            with(LocalDensity.current) { listeningHeight.toDp() }.coerceAtLeast(MapleDimens.ButtonHeight)
-        } else 0.dp
         Box {
             // 光带自身负责渐入。退出只淡出，不缩放屏幕轮廓，也不重置仍在显示的正文。
             AnimatedVisibility(
@@ -136,24 +119,11 @@ internal class MapleDiveCaptionHost(
                 enter = EnterTransition.None,
                 exit = fadeOut(MapleMotion.exit()),
             ) { RunningGlow(current?.runId, current?.complete != false, settings) }
-            AnimatedVisibility(
-                visibleState = listeningVisibility,
-                enter = fadeIn(MapleMotion.fast()),
-                exit = fadeOut(MapleMotion.exit()),
-                modifier = Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .padding(top = MapleDimens.PageTopSpacing),
-            ) {
-                MapleDiveCaptionText(
-                    text = stringResource(R.string.maple_dive_composer_speech_listening),
-                    appearance = settings.caption.copy(size = MapleDiveCaptionStyle.Size.SMALL),
-                    modifier = Modifier.onSizeChanged { listeningHeight = it.height },
-                )
-            }
             if (current == null || current.text.isBlank()) return@Box
-            val inputGap = if (inputActive && settings.showInput && !listening) MapleDimens.ButtonHeight else 0.dp
+            val inputGap = if (inputActive && settings.showInput) MapleDimens.ButtonHeight else 0.dp
             Box(Modifier.windowInsetsPadding(safe).padding(
                 top = MapleDimens.PageTopSpacing + MapleDimens.CardContentPadding +
-                    maxOf(listeningGap, if (settings.topInput) inputGap else 0.dp),
+                    if (settings.topInput) inputGap else 0.dp,
                 bottom = MapleDimens.PageTopSpacing + MapleDimens.CardContentPadding + if (settings.topInput) 0.dp else inputGap,
             )) {
                 key(current.runId) {
@@ -184,7 +154,6 @@ internal class MapleDiveCaptionHost(
 
     fun clear() {
         frame = null
-        listening = false
         val current = view ?: return
         view = null
         runCatching { current.context.getSystemService(WindowManager::class.java).removeViewImmediate(current) }

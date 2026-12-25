@@ -561,6 +561,17 @@ class AgentAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** 同一窗口内列表滚动、广告插入也会改变落点。只核对原位置，不吸附到相邻按钮。 */
+    fun matchesTapTarget(snapshot: NodeSnapshot, x: Int, y: Int): Boolean {
+        val target = snapshot.indexedNodes.asSequence()
+            .filter { it.enabled && (it.clickTarget != null || it.editable) && it.bounds.contains(x, y) }
+            .minByOrNull { it.bounds.width().toLong() * it.bounds.height() } ?: return true
+        return runAccessibilityQuery {
+            validateNode(snapshot, target.index) is NodeValidation.Valid &&
+                target.node.boundsInScreenRect().contains(x, y)
+        } == true
+    }
+
     fun clickNode(
         snapshot: NodeSnapshot,
         index: Int,
@@ -1024,7 +1035,9 @@ class AgentAccessibilityService : AccessibilityService() {
         displayId: Int = android.view.Display.DEFAULT_DISPLAY,
     ): NodeActionResult = when (val preparation = prepareTextInsertion(text, displayId)) {
         is TextInsertionPreparation.Rejected -> preparation.result
-        is TextInsertionPreparation.Ready -> setNodeText(preparation.node, preparation.text, preparation.cursor, preparation.connectionToken)
+        is TextInsertionPreparation.Ready -> setNodeText(
+            preparation.node, preparation.text, preparation.cursor, preparation.connectionToken, displayId,
+        )
     }
 
     fun setTextNode(
@@ -1037,7 +1050,7 @@ class AgentAccessibilityService : AccessibilityService() {
             val requiredSnapshot = snapshot
                 ?: return NodeActionResult.failure("NO_OBSERVATION", "指定 index 需要有效观察快照")
             return withValidatedNode(requiredSnapshot, index) { node ->
-                if (!node.isEditable) {
+                if (!node.supportsTextInput()) {
                     NodeActionResult.failure("NOT_EDITABLE", "指定节点不可编辑")
                 } else {
                     setNodeText(node, text, text.length, requiredSnapshot.serviceToken, requiredSnapshot.displayId)
@@ -1047,7 +1060,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val connectionToken = serviceToken
         val node = runAccessibilityQuery { findFocusedEditableNode(snapshot?.displayId ?: displayId) }
             ?: return NodeActionResult.failure("NO_FOCUSED_EDITABLE", "没有获得输入焦点的可编辑节点")
-        return setNodeText(node, text, text.length, connectionToken)
+        return setNodeText(node, text, text.length, connectionToken, snapshot?.displayId ?: displayId)
     }
 
     /** 优先直接按选区写入，只有目标拒绝 SET_TEXT 时才回退系统粘贴。 */

@@ -169,26 +169,20 @@ internal class GuiInteractionTools(
     fun tap(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
         val point = convertPoint(
-            x = args.getInt("x"),
-            y = args.getInt("y"),
+            x = args.coordinate("x"),
+            y = args.coordinate("y"),
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
-        return clearOverlay(displayId, point) {
-            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-                AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
-            }
-            showTap(point.x, point.y, displayId)
-            deviceController.tap(point.x, point.y, displayId)
-        }
+        return dispatchTap(displayId, point)
     }
 
     fun tapArea(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
-        val x1 = args.getInt("x1")
-        val y1 = args.getInt("y1")
-        val x2 = args.getInt("x2")
-        val y2 = args.getInt("y2")
+        val x1 = args.coordinate("x1")
+        val y1 = args.coordinate("y1")
+        val x2 = args.coordinate("x2")
+        val y2 = args.coordinate("y2")
         val coordinateSpace = args.optString("coordinate_space")
         val first = convertPoint(x1, y1, coordinateSpace, displayId)
         val second = convertPoint(x2, y2, coordinateSpace, displayId)
@@ -196,14 +190,31 @@ internal class GuiInteractionTools(
             x = ((first.x.toLong() + second.x.toLong()) / 2L).toInt(),
             y = ((first.y.toLong() + second.y.toLong()) / 2L).toInt(),
         )
-        return clearOverlay(displayId, point) {
-            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-                AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
-            }
-            showTap(point.x, point.y, displayId)
-            deviceController.tap(point.x, point.y, displayId)
-        }
+        return dispatchTap(displayId, point)
     }
+
+    private fun dispatchTap(displayId: Int, point: ScreenPoint, holdMs: Int? = null): String =
+        clearOverlay(displayId, point) {
+            val snapshot = publishedObservation.get().elements?.accessibilitySnapshot
+            if (mapleDive && snapshot != null &&
+                AgentAccessibilityService.current()?.matchesTapTarget(snapshot, point.x, point.y) != true) {
+                clearObservation()
+                return@clearOverlay errorResult("STALE_OBSERVATION", context.getString(
+                    io.github.mangi.eta.R.string.maple_dive_tap_target_moved))
+            }
+            checkCancellation()
+            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+                AgentHapticFeedback.perform(context, if (holdMs == null) AgentHapticFeedback.Type.TAP
+                    else AgentHapticFeedback.Type.LONG_PRESS)
+            }
+            if (holdMs == null) {
+                showTap(point.x, point.y, displayId)
+                deviceController.tap(point.x, point.y, displayId)
+            } else {
+                showLongPress(point.x, point.y, holdMs, displayId)
+                deviceController.longPress(point.x, point.y, holdMs, displayId)
+            }
+        }
 
     fun tapElement(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
@@ -258,32 +269,26 @@ internal class GuiInteractionTools(
     fun longPress(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
         val point = convertPoint(
-            x = args.getInt("x"),
-            y = args.getInt("y"),
+            x = args.coordinate("x"),
+            y = args.coordinate("y"),
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
         val durationMs = args.optInt("duration_ms", 800).coerceIn(300, 3_000)
-        return clearOverlay(displayId, point) {
-            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-                AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.LONG_PRESS)
-            }
-            showLongPress(point.x, point.y, durationMs, displayId)
-            deviceController.longPress(point.x, point.y, durationMs, displayId)
-        }
+        return dispatchTap(displayId, point, durationMs)
     }
 
     fun swipe(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
         val start = convertPoint(
-            x = args.getInt("x1"),
-            y = args.getInt("y1"),
+            x = args.coordinate("x1"),
+            y = args.coordinate("y1"),
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
         val end = convertPoint(
-            x = args.getInt("x2"),
-            y = args.getInt("y2"),
+            x = args.coordinate("x2"),
+            y = args.coordinate("y2"),
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
@@ -396,14 +401,14 @@ internal class GuiInteractionTools(
                 if (args.optNullableInt("index") != null) {
                     return errorResult("INVALID_ARGUMENT", "append 只作用于当前输入焦点；要写入指定输入框请用 mode=replace")
                 }
-                // 长文本走选区插入加粘贴回退，比逐字键入更稳定。
-                if (text.length > TYPE_TEXT_INCREMENTAL_CHARS) pasteText(args) else deviceController.inputText(text, displayId)
+                deviceController.inputText(text, displayId)
             }
             else -> return errorResult("INVALID_ARGUMENT", "mode 只能是 replace 或 append")
         }
         val json = runCatching { JSONObject(written) }.getOrNull() ?: return written
         json.put("tool", "type_text").put("mode", mode)
         if (!json.optBoolean("ok") || !args.optBoolean("submit")) return json.toString()
+        checkCancellation()
         val submitted = runCatching { JSONObject(deviceController.pressKey("ENTER", displayId)) }.getOrNull()
         json.put("submitted", submitted?.optBoolean("ok") == true)
         if (submitted?.optBoolean("ok") != true) {
@@ -634,7 +639,10 @@ internal class GuiInteractionTools(
             points.maxOf { it.x } + 1,
             points.maxOf { it.y } + 1,
         )
-        return AgentOverlayClearance.around(area, gesture)
+        return AgentOverlayClearance.around(area) {
+            checkCancellation()
+            gesture()
+        }
     }
 
     private fun showTap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY) {
@@ -688,6 +696,10 @@ internal class GuiInteractionTools(
             GestureIndicator.showScroll(context, x1, y1, x2, y2, durationMs, isNodeAction)
         }
     }
+
+    // JSONObject.getInt 会把 0.52 之类的小数截成 0，甚至将溢出值绕回屏幕内。
+    private fun JSONObject.coordinate(name: String): Int =
+        optNullableInt(name) ?: throw InvalidToolArgumentException("$name 必须是整数")
 
     private fun JSONObject.optNullableInt(name: String): Int? =
         if (isNull(name)) null else opt(name)?.toString()?.toIntOrNull()
@@ -747,9 +759,6 @@ private val AFTER_ACTION_OPTIONS = AgentScreenObservationContract.Options(
     maxNodes = 30,
 )
 private val PLAN_ACTION_OPTIONS = AFTER_ACTION_OPTIONS.copy(maxNodes = AgentScreenObservationContract.MAX_MAX_NODES)
-
-/** append 超过该长度改走粘贴路径；逐字键入的增量重建对长文本既慢又容易被输入法打断。 */
-private const val TYPE_TEXT_INCREMENTAL_CHARS = 200
 
 /** 归一化坐标上界：0–999，与主流 GUI 模型的输出习惯一致。 */
 private const val NORMALIZED_MAX = 999

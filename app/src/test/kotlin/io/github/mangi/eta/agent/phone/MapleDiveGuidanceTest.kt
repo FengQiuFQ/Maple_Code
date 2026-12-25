@@ -1,6 +1,8 @@
 package io.github.mangi.eta.agent.phone
 
 import io.github.mangi.eta.agent.model.AgentToolDiscovery
+import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
+import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -18,6 +20,22 @@ class MapleDiveGuidanceTest {
 
     private fun JSONArray.names() = (0 until length()).map {
         getJSONObject(it).getJSONObject("function").getString("name")
+    }
+
+    @Test
+    fun clipboardToolsStayOutOfDiveDiscoveryWithoutChangingOrdinaryTools() {
+        fun tools(dive: Boolean, root: Boolean) = AgentToolCatalog.build(false, false,
+            capabilities = AgentToolCapabilities(rootAvailable = root, mapleDive = dive))
+        for (root in listOf(false, true)) {
+            val dive = MapleDiveGuidance.projectTools(tools(true, root), null)
+            assertTrue("type_text" in dive.names())
+            assertFalse("set_clipboard" in dive.names())
+            assertFalse(dive.toString().contains("paste_text"))
+            assertFalse(dive.toString().contains("\"PASTE\""))
+            val ordinary = tools(false, root)
+            assertTrue("paste_text" in ordinary.names())
+            assertEquals(root, ordinary.toString().contains("\"PASTE\""))
+        }
     }
 
     @Test

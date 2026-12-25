@@ -10,6 +10,10 @@ import android.util.SparseArray
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import io.github.mangi.eta.agent.device.RootShellDeviceController
+import io.github.mangi.eta.agent.tool.device.GuiInteractionTools
+import io.github.mangi.eta.core.AndroidAgentLogger
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -189,13 +193,95 @@ class AccessibilityWindowObservationTest {
     }
 
     @Test
+    fun coordinateTapRejectsMovedTargetsInsteadOfFollowingTheOldPixel() = withService { service ->
+        val root = AccessibilityNodeInfo().apply {
+            packageName = "list.app"
+            isClickable = true
+            isEnabled = true
+            isVisibleToUser = true
+            text = "目标"
+            setBoundsInScreen(android.graphics.Rect(10, 40, 210, 90))
+        }
+        val window = window(1, 0, "list.app")
+        shadowOf(window).setRoot(root)
+        shadowOf(service).setWindowsOnDisplay(0, listOf(window))
+        val snapshot = requireNotNull(query { service.captureNodeSnapshot(10) })
+        assertTrue(query { service.matchesTapTarget(snapshot, 100, 60) })
+        snapshot.indexedNodes.single().node.setBoundsInScreen(android.graphics.Rect(10, 160, 210, 210))
+        assertFalse(query { service.matchesTapTarget(snapshot, 100, 60) })
+        // 图标或画布没有对应节点时仍允许按图定位。
+        assertTrue(query { service.matchesTapTarget(snapshot, 300, 400) })
+    }
+
+    @Test
+    fun diveLongAppendReplacesSelectionOnceAndNeverTouchesClipboardEvenOnRejection() = withService { service ->
+        val clipboard = service.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("original", "保留"))
+        var changes = 0
+        clipboard.addPrimaryClipChangedListener { changes++ }
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            RootShellDeviceController(AndroidAgentLogger, rootAvailable = { false }).use { device ->
+                val gui = GuiInteractionTools(service, AndroidAgentLogger, device, null, { service },
+                    { 0 }, {}, { false }, {}, mapleDive = true)
+                for (accept in listOf(true, false)) {
+                    val value = StringBuilder("前选区后")
+                    val actions = mutableListOf<Int>()
+                    val root = AccessibilityNodeInfo().apply {
+                        packageName = "editor.app"
+                        isEditable = true
+                        isFocused = true
+                        isEnabled = true
+                        isVisibleToUser = true
+                        text = value
+                        setTextSelection(1, 3)
+                    }
+                    shadowOf(root).setOnPerformActionListener { action, args ->
+                        actions += action
+                        if (action == AccessibilityNodeInfo.ACTION_SET_TEXT && accept) {
+                            val next = args.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                            android.os.Handler(Looper.getMainLooper()).postDelayed({
+                                value.clear().append(next)
+                                service.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))
+                            }, 30)
+                        }
+                        accept
+                    }
+                    val window = window(1, 0, "editor.app")
+                    shadowOf(window).setRoot(root)
+                    shadowOf(service).setWindowsOnDisplay(0, listOf(window))
+                    val text = "中文🍁".repeat(350)
+                    val pending = caller.submit<String> {
+                        gui.typeText(JSONObject().put("mode", "append").put("text", text))
+                    }
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                    while (!pending.isDone && System.nanoTime() < deadline) {
+                        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(5))
+                        Thread.sleep(1L)
+                    }
+                    val result = JSONObject(pending.get(1, TimeUnit.SECONDS))
+                    assertEquals(result.toString(), accept, result.getBoolean("ok"))
+                    if (accept) assertTrue(result.getBoolean("verified"))
+                    else assertEquals("ACTION_FAILED", result.getString("code"))
+                    assertEquals(if (accept) "前${text}后" else "前选区后", value.toString())
+                    assertEquals(1, actions.count { it == AccessibilityNodeInfo.ACTION_SET_TEXT })
+                    assertFalse(AccessibilityNodeInfo.ACTION_PASTE in actions)
+                    assertEquals(0, changes)
+                }
+            }
+        } finally {
+            caller.shutdownNow()
+        }
+    }
+
+    @Test
     fun directWriteToAnUnfocusedEditorWaitsForTheSameNodeWithoutTypingOrPasting() = withService { service ->
         val value = StringBuilder()
         val actions = mutableListOf<Int>()
         val root = AccessibilityNodeInfo().apply {
             packageName = "editor.app"
             className = "android.widget.EditText"
-            isEditable = true
+            addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
             isEnabled = true
             isVisibleToUser = true
             text = value
@@ -216,6 +302,7 @@ class AccessibilityWindowObservationTest {
         shadowOf(window).setRoot(root)
         shadowOf(service).setWindowsOnDisplay(0, listOf(window))
         val snapshot = requireNotNull(query { service.captureNodeSnapshot(10) })
+        assertTrue(snapshot.nodes.single().editable)
         val caller = Executors.newSingleThreadExecutor()
         try {
             val pending = caller.submit<AgentAccessibilityService.NodeActionResult> {
