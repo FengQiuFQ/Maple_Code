@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_micro_loading">正在等待插件状态…</string>
+    <string name="maple_plugin_micro_empty">插件尚未发布状态。</string>
+    <string name="maple_plugin_micro_ended">状态通道已停止，请重试连接。</string>
+</resources>

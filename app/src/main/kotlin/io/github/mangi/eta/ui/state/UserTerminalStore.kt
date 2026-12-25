@@ -183,6 +183,10 @@ internal class UserTerminalStore(
         }
     }
 
+    /** Navigation may choose a working directory; command text stays in the UI until the user submits it. */
+    suspend fun openInputSession(cwd: String? = null): Boolean =
+        openSessionInternal(_uiState.value.environment, cwd) != null
+
     /** 切换当前会话；块列表、cwd 与运行态随之换绑。 */
     fun switchSession(sessionId: String) {
         val session = _uiState.value.sessions.find { it.id == sessionId } ?: return
@@ -399,9 +403,9 @@ internal class UserTerminalStore(
     }
 
     /** 新建会话并设为当前；失败时在当前块列表追加原因。返回新 sessionId。 */
-    private suspend fun openSessionInternal(environment: TerminalEnvironment): String? {
+    private suspend fun openSessionInternal(environment: TerminalEnvironment, cwd: String? = null): String? {
         _uiState.update { it.copy(failMessage = null) }
-        val opened = withContext(Dispatchers.IO) { openLeasedSession(environment) }
+        val opened = withContext(Dispatchers.IO) { openLeasedSession(environment, cwd) }
         return when (opened) {
             is UserTerminalController.OpenResult.Failed -> {
                 val activeId = _uiState.value.activeSessionId

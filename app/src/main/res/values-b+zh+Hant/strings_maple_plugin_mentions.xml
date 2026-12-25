@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_mentions_title">提及聯想</string>
+    <string name="maple_plugin_mentions_loading">正在查詢提及…</string>
+    <string name="maple_plugin_mentions_empty">沒有符合的提及</string>
+    <string name="maple_plugin_mentions_source">%1$s · %2$s</string>
+    <string name="maple_plugin_mentions_failure">%1$s：%2$s</string>
+    <string name="maple_plugin_mentions_timeout">提及查詢逾時</string>
+    <string name="maple_plugin_mentions_invalid_response">提及來源傳回的資料格式有誤</string>
+    <string name="maple_plugin_mentions_retry">重新查詢</string>
+</resources>

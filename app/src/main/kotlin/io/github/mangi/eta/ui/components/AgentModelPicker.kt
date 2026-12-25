@@ -89,6 +89,7 @@ import io.github.mangi.eta.ui.screens.account.formatRatio
 import io.github.mangi.eta.ui.screens.account.rememberRetained
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
+import io.github.mangi.eta.ui.theme.pluginHeaderSurface
 import io.github.mangi.eta.ui.model.AgentModelOptionUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.filterGroups
@@ -286,25 +287,26 @@ internal fun AgentTopBarChatHeader(
 
             else -> {
                 val pillShape = GlassShape(20.dp)
+                val capsuleSurface = pluginHeaderSurface(pillShape) ?: Modifier.glassPanel(
+                    backdrop = pageBackdrop,
+                    shape = pillShape,
+                    style = GlassDefaults.style(isDark),
+                    material = GlassMaterials.puredThinGlass(isDark),
+                    stroke = GlassEdgeStrokes.forTheme(
+                        isDark = isDark,
+                        light = GlassEdgeStrokes.SmallLight,
+                        dark = GlassEdgeStrokes.SmallDark,
+                    ),
+                    shadow = GlassShadows.Float,
+                    shading = false,
+                    fallback = Modifier
+                        .clip(CircleShape)
+                        .background(GlassTopAppBarDefaults.buttonFill()),
+                )
                 val capsuleModifier = Modifier
                     .heightIn(min = 40.dp)
                     .glassPress(interactionSource, enabled = enabled)
-                    .glassPanel(
-                        backdrop = pageBackdrop,
-                        shape = pillShape,
-                        style = GlassDefaults.style(isDark),
-                        material = GlassMaterials.puredThinGlass(isDark),
-                        stroke = GlassEdgeStrokes.forTheme(
-                            isDark = isDark,
-                            light = GlassEdgeStrokes.SmallLight,
-                            dark = GlassEdgeStrokes.SmallDark,
-                        ),
-                        shadow = GlassShadows.Float,
-                        shading = false,
-                        fallback = Modifier
-                            .clip(CircleShape)
-                            .background(GlassTopAppBarDefaults.buttonFill()),
-                    )
+                    .then(capsuleSurface)
                     .padding(start = 13.dp, end = if (enabled) 10.dp else 14.dp, top = 8.dp, bottom = 8.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

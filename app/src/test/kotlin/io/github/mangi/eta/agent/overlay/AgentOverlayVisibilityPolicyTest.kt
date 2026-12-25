@@ -56,6 +56,15 @@ class AgentOverlayVisibilityPolicyTest {
     }
 
     @Test
+    fun mapleDiveKeepsLiveControlsButReturnsResultsToItsInputWindow() {
+        for (foreground in listOf(false, true)) {
+            val source = AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE
+            assertFalse(AgentOverlayVisibilityPolicy.shouldSuppressOverlayInEtaUi(source, foreground))
+            assertFalse(AgentOverlayVisibilityPolicy.shouldShowResultCard(true, source, foreground))
+        }
+    }
+
+    @Test
     fun etaUiRunsSuppressOverlayAndResultCardOnlyWhileEtaIsInForeground() {
         assertTrue(
             AgentOverlayVisibilityPolicy.shouldSuppressOverlayInEtaUi(

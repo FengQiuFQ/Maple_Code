@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_source_title">Market source</string>
+    <string name="maple_plugin_source_default">DSH Go market</string>
+    <string name="maple_plugin_source_pro">DSH Market Pro</string>
+    <string name="maple_plugin_source_find">DSHFind</string>
+    <string name="maple_plugin_source_automatic">Automatically select an available mirror</string>
+    <string name="maple_plugin_source_git">Git installation needs a public GitHub repository, a full commit ID and a valid package path.</string>
+    <string name="maple_plugin_source_git_mismatch">The downloaded archive does not match the Git commit and package path in the market.</string>
+    <string name="maple_plugin_source_selected">Current source</string>
+    <string name="maple_plugin_source_add">Add source</string>
+    <string name="maple_plugin_source_add_summary">Use another plugin marketplace</string>
+    <string name="maple_plugin_source_url">HTTPS directory or index URL</string>
+    <string name="maple_plugin_source_add_confirm">Add and switch</string>
+    <string name="maple_plugin_source_remove">Remove source</string>
+    <string name="maple_plugin_source_remove_title">Remove source?</string>
+    <string name="maple_plugin_source_remove_summary">Remove %1$s. If it is the current source, the marketplace switches to the default source.</string>
+</resources>

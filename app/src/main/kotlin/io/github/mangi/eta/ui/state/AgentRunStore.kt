@@ -76,7 +76,7 @@ internal class AgentRunStore(
         entries[runId]?.guiStatus = status
     }
 
-    fun enqueue(runId: String, event: AgentEvent) {
+    fun enqueue(runId: String, event: AgentEvent, intervalMs: Long = STREAM_UI_UPDATE_INTERVAL_MS) {
         val entry = entries[runId] ?: return
         if (entry.settling) return
         if (event is AgentEvent.AssistantBlockDelta) {
@@ -90,7 +90,7 @@ internal class AgentRunStore(
             coalescer.append(runId, progress)?.let { onEvent(runId, it) }
             if (entry.flushJob?.isActive != true) {
                 entry.flushJob = scope.launch {
-                    delay(STREAM_UI_UPDATE_INTERVAL_MS)
+                    delay(intervalMs)
                     entry.flushJob = null
                     flush(runId)
                 }

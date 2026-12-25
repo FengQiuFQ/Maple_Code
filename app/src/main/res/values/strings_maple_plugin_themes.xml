@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_themes_title">Plugin themes</string>
+    <string name="maple_plugin_themes_applying">Applying theme…</string>
+    <string name="maple_plugin_themes_restore">Restore previous theme</string>
+    <string name="maple_plugin_themes_unavailable">Theme is unavailable; previous appearance restored</string>
+    <string name="maple_plugin_themes_save_failed">Theme settings were not saved: %1$s</string>
+</resources>

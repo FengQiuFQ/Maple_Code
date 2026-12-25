@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_project_source">当前工作区不是可访问的文件夹：%1$s</string>
+    <string name="maple_plugin_project_blocked">当前工作区已排除插件访问：%1$s</string>
+    <string name="maple_plugin_project_destination">项目暂存目录无效或包含已有内容。</string>
+    <string name="maple_plugin_project_read">工作区项目读取失败：%1$s</string>
+    <string name="maple_plugin_project_link">工作区项目是符号链接：%1$s</string>
+    <string name="maple_plugin_project_type">工作区项目不是普通文件或文件夹：%1$s</string>
+    <string name="maple_plugin_project_limit">项目超出快照深度、文件数量或大小上限：%1$s</string>
+    <string name="maple_plugin_project_json">项目 JSON 格式有误：%1$s</string>
+    <string name="maple_plugin_project_image">预览图片格式与扩展名不一致：%1$s</string>
+    <string name="maple_plugin_project_changed">生成快照时工作区项目发生变化，请刷新重试：%1$s</string>
+    <string name="maple_plugin_project_space">可用存储空间不足，项目快照未生成。</string>
+    <string name="maple_plugin_project_write">项目快照写入失败：%1$s</string>
+</resources>

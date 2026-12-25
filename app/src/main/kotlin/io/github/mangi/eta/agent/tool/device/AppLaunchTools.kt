@@ -51,7 +51,7 @@ internal class AppLaunchTools(
             .toString()
     }
 
-    fun launchApp(args: JSONObject): String {
+    fun launchApp(args: JSONObject, requireFocus: Boolean = false, onMainWindow: ((String) -> Unit)? = null): String {
         val packageName = args.optString("package_name").trim().ifBlank { null }
         val appName = args.optString("app_name").trim().ifBlank { null }
         val requestedArgument = CanvasRoutingPolicy.RequestedDisplay.parse(
@@ -149,10 +149,17 @@ internal class AppLaunchTools(
             launchPlan.reason
         }
 
+        val windowStarted = System.nanoTime()
+        val waitForFocus = requireFocus && finalDisplayId == Display.DEFAULT_DISPLAY
+        val watcher = if (waitForFocus) AgentAccessibilityService.current() else null
+        var sequence = 0L
         val verification = AppLaunchVerification.awaitWindow(
             packageName = app.packageName,
             displayId = finalDisplayId,
+            requireFocus = waitForFocus,
             query = { remainingMillis ->
+                // 先记序号再查窗口，读取期间的焦点事件也能立即唤醒下一次核对。
+                sequence = watcher?.currentUiActivitySequence(finalDisplayId) ?: 0L
                 AgentAccessibilityService.current()?.observeNodeSnapshot(
                     maxNodes = 1,
                     displayId = finalDisplayId,
@@ -165,13 +172,21 @@ internal class AppLaunchTools(
                 )
             },
             checkCancellation = checkCancellation,
+            sleep = { millis ->
+                if (watcher == null || watcher !== AgentAccessibilityService.current()) Thread.sleep(millis)
+                else watcher.awaitUiActivity(sequence, millis, finalDisplayId)
+            },
         )
+        logger.debug { "Agent launch_app window_ms=${(System.nanoTime() - windowStarted) / 1_000_000L} confirmed=${verification.confirmed}" }
         logger.info(
             "Agent local tool action=launch_app outcome=${verification.launchStatus} " +
                 "canvas=$finalCanvas reason=$canvasReason display=$finalDisplayId " +
                 "root=${RootAccess.state.value.status.name.lowercase()} " +
                 "lsposed=${lsposedAvailable()}",
         )
+        if (verification.confirmed && finalDisplayId == Display.DEFAULT_DISPLAY && verification.window?.focused == true) {
+            onMainWindow?.invoke(app.appName)
+        }
         return JSONObject()
             .put("ok", true)
             .put("tool", "launch_app")
@@ -306,7 +321,7 @@ internal class AppLaunchTools(
     }
 
     private fun findAppByPackage(packageName: String): AppInfo? =
-        installedLauncherApps().firstOrNull { it.packageName == packageName }
+        installedLauncherApps(packageName).firstOrNull { it.packageName == packageName }
 
     private fun findAppsByName(query: String, includeSystem: Boolean): List<AppInfo> {
         val normalizedQuery = query.normalized()
@@ -335,10 +350,10 @@ internal class AppLaunchTools(
         }
     }
 
-    private fun installedLauncherApps(): List<AppInfo> {
+    private fun installedLauncherApps(packageName: String? = null): List<AppInfo> {
         val context = requireContext()
         val packageManager = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
         val resolveInfos = packageManager.queryIntentActivities(
             intent,
             PackageManager.ResolveInfoFlags.of(0L),

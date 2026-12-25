@@ -1,0 +1,31 @@
+<resources>
+    <string name="maple_plugin_controls_invalid_definition">This field definition is invalid.</string>
+    <string name="maple_plugin_controls_required">Fill in this field.</string>
+    <string name="maple_plugin_controls_invalid_value">Choose a valid value.</string>
+    <string name="maple_plugin_controls_number_error">Enter a finite number.</string>
+    <string name="maple_plugin_controls_bounds">Enter a value from %1$s to %2$s.</string>
+    <string name="maple_plugin_controls_length">Enter %1$d–%2$d characters.</string>
+    <string name="maple_plugin_controls_pattern">The value does not match the required format.</string>
+    <string name="maple_plugin_controls_date_error">Choose a valid date within the allowed range.</string>
+    <string name="maple_plugin_controls_time_error">Enter a time from 00:00 to 23:59.</string>
+    <string name="maple_plugin_controls_counter">%1$d / %2$d</string>
+    <string name="maple_plugin_controls_select_prompt">Choose a value</string>
+    <string name="maple_plugin_controls_select_title">Plugin options</string>
+    <string name="maple_plugin_controls_date_title">Plugin date</string>
+    <string name="maple_plugin_controls_time_title">Plugin time</string>
+    <string name="maple_plugin_controls_range_value">%1$s–%2$s</string>
+    <string name="maple_plugin_controls_decrease">Decrease</string>
+    <string name="maple_plugin_controls_increase">Increase</string>
+    <string name="maple_plugin_controls_decrease_field">Decrease %1$s</string>
+    <string name="maple_plugin_controls_increase_field">Increase %1$s</string>
+    <string name="maple_plugin_controls_rating_value">%1$d / %2$d</string>
+    <string name="maple_plugin_controls_submit">Save</string>
+    <string name="maple_plugin_controls_form_invalid">Check the marked fields before saving.</string>
+    <string name="maple_plugin_controls_nested_form">A form cannot contain another form.</string>
+    <string name="maple_plugin_controls_payload_too_large">The values exceed 4 KiB. Shorten the input and try again.</string>
+    <string name="maple_plugin_controls_year">Year</string>
+    <string name="maple_plugin_controls_month">Month</string>
+    <string name="maple_plugin_controls_day">Day</string>
+    <string name="maple_plugin_controls_hour">Hour</string>
+    <string name="maple_plugin_controls_minute">Minute</string>
+</resources>

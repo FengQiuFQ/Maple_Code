@@ -132,6 +132,19 @@ internal fun PhoneControlScreen(
 private val READINESS_IDS = listOf("accessibility", "notifications", "overlay", "background")
 
 @Composable
+internal fun PhoneConnectionPreference(onOpen: () -> Unit) {
+    val connections by PrivilegedConnections.state.collectAsStateWithLifecycle()
+    MapleArrowPreference(
+        title = stringResource(R.string.maple_phone_ui_connection),
+        summary = connections.active?.let {
+            stringResource(R.string.maple_phone_ui_connection_active, AndroidShellTool.identityLabel(it))
+        } ?: stringResource(R.string.maple_phone_ui_connection_none),
+        icon = Icons.Rounded.Usb,
+        onClick = onOpen,
+    )
+}
+
+@Composable
 private fun PhoneControlMainPage(
     context: Context,
     permissionState: PermissionHealthUiState,
@@ -143,7 +156,6 @@ private fun PhoneControlMainPage(
     val approval by ApprovalSettingsStore.settings.collectAsStateWithLifecycle()
     val task by PhoneTaskMonitor.active.collectAsStateWithLifecycle()
     val drafts by PhoneSkillDrafts.drafts.collectAsStateWithLifecycle()
-    val connections by PrivilegedConnections.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val writer = rememberPhoneSettingsWriter(context)
     var showConsent by remember { mutableStateOf(false) }
@@ -357,14 +369,7 @@ private fun PhoneControlMainPage(
             }
         }
         settingsGroup(key = "phone_more", titleRes = R.string.maple_phone_ui_group_more) {
-            MapleArrowPreference(
-                title = stringResource(R.string.maple_phone_ui_connection),
-                summary = connections.active?.let {
-                    stringResource(R.string.maple_phone_ui_connection_active, AndroidShellTool.identityLabel(it))
-                } ?: stringResource(R.string.maple_phone_ui_connection_none),
-                icon = Icons.Rounded.Usb,
-                onClick = { onOpenPage(PhonePages.CONNECTION) },
-            )
+            PhoneConnectionPreference { onOpenPage(PhonePages.CONNECTION) }
             MapleArrowPreference(
                 title = stringResource(R.string.maple_phone_ui_skills),
                 summary = stringResource(R.string.maple_phone_ui_skills_summary, drafts.size),

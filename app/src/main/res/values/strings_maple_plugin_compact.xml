@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_compact_not_ready">Wait for the current reply or edit to finish and make sure this chat has history to compact.</string>
+    <string-array name="maple_plugin_compact_labels">
+        <item>enabled=Automatic compaction assistance</item>
+        <item>mode=Model compaction mode</item>
+        <item>provider=Compaction model provider</item>
+        <item>model=Compaction model</item>
+        <item>reasoningEffort=Compaction model reasoning effort</item>
+        <item>fallbackProvider=Fallback model provider</item>
+        <item>fallbackModel=Fallback model</item>
+        <item>fallbackReasoningEffort=Fallback model reasoning effort</item>
+        <item>rescueAfterFailures=Failures before rescue</item>
+        <item>thresholdOverride=Override automatic compaction threshold</item>
+        <item>thresholdRatio=Trigger ratio</item>
+        <item>headroomTokens=Token headroom</item>
+        <item>retainRatio=Retained text ratio</item>
+        <item>ingress=Ingress shaping</item>
+        <item>snapImages=Image snapshots</item>
+        <item>imagePixelBudget=Image pixel budget</item>
+        <item>minSnapTokens=Excerpt threshold in tokens</item>
+        <item>savingsRatio=Excerpt retention ratio</item>
+        <item>confirmFold=Confirm mechanical compaction</item>
+        <item>replaceDefault=Use mechanical compaction by default</item>
+        <item>engine=Default compaction engine</item>
+        <item>status_unavailable=Folding needs a ledger. Use model compaction instead.</item>
+        <item>manual=Compaction uses the current chat model. See progress and results in chat. Rules are for preview only.</item>
+        <item>no_session=Open this panel in the chat you want to compact.</item>
+        <item>error_empty=Choose compaction rules to save.</item>
+        <item>error_field=Invalid compaction rule field: {field}</item>
+        <item>error_engine=Choose a valid compaction engine and mode.</item>
+        <item>error_model_pair=Enter both a model provider and a model name.</item>
+        <item>saved=Rules saved</item>
+        <item>context_label=Reported context</item>
+        <item>window_label=Reported model window</item>
+        <item>preview_label=Threshold preview</item>
+        <item>reserved_label=Output reservation</item>
+        <item>events_label=Observed events</item>
+        <item>unreported=Not reported</item>
+        <item>reserved_unknown=Not reported; preview uses 0</item>
+        <item>events_count={count} (latest 128 events)</item>
+        <item>waiting=Waiting for this chat to report context usage.</item>
+        <item>rules_title=Saved compaction rules</item>
+        <item>save=Save rules</item>
+        <item>command_description=Compact context with the current chat model or enter status to see the rules.</item>
+        <item>threshold_no_window=Model context capacity has not been reported</item>
+        <item>threshold_headroom=Headroom fills the message budget</item>
+        <item>threshold_reserved=Output reservation exceeds the model window</item>
+        <item>threshold_unknown=Threshold inputs are incomplete</item>
+        <item>tokens=tokens</item>
+        <item>option_mode_rescue=Rescue after failures</item>
+        <item>option_mode_direct=Use the configured model directly</item>
+        <item>option_engine_auto=Automatic selection</item>
+        <item>option_engine_ledger=Mechanical fold</item>
+        <item>option_engine_saviour=Dedicated model</item>
+    </string-array>
+</resources>

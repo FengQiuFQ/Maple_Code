@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -452,6 +453,107 @@ class DependencyInstallStoreTest {
     }
 
     @Test
+    fun nodeArchivePrefetchOverlapsBasePreparationAndIsSharedByWaiters() = runBlocking {
+        val store = store()
+        val debianBase = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE)
+        val node = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.NODE)
+        val prefetched = CompletableDeferred<Unit>()
+        val baseStarted = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var prefetchCalls = 0
+        installer(node).prefetchBehavior = { log ->
+            prefetchCalls++
+            log.line("node archive: sha256 verified")
+            prefetched.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                released.complete(Unit)
+            }
+        }
+        installer(debianBase).behavior = { _, _ ->
+            baseStarted.complete(Unit)
+            gate.await()
+            DependencyInstallOutcome.Succeeded(null)
+        }
+        val first = async { store.prepareAndAwait(node) }
+        val second = async { store.prepareAndAwait(node) }
+
+        withTimeout(5_000) { prefetched.await(); baseStarted.await() }
+        assertEquals(DependencyInstallState.Queued, store.state(node))
+        assertTrue(store.state(debianBase) is DependencyInstallState.Installing)
+        assertEquals(listOf(debianBase), executed.toList())
+        assertEquals(1, prefetchCalls)
+        assertFalse(first.isCompleted)
+        gate.complete(Unit)
+
+        assertEquals(DependencyInstallState.Installed(null), withTimeout(5_000) { first.await() })
+        assertEquals(first.await(), second.await())
+        withTimeout(5_000) { released.await() }
+        assertEquals(1, executed.count { it == node })
+        assertTrue(store.logText(node).contains("node archive: sha256 verified"))
+    }
+
+    @Test
+    fun failedPrefetchFallsBackToTheQueuedNodeInstaller() = runBlocking<Unit> {
+        val store = store()
+        val debianBase = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE)
+        val node = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.NODE)
+        val prefetched = CompletableDeferred<Unit>()
+        installer(node).prefetchBehavior = {
+            prefetched.complete(Unit)
+            error("prefetch HTTP 503")
+        }
+        installer(debianBase).behavior = { _, _ -> prefetched.await(); DependencyInstallOutcome.Succeeded(null) }
+
+        store.installWithDependencies(node)
+
+        eventually { store.state(node) as? DependencyInstallState.Installed }
+        assertEquals(1, executed.count { it == node })
+        eventually { Unit.takeIf { store.logText(node).contains("prefetch HTTP 503") } }
+    }
+
+    @Test
+    fun stoppingTheQueueAlsoStopsNodePrefetch() = runBlocking {
+        val store = store()
+        val debianBase = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE)
+        val node = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.NODE)
+        val prefetched = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        installer(node).prefetchBehavior = {
+            prefetched.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                stopped.complete(Unit)
+            }
+        }
+        installer(debianBase).behavior = { _, _ -> awaitCancellation() }
+        store.installWithDependencies(node)
+        withTimeout(5_000) { prefetched.await() }
+
+        scope.cancel()
+
+        withTimeout(5_000) { stopped.await() }
+        eventually { store.state(node) as? DependencyInstallState.Failed }
+        assertFalse(executed.contains(node))
+    }
+
+    @Test
+    fun foregroundDenialDoesNotStartNodePrefetch() = runBlocking {
+        val store = store(foregroundAvailable = false)
+        val node = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.NODE)
+        var prefetchCalls = 0
+        installer(node).prefetchBehavior = { prefetchCalls++ }
+
+        store.installWithDependencies(node)
+
+        eventually { store.state(node) as? DependencyInstallState.Failed }
+        assertEquals(0, prefetchCalls)
+    }
+
+    @Test
     fun withoutForegroundOnlyTargetsThatNeedItFail() = runBlocking<Unit> {
         val store = store(foregroundAvailable = false)
         val independent = DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.BASE)
@@ -626,11 +728,14 @@ class DependencyInstallStoreTest {
         @Volatile var becomesReadyOnSuccess = true
         @Volatile override var requiresForeground = true
         @Volatile var probeOverride: (() -> DependencyProbe)? = null
+        @Volatile var prefetchBehavior: suspend (InstallLogSink) -> Unit = {}
         @Volatile var behavior: suspend (InstallLogSink, suspend (DependencyInstallProgress) -> Unit) -> DependencyInstallOutcome =
             { _, _ -> DependencyInstallOutcome.Succeeded(null) }
 
         override fun probe(): DependencyProbe =
             probeOverride?.invoke() ?: if (ready) DependencyProbe.Ready(version) else DependencyProbe.Missing
+
+        override suspend fun prefetch(log: InstallLogSink) = prefetchBehavior(log)
 
         override suspend fun install(
             log: InstallLogSink,

@@ -1,0 +1,26 @@
+{
+  "view": {
+    "type": "list",
+    "items": [
+      {
+        "title": "日报",
+        "action": {
+          "id": "use",
+          "args": {
+            "id": "daily"
+          }
+        }
+      },
+      {
+        "title": "代码评审",
+        "action": {
+          "id": "use",
+          "args": {
+            "id": "review"
+          }
+        }
+      }
+    ]
+  },
+  "data": null
+}

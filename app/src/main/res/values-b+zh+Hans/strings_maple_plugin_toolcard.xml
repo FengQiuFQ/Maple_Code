@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_toolcard_saved_result">已保存的结果 · %1$s</string>
+    <string name="maple_plugin_toolcard_text_truncated">已保存结果文本的前 %1$d 个字符</string>
+    <string name="maple_plugin_toolcard_fill_draft">填入输入框</string>
+    <string name="maple_plugin_toolcard_draft_kept">输入框已有草稿，已保留原文</string>
+</resources>

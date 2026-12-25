@@ -45,5 +45,8 @@ internal object AgentOverlayVisibilityPolicy {
         hasExecutedForegroundTool: Boolean,
         handoffSource: String?,
         etaUiInForeground: Boolean,
-    ): Boolean = hasExecutedForegroundTool && !shouldSuppressOverlayInEtaUi(handoffSource, etaUiInForeground, virtualDisplayActive = false)
+    ): Boolean = hasExecutedForegroundTool &&
+        // MapleDive 回到同一条输入栏继续对话，不与半屏结果卡争夺焦点。
+        handoffSource != AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE &&
+        !shouldSuppressOverlayInEtaUi(handoffSource, etaUiInForeground, virtualDisplayActive = false)
 }

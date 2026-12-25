@@ -6,6 +6,7 @@ import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.artseek.ArtseekObservationEnhancer
 import io.github.mangi.eta.agent.artseek.ArtseekRuntime
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.context.PersonalSearchTools
@@ -23,6 +24,8 @@ import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
 import io.github.mangi.eta.agent.runtime.AgentAppContext
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
@@ -100,6 +103,7 @@ internal class AgentLocalTools(
         ToolExecutionDecision.Allow
     },
     skillIndexService: SkillIndexService? = null,
+    pluginContext: io.github.mangi.eta.agent.plugin.PluginRunContext? = null,
     skillLoader: SkillLoader? = null,
     skillResourceReader: SkillResourceReader? = null,
     githubSkillSource: PublicGitHubSkillSource? = null,
@@ -123,6 +127,8 @@ internal class AgentLocalTools(
     private val guiControl: GuiControlCoordinator.RunControl? = null,
     private val imageBudgetProvider: () -> ModelImageBudget = { ModelImageBudget.DEFAULT },
     browserSession: AgentBrowserSession? = null,
+    private val mapleDive: Boolean = false,
+    private val hasPendingSteering: () -> Boolean = { false },
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -140,6 +146,9 @@ internal class AgentLocalTools(
         rootAvailable = rootAvailable,
         supportsImageInput = supportsImageInput,
     )
+    private val artseekObservation = if (mapleDive) ArtseekObservationEnhancer(context) {
+        !closed.get() && MapleDiveSettingsStore.current(context).artseekEnabled
+    } else null
     private val rootCommandExecutor = BoundedRootCommandExecutor(logger, rootAvailable = rootAvailable)
     private val structuredDeviceTools = AgentStructuredDeviceTools(
         context = context,
@@ -187,6 +196,7 @@ internal class AgentLocalTools(
         setActiveDisplayId = { activeDisplayId = it },
         isClosed = closed::get,
         checkCancellation = ::checkCancellation,
+        mapleDive = mapleDive,
         requireVirtualDisplay = { requiresVirtualScreen },
     )
     private val appLaunchTools = AppLaunchTools(
@@ -203,6 +213,7 @@ internal class AgentLocalTools(
     )
     private val skillTools = AgentSkillTools(
         skillIndexService = skillIndexService,
+        pluginContext = pluginContext,
         skillLoader = skillLoader,
         skillResourceReader = skillResourceReader,
         githubSkillSource = githubSkillSource,
@@ -215,6 +226,7 @@ internal class AgentLocalTools(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        artseekObservation?.close()
         guiTools.clearObservation()
         if (browserSessionRef.isInitialized()) browserSessionRef.value.interruptAgentAction(browserRunId)
         webTools.close()
@@ -224,6 +236,8 @@ internal class AgentLocalTools(
         skillTools.close()
         guiControl?.close()
     }
+
+    fun fileToolTarget(args: JSONObject): String = terminalController.fileToolTarget(args)
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
@@ -286,6 +300,10 @@ internal class AgentLocalTools(
                 }
             }
             phoneControlPermissionError(toolCall.name)?.let { return@runCatching it }
+            // 排队取得操作权、恢复无障碍或关闭入口窗口时也可能收到新指令。
+            if (mapleDive && AgentToolRequirements.requiresGuiControl(toolCall.name) && hasPendingSteering()) {
+                return@runCatching textResult(errorResult("PLAN_INTERRUPTED", context.getString(R.string.maple_dive_step_interrupted)))
+            }
             when (toolCall.name) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context))
                 "runtime_inspect" -> if (PhoneControlSettingsStore.current(context).runtimeInspectionEnabled) {
@@ -294,7 +312,14 @@ internal class AgentLocalTools(
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
                 "launch_app" -> {
                     guiTools.clearObservation()
-                    textResult(appLaunchTools.launchApp(args))
+                    var receipt: String? = null
+                    val finish = mapleDive && args.opt("finish_on_success") == true
+                    val content = appLaunchTools.launchApp(args, requireFocus = finish) { name ->
+                        if (finish) {
+                            receipt = context.getString(R.string.trace_res_opened) + " · " + name
+                        }
+                    }
+                    AgentModelClient.ToolResult(content, verifiedPlanReply = receipt)
                 }
                 "present_to_user" -> {
                     guiTools.clearObservation()
@@ -309,7 +334,9 @@ internal class AgentLocalTools(
                     if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
                     else textResult(webTools.execute(toolCall.name, args))
                 }
-                "observe_screen" -> observeWithRuntime(args, guiGeneration)
+                "observe_screen" -> observeWithRuntime(
+                    args, guiGeneration, forModel = !toolCall.planObservation,
+                )
                 "release_gui" -> {
                     guiTools.clearObservation()
                     guiControl?.release()
@@ -317,13 +344,13 @@ internal class AgentLocalTools(
                 }
                 "tap" -> guiTools.afterAction(guiTools.tap(args))
                 "tap_area" -> guiTools.afterAction(guiTools.tapArea(args))
-                "tap_element" -> guiTools.afterAction(guiTools.tapElement(args))
+                "tap_element" -> guiTools.afterAction(guiTools.tapElement(args), toolCall.planObservation)
                 "long_press" -> guiTools.afterAction(guiTools.longPress(args))
                 "long_press_element" -> guiTools.afterAction(guiTools.longPressElement(args))
                 "swipe" -> guiTools.afterAction(guiTools.swipe(args))
                 "scroll" -> guiTools.afterAction(guiTools.scroll(args))
                 "scroll_element" -> guiTools.afterAction(guiTools.scrollElement(args))
-                "type_text" -> guiTools.afterAction(guiTools.typeText(args))
+                "type_text" -> guiTools.afterAction(guiTools.typeText(args), toolCall.planObservation)
                 // 细粒度文本工具：与 type_text 并列出现在模型目录（AgentTextSystemToolCatalog）里，
                 // input_text 在光标处追加，replace_text 整体替换，clear_text 清空。
                 "input_text" -> guiTools.afterAction(guiTools.inputText(args))
@@ -397,11 +424,12 @@ internal class AgentLocalTools(
             }
         }
 
-    private fun observeWithRuntime(args: JSONObject, generation: Long?): AgentModelClient.ToolResult {
-        val observed = guiTools.observeScreen(args, generation)
-        if (!AgentScreenObservationContract.resolve(args).includeUiTree || !rootAvailable() ||
+    private fun observeWithRuntime(args: JSONObject, generation: Long?, forModel: Boolean): AgentModelClient.ToolResult {
+        val observed = guiTools.observeScreen(args, generation, artseekObservation, forModel = forModel)
+        if (!forModel || !args.isNull("index") || !AgentScreenObservationContract.resolve(args).includeUiTree || !rootAvailable() ||
             !PhoneControlSettingsStore.current(context).runtimeInspectionEnabled || !isToolEnabled("runtime_inspect")) return observed
         val content = runCatching { JSONObject(observed.content) }.getOrNull() ?: return observed
+        if (content.has("runtime_view")) return observed
         if ((content.optJSONArray("ui_nodes")?.length() ?: 0) >= 8) return observed
         val pkg = content.optJSONObject("focus")?.optString("package")?.takeIf(String::isNotBlank)
             ?: content.optJSONObject("accessibility")?.optString("package")?.takeIf(String::isNotBlank) ?: return observed
@@ -447,9 +475,12 @@ internal class AgentLocalTools(
         toolName: String,
         foreground: Boolean = AgentToolRequirements.requiresGuiControl(toolName),
     ): AgentModelClient.ToolResult? {
-        if (!foreground || phoneControlEnabled()) return null
+        if (!foreground) return null
+        val allowed = if (mapleDive) AgentAccessibilityService.isAvailable() else phoneControlEnabled()
+        if (allowed) return null
         guiTools.clearObservation()
         guiControl?.release()
+        if (mapleDive) return textResult(errorResult("ACCESSIBILITY_UNAVAILABLE", context.getString(R.string.maple_dive_accessibility_required)))
         return textResult(errorResult("PHONE_CONTROL_OFF", context.getString(R.string.maple_phone_mode_need_switch)))
     }
 

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_view_yes">Yes</string>
+    <string name="maple_plugin_view_no">No</string>
+    <string name="maple_plugin_view_invalid">This plugin view has an invalid component.</string>
+    <string name="maple_plugin_view_size_limit">This plugin view exceeds the display limit.</string>
+    <string name="maple_plugin_view_node_limit">The remaining components exceed the display limit.</string>
+    <string name="maple_plugin_view_field_limit">This view exceeds the limit of 32 input fields.</string>
+    <string name="maple_plugin_view_binding_error">This field has an invalid or overlapping data binding.</string>
+    <string name="maple_plugin_view_version_error">This component requires a supported view version.</string>
+    <string name="maple_plugin_view_nested_form">A form cannot contain another form.</string>
+    <string name="maple_plugin_view_no_data">No data yet</string>
+    <string name="maple_plugin_view_truncated">%1$d more items are outside the display limit.</string>
+    <string name="maple_plugin_view_text_truncated">Text exceeds the display limit and has been shortened.</string>
+    <string name="maple_plugin_view_details">Details</string>
+    <string name="maple_plugin_view_previous">Previous</string>
+    <string name="maple_plugin_view_next">Next</string>
+    <string name="maple_plugin_view_page">%1$d of %2$d</string>
+    <string name="maple_plugin_view_confirm">Confirm</string>
+    <string name="maple_plugin_view_cancel">Cancel</string>
+    <string name="maple_plugin_view_step_done">Completed</string>
+    <string name="maple_plugin_view_step_failed">Failed</string>
+    <string name="maple_plugin_view_step_current">In progress</string>
+    <string name="maple_plugin_view_step_todo">Pending</string>
+</resources>

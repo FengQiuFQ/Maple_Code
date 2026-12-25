@@ -14,6 +14,10 @@ import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ModelSource
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.AsrProvider
+import io.github.mangi.eta.data.model.SpeechCredentials
+import io.github.mangi.eta.data.model.SpeechSettings
+import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.OfficialModelCatalog
@@ -47,6 +51,34 @@ class ProviderRepositoryTest {
         runBlocking {
             SettingsDataStore.setSelection(providerId = null, modelId = null)
             SettingsDataStore.setOfficialModelCatalogRevision(0)
+        }
+    }
+
+    @Test
+    fun deepSeekKeyConfiguresOnlyEmptySpeechInputAndFollowsTheSelectedKey() = runBlocking {
+        val blank = SpeechSettings(tts = TtsProvider.MIMO, language = "zh")
+        SpeechSettingsRepository.save(blank)
+        val source = OpenAiCompatibleProviderSetting(id = "deep-a", name = "DeepSeek",
+            baseUrl = "https://api.deepseek.com/v1/", apiKey = "")
+        ProviderRepository.addProvider(source)
+        assertEquals(blank, SpeechSettingsRepository.settings())
+        ProviderRepository.updateProvider(source.copy(apiKey = "fixture-1"))
+        assertEquals(blank.copy(asr = AsrProvider.DEEPSEEK), SpeechSettingsRepository.settings())
+        assertEquals("", SpeechSettingsRepository.credentials(context).deepseekAsr)
+        ProviderRepository.addProvider(source.copy(id = "deep-b", apiKey = "fixture-2"))
+        SettingsDataStore.setSelection("deep-b", null)
+        val (config, credentials) = SpeechSettingsRepository.resolveDeepSeekFallback(blank, SpeechCredentials(), autoInput = true)
+        assertEquals(AsrProvider.DEEPSEEK, config.asr)
+        assertEquals("https://api.deepseek.com", config.deepseekAsr.baseUrl)
+        assertEquals("fixture-2", credentials.deepseekAsr)
+        val dedicated = SpeechCredentials(deepseekAsr = "own-key")
+        assertSame(dedicated, SpeechSettingsRepository.resolveDeepSeekFallback(config, dedicated).second)
+        val prior = SpeechCredentials(qwenAsr = "existing")
+        assertEquals(blank, SpeechSettingsRepository.resolveDeepSeekFallback(blank, prior, autoInput = true).first)
+        for (chosen in listOf(blank.copy(recognitionEnabled = false), blank.copy(asr = AsrProvider.DOUBAO))) {
+            SpeechSettingsRepository.save(chosen)
+            ProviderRepository.updateProvider(source.copy(apiKey = "rotated"))
+            assertEquals(chosen, SpeechSettingsRepository.settings())
         }
     }
 

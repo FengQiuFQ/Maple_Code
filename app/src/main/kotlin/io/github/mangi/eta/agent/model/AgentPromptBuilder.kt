@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.artseek.ArtseekStatus
+
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.MemoryAutoUpdatePrompt
@@ -37,6 +39,8 @@ internal object AgentPromptBuilder {
         autoUpdateMemory: Boolean = false,
         dynamicTools: Boolean = false,
         phoneControlEnabled: Boolean = true,
+        mapleDive: Boolean = false,
+        artseek: ArtseekStatus? = null,
     ): JSONArray {
         val messages = JSONArray()
         if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
@@ -44,7 +48,7 @@ internal object AgentPromptBuilder {
         }
         val guidance = AgentWorkGuidance.build(
             config, toolNames, rootAvailable, roleplayContext != null, rewriteReply, executionContext, dynamicTools,
-            phoneControlEnabled,
+            phoneControlEnabled, mapleDive, artseek,
         )
         val skills = if (!rewriteReply && "skills_read" in toolNames) buildSkillIndex(skillContext, toolNames, dynamicTools) else null
         messages.put(systemMessage(if (skills == null) guidance else "$guidance\n\n$skills"))

@@ -106,7 +106,7 @@ internal object PhoneControlSettingsStore {
                 .apply()
             state.value = next
             if (previous.enabled && !next.enabled) {
-                PhoneTaskMonitor.stopAll(PhoneTaskEnd.USER_STOPPED)
+                PhoneTaskMonitor.stopPhoneControlTasks(PhoneTaskEnd.USER_STOPPED)
                 io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController.release(context)
             }
         }

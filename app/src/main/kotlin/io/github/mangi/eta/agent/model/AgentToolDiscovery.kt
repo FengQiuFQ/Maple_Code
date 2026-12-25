@@ -15,6 +15,7 @@ internal class AgentToolDiscovery(
     tools: JSONArray,
     history: List<AgentModelClient.ConversationMessage> = emptyList(),
     task: String = "",
+    private val directTools: Set<String> = coreNames,
     private val guidance: (Set<String>) -> String = { "" },
 ) {
     private data class Entry(val name: String, val definition: JSONObject) {
@@ -37,7 +38,7 @@ internal class AgentToolDiscovery(
                 JSONObject(function.optString("arguments")).optString("name")
             }.getOrNull() else name
         }
-    }.filter { it !in coreNames }.takeLast(8).toSet()
+    }.filter { it !in directTools }.takeLast(8).toSet()
     // 明确点名的工具直接带原 schema；仅影响声明，不根据关键词执行或限制其他工具。
     private val requestedNames = if (task.isBlank() || tools.length() == 0) emptySet() else {
         val names = (0 until tools.length()).mapNotNullTo(hashSetOf()) { index ->
@@ -45,9 +46,9 @@ internal class AgentToolDiscovery(
         }
         val explicit = if ("[tool:" in task) toolMarker.findAll(task).map { it.groupValues[1] } else emptySequence()
         (explicit + toolIdentifier.findAll(task.take(16_384)).map { it.value })
-            .filter { it in names && it !in coreNames }.distinct().take(8).toSet()
+            .filter { it in names && it !in directTools }.distinct().take(8).toSet()
     }
-    private val directNames = coreNames + previouslyUsed + requestedNames
+    private val directNames = directTools + previouslyUsed + requestedNames
     private var source: JSONArray? = null
     private var entries = linkedMapOf<String, Entry>()
     private var visible = JSONArray()
@@ -154,9 +155,9 @@ internal class AgentToolDiscovery(
         val toolMarker = Regex("""(?<!\S)\[tool:([\p{L}\p{N}_-]+)]""")
         private val stopWords = setOf("a", "an", "the", "to", "of", "for", "on", "off", "please", "turn", "use", "find")
         private fun words(text: String): List<String> = wordPattern.findAll(text).map { it.value }.toList()
-        private val coreNames = setOf(
+        val coreNames = setOf(
             "get_current_context", "search_apps", "launch_app", "open_uri", "observe_screen",
-            "tap", "tap_element", "scroll", "type_text", "press_key", "release_gui", "present_to_user",
+            "tap", "tap_element", "scroll", "type_text", "phone_plan", "press_key", "release_gui", "present_to_user",
             "read_file", "write_file", "edit_file", "list_directory", "glob_files", "grep_files", "read_image",
             "terminal", "terminal_job", "web_search", "fetch_url", "browser_use",
             "skills_list", "skills_read", "skills_read_resource", "memory_get", "memory_write", "character_memory_get", "character_memory_write",
@@ -184,7 +185,7 @@ internal class AgentToolDiscovery(
 
         private fun categoryOf(name: String): String = when {
             name == "runtime_inspect" -> "phone"
-            name.startsWith("mcp_") || name.startsWith("rea_") -> "mcp"
+            name.startsWith("mcp_") || name.startsWith("rea_") || name.startsWith("plugin_") -> "mcp"
             name.startsWith("skills_") -> "skills"
             name.startsWith("memory_") || name.startsWith("character_memory_") || name == AgentConversationToolCatalog.READ_HISTORY -> "memory"
             name.startsWith("subagent") -> "agents"

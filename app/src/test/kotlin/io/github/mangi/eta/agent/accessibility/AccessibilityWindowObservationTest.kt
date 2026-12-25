@@ -82,6 +82,53 @@ class AccessibilityWindowObservationTest {
     }
 
     @Test
+    fun uiActivityEventsWakeOnlyTheirDisplayWithoutWindowQueries() = withService { service ->
+        val eventTypes = listOf(
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED,
+        )
+        eventTypes.forEach { eventType ->
+            val event = AccessibilityEvent(eventType).apply {
+                ReflectionHelpers.setField(this, "mSourceDisplayId", 3)
+            }
+            val displayId = event.displayId
+            val otherDisplayId = if (displayId == 3) 0 else 3
+            val anchor = service.currentUiActivitySequence(displayId)
+            val otherAnchor = service.currentUiActivitySequence(otherDisplayId)
+
+            service.onAccessibilityEvent(event)
+
+            assertTrue(service.currentUiActivitySequence(displayId) > anchor)
+            assertEquals(otherAnchor, service.currentUiActivitySequence(otherDisplayId))
+        }
+        assertEquals(0, WindowQueryShadow.queries)
+    }
+
+    @Test
+    fun uiActivityStateClearsWhenServiceDisconnects() = withService { service ->
+        val event = AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED).apply {
+            ReflectionHelpers.setField(this, "mSourceDisplayId", 3)
+        }
+        service.onAccessibilityEvent(event)
+        assertTrue(service.currentUiActivitySequence(event.displayId) > 0L)
+
+        service.onUnbind(null)
+
+        assertEquals(0L, service.currentUiActivitySequence(event.displayId))
+        assertFalse(query { service.awaitUiActivity(0L, 5_000L, event.displayId) })
+    }
+
+    @Test
+    fun uiActivityWaitsNeverBlockMainThread() = withService { service ->
+        assertFalse(service.awaitUiActivity(0L, 5_000L))
+        assertEquals(0L, service.awaitUiSettle(0L, "swipe"))
+    }
+
+    @Test
     fun rebindingSameServiceInvalidatesPreviousConnectionToken() = withService { service ->
         val previous = ReflectionHelpers.getField<Long>(service, "serviceToken")
         service.onUnbind(null)

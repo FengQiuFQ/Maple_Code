@@ -12,11 +12,15 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.approval.ApprovalActionReceiver
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import io.github.mangi.eta.agent.phone.PhoneTaskMonitor
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
+import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -127,7 +131,39 @@ class AgentRuntimePhonePauseProjectionTest {
         assertEquals(log, PhoneTaskMonitor.log.value)
     }
 
-    private fun fixture(action: (AgentRuntimeOverlayHost, NotificationManager, String) -> Unit) {
+    @Test
+    fun mapleDiveDoesNotStackAnotherGlowOverTheCaptionOrLoseVirtualDisplayTransitions() {
+        var current: RuntimeRunRegistry.Run? = null
+        fixture(displayed = { current }) { host, _, runId ->
+            ShadowSettings.setCanDrawOverlays(true)
+            val glow = host.javaClass.getDeclaredField("glowView").apply { isAccessible = true }
+            for (source in listOf(AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE)) {
+                val request = AgentRuntimeWire.RunRequest(
+                    runId = runId, prompt = "测试", images = emptyList(),
+                    config = AgentModelClient.ModelConfig(baseUrl = "", apiKey = "", model = "test", systemPrompt = ""),
+                    handoff = AgentRuntimeWire.EntryHandoff(runId, source, AgentUiHandoffPayload("chat", mapleDive = true).toJson()),
+                )
+                current = RuntimeRunRegistry.Run(request, AgentRuntimeSession(runId))
+                host.showAmbient()
+                host.showAmbient()
+                assertNull(glow.get(host))
+                host.updateVirtualDisplay(VirtualDisplaySnapshot(active = true))
+                assertNotNull(glow.get(host))
+                host.updateVirtualDisplay(VirtualDisplaySnapshot.Inactive)
+                assertNull(glow.get(host))
+                host.removeAmbientWindows()
+            }
+            current = null
+            host.showAmbient()
+            assertNotNull(glow.get(host))
+            host.removeAmbientWindows()
+        }
+    }
+
+    private fun fixture(
+        displayed: () -> RuntimeRunRegistry.Run? = { null },
+        action: (AgentRuntimeOverlayHost, NotificationManager, String) -> Unit,
+    ) {
         val context = RuntimeEnvironment.getApplication()
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
@@ -141,7 +177,7 @@ class AgentRuntimePhonePauseProjectionTest {
             lifecycleOwner = activity,
             savedStateRegistryOwner = activity,
             mainHandler = Handler(Looper.getMainLooper()),
-            currentDisplayedRun = { null },
+            currentDisplayedRun = displayed,
             isKeepScreenOn = { false },
             onPause = {},
             onResume = {},

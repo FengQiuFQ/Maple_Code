@@ -1,0 +1,348 @@
+{
+  "view": {
+    "v": 2,
+    "type": "stack",
+    "accent": "#3D6F9C",
+    "title": "工作台",
+    "style": {
+      "gap": "L"
+    },
+    "children": [
+      {
+        "type": "text",
+        "text": "把设置留在这里",
+        "style": {
+          "size": "title",
+          "weight": "semibold",
+          "color": "accent"
+        }
+      },
+      {
+        "type": "text",
+        "text": "编辑在本地，保存后同步。",
+        "spans": [
+          {
+            "text": "本地草稿",
+            "weight": "bold",
+            "background": "blue"
+          },
+          {
+            "text": " · 保存后同步",
+            "color": "gray"
+          }
+        ]
+      },
+      {
+        "type": "tabs",
+        "items": [
+          {
+            "label": "设置",
+            "children": [
+              {
+                "type": "form",
+                "label": "偏好设置",
+                "submit": "save",
+                "submitLabel": "保存设置",
+                "children": [
+                  {
+                    "type": "textField",
+                    "label": "名称",
+                    "bind": "data.form.name",
+                    "required": true,
+                    "minLength": 2,
+                    "maxLength": 80,
+                    "placeholder": "给工作台起个名字"
+                  },
+                  {
+                    "type": "textField",
+                    "label": "备注",
+                    "bind": "data.form.notes",
+                    "multiline": true,
+                    "maxLines": 4,
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "number",
+                    "label": "单价",
+                    "bind": "data.form.amount",
+                    "min": 0,
+                    "max": 10000,
+                    "required": true
+                  },
+                  {
+                    "type": "stepper",
+                    "label": "数量",
+                    "bind": "data.form.count",
+                    "min": 1,
+                    "max": 20
+                  },
+                  {
+                    "type": "toggle",
+                    "label": "启用提醒",
+                    "bind": "data.form.enabled",
+                    "onChange": "change"
+                  },
+                  {
+                    "type": "slider",
+                    "label": "强度",
+                    "bind": "data.form.level",
+                    "min": 0,
+                    "max": 100,
+                    "step": 5,
+                    "onChange": "change"
+                  },
+                  {
+                    "type": "slider",
+                    "label": "范围",
+                    "bind": "data.form.range",
+                    "min": 0,
+                    "max": 100,
+                    "step": 5,
+                    "range": true
+                  },
+                  {
+                    "type": "select",
+                    "label": "分类",
+                    "bind": "data.form.category",
+                    "options": [
+                      {
+                        "label": "个人",
+                        "value": "personal"
+                      },
+                      {
+                        "label": "团队",
+                        "value": "team"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "segmented",
+                    "label": "模式",
+                    "bind": "data.form.mode",
+                    "options": [
+                      {
+                        "label": "专注",
+                        "value": "focused"
+                      },
+                      {
+                        "label": "轻松",
+                        "value": "relaxed"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "chips",
+                    "label": "标签",
+                    "bind": "data.form.tags",
+                    "multi": true,
+                    "options": [
+                      "design",
+                      "writing",
+                      "code"
+                    ]
+                  },
+                  {
+                    "type": "date",
+                    "label": "日期",
+                    "bind": "data.form.date"
+                  },
+                  {
+                    "type": "time",
+                    "label": "时间",
+                    "bind": "data.form.time"
+                  },
+                  {
+                    "type": "rating",
+                    "label": "评分",
+                    "bind": "data.form.rating",
+                    "max": 5
+                  },
+                  {
+                    "type": "metric",
+                    "label": "合计",
+                    "value": {
+                      "=": "data.form.amount * data.form.count"
+                    },
+                    "caption": "随本地输入更新"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "预览",
+            "children": [
+              {
+                "type": "grid",
+                "columns": 2,
+                "children": [
+                  {
+                    "type": "stack",
+                    "style": {
+                      "card": "outlined",
+                      "padding": "M"
+                    },
+                    "children": [
+                      {
+                        "type": "badge",
+                        "text": "已连接"
+                      },
+                      {
+                        "type": "metric",
+                        "label": "已保存",
+                        "value": {
+                          "$": "data.saves"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "stack",
+                    "style": {
+                      "card": "tinted",
+                      "padding": "M"
+                    },
+                    "children": [
+                      {
+                        "type": "avatar",
+                        "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDQAAAABJRU5ErkJggg==",
+                        "alt": "示例头像"
+                      },
+                      {
+                        "type": "tag",
+                        "text": "native"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "divider"
+              },
+              {
+                "type": "carousel",
+                "items": [
+                  {
+                    "label": "本地",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "输入先保留在 App。"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "同步",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "保存走 invoke，结果通过 patch 回写。"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "accordion",
+                "items": [
+                  {
+                    "label": "数据格式",
+                    "children": [
+                      {
+                        "type": "codeBlock",
+                        "language": "javascript",
+                        "code": "return { patch: { form: validatedValues } };"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "资源边界",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "没有外链图片，也不执行脚本。"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "collapsible",
+                "label": "更多说明",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "此示例使用进程内数据，重载后恢复初始值。",
+                    "style": {
+                      "size": "caption",
+                      "italic": true
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "timeline",
+                "items": [
+                  {
+                    "label": "编辑",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "即时更新本地视图。"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "验证",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "App 和插件各自验证。"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "保存",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "等待确认后采用回写值。"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "spacer",
+                "size": "S"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "data": {
+    "form": {
+      "name": "Ada",
+      "notes": "",
+      "amount": 12.5,
+      "count": 2,
+      "enabled": true,
+      "level": 40,
+      "range": [
+        20,
+        80
+      ],
+      "category": "personal",
+      "mode": "focused",
+      "tags": [
+        "design"
+      ],
+      "date": "2026-10-27",
+      "time": "09:30",
+      "rating": 3
+    },
+    "saves": 0
+  }
+}

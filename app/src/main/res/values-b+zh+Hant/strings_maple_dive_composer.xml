@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_dive_composer_expand">展開輸入</string>
+    <string name="maple_dive_composer_collapse">收起輸入</string>
+    <string name="maple_dive_composer_close">結束對話</string>
+    <string name="maple_dive_composer_input_hint">需要做什麼？</string>
+    <string name="maple_dive_composer_edit">輸入指令</string>
+    <string name="maple_dive_composer_send">傳送</string>
+    <string name="maple_dive_composer_stop">停止</string>
+    <string name="maple_dive_composer_speech_start">開始語音輸入</string>
+    <string name="maple_dive_composer_speech_finish">結束語音輸入</string>
+    <string name="maple_dive_composer_speech_starting">正在開啟麥克風…</string>
+    <string name="maple_dive_composer_speech_listening">正在聆聽 · 停頓後自動執行</string>
+    <string name="maple_dive_composer_speech_recognizing">正在辨識語音…</string>
+</resources>

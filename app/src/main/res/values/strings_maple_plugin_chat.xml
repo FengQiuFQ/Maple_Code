@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_chat_message_actions">Plugin actions</string>
+    <string name="maple_plugin_chat_loading">Loading plugin content…</string>
+    <string name="maple_plugin_chat_retry">Retry</string>
+    <string name="maple_plugin_chat_header_actions">Plugin actions</string>
+    <string name="maple_plugin_chat_action_label">%1$s · %2$s</string>
+    <string name="maple_plugin_chat_entry">Plugins</string>
+    <string name="maple_plugin_chat_header_more">More plugin actions</string>
+    <string name="maple_plugin_chat_expanded">Expanded</string>
+    <string name="maple_plugin_chat_collapsed">Collapsed</string>
+</resources>

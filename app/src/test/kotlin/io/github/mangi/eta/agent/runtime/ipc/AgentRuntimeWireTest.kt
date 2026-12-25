@@ -813,7 +813,12 @@ class AgentRuntimeWireTest {
                     cacheWriteTokens = 150,
                     requestKind = AgentTokenUsage.REQUEST_KIND_CHAT,
                 ),
+                requestUsage = AgentTokenUsage(inputTokens = 600, outputTokens = 120, cachedTokens = 200, cacheWriteTokens = 20),
+                requestModel = "actual-model",
+                requestProvider = "actual-provider",
+                requestInputIncludesCache = true,
             ),
+            AgentEvent.UsageReceived(round = 1, usage = AgentTokenUsage(inputTokens = 10)),
             AgentEvent.ToolStarted(
                 round = 2,
                 toolCallId = "call_abc",

@@ -124,13 +124,8 @@ internal class EntrySurfaceGuard private constructor(
             etaVoiceSurfaceDismissal: (() -> Boolean)? = null,
         ): EntrySurfaceGuard? {
             if (handoff?.dismissEntrySurfaceOnForegroundOperation != true) return null
-            val packageName = when (handoff.source) {
-                AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE -> ETA_PACKAGE_NAME
-                else -> null
-            }
-            val ownedSurfaceDismissal = etaVoiceSurfaceDismissal.takeIf {
-                handoff.source == AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE
-            }
+            val packageName = ETA_PACKAGE_NAME.takeIf { handoff.isAssistantOverlay }
+            val ownedSurfaceDismissal = etaVoiceSurfaceDismissal.takeIf { handoff.isAssistantOverlay }
             return EntrySurfaceGuard(packageName, logger, ownedSurfaceDismissal)
         }
 

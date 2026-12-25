@@ -37,6 +37,7 @@ import io.github.mangi.eta.ui.theme.ThemeMusicController
 import io.github.mangi.eta.ui.theme.ThemeMusicFailure
 import io.github.mangi.eta.ui.theme.ThemeMusicPlayback
 import io.github.mangi.eta.ui.theme.ThemeMusicState
+import io.github.mangi.eta.ui.theme.LocalPluginTheme
 import io.github.mangi.eta.ui.theme.musicPlayback
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.maple.LocalMapleDarkTheme
@@ -80,7 +81,9 @@ internal fun ThemeSettingsGroupContent(
     val scope = rememberCoroutineScope()
     val sources by service.sources.collectAsStateWithLifecycle()
     val selectedId by service.selectedSourceId.collectAsStateWithLifecycle()
-    val activeNow by service.active.collectAsStateWithLifecycle()
+    val storedActive by service.active.collectAsStateWithLifecycle()
+    val pluginTheme = LocalPluginTheme.current
+    val activeNow = storedActive.takeIf { pluginTheme == null }
     val installed by service.installed.collectAsStateWithLifecycle()
     var adjustError by remember { mutableStateOf<Throwable?>(null) }
 
@@ -99,10 +102,11 @@ internal fun ThemeSettingsGroupContent(
 
     MapleArrowPreference(
         title = stringResource(R.string.theme_store_title),
-        summary = sources.firstOrNull { it.id == selectedId }?.name,
+        summary = pluginTheme?.choice?.label ?: sources.firstOrNull { it.id == selectedId }?.name,
         icon = Icons.Rounded.Storefront,
         onClick = onOpenStore,
     )
+    PluginThemeSelection()
 
     // 停用后收起时仍显示最后一个主题，避免内容在动画中途清空。
     val active = rememberRetained(activeNow)

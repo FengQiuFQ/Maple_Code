@@ -171,6 +171,9 @@ internal interface DependencyInstaller {
     /** 写进日志开头的一行：装到哪个发行版、哪种执行方式。 */
     fun describe(): String = ""
 
+    /** 只预取固定制品，不写 rootfs；生命周期由安装队列持有，队列结束时取消并清理未消费的缓存。 */
+    suspend fun prefetch(log: InstallLogSink) = Unit
+
     suspend fun install(
         log: InstallLogSink,
         onProgress: suspend (DependencyInstallProgress) -> Unit,

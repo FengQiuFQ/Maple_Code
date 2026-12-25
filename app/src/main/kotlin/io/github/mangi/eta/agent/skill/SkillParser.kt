@@ -16,7 +16,10 @@ internal object SkillParser {
      */
     fun parseSkillFile(skillFile: File): ParsedSkillFile? {
         if (!skillFile.exists() || !skillFile.isFile) return null
-        val raw = skillFile.readText()
+        return parseSkillText(skillFile.readText())
+    }
+
+    fun parseSkillText(raw: String): ParsedSkillFile {
         if (!raw.startsWith("---")) {
             return ParsedSkillFile(frontmatter = emptyMap(), body = raw.trim())
         }

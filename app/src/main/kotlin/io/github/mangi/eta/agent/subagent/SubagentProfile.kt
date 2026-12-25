@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.mcp.isMcpToolName
+import io.github.mangi.eta.agent.plugin.isPluginToolName
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
@@ -48,7 +49,7 @@ internal data class SubagentProfile(
     }
 
     fun isToolAllowed(toolName: String): Boolean {
-        if (toolName.isBlank() || toolName in FORBIDDEN_TOOLS || toolName in disallowedTools) {
+        if (toolName.isBlank() || isPluginToolName(toolName) || toolName in FORBIDDEN_TOOLS || toolName in disallowedTools) {
             return false
         }
         val customAllowlist = explicitTools

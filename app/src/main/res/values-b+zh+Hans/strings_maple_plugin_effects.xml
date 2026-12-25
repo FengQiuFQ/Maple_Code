@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_effects_loading">正在加载插件视图…</string>
+    <string name="maple_plugin_effects_running">正在执行插件操作…</string>
+    <string name="maple_plugin_effects_refresh">刷新</string>
+    <string name="maple_plugin_effects_copy">复制结果</string>
+    <string name="maple_plugin_effects_insert">填入消息</string>
+    <string name="maple_plugin_effects_command_result">指令结果</string>
+    <string name="maple_plugin_effects_failed">插件操作失败</string>
+    <string name="maple_plugin_effects_context_title">共享操作上下文</string>
+    <string name="maple_plugin_effects_context_body">允许 %1$s 在此会话的操作中使用以下内容：%2$s。</string>
+    <string name="maple_plugin_effects_context_draft">当前消息草稿</string>
+    <string name="maple_plugin_effects_context_clipboard">剪贴板文本</string>
+    <string name="maple_plugin_effects_context_message">所选消息</string>
+    <string name="maple_plugin_effects_context_diff">所选差异</string>
+    <string name="maple_plugin_effects_allow">允许并继续</string>
+    <string name="maple_plugin_effects_open_link">打开链接</string>
+    <string name="maple_plugin_effects_link_body">在浏览器中打开 %1$s？\n\n%2$s</string>
+    <string name="maple_plugin_effects_open">打开</string>
+    <string name="maple_plugin_effects_stale">插件或会话已变化，请重新打开此操作。</string>
+    <string name="maple_plugin_effects_no_session">请先打开会话，再填入此文本。</string>
+    <string name="maple_plugin_effects_needs_gesture">请点击操作按钮执行此动作。</string>
+    <string name="maple_plugin_effects_expired">结果返回时操作已过期，请再次点击执行。</string>
+    <string name="maple_plugin_effects_timeout">请求已超时，插件仍未返回结果。</string>
+    <string name="maple_plugin_effects_unknown_panel">插件没有名为 %1$s 的可用面板。</string>
+    <string name="maple_plugin_effects_unsupported_page">此页面尚未接入：%1$s。</string>
+    <string name="maple_plugin_effects_unsupported">此插件效果尚未接入：%1$s。</string>
+    <string name="maple_plugin_effects_invalid">插件返回了无效操作：%1$s。</string>
+    <string name="maple_plugin_effects_invalid_view">插件未返回有效视图。</string>
+    <string name="maple_plugin_effects_terminal_input">终端回填须为一条不超过 512 字的命令，且不含控制字符。</string>
+    <string name="maple_plugin_effects_terminal_missing">请先打开终端输入区，再填入此命令。</string>
+    <string name="maple_plugin_effects_clipboard_failed">系统剪贴板当前不可用。</string>
+    <string name="maple_plugin_effects_pending">插件返回了等待中的操作，但没有结果通道。</string>
+    <string name="maple_plugin_effects_command_depth">插件指令返回了过多嵌套操作。</string>
+    <string name="maple_plugin_effects_too_many">插件返回的操作超过四项。</string>
+    <string name="maple_plugin_effects_change_queue_full">插件已有 120 项字段变更等待处理，请等待当前操作完成。</string>
+    <string name="maple_plugin_effects_history_import">当前引擎尚未接入旧聊天写入，未导入任何聊天。</string>
+    <string name="maple_plugin_effects_session_continue">当前引擎尚未接入会话继续，未发送任何消息。</string>
+    <string name="maple_plugin_effects_session_migrate">当前引擎尚未接入会话迁移，未写入任何会话。</string>
+    <string name="maple_plugin_history_title">导入聊天记录</string>
+    <string name="maple_plugin_history_confirm">将 ZIP 中选定的 %1$d 段问答正文分别导入为新会话？已有会话保持不变。</string>
+    <string name="maple_plugin_history_action">导入</string>
+    <string name="maple_plugin_history_done">已新建 %1$d 个会话。</string>
+    <string name="maple_plugin_history_partial">已导入 %1$d/%2$d 个会话。请只选择剩余会话。%3$s</string>
+</resources>

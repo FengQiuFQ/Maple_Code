@@ -63,7 +63,7 @@ internal object ThemeApplyRules {
      * 颜色按浅色一半解析；自适应主题的深色一半由渲染层按当前明暗选用。
      */
     fun applyToSettings(settings: AppearanceSettings, manifest: ThemeManifest, parts: Set<ThemePart>): AppearanceSettings {
-        var result = settings
+        var result = settings.copy(pluginThemeId = null)
         val variant = manifest.resolve(dark = false)
         if (ThemePart.COLORS in parts) {
             val seed = manifest.seedColor

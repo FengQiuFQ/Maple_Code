@@ -1,0 +1,22 @@
+<resources>
+    <string name="maple_plugin_process_preparing">正在準備 Debian 環境和 Node，安裝詳情可在 Linux 環境設定中查看。</string>
+    <string name="maple_plugin_process_select_proot">請在 Linux 環境設定中選擇 Debian 和一般模式，然後重試安裝外掛。</string>
+    <string name="maple_plugin_process_native_missing">目前應用程式缺少 PRoot 執行元件，請安裝完整應用程式套件後重試。</string>
+    <string name="maple_plugin_process_environment_changed">安裝期間 Debian 一般環境發生變化，請在 Linux 環境設定中完成 Node 安裝後重試。</string>
+    <string name="maple_plugin_process_package_invalid">外掛目錄或 package.json 無效，請重新匯入原套件。</string>
+    <string name="maple_plugin_process_host_missing">目前應用程式缺少外掛宿主，請安裝完整應用程式套件後重試。</string>
+    <string name="maple_plugin_process_dependencies">正在安裝原外掛相依項目…</string>
+    <string name="maple_plugin_process_dependency_item">正在安裝 %1$s@%2$s（%3$d/%4$d）</string>
+    <string name="maple_plugin_process_dependency_mismatch">%1$s@%2$s 的套件資訊與鎖定的相依項目不符。</string>
+    <string name="maple_plugin_process_dependencies_ready">外掛相依項目已驗證</string>
+    <string name="maple_plugin_process_dependencies_failed">外掛相依項目安裝結束，結束代碼為 %1$d。\n%2$s</string>
+    <string name="maple_plugin_process_dependencies_timeout">外掛相依項目安裝超過 10 分鐘，請查看安裝記錄後重試。</string>
+    <string name="maple_plugin_process_starting">正在啟動外掛…</string>
+    <string name="maple_plugin_process_start_failed">系統未啟動外掛程序，請重新開啟應用程式後重試。</string>
+    <string name="maple_plugin_process_exited">外掛程序已結束。</string>
+    <string name="maple_plugin_process_exit_code">外掛程序已結束，結束代碼為 %1$d。</string>
+    <string name="maple_plugin_process_stopped">外掛程序已透過執行通知停止。</string>
+    <string name="maple_plugin_process_timeout">外掛未在時限內回應，程序已停止，請重新啟動外掛後重試。</string>
+    <string name="maple_plugin_process_protocol">外掛回傳了無效的協定訊息。</string>
+    <string name="maple_plugin_process_message_large">外掛訊息超過大小限制。</string>
+</resources>

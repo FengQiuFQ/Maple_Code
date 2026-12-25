@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_picker_busy">先完成目前檔案選取或表單。</string>
+    <string name="maple_plugin_picker_expired">這次請求已過期，請重新執行外掛程式操作。</string>
+    <string name="maple_plugin_picker_invalid_prompt">外掛程式傳回的表單格式有誤。</string>
+    <string name="maple_plugin_picker_invalid_selection">外掛程式傳回的檔案選取請求格式有誤。</string>
+    <string name="maple_plugin_picker_too_many">最多選取 %1$d 個檔案。</string>
+    <string name="maple_plugin_picker_too_large">請選取單個不超過 8 MiB、合計不超過 16 MiB 的檔案。</string>
+    <string name="maple_plugin_picker_not_image">所選檔案不是圖片，請重新選取圖片。</string>
+    <string name="maple_plugin_picker_open_failed">所選檔案開啟失敗，請重新選取。</string>
+    <string name="maple_plugin_picker_permission_expired">所選檔案的存取權限已失效，請重新選取。</string>
+    <string name="maple_plugin_picker_incomplete">檔案傳輸未完成，請重新選取檔案。</string>
+    <string name="maple_plugin_picker_file_name">所選檔案</string>
+    <string name="maple_plugin_picker_sending_title">正在傳送所選檔案</string>
+    <string name="maple_plugin_picker_sending">%1$s · %2$d / %3$d B</string>
+    <string name="maple_plugin_picker_sending_unknown">%1$s · 已傳送 %2$d B</string>
+    <string name="maple_plugin_picker_required_label">%1$s *</string>
+    <string name="maple_plugin_picker_select">選取一項</string>
+    <string name="maple_plugin_picker_submit">提交</string>
+    <string name="maple_plugin_picker_field_required">請填寫「%1$s」。</string>
+    <string name="maple_plugin_picker_field_length">「%1$s」超出字數限制。</string>
+    <string name="maple_plugin_picker_field_number">請在「%1$s」中填寫有效數字。</string>
+    <string name="maple_plugin_picker_field_bounds">「%1$s」超出允許範圍。</string>
+    <string name="maple_plugin_picker_field_option">請為「%1$s」選取有效值。</string>
+</resources>

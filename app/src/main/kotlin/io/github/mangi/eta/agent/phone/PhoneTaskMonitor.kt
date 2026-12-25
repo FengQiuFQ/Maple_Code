@@ -59,6 +59,7 @@ internal data class PhoneTaskState(
     val handedBack: Boolean = false,
     val usedSkillId: String? = null,
     val ended: PhoneTaskEnd? = null,
+    val mapleDive: Boolean = false,
 )
 
 /** 停止、暂停与回到应用的执行者：运行时服务在创建浮窗宿主时注册。 */
@@ -121,7 +122,7 @@ internal object PhoneTaskMonitor {
     fun task(runId: String): PhoneTaskState? = tasks[runId]
 
     /** 按 run 记住动作所在的屏幕，其他会话打开虚拟屏不影响主屏任务。 */
-    fun ensureStarted(runId: String, controller: AgentRunController) {
+    fun ensureStarted(runId: String, controller: AgentRunController, mapleDive: Boolean = false) {
         controllers[runId] = controller
         val now = SystemClock.elapsedRealtime()
         val virtual = VirtualDisplayController.snapshots.value.active
@@ -132,7 +133,8 @@ internal object PhoneTaskMonitor {
             if (mutableActive.value?.runId == runId) mutableActive.value = existing
             return
         }
-        val state = PhoneTaskState(runId = runId, startedAtElapsedMs = now, lastActionElapsedMs = now, onVirtualDisplay = virtual)
+        val state = PhoneTaskState(runId = runId, startedAtElapsedMs = now, lastActionElapsedMs = now,
+            onVirtualDisplay = virtual, mapleDive = mapleDive)
         tasks[runId] = state
         endReasons.remove(runId)
         mutableActive.value = state
@@ -212,9 +214,9 @@ internal object PhoneTaskMonitor {
         }
     }
 
-    /** 关闭手机操控总开关时，撤掉所有手机任务的等待与执行。 */
-    fun stopAll(reason: PhoneTaskEnd) {
-        tasks.values.filter { it.ended == null }.forEach {
+    /** 只撤掉由手机操控总开关管理的任务。锁屏、熄屏与手动停止仍作用于两种入口。 */
+    fun stopPhoneControlTasks(reason: PhoneTaskEnd) {
+        tasks.values.filter { it.ended == null && !it.mapleDive }.forEach {
             controllers[it.runId]?.cancel()
             stop(it.runId, reason)
         }

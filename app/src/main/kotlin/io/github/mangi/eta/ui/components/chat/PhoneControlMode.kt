@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -80,7 +81,14 @@ internal object PhoneControlReadiness {
 
 /** 输入框上方与已发送消息里的“手机操控”标记；[onRemove] 为空时只展示。 */
 @Composable
-internal fun PhoneControlChip(onRemove: (() -> Unit)?, modifier: Modifier = Modifier, screenMode: PhoneScreenMode = PhoneScreenMode.AUTO) {
+internal fun PhoneControlChip(
+    onRemove: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    screenMode: PhoneScreenMode = PhoneScreenMode.AUTO,
+    label: String = stringResource(if (screenMode == PhoneScreenMode.VIRTUAL) R.string.maple_virtual_chip else R.string.maple_phone_ui_title),
+    removeDescription: String = stringResource(R.string.maple_phone_mode_remove),
+    icon: ImageVector = Icons.Rounded.TouchApp,
+) {
     val haptics = rememberMapleHaptics()
     val accent = MiuixTheme.colorScheme.primary
     Row(
@@ -91,13 +99,13 @@ internal fun PhoneControlChip(onRemove: (() -> Unit)?, modifier: Modifier = Modi
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.TouchApp,
+            imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = accent,
         )
         Text(
-            text = stringResource(if (screenMode == PhoneScreenMode.VIRTUAL) R.string.maple_virtual_chip else R.string.maple_phone_ui_title),
+            text = label,
             style = MiuixTheme.textStyles.body2,
             color = accent,
             maxLines = 1,
@@ -113,7 +121,7 @@ internal fun PhoneControlChip(onRemove: (() -> Unit)?, modifier: Modifier = Modi
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.maple_phone_mode_remove),
+                    contentDescription = removeDescription,
                     modifier = Modifier.size(16.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

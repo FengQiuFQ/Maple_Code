@@ -1,0 +1,22 @@
+<resources>
+    <string name="maple_plugin_process_preparing">正在准备 Debian 环境和 Node，安装详情可在 Linux 环境设置中查看。</string>
+    <string name="maple_plugin_process_select_proot">请在 Linux 环境设置中选择 Debian 和普通模式，然后重试安装插件。</string>
+    <string name="maple_plugin_process_native_missing">当前应用缺少 PRoot 运行组件，请安装完整应用包后重试。</string>
+    <string name="maple_plugin_process_environment_changed">安装期间 Debian 普通环境发生变化，请在 Linux 环境设置中完成 Node 安装后重试。</string>
+    <string name="maple_plugin_process_package_invalid">插件目录或 package.json 无效，请重新导入原包。</string>
+    <string name="maple_plugin_process_host_missing">当前应用缺少插件宿主，请安装完整应用包后重试。</string>
+    <string name="maple_plugin_process_dependencies">正在安装原插件依赖…</string>
+    <string name="maple_plugin_process_dependency_item">正在安装 %1$s@%2$s（%3$d/%4$d）</string>
+    <string name="maple_plugin_process_dependency_mismatch">%1$s@%2$s 的包信息与锁定依赖不一致。</string>
+    <string name="maple_plugin_process_dependencies_ready">插件依赖已校验</string>
+    <string name="maple_plugin_process_dependencies_failed">插件依赖安装退出，退出码为 %1$d。\n%2$s</string>
+    <string name="maple_plugin_process_dependencies_timeout">插件依赖安装超过 10 分钟，请查看安装日志后重试。</string>
+    <string name="maple_plugin_process_starting">正在启动插件…</string>
+    <string name="maple_plugin_process_start_failed">系统未启动插件进程，请重新打开应用后重试。</string>
+    <string name="maple_plugin_process_exited">插件进程已退出。</string>
+    <string name="maple_plugin_process_exit_code">插件进程已退出，退出码为 %1$d。</string>
+    <string name="maple_plugin_process_stopped">插件进程已通过执行通知停止。</string>
+    <string name="maple_plugin_process_timeout">插件未在时限内响应，进程已停止，请重启插件后重试。</string>
+    <string name="maple_plugin_process_protocol">插件返回了无效的协议报文。</string>
+    <string name="maple_plugin_process_message_large">插件报文超过大小限制。</string>
+</resources>

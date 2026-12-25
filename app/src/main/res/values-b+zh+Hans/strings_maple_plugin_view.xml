@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_view_yes">是</string>
+    <string name="maple_plugin_view_no">否</string>
+    <string name="maple_plugin_view_invalid">此插件界面含有格式错误的组件。</string>
+    <string name="maple_plugin_view_size_limit">此插件界面超出显示上限。</string>
+    <string name="maple_plugin_view_node_limit">剩余组件超出显示上限。</string>
+    <string name="maple_plugin_view_field_limit">此界面的输入字段超出 32 个上限。</string>
+    <string name="maple_plugin_view_binding_error">此字段的数据绑定无效或与其他字段重叠。</string>
+    <string name="maple_plugin_view_version_error">此组件需要受支持的界面版本。</string>
+    <string name="maple_plugin_view_nested_form">表单中存在嵌套表单。</string>
+    <string name="maple_plugin_view_no_data">暂无数据</string>
+    <string name="maple_plugin_view_truncated">还有 %1$d 项超出显示上限。</string>
+    <string name="maple_plugin_view_text_truncated">文字超出显示上限，已截取显示。</string>
+    <string name="maple_plugin_view_details">详情</string>
+    <string name="maple_plugin_view_previous">上一页</string>
+    <string name="maple_plugin_view_next">下一页</string>
+    <string name="maple_plugin_view_page">第 %1$d / %2$d 页</string>
+    <string name="maple_plugin_view_confirm">确认</string>
+    <string name="maple_plugin_view_cancel">取消</string>
+    <string name="maple_plugin_view_step_done">已完成</string>
+    <string name="maple_plugin_view_step_failed">失败</string>
+    <string name="maple_plugin_view_step_current">进行中</string>
+    <string name="maple_plugin_view_step_todo">待开始</string>
+</resources>

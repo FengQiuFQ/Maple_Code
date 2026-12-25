@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_seams_action_label">%1$s · %2$s</string>
+    <string name="maple_plugin_seams_badges_loading">Loading session badges…</string>
+    <string name="maple_plugin_seams_terminal_changed">The terminal session changed. Open the action again in the current session.</string>
+</resources>

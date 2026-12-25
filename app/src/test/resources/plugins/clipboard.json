@@ -1,0 +1,87 @@
+{
+  "view": {
+    "type": "stack",
+    "title": "剪贴板工具箱",
+    "children": [
+      {
+        "type": "metric",
+        "label": "识别类型",
+        "value": {
+          "$": "data.kind"
+        },
+        "tone": {
+          "$": "data.tone"
+        },
+        "caption": {
+          "$": "data.lengthText"
+        }
+      },
+      {
+        "type": "text",
+        "text": {
+          "$": "data.preview"
+        },
+        "tone": "muted"
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "JSON 格式化",
+            "action": "json",
+            "icon": "code"
+          },
+          {
+            "label": "Base64 解码",
+            "action": "b64dec",
+            "icon": "download"
+          },
+          {
+            "label": "Base64 编码",
+            "action": "b64enc",
+            "icon": "share"
+          },
+          {
+            "label": "时间戳转日期",
+            "action": "time",
+            "icon": "clock"
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "提取链接",
+            "action": "links",
+            "icon": "link"
+          },
+          {
+            "label": "复制原文",
+            "action": "copyraw",
+            "icon": "copy"
+          },
+          {
+            "label": "清空",
+            "action": "clear",
+            "icon": "remove"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": {
+          "$": "data.resultText"
+        },
+        "tone": "muted"
+      }
+    ]
+  },
+  "data": {
+    "kind": "JSON",
+    "tone": "info",
+    "lengthText": "33 字符",
+    "preview": "{\"label\":\"Maple Code\",\"count\":12}",
+    "resultText": "点上面的操作，结果会显示在这里，并自动复制到剪贴板。"
+  }
+}

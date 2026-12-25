@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_toolcard_saved_result">Saved result · %1$s</string>
+    <string name="maple_plugin_toolcard_text_truncated">Saved the first %1$d characters of the result text</string>
+    <string name="maple_plugin_toolcard_fill_draft">Fill message box</string>
+    <string name="maple_plugin_toolcard_draft_kept">The message box already has a draft. It was kept.</string>
+</resources>

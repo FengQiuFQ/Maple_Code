@@ -1,0 +1,626 @@
+{
+  "baselinePins": 98,
+  "pinCoordinates": [
+    [
+      "undici",
+      "8.10.0"
+    ],
+    [
+      "@deepseek-ai/schemastery",
+      "3.19.0"
+    ],
+    [
+      "@deepseek-ai/cosmokit",
+      "1.9.0"
+    ],
+    [
+      "@modelcontextprotocol/server",
+      "2.4.0"
+    ],
+    [
+      "dsh-einvoice",
+      "0.3.2"
+    ],
+    [
+      "dsh-bankrec",
+      "0.2.2"
+    ],
+    [
+      "dsh-ap-three-way",
+      "0.2.3"
+    ],
+    [
+      "dsh-travel-recon",
+      "0.2.2"
+    ],
+    [
+      "dsh-legal-intake",
+      "0.2.2"
+    ],
+    [
+      "dsh-legal-clause",
+      "0.2.3"
+    ],
+    [
+      "dsh-aqua-input-check",
+      "0.2.27"
+    ],
+    [
+      "dsh-archive-check",
+      "0.2.24"
+    ],
+    [
+      "dsh-bid-ca-precheck",
+      "0.2.24"
+    ],
+    [
+      "dsh-bid-qual-check",
+      "0.2.23"
+    ],
+    [
+      "dsh-contract-stance",
+      "0.2.22"
+    ],
+    [
+      "dsh-customs-doc-check",
+      "0.2.23"
+    ],
+    [
+      "dsh-demurrage-ledger",
+      "0.2.22"
+    ],
+    [
+      "dsh-drill-script-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-eia-guide-check",
+      "0.2.23"
+    ],
+    [
+      "dsh-emergency-plan",
+      "0.2.21"
+    ],
+    [
+      "dsh-essay-rubric-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-evidence-check",
+      "0.2.25"
+    ],
+    [
+      "dsh-export-ctl-check",
+      "0.2.24"
+    ],
+    [
+      "dsh-fmea-table-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-forecast-penalty",
+      "0.2.22"
+    ],
+    [
+      "dsh-gongwen-flow-check",
+      "0.2.23"
+    ],
+    [
+      "dsh-gongwen-word-check",
+      "0.3.3"
+    ],
+    [
+      "dsh-guard-plan-qc",
+      "0.2.22"
+    ],
+    [
+      "dsh-hazchem-check",
+      "0.2.25"
+    ],
+    [
+      "dsh-hazplan-check",
+      "0.2.23"
+    ],
+    [
+      "dsh-hidden-risk-map",
+      "0.2.22"
+    ],
+    [
+      "dsh-hs-classify",
+      "0.2.23"
+    ],
+    [
+      "dsh-icd-rule-check",
+      "0.2.25"
+    ],
+    [
+      "dsh-lawcite-adapter",
+      "0.2.25"
+    ],
+    [
+      "dsh-lc-doc-check",
+      "0.2.22"
+    ],
+    [
+      "dsh-learning-gap-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-medrec-qc",
+      "0.2.24"
+    ],
+    [
+      "dsh-nsfc-form-check",
+      "0.2.23"
+    ],
+    [
+      "dsh-nurse-record-check",
+      "0.2.24"
+    ],
+    [
+      "dsh-origin-rvc-check",
+      "0.2.24"
+    ],
+    [
+      "dsh-ota-review-check",
+      "0.2.23"
+    ],
+    [
+      "dsh-paper-doc-adapter",
+      "0.2.21"
+    ],
+    [
+      "dsh-permit-report-check",
+      "0.2.25"
+    ],
+    [
+      "dsh-pipeline-check",
+      "0.2.20"
+    ],
+    [
+      "dsh-pleading-draft",
+      "0.2.22"
+    ],
+    [
+      "dsh-policy-brief-draft",
+      "0.2.23"
+    ],
+    [
+      "dsh-power-loss-split",
+      "0.3.10"
+    ],
+    [
+      "dsh-power-ticket-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-ppap-check",
+      "0.2.22"
+    ],
+    [
+      "dsh-protest-deadline",
+      "0.2.22"
+    ],
+    [
+      "dsh-railway-window",
+      "0.2.20"
+    ],
+    [
+      "dsh-repair-order-qc",
+      "0.2.23"
+    ],
+    [
+      "dsh-review-reply-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-rulefile-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-safety-brief-check",
+      "0.2.21"
+    ],
+    [
+      "dsh-site-log-check",
+      "0.3.12"
+    ],
+    [
+      "dsh-soe-decision-check",
+      "0.2.26"
+    ],
+    [
+      "dsh-soilwater-check",
+      "0.2.20"
+    ],
+    [
+      "dsh-sop-sync-check",
+      "0.2.20"
+    ],
+    [
+      "dsh-spc-gbt-adapter",
+      "0.2.21"
+    ],
+    [
+      "dsh-tender-extract",
+      "0.2.24"
+    ],
+    [
+      "dsh-tender-matrix",
+      "0.2.27"
+    ],
+    [
+      "dsh-warranty-calc",
+      "0.2.22"
+    ],
+    [
+      "zod",
+      "4.4.3"
+    ]
+  ],
+  "targets": {
+    "@liustack/modlens": {
+      "version": "3.28.1",
+      "sri": "sha512-kADwMILJsPNw43FKETCwYM1Nsvq4MbsKbIXBApiIUqUL2HhTKSwuetE/uxePJE/XfVdpnIuZ2cqKPdcVQD3cvQ==",
+      "manifestSha256": "f410ea853955b11b4b7a0d79e12ac5704cf64f5d8fe80c1927bc3c5c2086a26b",
+      "manifest": {
+        "name": "@liustack/modlens",
+        "version": "3.28.1",
+        "dependencies": {
+          "commander": "^13.1.0",
+          "undici": "^8.10.0"
+        }
+      },
+      "stagedRoots": {
+        "commander": "13.1.0",
+        "undici": "8.10.0"
+      },
+      "closure": {
+        "node_modules/commander": "13.1.0",
+        "node_modules/undici": "8.10.0"
+      },
+      "uniqueArchives": 2
+    },
+    "dsh-check-pack": {
+      "version": "0.2.18",
+      "sri": "sha512-BsNoZgrJzW71yULFs7UuOQJxKTFG9Cox7+QYBlvs5IHkryX1FycjW0OjMGGoVdQhZr+DO94i2M7hi2J6VQqfDA==",
+      "manifestSha256": "14ad1c79e990700995d01d3ab920c3d1b3c422d2a4cf66ddad4a82a532d7b62c",
+      "manifest": {
+        "name": "dsh-check-pack",
+        "version": "0.2.18",
+        "dependencies": {
+          "dsh-aqua-input-check": "0.2.27",
+          "dsh-archive-check": "0.2.24",
+          "dsh-bid-ca-precheck": "0.2.24",
+          "dsh-bid-qual-check": "0.2.23",
+          "dsh-contract-stance": "0.2.22",
+          "dsh-customs-doc-check": "0.2.23",
+          "dsh-demurrage-ledger": "0.2.22",
+          "dsh-drill-script-check": "0.2.21",
+          "dsh-eia-guide-check": "0.2.23",
+          "dsh-emergency-plan": "0.2.21",
+          "dsh-essay-rubric-check": "0.2.21",
+          "dsh-evidence-check": "0.2.25",
+          "dsh-export-ctl-check": "0.2.24",
+          "dsh-fmea-table-check": "0.2.21",
+          "dsh-forecast-penalty": "0.2.22",
+          "dsh-gongwen-flow-check": "0.2.23",
+          "dsh-gongwen-word-check": "0.3.3",
+          "dsh-guard-plan-qc": "0.2.22",
+          "dsh-hazchem-check": "0.2.25",
+          "dsh-hazplan-check": "0.2.23",
+          "dsh-hidden-risk-map": "0.2.22",
+          "dsh-hs-classify": "0.2.23",
+          "dsh-icd-rule-check": "0.2.25",
+          "dsh-lawcite-adapter": "0.2.25",
+          "dsh-lc-doc-check": "0.2.22",
+          "dsh-learning-gap-check": "0.2.21",
+          "dsh-medrec-qc": "0.2.24",
+          "dsh-nsfc-form-check": "0.2.23",
+          "dsh-nurse-record-check": "0.2.24",
+          "dsh-origin-rvc-check": "0.2.24",
+          "dsh-ota-review-check": "0.2.23",
+          "dsh-paper-doc-adapter": "0.2.21",
+          "dsh-permit-report-check": "0.2.25",
+          "dsh-pipeline-check": "0.2.20",
+          "dsh-pleading-draft": "0.2.22",
+          "dsh-policy-brief-draft": "0.2.23",
+          "dsh-power-loss-split": "0.3.10",
+          "dsh-power-ticket-check": "0.2.21",
+          "dsh-ppap-check": "0.2.22",
+          "dsh-protest-deadline": "0.2.22",
+          "dsh-railway-window": "0.2.20",
+          "dsh-repair-order-qc": "0.2.23",
+          "dsh-review-reply-check": "0.2.21",
+          "dsh-rulefile-check": "0.2.21",
+          "dsh-safety-brief-check": "0.2.21",
+          "dsh-site-log-check": "0.3.12",
+          "dsh-soe-decision-check": "0.2.26",
+          "dsh-soilwater-check": "0.2.20",
+          "dsh-sop-sync-check": "0.2.20",
+          "dsh-spc-gbt-adapter": "0.2.21",
+          "dsh-tender-extract": "0.2.24",
+          "dsh-tender-matrix": "0.2.27",
+          "dsh-warranty-calc": "0.2.22"
+        }
+      },
+      "stagedRoots": {
+        "dsh-aqua-input-check": "0.2.27",
+        "dsh-archive-check": "0.2.24",
+        "dsh-bid-ca-precheck": "0.2.24",
+        "dsh-bid-qual-check": "0.2.23",
+        "dsh-contract-stance": "0.2.22",
+        "dsh-customs-doc-check": "0.2.23",
+        "dsh-demurrage-ledger": "0.2.22",
+        "dsh-drill-script-check": "0.2.21",
+        "dsh-eia-guide-check": "0.2.23",
+        "dsh-emergency-plan": "0.2.21",
+        "dsh-essay-rubric-check": "0.2.21",
+        "dsh-evidence-check": "0.2.25",
+        "dsh-export-ctl-check": "0.2.24",
+        "dsh-fmea-table-check": "0.2.21",
+        "dsh-forecast-penalty": "0.2.22",
+        "dsh-gongwen-flow-check": "0.2.23",
+        "dsh-gongwen-word-check": "0.3.3",
+        "dsh-guard-plan-qc": "0.2.22",
+        "dsh-hazchem-check": "0.2.25",
+        "dsh-hazplan-check": "0.2.23",
+        "dsh-hidden-risk-map": "0.2.22",
+        "dsh-hs-classify": "0.2.23",
+        "dsh-icd-rule-check": "0.2.25",
+        "dsh-lawcite-adapter": "0.2.25",
+        "dsh-lc-doc-check": "0.2.22",
+        "dsh-learning-gap-check": "0.2.21",
+        "dsh-medrec-qc": "0.2.24",
+        "dsh-nsfc-form-check": "0.2.23",
+        "dsh-nurse-record-check": "0.2.24",
+        "dsh-origin-rvc-check": "0.2.24",
+        "dsh-ota-review-check": "0.2.23",
+        "dsh-paper-doc-adapter": "0.2.21",
+        "dsh-permit-report-check": "0.2.25",
+        "dsh-pipeline-check": "0.2.20",
+        "dsh-pleading-draft": "0.2.22",
+        "dsh-policy-brief-draft": "0.2.23",
+        "dsh-power-loss-split": "0.3.10",
+        "dsh-power-ticket-check": "0.2.21",
+        "dsh-ppap-check": "0.2.22",
+        "dsh-protest-deadline": "0.2.22",
+        "dsh-railway-window": "0.2.20",
+        "dsh-repair-order-qc": "0.2.23",
+        "dsh-review-reply-check": "0.2.21",
+        "dsh-rulefile-check": "0.2.21",
+        "dsh-safety-brief-check": "0.2.21",
+        "dsh-site-log-check": "0.3.12",
+        "dsh-soe-decision-check": "0.2.26",
+        "dsh-soilwater-check": "0.2.20",
+        "dsh-sop-sync-check": "0.2.20",
+        "dsh-spc-gbt-adapter": "0.2.21",
+        "dsh-tender-extract": "0.2.24",
+        "dsh-tender-matrix": "0.2.27",
+        "dsh-warranty-calc": "0.2.22"
+      },
+      "closure": {
+        "node_modules/dsh-aqua-input-check": "0.2.27",
+        "node_modules/dsh-archive-check": "0.2.24",
+        "node_modules/dsh-bid-ca-precheck": "0.2.24",
+        "node_modules/dsh-bid-qual-check": "0.2.23",
+        "node_modules/dsh-contract-stance": "0.2.22",
+        "node_modules/dsh-customs-doc-check": "0.2.23",
+        "node_modules/dsh-demurrage-ledger": "0.2.22",
+        "node_modules/dsh-drill-script-check": "0.2.21",
+        "node_modules/dsh-eia-guide-check": "0.2.23",
+        "node_modules/dsh-emergency-plan": "0.2.21",
+        "node_modules/dsh-essay-rubric-check": "0.2.21",
+        "node_modules/dsh-evidence-check": "0.2.25",
+        "node_modules/dsh-export-ctl-check": "0.2.24",
+        "node_modules/dsh-fmea-table-check": "0.2.21",
+        "node_modules/dsh-forecast-penalty": "0.2.22",
+        "node_modules/dsh-gongwen-flow-check": "0.2.23",
+        "node_modules/dsh-gongwen-word-check": "0.3.3",
+        "node_modules/dsh-guard-plan-qc": "0.2.22",
+        "node_modules/dsh-hazchem-check": "0.2.25",
+        "node_modules/dsh-hazplan-check": "0.2.23",
+        "node_modules/dsh-hidden-risk-map": "0.2.22",
+        "node_modules/dsh-hs-classify": "0.2.23",
+        "node_modules/dsh-icd-rule-check": "0.2.25",
+        "node_modules/dsh-lawcite-adapter": "0.2.25",
+        "node_modules/dsh-lc-doc-check": "0.2.22",
+        "node_modules/dsh-learning-gap-check": "0.2.21",
+        "node_modules/dsh-medrec-qc": "0.2.24",
+        "node_modules/dsh-nsfc-form-check": "0.2.23",
+        "node_modules/dsh-nurse-record-check": "0.2.24",
+        "node_modules/dsh-origin-rvc-check": "0.2.24",
+        "node_modules/dsh-ota-review-check": "0.2.23",
+        "node_modules/dsh-paper-doc-adapter": "0.2.21",
+        "node_modules/dsh-permit-report-check": "0.2.25",
+        "node_modules/dsh-pipeline-check": "0.2.20",
+        "node_modules/dsh-pleading-draft": "0.2.22",
+        "node_modules/dsh-policy-brief-draft": "0.2.23",
+        "node_modules/dsh-power-loss-split": "0.3.10",
+        "node_modules/dsh-power-ticket-check": "0.2.21",
+        "node_modules/dsh-ppap-check": "0.2.22",
+        "node_modules/dsh-protest-deadline": "0.2.22",
+        "node_modules/dsh-railway-window": "0.2.20",
+        "node_modules/dsh-repair-order-qc": "0.2.23",
+        "node_modules/dsh-review-reply-check": "0.2.21",
+        "node_modules/dsh-rulefile-check": "0.2.21",
+        "node_modules/dsh-safety-brief-check": "0.2.21",
+        "node_modules/dsh-site-log-check": "0.3.12",
+        "node_modules/dsh-soe-decision-check": "0.2.26",
+        "node_modules/dsh-soilwater-check": "0.2.20",
+        "node_modules/dsh-sop-sync-check": "0.2.20",
+        "node_modules/dsh-spc-gbt-adapter": "0.2.21",
+        "node_modules/dsh-tender-extract": "0.2.24",
+        "node_modules/dsh-tender-matrix": "0.2.27",
+        "node_modules/dsh-warranty-calc": "0.2.22"
+      },
+      "uniqueArchives": 53
+    },
+    "dsh-contract-suite": {
+      "version": "0.1.13",
+      "sri": "sha512-xgWdUvt2sgCcuQkMeT83yn5cB4dn/ComVJx2tzN+2EqqrEulhQ5CEWvCyPGVt+FHs9QymHsnFvXTJoKhCPKc1A==",
+      "manifestSha256": "e89a38d8a6c06aa27e75e58f1994d879a6f3954dbe14577f5a70da92045c3016",
+      "manifest": {
+        "name": "dsh-contract-suite",
+        "version": "0.1.13",
+        "dependencies": {
+          "dsh-legal-intake": "0.2.2",
+          "dsh-legal-clause": "0.2.3"
+        }
+      },
+      "stagedRoots": {
+        "dsh-legal-intake": "0.2.2",
+        "dsh-legal-clause": "0.2.3"
+      },
+      "closure": {
+        "node_modules/dsh-legal-intake": "0.2.2",
+        "node_modules/dsh-legal-intake/node_modules/fflate": "0.8.3",
+        "node_modules/dsh-legal-intake/node_modules/xlsx": "0.18.5",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/adler-32": "1.3.1",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/cfb": "1.2.2",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/cfb/node_modules/adler-32": "1.3.1",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/cfb/node_modules/crc-32": "1.2.2",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/codepage": "1.15.0",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/crc-32": "1.2.2",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/ssf": "0.11.2",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/ssf/node_modules/frac": "1.1.2",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/wmf": "1.0.2",
+        "node_modules/dsh-legal-intake/node_modules/xlsx/node_modules/word": "0.3.0",
+        "node_modules/dsh-legal-intake/node_modules/zod": "4.4.3",
+        "node_modules/dsh-legal-clause": "0.2.3",
+        "node_modules/dsh-legal-clause/node_modules/fflate": "0.8.3",
+        "node_modules/dsh-legal-clause/node_modules/zod": "4.4.3"
+      },
+      "uniqueArchives": 13
+    },
+    "dsh-finops-suite": {
+      "version": "0.2.8",
+      "sri": "sha512-KvbrDgW3oFIZBtywOHsKc2pEhv8MXGGfCf1W7FJv2VdDrvSR2cAX9D0J8Ic89ukSiqGGihFehrZMRsSr4NH2yg==",
+      "manifestSha256": "2b49a3fb08efbef20b2184bd825010e16f9277fe71cf7c1a0f79d01e81aa785c",
+      "manifest": {
+        "name": "dsh-finops-suite",
+        "version": "0.2.8",
+        "dependencies": {
+          "dsh-einvoice": "0.3.2",
+          "dsh-bankrec": "0.2.2",
+          "dsh-ap-three-way": "0.2.3",
+          "dsh-travel-recon": "0.2.2"
+        }
+      },
+      "stagedRoots": {
+        "dsh-einvoice": "0.3.2",
+        "dsh-bankrec": "0.2.2",
+        "dsh-ap-three-way": "0.2.3",
+        "dsh-travel-recon": "0.2.2"
+      },
+      "closure": {
+        "node_modules/dsh-einvoice": "0.3.2",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser": "5.11.2",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/@nodable/entities": "3.1.0",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/fast-xml-builder": "1.2.0",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/fast-xml-builder/node_modules/path-expression-matcher": "1.6.2",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/fast-xml-builder/node_modules/xml-naming": "0.1.0",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/is-unsafe": "2.0.0",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/path-expression-matcher": "1.6.2",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/strnum": "2.4.2",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/strnum/node_modules/anynum": "1.0.1",
+        "node_modules/dsh-einvoice/node_modules/fast-xml-parser/node_modules/xml-naming": "0.3.0",
+        "node_modules/dsh-einvoice/node_modules/fflate": "0.8.3",
+        "node_modules/dsh-einvoice/node_modules/zod": "4.4.3",
+        "node_modules/dsh-bankrec": "0.2.2",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser": "5.11.2",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/@nodable/entities": "3.1.0",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/fast-xml-builder": "1.2.0",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/fast-xml-builder/node_modules/path-expression-matcher": "1.6.2",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/fast-xml-builder/node_modules/xml-naming": "0.1.0",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/is-unsafe": "2.0.0",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/path-expression-matcher": "1.6.2",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/strnum": "2.4.2",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/strnum/node_modules/anynum": "1.0.1",
+        "node_modules/dsh-bankrec/node_modules/fast-xml-parser/node_modules/xml-naming": "0.3.0",
+        "node_modules/dsh-bankrec/node_modules/fflate": "0.8.3",
+        "node_modules/dsh-bankrec/node_modules/zod": "4.4.3",
+        "node_modules/dsh-ap-three-way": "0.2.3",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser": "5.11.2",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/@nodable/entities": "3.1.0",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/fast-xml-builder": "1.2.0",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/fast-xml-builder/node_modules/path-expression-matcher": "1.6.2",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/fast-xml-builder/node_modules/xml-naming": "0.1.0",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/is-unsafe": "2.0.0",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/path-expression-matcher": "1.6.2",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/strnum": "2.4.2",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/strnum/node_modules/anynum": "1.0.1",
+        "node_modules/dsh-ap-three-way/node_modules/fast-xml-parser/node_modules/xml-naming": "0.3.0",
+        "node_modules/dsh-ap-three-way/node_modules/fflate": "0.8.3",
+        "node_modules/dsh-ap-three-way/node_modules/zod": "4.4.3",
+        "node_modules/dsh-travel-recon": "0.2.2",
+        "node_modules/dsh-travel-recon/node_modules/fflate": "0.8.3",
+        "node_modules/dsh-travel-recon/node_modules/xlsx": "0.18.5",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/adler-32": "1.3.1",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/cfb": "1.2.2",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/cfb/node_modules/adler-32": "1.3.1",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/cfb/node_modules/crc-32": "1.2.2",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/codepage": "1.15.0",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/crc-32": "1.2.2",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/ssf": "0.11.2",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/ssf/node_modules/frac": "1.1.2",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/wmf": "1.0.2",
+        "node_modules/dsh-travel-recon/node_modules/xlsx/node_modules/word": "0.3.0",
+        "node_modules/dsh-travel-recon/node_modules/zod": "4.4.3"
+      },
+      "uniqueArchives": 24
+    },
+    "dsh-refkeeper": {
+      "version": "0.2.2",
+      "sri": "sha512-SkTt14dEnf8Jg5hE4TSrMXCCdyZVKZCVc5KYtCsLKDx/SnHEGM6is0pI+nztltNTGG3Td/RIeCDxf8vhURyljg==",
+      "manifestSha256": "a7f1d7d4393df29f9a74547910b310bc995370f890ca9df9ecdf0ed13a54ef95",
+      "manifest": {
+        "name": "dsh-refkeeper",
+        "version": "0.2.2",
+        "dependencies": {
+          "@modelcontextprotocol/server": "^2.4.0",
+          "zod": "^4.2.0"
+        },
+        "peerDependencies": {
+          "@deepseek-ai/cordis": "*",
+          "@deepseek-ai/dsh-commands": "*",
+          "@deepseek-ai/dsh-session": "*",
+          "@deepseek-ai/dsh-tools": "*"
+        }
+      },
+      "stagedRoots": {
+        "@modelcontextprotocol/server": "2.4.0",
+        "zod": "4.6.6"
+      },
+      "closure": {
+        "node_modules/@modelcontextprotocol/server": "2.4.0",
+        "node_modules/@modelcontextprotocol/server/node_modules/zod": "4.6.6",
+        "node_modules/@modelcontextprotocol/server/node_modules/@modelcontextprotocol/core": "2.4.0",
+        "node_modules/@modelcontextprotocol/server/node_modules/@modelcontextprotocol/core/node_modules/zod": "4.6.6",
+        "node_modules/zod": "4.6.6"
+      },
+      "uniqueArchives": 3
+    },
+    "dsh-tiaforge": {
+      "version": "0.9.9",
+      "sri": "sha512-j+0hdj3RgcjHXMPitHED1+ouyjYPIv8y//yeAASQDSW+e298S5gCTMFtTNgIhTtKq499oO9gYWTv54GGCEfmuQ==",
+      "manifestSha256": "bdd2fce90e060618c47207914f6dfe76e0bce2a9133c98051371352e907ee6e3",
+      "manifest": {
+        "name": "dsh-tiaforge",
+        "version": "0.9.9",
+        "dependencies": {
+          "@deepseek-ai/schemastery": "~3.19.0"
+        }
+      },
+      "stagedRoots": {
+        "@deepseek-ai/schemastery": "3.19.0"
+      },
+      "closure": {
+        "node_modules/@deepseek-ai/schemastery": "3.19.0",
+        "node_modules/@deepseek-ai/schemastery/node_modules/@standard-schema/spec": "1.1.0",
+        "node_modules/@deepseek-ai/schemastery/node_modules/@deepseek-ai/cosmokit": "1.9.0"
+      },
+      "uniqueArchives": 3
+    }
+  }
+}

@@ -14,12 +14,16 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -254,7 +258,30 @@ internal class DependencyInstallStore(
         }
     }
 
-    private suspend fun drain() {
+    private suspend fun drain() = coroutineScope {
+        // 仅固定 Node 归档可与基础准备重叠；apt、解包和 rootfs 写入仍只在 execute 中串行执行。
+        val prefetcher = launch(ioDispatcher) {
+            val started = mutableSetOf<DependencyTargetId>()
+            states.collect {
+                val candidates = synchronized(lock) {
+                    queue.map { it.id }.filter { id ->
+                        id.distribution == LinuxDistribution.DEBIAN && id.target == DependencyTarget.NODE
+                    }
+                }
+                candidates.filter { started.add(it) }.forEach { id ->
+                    launch {
+                        try {
+                            installerFor(id).prefetch(InstallLogSink { line -> logBook.append(id.value, line) })
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (failure: Exception) {
+                            // 预取未完成时，轮到目标后仍走原安装器的完整下载与错误处理。
+                            logBook.append(id.value, listOfNotNull(failure.javaClass.simpleName, failure.message).joinToString(": "))
+                        }
+                    }
+                }
+            }
+        }
         val publisher = scope.launch(ioDispatcher) {
             while (isActive) {
                 delay(publishIntervalMillis)
@@ -275,6 +302,7 @@ internal class DependencyInstallStore(
             drainedNormally = true
         } finally {
             publisher.cancel()
+            withContext(NonCancellable) { prefetcher.cancelAndJoin() }
             // 队列取空时 draining 已在锁内复位，之后的新请求属于下一轮，这里不能再碰队列。
             // 只有被通知里的“停止”取消时，才把没开始过的目标标记为已停止，而不是留在“等待中”。
             val abandoned = if (drainedNormally) {

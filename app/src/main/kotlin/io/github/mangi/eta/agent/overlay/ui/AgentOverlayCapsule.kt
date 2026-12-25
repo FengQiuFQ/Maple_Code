@@ -131,6 +131,7 @@ internal fun AgentOverlayCapsule(
     onDissolved: () -> Unit = {},
     /** 从小球展开时传入：胶囊从应用图标处放大出现；为 null 时照常从顶部滑入。 */
     enterOrigin: TransformOrigin? = null,
+    diveInput: String? = null,
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -334,7 +335,9 @@ internal fun AgentOverlayCapsule(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (phone != null) {
+                        if (!expanded && !diveInput.isNullOrBlank() && state.phase == AgentOverlayPhase.RUNNING) {
+                            ThoughtLine(thought = diveInput)
+                        } else if (phone != null) {
                             PhoneProgressLine(info = phone)
                         } else {
                             ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())

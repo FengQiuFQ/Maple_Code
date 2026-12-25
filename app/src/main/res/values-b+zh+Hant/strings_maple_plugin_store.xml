@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_store_needs_config">待設定</string>
+    <string name="maple_plugin_store_save_enable">儲存並啟用</string>
+    <string name="maple_plugin_store_queued">等待處理</string>
+    <string name="maple_plugin_store_environment">正在準備外掛環境</string>
+    <string name="maple_plugin_store_starting">正在載入外掛並註冊功能</string>
+    <string name="maple_plugin_store_started">外掛已啟動</string>
+    <string name="maple_plugin_store_saving">正在儲存外掛設定</string>
+    <string name="maple_plugin_store_stopping">正在停用外掛</string>
+    <string name="maple_plugin_store_removing">正在移除外掛、設定與資料</string>
+    <string name="maple_plugin_store_done">已完成</string>
+    <string name="maple_plugin_store_cancelled">已取消</string>
+    <string name="maple_plugin_store_duplicate">已安裝同名外掛 %1$s。請先解除安裝，再從其他來源安裝。</string>
+    <string name="maple_plugin_store_no_entry">外掛未註冊可用的面板、操作、工具、指令或事件。</string>
+    <string name="maple_plugin_store_stale">外掛已停用或重新啟動，請重新開啟。</string>
+</resources>

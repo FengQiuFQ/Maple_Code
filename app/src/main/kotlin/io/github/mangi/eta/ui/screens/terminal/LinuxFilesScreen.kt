@@ -56,6 +56,7 @@ import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.plugin.PluginFileActions
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.screens.files.FileInspectorCopyAction
@@ -301,6 +302,11 @@ internal fun LinuxFilesScreen(
                 item(key = "viewer-path") {
                     PathBar(openFilePath.orEmpty(), modifier = mapleAnimateItem())
                 }
+                if (!editing && (fileResult is LinuxFileExplorer.ReadResult.Text || fileResult == LinuxFileExplorer.ReadResult.Binary)) {
+                    item(key = "viewer-plugin-actions") {
+                        PluginFileActions(path = openFilePath.orEmpty(), modifier = mapleAnimateItem())
+                    }
+                }
                 when (val result = fileResult) {
                     is LinuxFileExplorer.ReadResult.Text -> if (editing) {
                         item(key = "editor-field") {
@@ -395,6 +401,11 @@ internal fun LinuxFilesScreen(
                     PathBar(currentPath, modifier = mapleAnimateItem())
                 }
                 val currentEntries = entries
+                if (currentEntries != null && listError == null) {
+                    item(key = "directory-plugin-actions") {
+                        PluginFileActions(path = currentPath, isDirectory = true, modifier = mapleAnimateItem())
+                    }
+                }
                 val hasParent = currentPath != "/"
                 if (hasParent) {
                     item(key = "..") {

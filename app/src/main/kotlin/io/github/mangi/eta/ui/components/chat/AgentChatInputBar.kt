@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.chat
 
 import io.github.mangi.eta.ui.components.MapleIcons
 import android.content.ClipData
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -50,6 +51,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -96,6 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.voice.MapleDiveEntry
 import io.github.mangi.eta.data.lore.ContextExtensionsRepository
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
@@ -112,6 +115,14 @@ import io.github.mangi.eta.ui.components.rememberSpeechInput
 import io.github.mangi.eta.ui.components.mapleGlassDropShadow
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.agent.plugin.PluginStore
+import io.github.mangi.eta.ui.components.plugin.LocalPluginActiveComposerSession
+import io.github.mangi.eta.ui.components.plugin.LocalPluginOpen
+import io.github.mangi.eta.ui.components.plugin.LocalPluginSession
+import io.github.mangi.eta.ui.components.plugin.PluginChatComposer
+import io.github.mangi.eta.ui.components.plugin.PluginChatDocks
+import io.github.mangi.eta.ui.components.plugin.PluginMentionInput
+import io.github.mangi.eta.ui.components.plugin.PluginMentions
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -121,6 +132,12 @@ import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
+import io.github.mangi.eta.ui.theme.LocalPluginTheme
+import io.github.mangi.eta.ui.theme.pluginComposerSurface
+import io.github.mangi.eta.ui.theme.pluginSendBorder
+import io.github.mangi.eta.ui.theme.sendFill
+import io.github.mangi.eta.ui.theme.sendText
+import io.github.mangi.eta.ui.theme.sendShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -190,6 +207,8 @@ internal fun AgentChatInputBar(
     onUltraModeChange: (Boolean) -> Unit = {},
     goalMode: AgentGoalModeUi = AgentGoalModeUi(),
     onGoalModeArmedChange: (Boolean) -> Unit = {},
+    mapleDiveArmed: Boolean = false,
+    onMapleDiveArmedChange: (Boolean) -> Unit = {},
     onDraftGoalMaxContinuationsChange: (Int) -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -203,7 +222,30 @@ internal fun AgentChatInputBar(
         AppContextPromptCodec.parse(if (isEditingMessage) input else input.ifEmpty { ComposerDraftStore.text(context) })
     }
     val textFieldState = rememberTextFieldState(initialText = initialDraft.request)
+    val pluginSession = LocalPluginSession.current
+    val pluginOpen = LocalPluginOpen.current
+    val currentPluginSession by rememberUpdatedState(pluginSession)
+    val editingForDraft by rememberUpdatedState(isEditingMessage)
+    val currentActiveComposerSession by rememberUpdatedState(LocalPluginActiveComposerSession.current)
+    LaunchedEffect(pluginSession, textFieldState) {
+        PluginStore.insertions.collect { insertion ->
+            val activeSessionId = currentActiveComposerSession()
+            if (insertion.canApply(currentPluginSession, activeSessionId, textFieldState.text, editingForDraft)) {
+                textFieldState.edit {
+                    val range = selection
+                    replace(range.min, range.max, insertion.text)
+                    selection = TextRange(range.min + insertion.text.length)
+                }
+                focusRequester.requestFocus()
+                if (insertion.requireEmptyDraft) keyboard?.show()
+            } else if (insertion.requireEmptyDraft && insertion.sessionId == currentPluginSession &&
+                insertion.sessionId == activeSessionId && !editingForDraft && textFieldState.text.isNotEmpty()) {
+                Toast.makeText(context, R.string.maple_plugin_toolcard_draft_kept, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val slash = remember(textFieldState) { SlashInput(textFieldState) }
+    val mentions = remember(textFieldState) { PluginMentionInput(textFieldState) }
     val conversationTitles = LocalConversationReferenceTitles.current
     val unnamedConversation = stringResource(R.string.conversation_unnamed)
     // 粘贴的会话 ID 显示成带下划线的标题；轻点打开预览（见 conversationLinkTaps）。
@@ -220,13 +262,23 @@ internal fun AgentChatInputBar(
     }
     // 附加的应用与“手机操控”只在本地暂存，发送时以尾部块写进请求（见 AppContextPromptCodec）。
     var pendingApps by remember { mutableStateOf(initialDraft.apps) }
-    var phoneControl by remember { mutableStateOf(initialDraft.phoneControl) }
+    var phoneControl by remember { mutableStateOf(initialDraft.phoneControl && !mapleDiveArmed) }
     var phoneScreenMode by remember { mutableStateOf(initialDraft.screenMode) }
     var showPhoneSetup by remember { mutableStateOf(false) }
+    var showMapleDiveSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(mapleDiveArmed, showMapleDiveSheet) {
+        if (mapleDiveArmed) {
+            phoneControl = false
+            if (!showMapleDiveSheet) {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
+        }
+    }
     // 输入内容实时写入草稿；编辑旧消息时输入框里是那条消息，不覆盖草稿。
-    val editingForDraft by rememberUpdatedState(isEditingMessage)
+    val diveArmedForSubmission by rememberUpdatedState(mapleDiveArmed)
     LaunchedEffect(textFieldState) {
-        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode) }
+        snapshotFlow { AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl && !diveArmedForSubmission, phoneScreenMode) }
             .collect { draft -> if (!editingForDraft) ComposerDraftStore.update(context, draft) }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { ComposerDraftStore.flush() }
@@ -250,8 +302,16 @@ internal fun AgentChatInputBar(
                 }
                 textFieldState.text.toString().trim()
             }
+            val command = if (!isEditingMessage && pendingImages.isEmpty() && pendingFileReferences.isEmpty() &&
+                pendingApps.isEmpty() && !phoneControl
+            ) slash.pluginSubmission() else null
             textFieldState.clearText()
-            onSubmit(AppContextPromptCodec.appendForSubmission(context, toSubmit, pendingApps, phoneControl, phoneScreenMode))
+            if (command != null) {
+                slash.pluginCommand = null
+                pluginOpen(command)
+            } else {
+                onSubmit(AppContextPromptCodec.appendForSubmission(context, toSubmit, pendingApps, phoneControl && !diveArmedForSubmission, phoneScreenMode))
+            }
             pendingApps = emptyList()
             phoneControl = false
         },
@@ -291,9 +351,10 @@ internal fun AgentChatInputBar(
             val leavingEdit = wasEditingMessage && !isEditingMessage
             val source = if (leavingEdit) input.ifEmpty { ComposerDraftStore.text(context) } else input
             val parsedInput = AppContextPromptCodec.parse(source)
+            slash.pluginCommand = null
             textFieldState.setTextAndPlaceCursorAtEnd(parsedInput.request)
             pendingApps = parsedInput.apps
-            phoneControl = parsedInput.phoneControl
+            phoneControl = parsedInput.phoneControl && !mapleDiveArmed
             phoneScreenMode = parsedInput.screenMode
         }
         if (isEditingMessage || (versionChanged && input.isNotEmpty() && focusInputOnSync)) {
@@ -332,7 +393,7 @@ internal fun AgentChatInputBar(
             SlashMenu(
                 input = slash,
                 host = host,
-                active = inputFocused && !dictationState.active && !showPhoneSetup && !showGoalSheet &&
+                active = inputFocused && !dictationState.active && !showPhoneSetup && !showMapleDiveSheet && !showGoalSheet &&
                     !accessSheet.value && !reasoningSheet.value && !contextPopover.value,
                 availability = SlashAvailability(
                     editing = isEditingMessage, running = isStreaming || isCompacting,
@@ -345,7 +406,7 @@ internal fun AgentChatInputBar(
                 quickMessages = quickMessages,
             ) { command ->
                 // 跳转或新建可能当帧销毁输入器；先把已移除命令的草稿交回原存储。
-                val draft = AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode)
+                val draft = AppContextPromptCodec.append(textFieldState.text.toString(), pendingApps, phoneControl && !mapleDiveArmed, phoneScreenMode)
                 if (!isEditingMessage) ComposerDraftStore.update(context, draft)
                 if (command != SlashAction.Chat.Phone && command != SlashAction.Chat.CopyId &&
                     command != SlashAction.Chat.Stop && command != SlashAction.Chat.Compact) {
@@ -369,9 +430,20 @@ internal fun AgentChatInputBar(
                         }
                     }
                     is SlashAction.Attach -> attachmentRequest = command
+                    is SlashAction.Plugin -> pluginOpen(command.target.copy(
+                        draft = textFieldState.text.toString(),
+                        extra = org.json.JSONObject(command.target.extra.toString())
+                            .put("args", "").put("value", org.json.JSONObject().put("args", "")),
+                    ))
                 }
             }
         }
+        PluginMentions(
+            input = mentions,
+            active = inputFocused && !dictationState.active && !showPhoneSetup && !showMapleDiveSheet && !showGoalSheet &&
+                !accessSheet.value && !reasoningSheet.value && !contextPopover.value,
+        )
+        PluginChatDocks()
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
         AgentTaskStripSlot(
             tasks = conversationTasks,
@@ -420,7 +492,7 @@ internal fun AgentChatInputBar(
         }
 
         AnimatedVisibility(
-            visible = phoneControl && !isEditingMessage,
+            visible = phoneControl && !mapleDiveArmed && !isEditingMessage,
             enter = InputStripEnter,
             exit = InputStripExit,
         ) {
@@ -428,6 +500,20 @@ internal fun AgentChatInputBar(
                 onRemove = { phoneControl = false },
                 screenMode = phoneScreenMode,
                 modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = mapleDiveArmed && !isEditingMessage,
+            enter = InputStripEnter,
+            exit = InputStripExit,
+        ) {
+            PhoneControlChip(
+                onRemove = { onMapleDiveArmedChange(false) },
+                modifier = Modifier.padding(bottom = 8.dp),
+                label = stringResource(R.string.maple_dive_title),
+                removeDescription = stringResource(R.string.maple_phone_ui_remove),
+                icon = Icons.Rounded.Layers,
             )
         }
 
@@ -481,6 +567,9 @@ internal fun AgentChatInputBar(
             )
         }
 
+        PluginChatComposer(draft = { textFieldState.text.toString() }, isStreaming = isStreaming || isCompacting)
+
+        val pluginTheme = LocalPluginTheme.current
         val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
         val inputBg = if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
             Color(0xFFF5F6F8)
@@ -503,6 +592,7 @@ internal fun AgentChatInputBar(
             label = "input_container_border_width",
         )
         val inputShape = remember { GlassShape(24.dp) }
+        val pluginComposer = pluginComposerSurface(inputShape)
         // Ultra：两道流光线条沿输入框边缘快速流动，尾部散成小像素；按住说话时让位给语音描边。
         val marqueeActive = ultraMode && !isHoldingSpeech
         val marqueeClock = rememberUltraClock(marqueeActive)
@@ -524,7 +614,7 @@ internal fun AgentChatInputBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .mapleGlassDropShadow(inputShape)
-                    .glassPanel(
+                    .then(pluginComposer ?: Modifier.glassPanel(
                         backdrop = glassBackdrop,
                         shape = inputShape,
                         style = GlassDefaults.style(isDark),
@@ -546,7 +636,7 @@ internal fun AgentChatInputBar(
                                 color = inputBorderColor,
                                 cornerRadius = 24.dp,
                             ),
-                    )
+                    ))
                     .then(
                         if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
                             Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
@@ -609,7 +699,7 @@ internal fun AgentChatInputBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .conversationLinkTaps(textFieldState, inputScrollState, inputLayout)
-                            .onPreviewKeyEvent { slash.onKey?.invoke(it) == true }
+                            .onPreviewKeyEvent { mentions.onKey?.invoke(it) == true || slash.onKey?.invoke(it) == true }
                             .focusRequester(focusRequester)
                             .onFocusChanged { inputFocused = it.isFocused },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
@@ -654,12 +744,19 @@ internal fun AgentChatInputBar(
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
                                 onAttachFilePath = onAttachFilePath,
+                                pluginDraft = { textFieldState.text.toString() },
                                 onAttachApp = { app ->
                                     if (pendingApps.none { it.packageName == app.packageName }) {
                                         pendingApps = pendingApps + app
                                     }
                                 },
                                 onPhoneControl = armPhone,
+                                onMapleDive = {
+                                    haptics.click()
+                                    dictation.cancel()
+                                    keyboard?.hide()
+                                    showMapleDiveSheet = true
+                                },
                             )
 
                             Spacer(modifier = Modifier.width(2.dp))
@@ -716,16 +813,25 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
-                                val submittedText = AppContextPromptCodec.appendForSubmission(
-                                    context, textFieldState.text.toString(), pendingApps, phoneControl, phoneScreenMode,
-                                )
-                                textFieldState.clearText()
-                                pendingApps = emptyList()
-                                phoneControl = false
-                                if (interrupt) {
-                                    onInterruptAndSubmit(submittedText)
+                                val command = if (!isEditingMessage && pendingImages.isEmpty() &&
+                                    pendingFileReferences.isEmpty() && pendingApps.isEmpty() && !phoneControl
+                                ) slash.pluginSubmission() else null
+                                if (command != null) {
+                                    textFieldState.clearText()
+                                    slash.pluginCommand = null
+                                    pluginOpen(command)
                                 } else {
-                                    onSubmit(submittedText)
+                                    val submittedText = AppContextPromptCodec.appendForSubmission(
+                                        context, textFieldState.text.toString(), pendingApps, phoneControl && !mapleDiveArmed, phoneScreenMode,
+                                    )
+                                    textFieldState.clearText()
+                                    pendingApps = emptyList()
+                                    phoneControl = false
+                                    if (interrupt) {
+                                        onInterruptAndSubmit(submittedText)
+                                    } else {
+                                        onSubmit(submittedText)
+                                    }
                                 }
                             }
                         }
@@ -762,11 +868,14 @@ internal fun AgentChatInputBar(
                         val showPrimaryStop = isStreaming && !showStreamingSend
                         val sendCircleSize = 32.dp
                         val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
+                        val sendShape = pluginTheme?.sendShape() ?: CircleShape
+                        val themedSendFill = pluginTheme?.sendFill(MiuixTheme.colorScheme) ?: MiuixTheme.colorScheme.primary
+                        val themedSendText = pluginTheme?.sendText(MiuixTheme.colorScheme) ?: MiuixTheme.colorScheme.onPrimary
                         val sendButtonColor by animateColorAsState(
                             targetValue = when {
                                 // 停止与发送同色，运行中只换图标；不用正文色整块填充（浅色下是一整块黑）。
-                                showPrimaryStop -> MiuixTheme.colorScheme.primary
-                                canSend -> MiuixTheme.colorScheme.primary
+                                showPrimaryStop -> themedSendFill
+                                canSend -> themedSendFill
                                 else -> ink.copy(alpha = if (isDark) 0.08f else 0.06f)
                             },
                             animationSpec = MapleMotion.fast(),
@@ -775,7 +884,7 @@ internal fun AgentChatInputBar(
                         Box(
                             modifier = Modifier
                                 .size(36.dp)
-                                .clip(CircleShape)
+                                .clip(sendShape)
                                 .combinedClickable(
                                     enabled = isStreaming || canSend,
                                     onClick = {
@@ -800,8 +909,9 @@ internal fun AgentChatInputBar(
                             Box(
                                 modifier = Modifier
                                     .size(sendCircleSize)
-                                    .clip(CircleShape)
-                                    .background(sendButtonColor),
+                                    .clip(sendShape)
+                                    .background(sendButtonColor)
+                                    .then(pluginSendBorder(sendShape)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AnimatedContent(
@@ -817,7 +927,7 @@ internal fun AgentChatInputBar(
                                 ) { stopIcon ->
                                     if (stopIcon) {
                                         StopGlyph(
-                                            color = MiuixTheme.colorScheme.onPrimary,
+                                            color = themedSendText,
                                             size = PrimaryStopGlyphSize,
                                             contentDescription = stringResource(R.string.chat_stop),
                                         )
@@ -831,7 +941,7 @@ internal fun AgentChatInputBar(
                                             },
                                             modifier = Modifier.size(17.dp),
                                             tint = if (canSend) {
-                                                MiuixTheme.colorScheme.onPrimary
+                                                themedSendText
                                             } else {
                                                 ink.copy(alpha = if (isDark) 0.28f else 0.24f)
                                             },
@@ -845,11 +955,25 @@ internal fun AgentChatInputBar(
         }
     }
 
+    MapleDiveStartSheet(
+        show = showMapleDiveSheet,
+        onDismiss = { showMapleDiveSheet = false },
+        onStart = { showInput ->
+            phoneControl = false
+            onMapleDiveArmedChange(!showInput)
+            if (showInput) {
+                MapleDiveEntry.open(context)
+            }
+        },
+        glassBackdrop = glassBackdrop,
+    )
+
     PhoneControlSetupDialog(
         show = showPhoneSetup,
         onDismiss = { showPhoneSetup = false },
         onReady = { mode ->
             showPhoneSetup = false
+            onMapleDiveArmedChange(false)
             phoneControl = true
             phoneScreenMode = mode
             haptics.confirm()

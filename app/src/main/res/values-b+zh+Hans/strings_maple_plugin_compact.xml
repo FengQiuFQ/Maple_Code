@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_compact_not_ready">请等待回复或编辑结束，并确认当前对话有可压缩的历史。</string>
+    <string-array name="maple_plugin_compact_labels">
+        <item>enabled=自动压缩辅助</item>
+        <item>mode=模型压缩方式</item>
+        <item>provider=压缩模型服务商</item>
+        <item>model=压缩模型</item>
+        <item>reasoningEffort=压缩模型思考强度</item>
+        <item>fallbackProvider=备用模型服务商</item>
+        <item>fallbackModel=备用模型</item>
+        <item>fallbackReasoningEffort=备用模型思考强度</item>
+        <item>rescueAfterFailures=失败后救援次数</item>
+        <item>thresholdOverride=覆盖自动压缩阈值</item>
+        <item>thresholdRatio=触发比例</item>
+        <item>headroomTokens=预留空间 tokens</item>
+        <item>retainRatio=保留原文比例</item>
+        <item>ingress=入境定形</item>
+        <item>snapImages=图像快照</item>
+        <item>imagePixelBudget=图像像素预算</item>
+        <item>minSnapTokens=摘录起始 tokens</item>
+        <item>savingsRatio=摘录保留比例</item>
+        <item>confirmFold=机械压缩二次确认</item>
+        <item>replaceDefault=默认使用机械压缩</item>
+        <item>engine=默认压缩引擎</item>
+        <item>status_unavailable=机械折页需要会话账本，请选择模型压缩。</item>
+        <item>manual=模型压缩使用当前会话模型，进度和结果在聊天中显示。规则仅用于预览。</item>
+        <item>no_session=请在要压缩的对话中打开此面板。</item>
+        <item>error_empty=请选择要保存的压缩规则。</item>
+        <item>error_field=压缩规则字段无效：{field}</item>
+        <item>error_engine=请选择有效的压缩引擎和方式。</item>
+        <item>error_model_pair=模型服务商与模型名称需要同时填写。</item>
+        <item>saved=压缩规则已保存</item>
+        <item>context_label=已上报上下文</item>
+        <item>window_label=已上报模型窗口</item>
+        <item>preview_label=阈值预览</item>
+        <item>reserved_label=输出预留</item>
+        <item>events_label=已观察事件</item>
+        <item>unreported=未上报</item>
+        <item>reserved_unknown=未上报，预览按 0 计算</item>
+        <item>events_count={count}（最近最多 128 条）</item>
+        <item>waiting=等待当前会话上报上下文用量。</item>
+        <item>rules_title=已保存的压缩规则</item>
+        <item>save=保存规则</item>
+        <item>command_description=用当前会话模型压缩上下文，或输入 status 查看规则。</item>
+        <item>threshold_no_window=当前模型尚未上报上下文容量</item>
+        <item>threshold_headroom=预留空间已占满消息预算</item>
+        <item>threshold_reserved=输出预留已超过模型窗口</item>
+        <item>threshold_unknown=阈值计算参数不足</item>
+        <item>tokens=tokens</item>
+        <item>option_mode_rescue=失败后救援</item>
+        <item>option_mode_direct=直接使用配置模型</item>
+        <item>option_engine_auto=自动选择</item>
+        <item>option_engine_ledger=机械折页</item>
+        <item>option_engine_saviour=专用模型</item>
+    </string-array>
+</resources>

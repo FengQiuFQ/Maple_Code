@@ -1,5 +1,9 @@
 package io.github.mangi.eta.agent.overlay.ui
 
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.RoundedCorner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -95,6 +99,8 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
+import io.github.mangi.eta.agent.phone.GlowPalette
+import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.agent.overlay.localizedText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -111,21 +117,16 @@ internal fun overlayPhaseAccent(phase: AgentOverlayPhase): Color = when (phase) 
 }
 
 // 边缘流光取主题强调色与相邻冷暖色，避免高饱和彩虹在浅色页面上喧宾夺主。
-private val EdgeLightColors = listOf(
-    Color(0xFF7AB8FF),
-    Color(0xFFB59CFF),
-    Color(0xFFFF9EC7),
-    Color(0xFFFFC98A),
-    Color(0xFF7AB8FF),
-)
+private fun GlowPalette.colors(): IntArray {
+    val stops = when (this) {
+        GlowPalette.AURORA -> listOf(Color(0xFF7AB8FF), Color(0xFFB59CFF), Color(0xFFFF9EC7), Color(0xFFFFC98A))
+        GlowPalette.OCEAN -> listOf(Color(0xFF539BFF), Color(0xFF73ECED), Color(0xFF638BFF), Color(0xFF7DEACB))
+        GlowPalette.SUNSET -> listOf(Color(0xFFFF817C), Color(0xFFFFCA85), Color(0xFFFF94AB), Color(0xFFDB87ED))
+        GlowPalette.LILAC -> listOf(Color(0xFF9576FF), Color(0xFFE7ABFF), Color(0xFF97A5FF), Color(0xFFC570F5))
+    }
+    return IntArray(stops.size + 1) { stops[it % stops.size].toArgb() }
+}
 
-/**
- * 屏幕边缘光窗口：全屏触摸穿透（FLAG_NOT_TOUCHABLE），不压暗页面，不挡操作。
- * 窗口类型 TYPE_ACCESSIBILITY_OVERLAY，截图时被 takeScreenshotOfWindow 过滤，对 Agent 透明。
- * - RUNNING：沿屏幕圆角边缘流动的细光带，外侧一层柔光；告诉用户手机正被接管。
- * - PAUSED：静止的淡色描边，提示任务仍在、控制权暂回用户。
- * - FINISHED / FAILED：不绘制。
- */
 /**
  * 屏幕圆角半径（像素）。Display 只按圆弧上报一个半径，实际面板是连续曲率的圆角；
  * 光带用同一半径画连续曲线，转角处比圆弧更饱满，贴住屏幕边缘而不是在角上内缩一截。
@@ -136,18 +137,34 @@ internal data class ScreenCornerRadii(val topLeft: Float, val topRight: Float, v
     val radius: Float get() = maxOf(topLeft, topRight, bottomRight, bottomLeft)
 }
 
+internal fun Context.screenCornerRadii(): ScreenCornerRadii {
+    val display = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+    val fallback = (28 * resources.displayMetrics.density).toInt().toFloat()
+    fun radius(position: Int): Float =
+        display?.getRoundedCorner(position)?.radius?.takeIf { it > 0 }?.toFloat() ?: fallback
+    return ScreenCornerRadii(
+        topLeft = radius(RoundedCorner.POSITION_TOP_LEFT),
+        topRight = radius(RoundedCorner.POSITION_TOP_RIGHT),
+        bottomRight = radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
+        bottomLeft = radius(RoundedCorner.POSITION_BOTTOM_LEFT),
+    )
+}
+
+/** 手机操控、MapleDive 与设置预览共用光带。运行时旋转，暂停时用静止琥珀色。 */
 @Composable
 internal fun AgentOverlayGlow(
     state: AgentOverlayState,
     corners: ScreenCornerRadii,
     virtualDisplay: VirtualDisplaySnapshot = VirtualDisplaySnapshot.Inactive,
     edgeBeam: Boolean = true,
+    palette: GlowPalette = GlowPalette.AURORA,
+    brightness: Float = 1f,
 ) {
     if (virtualDisplay.materializingToMain) {
         VirtualDisplayMaterializeOverlay(snapshot = virtualDisplay, corners = corners)
         return
     }
-    // 后台虚拟屏激活时，物理屏幕属于用户，不绘制四边流光；手机操控页里关掉边缘光时也不画。
+    // 后台虚拟屏激活时，物理屏幕属于用户，不绘制四边流光。
     if (virtualDisplay.active || !edgeBeam) return
     val phase = state.phase
     if (phase != AgentOverlayPhase.RUNNING && phase != AgentOverlayPhase.PAUSED) return
@@ -155,7 +172,7 @@ internal fun AgentOverlayGlow(
     val pausedAccent = overlayPhaseAccent(AgentOverlayPhase.PAUSED)
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val revealState = animateFloatAsState(if (shown) 1f else 0f, tween(420), label = "edge_reveal")
+    val revealState = animateFloatAsState(if (shown) brightness else 0f, MapleMotion.emphasized(), label = "edge_reveal")
 
     val rotationState = if (running) {
         val transition = rememberInfiniteTransition(label = "edge_light")
@@ -179,6 +196,7 @@ internal fun AgentOverlayGlow(
                 height = size.height,
                 cornerRadius = corners.radius,
                 density = density,
+                palette = palette,
             )
             val edge = drawCache.edgePath ?: return@drawBehind
             drawIntoCanvas { canvas ->
@@ -206,6 +224,7 @@ private class EdgeGlowDrawCache {
     private var lastHeight = -1f
     private var lastCornerRadius = -1f
     private var lastDensity = -1f
+    private var lastPalette: GlowPalette? = null
 
     var edgePath: android.graphics.Path? = null
         private set
@@ -223,16 +242,18 @@ private class EdgeGlowDrawCache {
         style = android.graphics.Paint.Style.STROKE
     }
 
-    fun ensurePrepared(width: Float, height: Float, cornerRadius: Float, density: Float) {
+    fun ensurePrepared(width: Float, height: Float, cornerRadius: Float, density: Float, palette: GlowPalette) {
         if (width <= 0f || height <= 0f) return
         val densityChanged = lastDensity != density
-        val geometryChanged = lastWidth != width || lastHeight != height || lastCornerRadius != cornerRadius || densityChanged
+        val geometryChanged = lastWidth != width || lastHeight != height || lastCornerRadius != cornerRadius ||
+            densityChanged || lastPalette != palette
         if (!geometryChanged) return
 
         lastWidth = width
         lastHeight = height
         lastCornerRadius = cornerRadius
         lastDensity = density
+        lastPalette = palette
 
         val inset = 1.5f * density
         // 光带沿屏幕轮廓的连续曲线走：路径向内收 inset，转角同步减小，保证与屏幕边缘等距。
@@ -248,7 +269,7 @@ private class EdgeGlowDrawCache {
         val sweep = android.graphics.SweepGradient(
             width / 2f,
             height / 2f,
-            EDGE_LIGHT_ARGB,
+            palette.colors(),
             null,
         )
         shader = sweep
@@ -263,10 +284,6 @@ private class EdgeGlowDrawCache {
                 android.graphics.BlurMaskFilter.Blur.NORMAL,
             )
         }
-    }
-
-    companion object {
-        private val EDGE_LIGHT_ARGB = EdgeLightColors.map { it.toArgb() }.toIntArray()
     }
 }
 

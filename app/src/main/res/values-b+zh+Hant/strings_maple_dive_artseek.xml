@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_dive_artseek_idle">尚未檢查</string>
+    <string name="maple_dive_artseek_checking">正在檢查目前連線和原生介面讀取權限…</string>
+    <string name="maple_dive_artseek_retry">重新檢查</string>
+    <string name="maple_dive_artseek_ready">檢查通過 · %1$s · %2$s · UID %3$d</string>
+    <string name="maple_dive_artseek_connection_needed">連接 Root 或 Shizuku 後重新檢查，標準螢幕觀察仍可使用。</string>
+    <string name="maple_dive_artseek_identity_failed">目前連線未傳回有效的程序身分，請檢查連線後重試。</string>
+    <string name="maple_dive_artseek_identity_unavailable">目前連線以 UID %1$d 執行，原生介面讀取需要 UID 0，標準螢幕觀察仍可使用。</string>
+    <string name="maple_dive_artseek_missing">目前安裝缺少原生介面讀取程式。</string>
+    <string name="maple_dive_artseek_integrity_failed">原生介面讀取程式與內建版本不一致。</string>
+    <string name="maple_dive_artseek_version_mismatch">原生介面讀取程式傳回的版本與內建版本不一致。</string>
+    <string name="maple_dive_artseek_check_failed">原生介面自我檢查未通過：%1$s</string>
+    <string name="maple_dive_artseek_timeout">原生介面請求逾時，程序已停止。</string>
+    <string name="maple_dive_artseek_output_limit">原生介面結果超過大小上限，已捨棄。</string>
+    <string name="maple_dive_artseek_process_failed">原生介面讀取失敗：%1$s</string>
+    <string name="maple_dive_artseek_invalid_response">原生介面讀取程式傳回了無效結果。</string>
+    <string name="maple_dive_artseek_window_unverified">目前主螢幕視窗未通過核對，已保留標準觀察結果。</string>
+    <string name="maple_dive_artseek_stale">應用程式、視窗或介面內容已變更，或觀察已過期，已捨棄補充結果。</string>
+    <string name="maple_dive_artseek_failed">原生介面檢查未完成。</string>
+    <string name="maple_dive_artseek_structure_note">僅補充目前可見結構。文字與節點操作使用標準觀察結果，這些視圖沒有可用於操作的節點 ID。</string>
+</resources>

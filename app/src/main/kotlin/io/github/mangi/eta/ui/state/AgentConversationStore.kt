@@ -37,6 +37,7 @@ import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.model.pluginToolPresentation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -78,6 +79,42 @@ internal object AgentConversationStore {
 
     suspend fun loadAsync(context: Context): Snapshot = withContext(Dispatchers.IO) {
         loadSnapshot(context.applicationContext)
+    }
+
+    suspend fun importConversation(
+        context: Context,
+        id: String,
+        title: String,
+        state: AgentChatHomeUiState,
+        now: Long,
+        ensureAllowed: () -> Unit,
+    ) = saveMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val database = EtaDatabase.get(context)
+            val dao = database.conversationDao()
+            database.withTransaction {
+                ensureAllowed()
+                check(dao.conversationMetadataRow(id) == null) { "conversation_import_id_exists" }
+                dao.insertConversations(listOf(ConversationEntity(
+                    id = id,
+                    title = title,
+                    thinkingEnabled = state.reasoningEffort.enablesReasoning,
+                    reasoningEffort = AgentUltraMode.encodeStored(state.reasoningEffort, state.ultraMode),
+                    createdAt = now,
+                    updatedAt = now,
+                    modelId = state.modelId,
+                )))
+                dao.insertMessages(state.messages.mapIndexed { index, message ->
+                    checkNotNull(message.toEntityOrNull(id, index))
+                })
+                dao.updateContextCheckpoint(
+                    id,
+                    AgentConversationCodec.encodeConversationCheckpoint(state.history),
+                    AgentConversationCodec.encodeTranscriptForStorage(state.journal),
+                )
+                ensureAllowed()
+            }
+        }
     }
 
     suspend fun save(
@@ -446,6 +483,7 @@ internal object AgentConversationStore {
             is ToolActivityMessageUi -> message.copy(
                 argumentsSummary = message.argumentsSummary.take(256), command = message.command?.take(256),
                 resultSummary = message.resultSummary?.take(256),
+                presentationJson = null,
             )
             else -> message
         } }),
@@ -668,6 +706,10 @@ internal object AgentConversationStore {
                 argumentsSummary = argumentsSummary,
                 resultSummary = resultSummary,
                 imageCount = imageCount,
+                // 工具行没有来源列表，借其 JSON 列保存带 kind/version 标记的展示快照。
+                sourcesJson = presentationJson?.takeIf {
+                    pluginToolPresentation(it, toolName) != null
+                } ?: "[]",
             )
 
             is ToolSummaryMessageUi -> ConversationMessageEntity(
@@ -764,6 +806,9 @@ internal object AgentConversationStore {
                 command = content.takeIf(String::isNotBlank),
                 resultSummary = resultSummary,
                 imageCount = imageCount,
+                presentationJson = sourcesJson.takeIf {
+                    pluginToolPresentation(it, toolName.orEmpty()) != null
+                },
             )
 
             TYPE_TOOL_SUMMARY -> ToolSummaryMessageUi(

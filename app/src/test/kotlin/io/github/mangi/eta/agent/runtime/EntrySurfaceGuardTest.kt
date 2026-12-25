@@ -24,6 +24,19 @@ class EntrySurfaceGuardTest {
     }
 
     @Test
+    fun mapleDiveDetachesItsOwnSurfaceAndExcludesOnlyTheFirstCapture() {
+        var calls = 0
+        val guard = requireNotNull(EntrySurfaceGuard.from(
+            handoff(AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE, dismiss = true), NoOpLogger,
+        ) { calls++; true })
+        assertTrue(guard.dismissOnce())
+        assertTrue(guard.dismissOnce())
+        assertEquals(1, calls)
+        assertEquals(setOf(BuildConfig.APPLICATION_ID), guard.consumeScreenshotExcludedPackages())
+        assertTrue(guard.consumeScreenshotExcludedPackages().isEmpty())
+    }
+
+    @Test
     fun etaVoiceGuardExcludesEtaUntilTheVoiceWindowIsDismissed() {
         val dismissCalls = AtomicInteger()
         val guard = EntrySurfaceGuard.from(

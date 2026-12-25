@@ -3,25 +3,34 @@ package io.github.mangi.eta.agent.tool
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.Rect
 import io.github.mangi.eta.agent.device.RootShellDeviceController
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
+import io.github.mangi.eta.agent.phone.MapleDivePlan
+import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
+import io.github.mangi.eta.agent.phone.connectMapleDiveAccessibility
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
+import io.github.mangi.eta.agent.tool.device.GuiInteractionTools
+import io.github.mangi.eta.agent.tool.device.PhoneObservationRegistry
 import io.github.mangi.eta.core.AgentLogger
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.junit.After
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -30,6 +39,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class AgentLocalToolsPermissionTest {
+    private val accessibility = lazy { connectMapleDiveAccessibility() }
+
+    @After
+    fun disconnect() {
+        if (accessibility.isInitialized()) accessibility.value.destroy()
+    }
+
+    @Test
+    fun diveNeverReadsThePhoneSwitchAndRechecksTheLiveServiceBeforeDispatch() {
+        var reads = 0
+        tools(
+            mapleDive = true, rootAvailable = { true }, phoneEnabled = { error("unrelated switch") },
+            screenObservationProvider = { reads++; projectionObservation() },
+            beforeToolExecution = {
+                accessibility.value.get().onUnbind(null)
+                ToolExecutionDecision.Allow
+            },
+        ).use { tools ->
+            val result = tools.execute(AgentModelClient.ToolCall("lost", "observe_screen", "{}"))
+            assertEquals("ACCESSIBILITY_UNAVAILABLE", JSONObject(result.content).getString("code"))
+            assertEquals(0, reads)
+        }
+    }
+
     @Test
     fun disabledPhoneControlRejectsGuiToolsBeforePreparingOrReadingTheScreen() {
         tools(
@@ -77,6 +110,28 @@ class AgentLocalToolsPermissionTest {
             owner.close()
             tools.close()
             pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun mapleDiveRechecksSteeringAfterPreparationBeforeDispatch() {
+        for (dive in listOf(true, false)) {
+            val controller = AgentRunController()
+            var reads = 0
+            tools(
+                mapleDive = dive,
+                hasPendingSteering = { controller.hasPendingSteering },
+                beforeToolExecution = {
+                    controller.steer("change direction")
+                    ToolExecutionDecision.Allow
+                },
+                screenObservationProvider = { reads++; projectionObservation() },
+            ).use { tools ->
+                val result = tools.execute(AgentModelClient.ToolCall("late", "observe_screen", "{}"))
+                if (dive) assertEquals("PLAN_INTERRUPTED", JSONObject(result.content).getString("code"))
+                assertEquals(if (dive) 0 else 1, reads)
+                assertEquals(AgentRunController.SteeringMessage("change direction"), controller.pollSteeringMessage())
+            }
         }
     }
 
@@ -629,6 +684,154 @@ class AgentLocalToolsPermissionTest {
     }
 
     @Test
+    fun mapleDiveProjectionKeepsTheOriginalActionSnapshotAndGuiGeneration() {
+        val raw = projectionObservation()
+        val coordinator = GuiControlCoordinator()
+        val control = coordinator.openRun("compact-observation", AgentRunController())
+        tools(mapleDive = true, guiControl = control, screenObservationProvider = { raw }).use { tools ->
+            // A plan-like ID is still a model request unless its internal flag is set.
+            val result = tools.execute(AgentModelClient.ToolCall("plan:observe:1", "observe_screen", "{}"))
+            val node = JSONObject(result.content).getJSONArray("ui_nodes").getJSONObject(0)
+            assertEquals("TextView", node.getString("class"))
+            assertFalse(node.has("enabled"))
+            assertFalse(node.has("password"))
+            assertSame(raw.elementObservation!!.nodes.single(), PhoneObservationRegistry.node("o-projection", 5))
+            assertTrue(JSONObject(raw.content).getJSONArray("ui_nodes").getJSONObject(0).has("password"))
+            val action = tools.execute(AgentModelClient.ToolCall(
+                "same-generation", "tap_element", """{"index":99,"observation_id":"o-projection"}""",
+            ))
+            assertEquals("INVALID_NODE_INDEX", JSONObject(action.content).getString("code"))
+        }
+    }
+
+    @Test
+    fun normalChatKeepsItsExactObservationContent() {
+        val raw = projectionObservation()
+        tools(screenObservationProvider = { raw }).use { tools ->
+            assertEquals(raw.content, tools.execute(AgentModelClient.ToolCall("chat", "observe_screen", "{}")).content)
+        }
+    }
+
+    @Test
+    fun mapleDiveUsesTheLocalTargetToSkipUniqueControlsAndSupplementAmbiguousDenseScreensOnlyWhenEnabled() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val settings = MapleDiveSettingsStore.current(context)
+        val raw = projectionObservation()
+        val elements = requireNotNull(raw.elementObservation)
+        val dense = raw.copy(elementObservation = elements.copy(nodes = List(10) { elements.nodes.single().copy(index = it) }))
+        var current = raw
+        try {
+            MapleDiveSettingsStore.update(context) { it.copy(artseekEnabled = true) }
+            tools(mapleDive = true, screenObservationProvider = { current }).use { tools ->
+                fun observed(arguments: String): JSONObject {
+                    val result = tools.execute(AgentModelClient.ToolCall("target", "observe_screen", arguments))
+                    assertTrue(result.images.isEmpty())
+                    return JSONObject(result.content)
+                }
+                val target = """{"target_label":"Continue"}"""
+                assertFalse(observed(target).has("runtime_view"))
+                current = dense
+                assertFalse(observed("{}").has("runtime_view"))
+                // 此夹具没有窗口凭据，增强路径只能报告不可用，不能返回猜测的坐标。
+                val supplemented = observed(target)
+                assertFalse(supplemented.getJSONObject("runtime_view").getBoolean("available"))
+                assertFalse(supplemented.has("target_label"))
+                MapleDiveSettingsStore.update(context) { it.copy(artseekEnabled = false) }
+                assertFalse(observed(target).has("runtime_view"))
+            }
+        } finally {
+            MapleDiveSettingsStore.update(context) { settings }
+        }
+    }
+
+    @Test
+    fun internalPlanObservationSkipsProjectionAndArtseek() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val settings = MapleDiveSettingsStore.current(context)
+        MapleDiveSettingsStore.update(context) { it.copy(artseekEnabled = true) }
+        try {
+            val raw = projectionObservation()
+            tools(mapleDive = true, screenObservationProvider = { raw }).use { tools ->
+                val call = AgentModelClient.ToolCall("internal", "observe_screen", "{}", planObservation = true)
+                val result = tools.execute(call)
+                assertEquals(raw.content, result.content)
+                assertFalse(result.sensitive)
+            }
+        } finally {
+            MapleDiveSettingsStore.update(context) { settings }
+        }
+    }
+
+    @Test
+    fun planActionsReadTheFullTreeLocallyWhileModelActionsKeepTheirLightweightSummary() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val limits = mutableListOf<Int>()
+        val raw = projectionObservation()
+        RootShellDeviceController(NoOpLogger).use { device ->
+            val gui = GuiInteractionTools(context, NoOpLogger, device,
+                screenObservationProvider = {
+                    assertFalse(it.includeScreenshot)
+                    limits += it.maxNodes
+                    raw
+                },
+                requireContext = { context }, activeDisplayId = { 0 }, setActiveDisplayId = {},
+                isClosed = { false }, checkCancellation = {}, mapleDive = true)
+            fun after(plan: Boolean) = JSONObject(gui.afterAction("""{"ok":true}""", forPlan = plan).content)
+                .getJSONObject("after").getJSONArray("ui_nodes").getJSONObject(0)
+            assertEquals("example.app", after(true).getString("package"))
+            assertFalse(after(false).has("package"))
+            assertEquals(listOf(AgentScreenObservationContract.MAX_MAX_NODES, 30), limits)
+        }
+    }
+
+    @Test
+    fun internalPlanReadsObjectNodesThroughTheExistingToolExecutor() {
+        tools(mapleDive = true, screenObservationProvider = { projectionObservation() }).use { tools ->
+            val call = AgentModelClient.ToolCall(
+                "plan-object-nodes", MapleDivePlan.NAME,
+                """{"package_name":"example.app","steps":[{"action":"verify_text","text":"Continue"}]}""",
+            )
+            val result = JSONObject(MapleDivePlan.execute(call, tools) {}.content)
+            assertTrue(result.toString(), result.getBoolean("ok"))
+            assertEquals(1, result.getInt("observations"))
+            assertEquals(1, result.getInt("verified_steps"))
+        }
+    }
+
+    @Test
+    fun screenNodePaginationUsesOnlyTheCurrentSnapshotAndDoesNotRefreshOrReplaceIt() {
+        val text = "正文".repeat(132) + "🍁最后"
+        var reads = 0
+        tools(screenObservationProvider = { options ->
+            reads++
+            assertEquals(512, options.textWindow.limit)
+            val raw = projectionObservation()
+            val snapshot = requireNotNull(raw.elementObservation)
+            raw.copy(elementObservation = snapshot.copy(nodes = listOf(snapshot.nodes.single().copy(index = 7, text = text))))
+        }).use { tools ->
+            fun observe(args: String) = JSONObject(tools.execute(AgentModelClient.ToolCall("read", "observe_screen", args)).content)
+            val id = observe("{}").getString("observation_id")
+            assertEquals("STALE_OBSERVATION", observe("""{"observation_id":"old","index":7}""").getString("code"))
+            assertEquals("OBSERVATION_ID_REQUIRED", observe("""{"index":7}""").getString("code"))
+            assertEquals("INVALID_ARGUMENT", observe("""{"observation_id":"$id","index":2}""").getString("code"))
+            val args = JSONObject().put("observation_id", id).put("index", 7)
+            fun read() = observe(args.toString()).getJSONArray("ui_nodes").getJSONObject(0)
+            assertEquals(text, read().getString("text"))
+            args.put("max_text_length", 265)
+            val first = read()
+            assertTrue(first.getBoolean("text_truncated"))
+            assertEquals(267, first.getInt("text_length"))
+            assertTrue(first.getString("text").endsWith("🍁"))
+            args.put("offset", first.getInt("next_offset"))
+            val tail = read()
+            assertEquals("最后", tail.getString("text"))
+            assertFalse(tail.getBoolean("text_truncated"))
+            assertFalse(tail.has("next_offset"))
+            assertEquals(1, reads)
+        }
+    }
+
+    @Test
     fun explicitScreenshotRefreshesTreeAndReturnsImage() {
         var received: AgentScreenObservationContract.Options? = null
         val image = AgentModelClient.ModelImage(
@@ -705,8 +908,11 @@ class AgentLocalToolsPermissionTest {
             ToolExecutionDecision.Allow
         },
         guiControl: GuiControlCoordinator.RunControl? = null,
-    ): AgentLocalTools =
-        AgentLocalTools(
+        mapleDive: Boolean = false,
+        hasPendingSteering: () -> Boolean = { false },
+    ): AgentLocalTools {
+        if (mapleDive) accessibility.value
+        return AgentLocalTools(
             context = RuntimeEnvironment.getApplication() as Context,
             logger = NoOpLogger,
             browserRunId = "test-run",
@@ -721,7 +927,29 @@ class AgentLocalToolsPermissionTest {
             screenObservationProvider = screenObservationProvider,
             beforeToolExecution = beforeToolExecution,
             guiControl = guiControl,
+            mapleDive = mapleDive,
+            hasPendingSteering = hasPendingSteering,
         )
+    }
+
+    private fun projectionObservation(): RootShellDeviceController.Observation {
+        val raw = observation("o-projection", false)
+        val node = RootShellDeviceController.UiNode(
+            index = 5, text = "Continue", desc = "", className = "android.widget.TextView", packageName = "example.app",
+            viewId = "example.app:id/continue", bounds = Rect(0, 0, 100, 50), clickable = true,
+            longClickable = false, scrollable = false, focused = false, editable = false, password = false, enabled = true,
+        )
+        return raw.copy(
+            elementObservation = raw.elementObservation!!.copy(nodes = listOf(node)),
+            content = JSONObject(raw.content).put("focus", JSONObject().put("package", "example.app"))
+                .put("ui_tree_status", "available").put("ui_tree_truncated", false)
+                .put("ui_nodes", JSONArray().put(JSONObject().put("index", node.index).put("text", node.text)
+                    .put("class", node.className).put("package", node.packageName).put("view_id", node.viewId)
+                    .put("center", JSONObject().put("x", node.centerX).put("y", node.centerY))
+                    .put("clickable", true).put("enabled", true).put("password", false)))
+                .toString(2),
+        )
+    }
 
     private fun observation(
         observationId: String,

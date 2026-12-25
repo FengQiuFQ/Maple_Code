@@ -55,6 +55,7 @@ import io.github.mangi.eta.ui.state.UserTerminalStore
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleLoadingState
+import io.github.mangi.eta.ui.components.plugin.PluginTerminalActions
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import kotlinx.coroutines.delay
@@ -69,6 +70,8 @@ internal fun TerminalEntryScreen(
     terminalStore: UserTerminalStore,
     consoleStore: ConsoleStore,
     onOpenEnvironment: () -> Unit,
+    initialCwd: String? = null,
+    initialInput: String? = null,
 ) {
     val ptySupportedFlow = remember(consoleStore) {
         consoleStore.uiState.map { it.ptySupported }.distinctUntilChanged()
@@ -77,7 +80,10 @@ internal fun TerminalEntryScreen(
     val ptySupported by ptySupportedFlow.collectAsStateWithLifecycle(
         initialValue = initialPtySupported,
     )
-    var consoleMode by rememberSaveable { mutableStateOf(true) }
+    val hasInitialParams = initialCwd != null || initialInput != null
+    var consoleMode by rememberSaveable { mutableStateOf(!hasInitialParams) }
+    var initialParamsHandled by rememberSaveable { mutableStateOf(!hasInitialParams) }
+    var initialSessionOpened by rememberSaveable { mutableStateOf(false) }
     var environmentReady by remember(terminalStore, consoleStore) { mutableStateOf(initialPtySupported != null) }
     val scope = rememberCoroutineScope()
     // 入口统一刷新，两个终端页面不再各自重复探测；首次真实状态就绪后才创建会话。
@@ -91,9 +97,15 @@ internal fun TerminalEntryScreen(
         }
         onStopOrDispose { refresh.cancel() }
     }
+    LaunchedEffect(environmentReady, initialCwd, initialInput) {
+        if (environmentReady && !initialParamsHandled) {
+            initialSessionOpened = terminalStore.openInputSession(initialCwd)
+            initialParamsHandled = true
+        }
+    }
     when {
         // 冷进入只等待终端所需的真实配置；热进入立即复用会话，刷新在后台进行。
-        !environmentReady || ptySupported == null -> Box(
+        !environmentReady || ptySupported == null || !initialParamsHandled -> Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MiuixTheme.colorScheme.surface),
@@ -110,6 +122,7 @@ internal fun TerminalEntryScreen(
         else -> UserTerminalScreen(
             store = terminalStore,
             onOpenEnvironment = onOpenEnvironment,
+            initialInput = initialInput.takeIf { initialSessionOpened },
             onOpenConsole = if (ptySupported == true) {
                 { consoleMode = true }
             } else {
@@ -173,6 +186,18 @@ internal fun ConsoleScreen(
             }
         }
     }
+    val terminalChanged = stringResource(R.string.maple_plugin_seams_terminal_changed)
+    val pluginInsert: (String) -> Unit = remember(store, state.activeSessionId, terminalChanged) {
+        val sessionId = state.activeSessionId
+        val insert: (String) -> Unit = { text ->
+            val current = store.uiState.value
+            check(sessionId != null && current.activeSessionId == sessionId && current.connected && !current.exited) {
+                terminalChanged
+            }
+            store.paste(text)
+        }
+        insert
+    }
     LaunchedEffect(keyboard) { keyboard.show() }
     val themeForeground = MiuixTheme.colorScheme.onSurface
     val themeBackground = MiuixTheme.colorScheme.surface
@@ -200,6 +225,12 @@ internal fun ConsoleScreen(
             },
             modeTarget = TerminalModeTarget.BLOCKS,
             onSwitchMode = onExitConsole,
+        )
+        PluginTerminalActions(
+            terminalId = state.activeSessionId.orEmpty(),
+            cwd = null,
+            enabled = state.connected && !state.exited,
+            onInsert = pluginInsert,
         )
         LiveConsoleGrid(
             store = store,

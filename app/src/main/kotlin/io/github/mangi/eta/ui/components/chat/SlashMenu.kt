@@ -55,12 +55,34 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.plugin.pluginChatSlashItems
+import io.github.mangi.eta.ui.components.plugin.BindPluginChatCommands
+import io.github.mangi.eta.ui.components.plugin.PluginTarget
+import io.github.mangi.eta.ui.components.plugin.pluginChatText
+import org.json.JSONObject
 
 /** 键盘事件留在输入框；菜单窗口不拿焦点，不挤压消息列表或改变底部跟随状态。 */
 internal class SlashInput(val field: TextFieldState) {
     val token by derivedStateOf { SlashToken.at(field.text, field.selection) }
     var dismissed by mutableStateOf<SlashToken?>(null)
     var onKey: ((KeyEvent) -> Boolean)? = null
+    var pluginCommand: Pair<String, PluginTarget>? = null
+
+    var pluginItems: List<SlashItem> = emptyList()
+
+    fun pluginSubmission(): PluginTarget? {
+        val text = field.text.toString().trimStart()
+        if (!text.startsWith('/')) return null
+        val name = text.drop(1).takeWhile { !it.isWhitespace() }
+        val selected = pluginCommand?.takeIf { it.first == name }?.second
+        val typed = pluginItems.singleOrNull { it.enabled && it.key == name }?.action as? SlashAction.Plugin
+        val target = selected ?: typed?.target ?: return null
+        val raw = text.substring(1 + name.length)
+        val args = raw.trim()
+        return target.copy(draft = field.text.toString(), extra = JSONObject()
+            .put("args", if (target.surface == "commands") raw else args)
+            .put("value", JSONObject().put("args", args)))
+    }
 }
 
 internal class AboveInput(private val gap: Int, private val safeTop: Int, private val safeBottom: Int) : PopupPositionProvider {
@@ -83,6 +105,20 @@ internal fun SlashMenu(
     quickMessages: List<QuickMessage>,
     onCommand: (SlashAction.Command) -> Unit,
 ) {
+    val builtinCommands = slashCommands(availability)
+    val pluginItems = pluginChatSlashItems(
+        setOf("skill", "mcp", "tool", "ref", "phone", "goal", "reasoning", "access", "compact", "status",
+            "model", "stop", "new", "fork", "id", "photo", "file", "folder", "path", "app", "quick",
+            "permission", "plan", "help", "export", "terminal", "features", "clear"),
+    )
+    SideEffect { input.pluginItems = if (availability.image) emptyList() else pluginItems }
+    DisposableEffect(input) { onDispose { input.pluginItems = emptyList() } }
+    BindPluginChatCommands { name, args ->
+        val action = builtinCommands.firstOrNull { it.key.equals(name, ignoreCase = true) && it.enabled }
+            ?.action as? SlashAction.Command
+        if (action == null || args.isNotBlank()) false
+        else { onCommand(action); true }
+    }
     val token = input.token
     LaunchedEffect(token) { if (token != input.dismissed) input.dismissed = null }
     val show = active && !host.drawerOpen && LocalNavAccessibleRoute.current == AppRoute.Home &&
@@ -125,7 +161,7 @@ internal fun SlashMenu(
             properties = PopupProperties(focusable = false),
         ) {
                 SlashResults(
-                    input, host, availability, current, quickMessages, conversationId,
+                    input, host, availability, current, quickMessages, conversationId, builtinCommands + pluginItems,
                     enabled = show, onBack = back, onCommand = onCommand,
                     modifier = Modifier.width(with(density) { width.toDp() })
                         .heightIn(max = minOf(height, MapleDimens.CommandMenuHeight))
@@ -148,6 +184,7 @@ private fun SlashResults(
     token: SlashToken,
     quickMessages: List<QuickMessage>,
     conversationId: String?,
+    commands: List<SlashItem>,
     enabled: Boolean,
     onBack: () -> Unit,
     onCommand: (SlashAction.Command) -> Unit,
@@ -157,7 +194,6 @@ private fun SlashResults(
     val titles = LocalConversationReferenceTitles.current
     val unnamed = stringResource(R.string.conversation_unnamed)
     val haptics = rememberMapleHaptics()
-    val commands = slashCommands(state)
     var reload by remember { mutableIntStateOf(0) }
     val retry = stringResource(R.string.maple_slash_retry)
     val searching = token.section == null && token.query.isNotEmpty()
@@ -232,6 +268,13 @@ private fun SlashResults(
             is SlashAction.Browse -> field.replaceSlash(token, "/" + action.section.prefix)
             is SlashAction.Reference -> if (field.replaceSlash(token, "")) field.insertConversationReference(action.id)
             is SlashAction.Insert -> field.replaceSlash(token, action.text, action.word)
+            is SlashAction.Plugin -> {
+                val takesInput = action.target.surface == "commands" || action.target.item.optBoolean("takesInput") ||
+                    pluginChatText(action.target.item.opt("hint")).isNotBlank()
+                if (takesInput && field.text.take(token.start).isBlank()) {
+                    if (field.replaceSlash(token, "/${row.key}", finishWord = true)) input.pluginCommand = row.key to action.target
+                } else if (field.replaceSlash(token, "")) onCommand(action)
+            }
             is SlashAction.Command -> if (field.replaceSlash(token, "")) onCommand(action)
         }
     }

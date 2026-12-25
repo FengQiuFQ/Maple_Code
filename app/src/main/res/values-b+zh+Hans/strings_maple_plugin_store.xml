@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_store_needs_config">待配置</string>
+    <string name="maple_plugin_store_save_enable">保存并启用</string>
+    <string name="maple_plugin_store_queued">等待处理</string>
+    <string name="maple_plugin_store_environment">正在准备插件环境</string>
+    <string name="maple_plugin_store_starting">正在加载插件并注册功能</string>
+    <string name="maple_plugin_store_started">插件已启动</string>
+    <string name="maple_plugin_store_saving">正在保存插件配置</string>
+    <string name="maple_plugin_store_stopping">正在停用插件</string>
+    <string name="maple_plugin_store_removing">正在移除插件、配置和数据</string>
+    <string name="maple_plugin_store_done">已完成</string>
+    <string name="maple_plugin_store_cancelled">已取消</string>
+    <string name="maple_plugin_store_duplicate">已安装同名插件 %1$s。请先卸载，再从其他来源安装。</string>
+    <string name="maple_plugin_store_no_entry">插件未注册可用的面板、操作、工具、命令或事件。</string>
+    <string name="maple_plugin_store_stale">插件已停用或重启，请重新打开。</string>
+</resources>

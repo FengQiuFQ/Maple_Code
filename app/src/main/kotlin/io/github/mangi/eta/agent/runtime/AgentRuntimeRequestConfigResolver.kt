@@ -1,16 +1,33 @@
 package io.github.mangi.eta.agent.runtime
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.phone.MapleDiveEffort
+import io.github.mangi.eta.agent.phone.MapleDiveSettings
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 
 internal object AgentRuntimeRequestConfigResolver {
+    /** 必须晚于默认助理/OAuth 配置解析，早于 Runtime 对思考参数、工具权限的收敛。 */
+    fun applyDiveSettings(request: AgentRuntimeWire.RunRequest, settings: MapleDiveSettings): AgentRuntimeWire.RunRequest {
+        if (!request.isMapleDive) return request
+        val config = MapleDiveEffort.apply(request.config, settings)
+        val entry = request.handoff?.takeIf { it.isAssistantOverlay }
+        val payload = entry?.let { AgentExternalArchivePayload.from(it.payload) }
+        return request.copy(
+            config = config,
+            handoff = if (entry != null && payload != null) entry.copy(payload = payload.copy(
+                thinkingEnabled = config.thinkingEnabled,
+                reasoningEffort = config.effectiveReasoningEffort,
+            ).toJson()) else request.handoff,
+        )
+    }
+
     fun requiresRuntimeConfig(request: AgentRuntimeWire.RunRequest): Boolean =
         usesDefaultRuntimeConfig(request) || ProviderAuthModes.isOAuth(request.config.authMode)
 
     fun usesDefaultRuntimeConfig(request: AgentRuntimeWire.RunRequest): Boolean =
-        request.handoff?.source == AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE
+        request.handoff?.isAssistantOverlay == true
 
     /**
      * 只用 Runtime 侧的模型与凭据替换入口配置；工具开关保留入口请求的值，

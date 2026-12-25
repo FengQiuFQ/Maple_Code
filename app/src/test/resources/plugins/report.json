@@ -1,0 +1,27 @@
+{
+  "view": {
+    "v": 2,
+    "type": "stack",
+    "title": "周报",
+    "children": [
+      { "type": "callout", "text": "本周已同步 3 份报告", "tone": "info" },
+      { "type": "steps", "items": [
+        { "label": "收集", "status": "done" },
+        { "label": "整理", "status": "current", "detail": "正在整理周报" }
+      ] },
+      { "type": "progress", "label": "同步", "value": 3, "max": 12, "caption": "3/12" },
+      { "type": "chart", "kind": "bar", "categories": ["周一", "周二", "周三"],
+        "series": [{ "name": "每日新增", "values": [2, 4, 3] }] },
+      { "type": "table", "columns": ["日期", { "label": "份数", "align": "end" }], "rows": [["周一", 2], ["周二", 4], ["周三", 3]] },
+      { "type": "keyValue", "items": [{ "label": "状态", "value": "已归档", "tone": "good" }] },
+      { "type": "compare", "items": [
+        { "title": "本周", "rows": [["完成", 9]] },
+        { "title": "上周", "rows": [["完成", 6]] }
+      ] },
+      { "type": "image", "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJAAAAAwCAIAAABxOGQBAAACH0lEQVR4nO2cy23DMAyG6aILdIIuUXAJrtAZmmOBDtB7Dt0gK3SJbtJLi07QHowYhqVaD4uiKPE/JUggU/z003o4mT5/fsGkRzfSAZjSZMCUyYApkwFTJgOmTAZMmQyYMhkwZbqFkUSv3wDw/nIHOiMHgGmQnQ66dniRCmzrsOeAhwBG124vkNxEtKP92DoHRiEwLkspRY6hboFRiocEsaV6vU9glAWgJrbsmtwbMDp8c+K7vRVpuR9gVDrRpQxXNrBOgBFbNctumcmp6oFRlQl6PDbueBQDI+bU4OUEAB+P5+AVa67qtAIjzhndjGqtNTbZfRN9wKiKsdaQ1vw2hqu/btMEjGqhci21+YL3U9Z4coDJbnVzr2oxGgYTNi8e9xKxwNyq7YopleLGKo7NyyayqTCwyHztEM3OcpuoUluItE6kAsCKFKI8lu3UwCOmKV4894Bxp0yqzOJhY+20zD0f8QMTP99jmjEjG6pq8gBr50yvrLDupLzGQzjixmIS6jeWB5gZS9NziUdo7U+QBIWXUx9lcK3p4flreZNK68gCkFXYUQ30A8tG5aYjuNXNLezOVVtg8bQyRm5NftivsZL3EksN2w2/UmnFAVDFAmOtMEX4Ydc1MAGY+PFP/EkHjEHrX2AtjNkgP2wgSGFgLQ/YZpcQMsDUjVbk3xdvU9P929P8asz+q9xLNFSKpOmpKZP9KF2f7F8ElMmAgS79ASWAkcoEOwEaAAAAAElFTkSuQmCC", "alt": "样本", "caption": "报告封面", "aspect": 3 },
+      { "type": "options", "id": "range", "options": [{ "label": "近七天", "value": "week" }, { "label": "近三十天", "value": "month" }], "selected": "week" },
+      { "type": "confirm", "id": "publish", "confirmLabel": "发布周报", "cancelLabel": "保留草稿" }
+    ]
+  },
+  "data": {}
+}

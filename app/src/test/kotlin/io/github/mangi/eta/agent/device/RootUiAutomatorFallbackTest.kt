@@ -1,8 +1,15 @@
 package io.github.mangi.eta.agent.device
 
 import android.app.Application
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.accessibility.UiSettleGate
 import io.github.mangi.eta.core.AgentLogger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
@@ -74,6 +82,82 @@ class RootUiAutomatorFallbackTest {
             val waitResult = JSONObject(device.waitForText("目标", 500, true, "contains", displayId = 3))
             assertFalse(waitResult.getBoolean("ok"))
             assertEquals("ACCESSIBILITY_UNAVAILABLE", waitResult.getString("code"))
+        }
+    }
+
+    @Test
+    fun packageWaitRechecksTargetDisplayAfterActivityWithoutRoot() {
+        val serviceController = Robolectric.buildService(AgentAccessibilityService::class.java).create()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val service = serviceController.get()
+            ReflectionHelpers.callInstanceMethod<Unit>(service, "onServiceConnected")
+            val waiting = CountDownLatch(2)
+            val gate = UiSettleGate {
+                waiting.countDown()
+                System.nanoTime() / 1_000_000L
+            }
+            ReflectionHelpers.setField(service, "uiSettleGate", gate)
+            val window = AccessibilityWindowInfo.obtain().also { info ->
+                shadowOf(info).apply {
+                    setId(31)
+                    setDisplayId(3)
+                    setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+                    setRoot(AccessibilityNodeInfo().apply { packageName = "before.app" })
+                }
+            }
+            shadowOf(service).setWindowsOnDisplay(3, listOf(window))
+            RootShellDeviceController(NoOpLogger, rootAvailable = { error("虚拟屏查询不应调用 Root") }).use { device ->
+                val result = executor.submit<String> { device.waitForPackage("target.app", 5_000, displayId = 3) }
+                assertTrue(waiting.await(2L, TimeUnit.SECONDS))
+
+                shadowOf(window).setRoot(AccessibilityNodeInfo().apply { packageName = "target.app" })
+                shadowOf(service).setWindowsOnDisplay(3, listOf(window))
+                gate.recordActivity(displayId = 3)
+
+                val json = JSONObject(result.get(2L, TimeUnit.SECONDS))
+                assertTrue(json.getBoolean("ok"))
+                assertEquals("target.app", json.getString("package_name"))
+                assertEquals(2, json.getInt("attempts"))
+            }
+        } finally {
+            executor.shutdownNow()
+            serviceController.destroy()
+        }
+    }
+
+    @Test
+    fun interruptedTextWaitStopsWithoutRetrying() {
+        val serviceController = Robolectric.buildService(AgentAccessibilityService::class.java).create()
+        var caller: Thread? = null
+        try {
+            val service = serviceController.get()
+            ReflectionHelpers.callInstanceMethod<Unit>(service, "onServiceConnected")
+            val waiting = CountDownLatch(2)
+            ReflectionHelpers.setField(service, "uiSettleGate", UiSettleGate {
+                waiting.countDown()
+                System.nanoTime() / 1_000_000L
+            })
+            RootShellDeviceController(NoOpLogger, rootAvailable = { error("无障碍在线时不应读取 Root") }).use { device ->
+                val failure = AtomicReference<Throwable?>()
+                caller = Thread {
+                    try {
+                        device.waitForText("missing", 60_000, true, "contains")
+                    } catch (error: Throwable) {
+                        failure.set(error)
+                    }
+                }.apply { start() }
+                assertTrue(waiting.await(2L, TimeUnit.SECONDS))
+
+                caller?.interrupt()
+                caller?.join(2_000L)
+
+                assertFalse(caller?.isAlive == true)
+                assertTrue(failure.get() is InterruptedException)
+            }
+        } finally {
+            caller?.interrupt()
+            serviceController.destroy()
         }
     }
 

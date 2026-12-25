@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_tools_confirm_title">调用这个插件工具？</string>
+    <string name="maple_plugin_tools_unavailable">此插件工具未在本次会话启用。</string>
+    <string name="maple_plugin_tools_changed">插件实例已更新。重新发起请求后会使用当前工具。</string>
+    <string name="maple_plugin_tools_arguments">插件工具参数须为 JSON 对象。</string>
+    <string name="maple_plugin_tools_stopped">本次插件工具调用已停止。</string>
+    <string name="maple_plugin_tools_result_invalid">插件工具返回的结果格式有误。</string>
+    <string name="maple_plugin_tools_failed">插件工具执行失败：%1$s</string>
+    <string name="maple_plugin_guard_denied">%1$s 已阻止本次文件操作：%2$s</string>
+    <string name="maple_plugin_guard_failed">文件检查失败，操作未执行：%1$s</string>
+</resources>

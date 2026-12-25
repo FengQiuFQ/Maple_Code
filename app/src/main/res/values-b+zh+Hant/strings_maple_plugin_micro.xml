@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_micro_loading">正在等待外掛程式狀態…</string>
+    <string name="maple_plugin_micro_empty">外掛程式尚未發佈狀態。</string>
+    <string name="maple_plugin_micro_ended">狀態通道已停止，請重試連線。</string>
+</resources>

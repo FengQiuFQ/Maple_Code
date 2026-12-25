@@ -20,7 +20,11 @@ import io.github.mangi.eta.ui.model.PendingImageUi
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -116,6 +120,60 @@ internal class AgentAttachmentController(
     fun removePendingImage(id: String) {
         val home = currentHomeState()
         updateCurrentConversation(home.copy(pendingImages = home.pendingImages.filterNot { it.id == id }), true)
+    }
+
+    /** Plugin bytes are already copied to a private import; reuse the normal image and file admission. */
+    suspend fun attachPluginAttachment(file: File, mediaType: String, current: () -> Boolean) {
+        var image: PendingImageUi? = null
+        var applied = false
+        var keepFile = false
+        try {
+            withContext(Dispatchers.Main.immediate) {
+                val capturedVersion = ownerVersion
+                if (!current()) throw CancellationException("Plugin action changed")
+                val reference = withContext(Dispatchers.IO) {
+                    if (isSharedImageCandidate(Uri.fromFile(file), mediaType, isSingleUri = true)) {
+                        val staged = when (val result = AgentImageCodec.stageAttachment(appContext, file.absolutePath, "user_attach")) {
+                            is AgentImageCodec.StageResult.Success -> result.image
+                            AgentImageCodec.StageResult.InsufficientStorage -> error(appContext.getString(R.string.capability_import_insufficient_storage))
+                            AgentImageCodec.StageResult.InvalidImage -> error(appContext.getString(R.string.maple_plugin_attachment_invalid))
+                        }
+                        val preview = AgentImageCodec.previewFromReference(appContext, staged)
+                        if (preview == null) {
+                            deleteStagedAttachmentIfLocal(staged.reference)
+                            error(appContext.getString(R.string.maple_plugin_attachment_invalid))
+                        }
+                        image = PendingImageUi("img-${UUID.randomUUID()}", staged.reference, preview.reference, staged.mimeType)
+                        null
+                    } else {
+                        when (val resolved = AgentFileReferenceGateway(appContext, AndroidAgentLogger)
+                            .resolveAbsolutePath(file.absolutePath, AgentFileReferenceKind.File)) {
+                            is AgentFileReferenceGateway.Resolution.Success -> resolved.reference
+                            is AgentFileReferenceGateway.Resolution.Failure -> error(resolved.error.userMessage)
+                        }
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                if (capturedVersion != ownerVersion || !current()) throw CancellationException("Plugin action changed")
+                val home = currentHomeState()
+                updateCurrentConversation(
+                    home.copy(
+                        pendingImages = home.pendingImages + listOfNotNull(image),
+                        pendingFileReferences = home.pendingFileReferences + listOfNotNull(reference?.let {
+                            PendingFileReferenceUi("file-${UUID.randomUUID()}", it)
+                        }),
+                    ),
+                    true,
+                )
+                applied = true
+                keepFile = reference != null
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (!applied) image?.let { deleteStagedAttachmentIfLocal(it.uri) }
+                if (!keepFile) file.delete()
+            }
+        }
     }
 
     fun attachFiles(uris: List<String>) {

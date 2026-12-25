@@ -186,6 +186,31 @@ class VertexGenerateContentTest {
     }
 
     @Test
+    fun fragmentedTextCoalescesButSignatureAndUsageAfterStopRemainIntact() {
+        val events = mutableListOf<ProviderEvent>()
+        fun parts(raw: String) = sseChunk("""{"candidates":[{"content":{"parts":[$raw]}}]}""")
+        val stream = buildString {
+            append(parts("""{"thought":true,"text":"a"},{"thought":true,"text":"b"}"""))
+            repeat(1024) { append(parts("""{"text":"片"}""")) }
+            append(parts("""{"text":"段","thoughtSignature":"boundary"},{"text":"1"},{"text":"2"}"""))
+            append(sseChunk("""{"candidates":[{"finishReason":"STOP"}]}"""))
+            append(parts("""{"text":"","thoughtSignature":"tail"}"""))
+            append(sseChunk("""{"usageMetadata":{"totalTokenCount":1234}}"""))
+        }
+        val result = VertexGenerateContentStream(events::add).read(stream.byteInputStream(), AgentRunController())
+        val raw = requireNotNull(GeminiEphemeralState.vertexParts(result))
+        assertEquals("片".repeat(1024) + "段12", result.getString("content"))
+        assertEquals("ab", result.getString("reasoning_content"))
+        assertEquals(5, raw.length())
+        assertEquals("ab", raw.getJSONObject(0).getString("text"))
+        assertEquals("片".repeat(1024), raw.getJSONObject(1).getString("text"))
+        assertEquals("boundary", raw.getJSONObject(2).getString("thoughtSignature"))
+        assertEquals("12", raw.getJSONObject(3).getString("text"))
+        assertEquals("tail", raw.getJSONObject(4).getString("thoughtSignature"))
+        assertEquals(1234, events.filterIsInstance<ProviderEvent.Usage>().single().usage.contextTokens)
+    }
+
+    @Test
     fun streamPreservesThoughtSignaturesAndReplaysToolLoopWithoutForgingOldHistory() {
         val events = mutableListOf<ProviderEvent>()
         val sse = sseChunk(

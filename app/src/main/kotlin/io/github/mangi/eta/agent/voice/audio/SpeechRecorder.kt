@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 
 internal interface SpeechAudioCapture {
     val frames: ReceiveChannel<ByteArray>
+    fun enableShortFrames() = Unit
     suspend fun record(onReady: () -> Unit, onLevel: (Float) -> Unit)
     fun finish()
     fun cancel()
@@ -25,8 +26,11 @@ internal interface SpeechAudioCapture {
 
 internal class SpeechRecorder : SpeechAudioCapture {
     override val frames = Channel<ByteArray>(10)
+    private var frameBytes = FRAME_BYTES
     private val finishing = AtomicBoolean(false)
     @Volatile private var recorder: AudioRecord? = null
+
+    override fun enableShortFrames() { frameBytes = RATE * 2 * 80 / 1000 }
 
     @SuppressLint("MissingPermission")
     override suspend fun record(onReady: () -> Unit, onLevel: (Float) -> Unit) = withContext(Dispatchers.IO) {
@@ -38,7 +42,7 @@ internal class SpeechRecorder : SpeechAudioCapture {
             )
         }
         val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
-            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, FRAME_BYTES * 2))
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, frameBytes * 2))
         recorder = audio
         try {
             if (audio.state != AudioRecord.STATE_INITIALIZED) {
@@ -58,7 +62,7 @@ internal class SpeechRecorder : SpeechAudioCapture {
             onReady()
             var total = 0
             while (!finishing.get() && total < MAX_BYTES) {
-                val frame = ByteArray(minOf(FRAME_BYTES, MAX_BYTES - total))
+                val frame = ByteArray(minOf(frameBytes, MAX_BYTES - total))
                 val count = audio.read(frame, 0, frame.size)
                 if (count <= 0 && finishing.get()) break
                 if (count <= 0 || count % 2 != 0) {

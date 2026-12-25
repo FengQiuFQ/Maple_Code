@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_figures_no_value">—</string>
+    <string name="maple_plugin_figures_empty">No data yet</string>
+    <string name="maple_plugin_figures_show_data">View chart data</string>
+    <string name="maple_plugin_figures_hide_data">Hide chart data</string>
+    <string name="maple_plugin_figures_unit">Unit: %1$s</string>
+    <string name="maple_plugin_figures_category">Category</string>
+    <string name="maple_plugin_figures_series">Series %1$d</string>
+    <string name="maple_plugin_figures_image_loading">Loading image</string>
+    <string name="maple_plugin_figures_image_preview">Open image</string>
+    <string name="maple_plugin_figures_image_source">This image needs a plugin asset or embedded image.</string>
+    <string name="maple_plugin_figures_image_history">This image is stored in the plugin. Open its panel to load it.</string>
+    <string name="maple_plugin_figures_image_decode">The image data could not be decoded. Tap the image to retry.</string>
+    <string name="maple_plugin_figures_image_size">The image exceeds the supported size: 1 MB, 4096 pixels per side, or 4 million pixels in total.</string>
+</resources>

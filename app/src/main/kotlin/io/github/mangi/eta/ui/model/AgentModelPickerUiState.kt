@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.model
 
 import androidx.compose.runtime.Immutable
+import io.github.mangi.eta.agent.plugin.PluginModelCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentUsageSnapshot
 import io.github.mangi.eta.data.model.Model
@@ -156,10 +157,17 @@ internal class AgentModelPickerCatalog(
     private val enabledProviders = providers
         .asSequence()
         .filter(ProviderSetting::isEnabled)
-        .filter { it.authMode == ProviderAuthModes.API_KEY || ProviderAuthModes.isOAuth(it.authMode) }
+        .filter {
+            it.authMode == ProviderAuthModes.API_KEY || ProviderAuthModes.isOAuth(it.authMode) ||
+                it.authMode == PluginModelCatalog.AUTH_MODE
+        }
         .sortedBy(ProviderSetting::sortOrder)
         .map { provider ->
-            val sourceType = ProviderSourceRegistry.resolve(provider)
+            val sourceType = if (provider.authMode == PluginModelCatalog.AUTH_MODE) {
+                provider.sourceType
+            } else {
+                ProviderSourceRegistry.resolve(provider)
+            }
             val models = provider.models.filter {
                 it.isEnabled && it.isUserSelectable && (includeImageModels || !ImageGenModelCatalog.isImageCapable(it))
             }
@@ -168,14 +176,15 @@ internal class AgentModelPickerCatalog(
                 options.forEach { option -> putIfAbsent(option.id, option) }
             }
             val orderedOptions = models.zip(options).sortedBy { it.first.sortOrder }.map { it.second }
+            val missingKey = provider.authMode == ProviderAuthModes.API_KEY && provider.apiKey.isBlank()
             PreparedProvider(
                 id = provider.id,
                 name = provider.name,
-                missingKey = provider.authMode == ProviderAuthModes.API_KEY && provider.apiKey.isBlank(),
+                missingKey = missingKey,
                 optionsById = optionsById,
                 firstOption = orderedOptions.firstOrNull(),
                 group = orderedOptions.takeIf {
-                    it.isNotEmpty() && (ProviderAuthModes.isOAuth(provider.authMode) || provider.apiKey.isNotBlank())
+                    it.isNotEmpty() && !missingKey
                 }?.let { AgentModelProviderGroupUi(provider.id, provider.name, sourceType, it) },
             )
         }
@@ -189,17 +198,23 @@ internal class AgentModelPickerCatalog(
         }
     }
     private val readyGroups = enabledProviders.mapNotNull { it.group }
+    private val pluginProviders = providers.filter { it.authMode == PluginModelCatalog.AUTH_MODE }.map { it.id }.toSet()
+    private val regularGroups = readyGroups.filterNot { it.providerId in pluginProviders }
     private val groupsByProviderId = readyGroups.groupBy { it.providerId }
 
     fun project(
         selectedProviderId: String?,
         selectedModelId: String?,
         visibleProviderId: String? = selectedProviderId,
+        includePluginModels: Boolean = true,
     ): AgentModelPickerUiState {
         val selectedProvider = providersById[selectedProviderId]
-        val selectedModel = selectedProvider?.optionsById?.get(selectedModelId) ?: firstOptionsById[selectedModelId]
-        val groups = groupsByProviderId[visibleProviderId] ?: readyGroups
-        val pendingKeyProvider = if (readyGroups.isEmpty()) {
+        val selectedModel = (selectedProvider?.optionsById?.get(selectedModelId) ?: firstOptionsById[selectedModelId])
+            ?.takeIf { includePluginModels || it.providerId !in pluginProviders }
+        val available = if (includePluginModels) readyGroups else regularGroups
+        val groups = groupsByProviderId[visibleProviderId]
+            ?.takeIf { includePluginModels || visibleProviderId !in pluginProviders } ?: available
+        val pendingKeyProvider = if (available.isEmpty()) {
             pendingKeyTarget(enabledProviders, selectedProvider, selectedModel)
         } else {
             null
@@ -216,7 +231,7 @@ internal class AgentModelPickerCatalog(
             selectedModel = selectedModel,
             pendingKeyProvider = pendingKeyProvider,
             selectedKeyMissing = selectedKeyMissing,
-            availableProviderGroups = readyGroups,
+            availableProviderGroups = available,
         )
     }
 
@@ -346,7 +361,7 @@ internal class AgentContextUsageProjector(
     }
 }
 
-private fun latestContextTokens(messages: List<AgentChatMessageUi>): Int? {
+internal fun latestContextTokens(messages: List<AgentChatMessageUi>): Int? {
     for (message in messages.asReversed()) {
         when (message) {
             is AgentMessageUi -> message.usage?.contextTokens?.let { return it }

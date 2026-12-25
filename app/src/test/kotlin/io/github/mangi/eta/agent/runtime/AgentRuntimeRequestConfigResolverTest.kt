@@ -2,6 +2,8 @@ package io.github.mangi.eta.agent.runtime
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.agent.phone.MapleDiveSettings
+import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.CustomHeader
@@ -58,6 +60,44 @@ class AgentRuntimeRequestConfigResolverTest {
         assertThrows(IllegalArgumentException::class.java) {
             AgentRuntimeRequestConfigResolver.applyRuntimeConfig(request, local.copy(providerId = "other-provider"))
         }
+    }
+
+    @Test
+    fun mapleDiveUsesTheRuntimeModelWithoutChangingEntryPermissionsOrSource() {
+        val entry = modelConfig("entry-key", ReasoningEffort.OFF).copy(
+            deviceSensitiveActionTools = false, terminalTools = false,
+        )
+        val request = request(AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE, entry)
+        val resolved = AgentRuntimeRequestConfigResolver.applyRuntimeConfig(
+            request, modelConfig("runtime-key", ReasoningEffort.HIGH).copy(
+                deviceSensitiveActionTools = true, terminalTools = true,
+            ),
+        )
+        assertTrue(AgentRuntimeRequestConfigResolver.usesDefaultRuntimeConfig(request))
+        assertEquals("runtime-key", resolved.config.apiKey)
+        assertFalse(resolved.config.terminalTools)
+        assertFalse(resolved.config.deviceSensitiveActionTools)
+        assertEquals(AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE, resolved.handoff?.source)
+    }
+
+    @Test
+    fun diveChoiceWinsAfterRuntimeResolutionForVoiceAndChatOnly() {
+        val base = modelConfig("runtime-key", ReasoningEffort.LOW).copy(
+            reasoningCapabilities = ModelReasoningCapabilities(
+                supportedEfforts = listOf(ReasoningEffort.LOW, ReasoningEffort.HIGH), canDisable = true),
+        )
+        val voice = request(AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE, base)
+        val resolved = AgentRuntimeRequestConfigResolver.applyRuntimeConfig(voice, base)
+        val high = AgentRuntimeRequestConfigResolver.applyDiveSettings(resolved, MapleDiveSettings())
+        assertEquals(ReasoningEffort.HIGH, high.config.effectiveReasoningEffort)
+        assertEquals(ReasoningEffort.HIGH, AgentExternalArchivePayload.from(high.handoff!!.payload)?.reasoningEffort)
+        val ui = request(AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, base)
+        val chat = ui.copy(handoff = ui.handoff!!.copy(payload = AgentUiHandoffPayload("chat", mapleDive = true).toJson()))
+        val off = AgentRuntimeRequestConfigResolver.applyDiveSettings(chat, MapleDiveSettings(reasoningEffort = ReasoningEffort.OFF))
+        assertFalse(off.config.thinkingEnabled)
+        assertEquals(chat.handoff, off.handoff)
+        val normal = request(AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE, base)
+        assertSame(normal, AgentRuntimeRequestConfigResolver.applyDiveSettings(normal, MapleDiveSettings()))
     }
 
     @Test

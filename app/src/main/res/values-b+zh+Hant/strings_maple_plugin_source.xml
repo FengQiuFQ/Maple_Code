@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_source_title">市場來源</string>
+    <string name="maple_plugin_source_default">DSH Go 市場</string>
+    <string name="maple_plugin_source_pro">DSH Market Pro</string>
+    <string name="maple_plugin_source_find">DSHFind</string>
+    <string name="maple_plugin_source_automatic">自動選擇可用鏡像</string>
+    <string name="maple_plugin_source_git">從 Git 安裝需要公開的 GitHub 儲存庫、完整提交編號和有效的外掛路徑。</string>
+    <string name="maple_plugin_source_git_mismatch">下載的封存檔與市場所指定的 Git 提交或外掛路徑不符。</string>
+    <string name="maple_plugin_source_selected">目前來源</string>
+    <string name="maple_plugin_source_add">新增來源</string>
+    <string name="maple_plugin_source_add_summary">使用其他外掛市場</string>
+    <string name="maple_plugin_source_url">HTTPS 目錄或索引位址</string>
+    <string name="maple_plugin_source_add_confirm">新增並切換</string>
+    <string name="maple_plugin_source_remove">刪除來源</string>
+    <string name="maple_plugin_source_remove_title">刪除來源？</string>
+    <string name="maple_plugin_source_remove_summary">刪除 %1$s。若正在使用此來源，外掛市場將切回預設來源。</string>
+</resources>

@@ -46,7 +46,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -115,9 +115,14 @@ import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.theme.pluginTurnDivider
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.components.maple.MapleMotion
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.plugin.PluginChatTurnNotes
+import io.github.mangi.eta.ui.components.plugin.LocalPluginOverlaySlot
+import io.github.mangi.eta.ui.components.plugin.PluginMicroOverlay
 import io.github.mangi.eta.ui.components.maple.rememberHapticClick
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.screens.phone.PhoneSkillDraftCard
@@ -216,6 +221,8 @@ internal fun AgentChatBody(
     onUltraModeChange: (Boolean) -> Unit = {},
     goalMode: AgentGoalModeUi = AgentGoalModeUi(),
     onGoalModeArmedChange: (Boolean) -> Unit = {},
+    mapleDiveArmed: Boolean = false,
+    onMapleDiveArmedChange: (Boolean) -> Unit = {},
     onDraftGoalMaxContinuationsChange: (Int) -> Unit = {},
     showModelSetup: Boolean = false,
     onOpenMapleAccount: () -> Unit = {},
@@ -428,6 +435,8 @@ internal fun AgentChatBody(
                 onUltraModeChange = onUltraModeChange,
                 goalMode = goalMode,
                 onGoalModeArmedChange = onGoalModeArmedChange,
+                mapleDiveArmed = mapleDiveArmed,
+                onMapleDiveArmedChange = onMapleDiveArmedChange,
                 onDraftGoalMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
                 showModelSetup = showModelSetup,
                 onOpenMapleAccount = onOpenMapleAccount,
@@ -534,6 +543,8 @@ private fun AgentChatScaffold(
     onUltraModeChange: (Boolean) -> Unit,
     goalMode: AgentGoalModeUi,
     onGoalModeArmedChange: (Boolean) -> Unit,
+    mapleDiveArmed: Boolean,
+    onMapleDiveArmedChange: (Boolean) -> Unit,
     onDraftGoalMaxContinuationsChange: (Int) -> Unit,
     showModelSetup: Boolean,
     onOpenMapleAccount: () -> Unit,
@@ -605,6 +616,8 @@ private fun AgentChatScaffold(
                 onUltraModeChange = onUltraModeChange,
                 goalMode = goalMode,
                 onGoalModeArmedChange = onGoalModeArmedChange,
+                mapleDiveArmed = mapleDiveArmed,
+                onMapleDiveArmedChange = onMapleDiveArmedChange,
                 onDraftGoalMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
                 browserSession = browserSession,
                 browserSnapshot = browserSnapshot,
@@ -687,6 +700,17 @@ private fun AgentChatScaffold(
                     conversationId = conversationId,
                     onOpenPhoneSkills = onOpenPhoneSkills,
                     modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (LocalPluginOverlaySlot.current?.value != null) {
+                val waitingForAnswer = isStreaming && visibleMessages.any {
+                    it is ToolActivityMessageUi && it.toolName == io.github.mangi.eta.agent.question.UserQuestion.TOOL_NAME &&
+                        it.status == io.github.mangi.eta.ui.model.ToolActivityStatusUi.Running
+                }
+                PluginMicroOverlay(
+                    Modifier.align(Alignment.TopCenter).padding(top = topInset, bottom = bottomPadding)
+                        .clipToBounds().padding(MapleDimens.PageHorizontal),
+                    allowed = !isDrawerOpen && !waitingForAnswer,
                 )
             }
         }
@@ -1033,11 +1057,11 @@ internal fun AgentConversationMessages(
                         )
                     }
                 }
-                items(
+                itemsIndexed(
                     items = timelineEntries,
-                    key = { it.key },
-                    contentType = { it.contentType() },
-                ) { entry ->
+                    key = { _, entry -> entry.key },
+                    contentType = { _, entry -> entry.contentType() },
+                ) { index, entry ->
                     val itemModifier = Modifier.animateItem(
                         fadeInSpec = MapleMotion.standard(),
                         placementSpec = null,
@@ -1049,7 +1073,10 @@ internal fun AgentConversationMessages(
                         is AgentTimelineEntry.Message -> {
                             val message = entry.message
                             val turnFiles = turnFileReferences[message.id]
-                            Column(modifier = itemModifier.fillMaxWidth()) {
+                            val divide = !assistantOverlay && index > 0 && message is UserMessageUi &&
+                                (timelineEntries[index - 1] as? AgentTimelineEntry.Message)?.message !is UserMessageUi
+                            val row = if (divide) itemModifier.pluginTurnDivider() else itemModifier
+                            Column(modifier = row.fillMaxWidth()) {
                             ChatSelectableRow(message = message, modifier = Modifier) {
                             ChatMessageItem(
                                 message = message,
@@ -1080,9 +1107,17 @@ internal fun AgentConversationMessages(
                                 messageActionsEnabled = messageActionsEnabled && LocalChatSelection.current?.active != true,
                             )
                             }
+                            if (!assistantOverlay && message.id in finalResultMessageIds) {
+                                PluginChatTurnNotes(
+                                    messageId = message.id,
+                                    modifier = Modifier.padding(horizontal = MapleDimens.PageHorizontal,
+                                        vertical = MapleDimens.PageTopSpacing),
+                                )
+                            }
                             if (turnFiles != null && !assistantOverlay) {
                                 AgentTurnFilesCard(
                                     files = turnFiles,
+                                    artifactOwnerId = message.id,
                                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp),
                                 )
                             }
@@ -1430,6 +1465,8 @@ private fun AgentChatBottomBar(
     onUltraModeChange: (Boolean) -> Unit,
     goalMode: AgentGoalModeUi,
     onGoalModeArmedChange: (Boolean) -> Unit,
+    mapleDiveArmed: Boolean,
+    onMapleDiveArmedChange: (Boolean) -> Unit,
     onDraftGoalMaxContinuationsChange: (Int) -> Unit,
     browserSession: AgentBrowserSession? = null,
     browserSnapshot: BrowserSessionSnapshot = BrowserSessionSnapshot(),
@@ -1538,6 +1575,8 @@ private fun AgentChatBottomBar(
                         onUltraModeChange = onUltraModeChange,
                         goalMode = goalMode,
                         onGoalModeArmedChange = onGoalModeArmedChange,
+                        mapleDiveArmed = mapleDiveArmed,
+                        onMapleDiveArmedChange = onMapleDiveArmedChange,
                         onDraftGoalMaxContinuationsChange = onDraftGoalMaxContinuationsChange,
                         modifier = Modifier.fillMaxWidth(),
                     )

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_dive_launcher_settings">完整设置</string>
+    <string name="maple_dive_launcher_action_failed">操作失败：%1$s</string>
+    <string name="maple_dive_overlay_permission">开启悬浮窗权限</string>
+    <string name="maple_dive_overlay_action">点按打开系统设置，允许显示在其他应用上层</string>
+    <string name="maple_dive_hidden_input_summary">在聊天中发送指令，回答浮在屏幕上</string>
+</resources>

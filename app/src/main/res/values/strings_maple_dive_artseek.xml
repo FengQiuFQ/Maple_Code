@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_dive_artseek_idle">Not checked</string>
+    <string name="maple_dive_artseek_checking">Checking the current connection and native view access…</string>
+    <string name="maple_dive_artseek_retry">Check again</string>
+    <string name="maple_dive_artseek_ready">Check passed · %1$s · %2$s · UID %3$d</string>
+    <string name="maple_dive_artseek_connection_needed">Connect Root or Shizuku, then check again. Standard screen observation remains available.</string>
+    <string name="maple_dive_artseek_identity_failed">The current connection did not return a valid process identity. Check the connection and try again.</string>
+    <string name="maple_dive_artseek_identity_unavailable">The connection runs as UID %1$d; native view access requires UID 0. Standard screen observation remains available.</string>
+    <string name="maple_dive_artseek_missing">The native view executable is missing from this installation.</string>
+    <string name="maple_dive_artseek_integrity_failed">The native view executable does not match the bundled version.</string>
+    <string name="maple_dive_artseek_version_mismatch">The native view executable returned an unexpected version.</string>
+    <string name="maple_dive_artseek_check_failed">The native view self-check did not pass: %1$s</string>
+    <string name="maple_dive_artseek_timeout">The native view request timed out and the process was stopped.</string>
+    <string name="maple_dive_artseek_output_limit">The native view result exceeded the size limit and was discarded.</string>
+    <string name="maple_dive_artseek_process_failed">Native view reading failed: %1$s</string>
+    <string name="maple_dive_artseek_invalid_response">The native view process returned an invalid response.</string>
+    <string name="maple_dive_artseek_window_unverified">The current main-screen window was not verified. Standard observation was retained.</string>
+    <string name="maple_dive_artseek_stale">The app, window, or screen content changed, or the observation expired. The supplement was discarded.</string>
+    <string name="maple_dive_artseek_failed">The native view check did not complete.</string>
+    <string name="maple_dive_artseek_structure_note">Read-only visible structure. Use the standard observation for text and node actions; these views have no actionable node IDs.</string>
+</resources>

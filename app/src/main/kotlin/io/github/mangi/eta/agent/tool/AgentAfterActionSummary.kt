@@ -4,6 +4,9 @@ import io.github.mangi.eta.agent.device.RootShellDeviceController.ElementObserva
 import io.github.mangi.eta.agent.device.RootShellDeviceController.Observation
 import io.github.mangi.eta.agent.device.RootShellDeviceController.UiNode
 import io.github.mangi.eta.agent.device.ScreenObservationMetadata
+import io.github.mangi.eta.agent.device.putNodeText
+import io.github.mangi.eta.agent.model.AgentScreenObservationContract.PREVIEW_TEXT_LENGTH
+import io.github.mangi.eta.agent.model.AgentScreenObservationContract.TextWindow
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -67,8 +70,7 @@ internal object AgentAfterActionSummary {
     private fun UiNode.compactJson(): JSONObject = JSONObject()
         .put("index", index)
         .apply {
-            if (text.isNotBlank()) put("text", text)
-            if (desc.isNotBlank()) put("desc", desc)
+            putNodeText(text, desc, TextWindow(limit = PREVIEW_TEXT_LENGTH), compact = true)
             put("class", className.substringAfterLast('.'))
             if (viewId.isNotBlank()) put("view_id", viewId.substringAfterLast('/'))
             put("center", JSONObject().put("x", centerX).put("y", centerY))

@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ProviderTypes
@@ -40,6 +41,44 @@ import io.github.mangi.eta.ui.model.UserMessageUi
 import io.github.mangi.eta.ui.state.AgentRunMessageProjector
 
 class AgentModelClientLoopTest {
+    @Test
+    fun requestUsageRemainsPerCallWhileTheUiUsageAccumulatesAcrossToolRounds() {
+        for (protocol in listOf(ProviderTypes.OPENAI_COMPATIBLE, ProviderTypes.ANTHROPIC, ProviderTypes.GEMINI)) {
+            val usage = listOf(
+                AgentTokenUsage(inputTokens = 100, outputTokens = 10, cachedTokens = 60),
+                AgentTokenUsage(inputTokens = 50, outputTokens = 5),
+            )
+            var requests = 0
+            val events = mutableListOf<AgentEvent>()
+            val provider = object : AgentProviderClient by ScriptedProvider(emptyList()) {
+                override fun complete(
+                    request: ProviderRequest,
+                    runController: AgentRunController,
+                    onEvent: (ProviderEvent) -> Unit,
+                ): ProviderResponse {
+                    onEvent(ProviderEvent.Usage(usage[requests]))
+                    requests++
+                    return ProviderResponse(if (requests == 1) {
+                        assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("context", "get_current_context", "{}")))
+                    } else assistant(content = "Done", finishReason = "stop"))
+                }
+            }
+            AgentModelClient.complete(
+                config = modelConfig().copy(providerId = "actual-provider", providerType = protocol),
+                prompt = "Read the current context", provider = provider,
+                toolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("{}") },
+                onEvent = { events += it },
+            )
+
+            val received = events.filterIsInstance<AgentEvent.UsageReceived>()
+            assertEquals(2, requests)
+            assertEquals(listOf(100, 150), received.map { it.usage.inputTokens })
+            assertEquals(usage, received.map { it.requestUsage })
+            assertTrue(received.all { it.requestModel == "test-model" && it.requestProvider == "actual-provider" })
+            assertTrue(received.all { it.requestInputIncludesCache == (protocol != ProviderTypes.ANTHROPIC) })
+        }
+    }
+
     @Test
     fun replayedQuestionCallDoesNotDuplicateTheConfirmedUserMessage() {
         val question = io.github.mangi.eta.agent.question.questionnaireFixture()

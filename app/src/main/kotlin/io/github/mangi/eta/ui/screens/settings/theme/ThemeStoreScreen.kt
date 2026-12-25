@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.plugin.PluginStore
 import io.github.mangi.eta.data.theme.InstalledTheme
 import io.github.mangi.eta.data.theme.StoreTheme
 import io.github.mangi.eta.data.theme.ThemeCatalogDialect
@@ -42,6 +43,8 @@ import io.github.mangi.eta.data.theme.ThemeDownloadState
 import io.github.mangi.eta.data.theme.ThemeStore
 import io.github.mangi.eta.data.theme.ThemeStoreService
 import io.github.mangi.eta.ui.components.ChoiceChip
+import io.github.mangi.eta.ui.theme.LocalPluginTheme
+import io.github.mangi.eta.ui.theme.pluginThemeChoices
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
@@ -102,6 +105,7 @@ private fun ThemeStoreContent(service: ThemeStoreService, onBack: () -> Unit) {
     val downloads by service.downloads.collectAsStateWithLifecycle()
     val installed by service.installed.collectAsStateWithLifecycle()
     val active by service.active.collectAsStateWithLifecycle()
+    val plugins by PluginStore.installed.collectAsStateWithLifecycle()
 
     var section by rememberSaveable { mutableStateOf(ThemeStoreSection.ONLINE) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -117,7 +121,11 @@ private fun ThemeStoreContent(service: ThemeStoreService, onBack: () -> Unit) {
     val filteredThemes = lists?.filteredThemes.orEmpty()
     val rows = lists?.rows.orEmpty()
     val filteredInstalled = lists?.filteredInstalled.orEmpty()
-    val activeId = active?.manifest?.id
+    val pluginThemes = remember(plugins) { pluginThemeChoices(plugins) }
+    val filteredPluginThemes = remember(pluginThemes, query) {
+        pluginThemes.filter { query.isBlank() || listOf(it.label, it.owner, it.description).any { text -> text.contains(query, ignoreCase = true) } }
+    }
+    val activeId = active?.manifest?.id?.takeIf { LocalPluginTheme.current == null }
     val catalogBusy = view is ThemeCatalogView.Loading || (view as? ThemeCatalogView.Content)?.refreshing == true
 
     // 进入页面时拉取一次目录；之后切换来源时，只有新来源还没有结果或上次失败才再拉取。
@@ -322,11 +330,20 @@ private fun ThemeStoreContent(service: ThemeStoreService, onBack: () -> Unit) {
                 }
             }
 
-            ThemeStoreSection.DOWNLOADED -> when {
+            ThemeStoreSection.DOWNLOADED -> {
+                if (filteredPluginThemes.isNotEmpty()) {
+                    item(key = "plugin_themes_title") {
+                        SmallTitle(text = stringResource(R.string.maple_plugin_themes_title), modifier = mapleAnimateItem())
+                    }
+                    item(key = "plugin_themes", contentType = "settings_group") {
+                        SettingsGroupCard(modifier = mapleAnimateItem()) { PluginThemeRows(filteredPluginThemes) }
+                    }
+                }
+                when {
                 lists == null -> item(key = "installed_preparing") {
                     MapleLoadingState(text = stringResource(R.string.maple_state_loading), modifier = mapleAnimateItem())
                 }
-                installed.isEmpty() -> item(key = "installed_empty") {
+                installed.isEmpty() && pluginThemes.isEmpty() -> item(key = "installed_empty") {
                     ListEmptyState(
                         title = stringResource(R.string.theme_installed_empty),
                         summary = stringResource(R.string.theme_installed_empty_summary),
@@ -342,7 +359,7 @@ private fun ThemeStoreContent(service: ThemeStoreService, onBack: () -> Unit) {
                         },
                     )
                 }
-                filteredInstalled.isEmpty() -> item(key = "installed_no_match") {
+                filteredInstalled.isEmpty() && filteredPluginThemes.isEmpty() -> item(key = "installed_no_match") {
                     ListEmptyState(
                         title = stringResource(R.string.theme_no_match),
                         summary = stringResource(R.string.theme_no_match_summary),
@@ -350,6 +367,7 @@ private fun ThemeStoreContent(service: ThemeStoreService, onBack: () -> Unit) {
                         modifier = mapleAnimateItem(),
                     )
                 }
+                filteredInstalled.isEmpty() -> Unit
                 else -> {
                     item(key = "installed_count") {
                         SmallTitle(
@@ -381,6 +399,7 @@ private fun ThemeStoreContent(service: ThemeStoreService, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
             }
         }
     }

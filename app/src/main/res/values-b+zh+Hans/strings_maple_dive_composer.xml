@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_dive_composer_expand">展开输入</string>
+    <string name="maple_dive_composer_collapse">收起输入</string>
+    <string name="maple_dive_composer_close">结束会话</string>
+    <string name="maple_dive_composer_input_hint">需要做什么？</string>
+    <string name="maple_dive_composer_edit">输入指令</string>
+    <string name="maple_dive_composer_send">发送</string>
+    <string name="maple_dive_composer_stop">停止</string>
+    <string name="maple_dive_composer_speech_start">开始语音输入</string>
+    <string name="maple_dive_composer_speech_finish">结束语音输入</string>
+    <string name="maple_dive_composer_speech_starting">正在开启麦克风…</string>
+    <string name="maple_dive_composer_speech_listening">正在聆听 · 停顿后自动执行</string>
+    <string name="maple_dive_composer_speech_recognizing">正在识别语音…</string>
+</resources>

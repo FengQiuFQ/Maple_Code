@@ -4,6 +4,8 @@ import io.github.mangi.eta.data.account.MapleAccountRepository
 import android.content.Context
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.mcp.McpStdioProcessPool
+import io.github.mangi.eta.agent.plugin.PluginHooks
+import io.github.mangi.eta.agent.plugin.PluginStore
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.voice.asr.SpeechOssUpload
@@ -76,6 +78,8 @@ internal class AppContainer(
         McpStdioProcessPool.initialize(appContext)
         mcpServerRepository.init(appContext)
         scheduledTaskRepository.init(appContext)
+        PluginStore.initialize(appContext)
+        PluginHooks.initialize(appContext)
 
         scheduleBackgroundWarmup()
     }

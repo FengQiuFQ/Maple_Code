@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_figures_no_value">—</string>
+    <string name="maple_plugin_figures_empty">暫無資料</string>
+    <string name="maple_plugin_figures_show_data">檢視圖表資料</string>
+    <string name="maple_plugin_figures_hide_data">收合圖表資料</string>
+    <string name="maple_plugin_figures_unit">單位：%1$s</string>
+    <string name="maple_plugin_figures_category">分類</string>
+    <string name="maple_plugin_figures_series">資料系列 %1$d</string>
+    <string name="maple_plugin_figures_image_loading">正在載入圖片</string>
+    <string name="maple_plugin_figures_image_preview">開啟圖片</string>
+    <string name="maple_plugin_figures_image_source">圖片需要使用外掛資源或內嵌圖片。</string>
+    <string name="maple_plugin_figures_image_history">圖片儲存在外掛中，開啟對應面板即可載入。</string>
+    <string name="maple_plugin_figures_image_decode">圖片資料解碼失敗，點按圖片重試。</string>
+    <string name="maple_plugin_figures_image_size">圖片超過支援的大小：1 MB、單邊 4096 像素或總計 400 萬像素。</string>
+</resources>

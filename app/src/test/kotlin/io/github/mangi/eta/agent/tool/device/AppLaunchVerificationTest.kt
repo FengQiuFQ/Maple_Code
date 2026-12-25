@@ -28,6 +28,21 @@ class AppLaunchVerificationTest {
     }
 
     @Test
+    fun diveWaitsForFocusAndUsesWindowActivityInsteadOfTheFullRetryInterval() {
+        var now = 0L
+        var queries = 0
+        val result = AppLaunchVerification.awaitWindow(
+            packageName = TARGET_PACKAGE, displayId = TARGET_DISPLAY, requireFocus = true,
+            query = { observation(window = window(focused = ++queries == 2)) },
+            checkCancellation = {}, elapsedRealtime = { now },
+            sleep = { budget -> now += minOf(budget, 9L) },
+        )
+        assertTrue(result.confirmed)
+        assertEquals(2, queries)
+        assertEquals(9L, now)
+    }
+
+    @Test
     fun waitsThroughMissingWindowWithinOneSharedDeadline() {
         var now = 0L
         val budgets = mutableListOf<Long>()

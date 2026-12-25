@@ -63,6 +63,7 @@ internal data class MarkdownCode(
     override val offset: Int,
     val language: String?,
     override val text: AnnotatedString,
+    val closed: Boolean = false,
 ) : MarkdownTextBlock
 
 /**

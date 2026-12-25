@@ -17,6 +17,7 @@ import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.plugin.isPluginToolName
 import io.github.mangi.eta.agent.question.UserQuestion
 import io.github.mangi.eta.agent.question.UserQuestionSnapshot
 import io.github.mangi.eta.agent.widget.InlineWidget
@@ -416,13 +417,17 @@ internal class AgentTraceFormatter {
 
     /** 结果成败供事件与 UI 状态使用，不再依赖摘要文本里的标记。 */
     fun isSuccessResult(result: AgentModelClient.ToolResult): Boolean =
-        parseResultJson(result)?.optBoolean("ok", true) ?: true
+        !result.isError && (parseResultJson(result)?.optBoolean("ok", true) ?: true)
 
     fun summarizeResult(
         toolName: String,
         result: AgentModelClient.ToolResult,
     ): String {
         val json = parseResultJson(result)
+        if (isPluginToolName(toolName)) {
+            val message = json?.optString("message")?.takeIf(String::isNotBlank) ?: result.content
+            if (message.isNotBlank()) return message.trim().replace(Regex("\\s+"), " ").take(240)
+        }
         if (toolName == "web_search" || toolName == "fetch_url") return summarizeWebResult(toolName, json)
         // 终端 exit_code != 0 时 ok=false 但没有 code 字段，必须走专用分支保留退出码与输出
         if (toolName in AgentTerminalToolCatalog.names || toolName == "run_command") {

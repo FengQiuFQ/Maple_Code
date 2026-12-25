@@ -184,7 +184,12 @@ internal sealed interface AgentEvent {
 
     data class UsageReceived(
         val round: Int,
-        val usage: AgentTokenUsage
+        val usage: AgentTokenUsage,
+        /** Provider usage for this request; [usage] remains the accumulated UI projection. */
+        val requestUsage: AgentTokenUsage? = null,
+        val requestModel: String? = null,
+        val requestProvider: String? = null,
+        val requestInputIncludesCache: Boolean? = null,
     ) : AgentEvent {
         override fun toLogLine(): String =
             "usage_received round=$round, kind=${(usage.requestKind ?: AgentTokenUsage.REQUEST_KIND_CHAT).toSafeLogToken()}, " +
@@ -244,6 +249,7 @@ internal sealed interface AgentEvent {
         /** 可选：旧版本 Runtime 不发送，消费端缺省时回退到摘要文本判断。 */
         val success: Boolean? = null,
         val command: String? = null,
+        val presentationJson: String? = null,
     ) : AgentEvent {
         override fun toLogLine(): String =
             "tool_finished round=$round, name=${name.toSafeLogToken()}, " +

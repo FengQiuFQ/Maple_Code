@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_attachment_no_composer">Open a conversation to add this attachment.</string>
+    <string name="maple_plugin_attachment_invalid">The attachment data is incomplete or invalid. Run the action again.</string>
+</resources>

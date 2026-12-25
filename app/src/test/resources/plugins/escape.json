@@ -1,0 +1,203 @@
+{
+  "view": {
+    "v": 2,
+    "type": "stack",
+    "title": "文本转义",
+    "children": [
+      {
+        "type": "text",
+        "text": "点输入框上方的「文本转义」读取当前草稿，也可以在这里编辑原文。",
+        "tone": "muted"
+      },
+      {
+        "type": "metric",
+        "label": "原文",
+        "value": {
+          "$": "data.inputCount"
+        },
+        "caption": "最多 500 个 Unicode 字符，转换时保留原文。"
+      },
+      {
+        "type": "text",
+        "text": {
+          "$": "data.inputText"
+        },
+        "spans": [
+          {
+            "text": {
+              "$": "data.inputText"
+            },
+            "mono": true
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "编辑原文",
+            "action": "edit",
+            "icon": "edit"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "JSON 解码需要带引号的字符串。URL 按组件编解码，解码时保留 +。",
+        "tone": "muted"
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "JSON 字符串转义",
+            "action": "json-encode",
+            "icon": "code"
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "JSON 字符串反转义",
+            "action": "json-decode",
+            "icon": "code"
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "HTML 实体编码",
+            "action": "html-encode",
+            "icon": "code"
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "HTML 实体解码",
+            "action": "html-decode",
+            "icon": "code"
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "URL 组件编码",
+            "action": "url-encode",
+            "icon": "code"
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "URL 组件解码",
+            "action": "url-decode",
+            "icon": "code"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": {
+          "$": "data.errorText"
+        },
+        "tone": "warn"
+      },
+      {
+        "type": "metric",
+        "label": "结果 · 字符数",
+        "value": {
+          "$": "data.resultCount"
+        },
+        "caption": {
+          "$": "data.operationLabel"
+        }
+      },
+      {
+        "type": "text",
+        "text": {
+          "$": "data.resultParts[0]"
+        },
+        "spans": [
+          {
+            "text": {
+              "$": "data.resultParts[0]"
+            },
+            "mono": true
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": {
+          "$": "data.resultParts[1]"
+        },
+        "spans": [
+          {
+            "text": {
+              "$": "data.resultParts[1]"
+            },
+            "mono": true
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": {
+          "$": "data.resultParts[2]"
+        },
+        "spans": [
+          {
+            "text": {
+              "$": "data.resultParts[2]"
+            },
+            "mono": true
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "复制结果",
+            "action": "copy",
+            "icon": "copy"
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "插入结果到草稿",
+            "action": "insert",
+            "icon": "add"
+          }
+        ]
+      }
+    ]
+  },
+  "data": {
+    "inputText": "🍁 & \"Maple Code\"",
+    "inputCount": "16/500",
+    "resultText": "\"🍁 & \\\"Maple Code\\\"\"",
+    "resultParts": [
+      "\"🍁 & \\\"Maple Code\\\"\"",
+      "",
+      ""
+    ],
+    "resultCount": "20",
+    "operationLabel": "JSON 字符串转义",
+    "errorText": ""
+  }
+}

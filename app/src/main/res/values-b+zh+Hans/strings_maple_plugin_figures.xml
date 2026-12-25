@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_figures_no_value">—</string>
+    <string name="maple_plugin_figures_empty">暂无数据</string>
+    <string name="maple_plugin_figures_show_data">查看图表数据</string>
+    <string name="maple_plugin_figures_hide_data">收起图表数据</string>
+    <string name="maple_plugin_figures_unit">单位：%1$s</string>
+    <string name="maple_plugin_figures_category">分类</string>
+    <string name="maple_plugin_figures_series">数据系列 %1$d</string>
+    <string name="maple_plugin_figures_image_loading">正在加载图片</string>
+    <string name="maple_plugin_figures_image_preview">打开图片</string>
+    <string name="maple_plugin_figures_image_source">图片需要使用插件资源或内嵌图片。</string>
+    <string name="maple_plugin_figures_image_history">图片保存在插件中，打开对应面板即可加载。</string>
+    <string name="maple_plugin_figures_image_decode">图片数据解码失败，点击图片重试。</string>
+    <string name="maple_plugin_figures_image_size">图片超过支持的大小：1 MB、单边 4096 像素或总计 400 万像素。</string>
+</resources>

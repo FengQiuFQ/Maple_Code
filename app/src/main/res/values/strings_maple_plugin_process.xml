@@ -1,0 +1,22 @@
+<resources>
+    <string name="maple_plugin_process_preparing">Preparing the Debian environment and Node. Installation details are available in Linux environment settings.</string>
+    <string name="maple_plugin_process_select_proot">Open Linux environment settings, select Debian and Standard mode, then retry the plugin installation.</string>
+    <string name="maple_plugin_process_native_missing">The installed application is missing its PRoot runtime. Install the complete application package and retry.</string>
+    <string name="maple_plugin_process_environment_changed">The Debian Standard mode environment changed during installation. Open Linux environment settings, finish installing Node, then retry.</string>
+    <string name="maple_plugin_process_package_invalid">The plugin package directory or package.json is invalid. Import the original package again.</string>
+    <string name="maple_plugin_process_host_missing">The installed application is missing its plugin host. Install the complete application package and retry.</string>
+    <string name="maple_plugin_process_dependencies">Installing the original plugin dependencies…</string>
+    <string name="maple_plugin_process_dependency_item">Installing %1$s@%2$s (%3$d/%4$d)</string>
+    <string name="maple_plugin_process_dependency_mismatch">The contents of %1$s@%2$s differ from the dependency lock.</string>
+    <string name="maple_plugin_process_dependencies_ready">Plugin dependencies verified</string>
+    <string name="maple_plugin_process_dependencies_failed">Plugin dependency installation exited with code %1$d.\n%2$s</string>
+    <string name="maple_plugin_process_dependencies_timeout">Plugin dependency installation exceeded 10 minutes. Check the installation log and retry.</string>
+    <string name="maple_plugin_process_starting">Starting the plugin…</string>
+    <string name="maple_plugin_process_start_failed">The system did not start the plugin process. Reopen the application and retry.</string>
+    <string name="maple_plugin_process_exited">The plugin process exited.</string>
+    <string name="maple_plugin_process_exit_code">The plugin process exited with code %1$d.</string>
+    <string name="maple_plugin_process_stopped">The plugin process was stopped from the execution notification.</string>
+    <string name="maple_plugin_process_timeout">The plugin did not respond within the time limit. Its process has been stopped; restart the plugin to retry.</string>
+    <string name="maple_plugin_process_protocol">The plugin returned an invalid protocol message.</string>
+    <string name="maple_plugin_process_message_large">The plugin message exceeds the size limit.</string>
+</resources>

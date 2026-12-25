@@ -12,6 +12,7 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
 import io.github.mangi.eta.agent.overlay.ui.GestureIndicator
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.tool.AgentAfterActionSummary
+import io.github.mangi.eta.agent.tool.AgentScreenObservationProjection
 import io.github.mangi.eta.agent.tool.ObservationReferencePolicy
 import io.github.mangi.eta.agent.tool.requiredText
 import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
@@ -42,6 +43,7 @@ internal class GuiInteractionTools(
     private val setActiveDisplayId: (Int) -> Unit,
     private val isClosed: () -> Boolean,
     private val checkCancellation: () -> Unit,
+    private val mapleDive: Boolean = false,
     private val requireVirtualDisplay: () -> Boolean = { false },
 ) {
 
@@ -54,11 +56,27 @@ internal class GuiInteractionTools(
     fun matchesGeneration(generation: Long): Boolean =
         publishedObservation.get().generation == generation
 
-    fun observeScreen(args: JSONObject, generation: Long?): AgentModelClient.ToolResult {
-        clearObservation()
-        val startedAt = SystemClock.elapsedRealtime()
+    fun observeScreen(
+        args: JSONObject,
+        generation: Long?,
+        supplement: io.github.mangi.eta.agent.artseek.ArtseekObservationEnhancer? = null,
+        forModel: Boolean = true,
+    ): AgentModelClient.ToolResult {
         val options = AgentScreenObservationContract.resolve(args)
         val displayId = currentActiveDisplayId()
+        if (options.index != null) {
+            if (options.includeScreenshot || !options.includeUiTree) {
+                throw InvalidToolArgumentException("单节点续读只读取原快照；需要截图时请重新观察")
+            }
+            val snapshot = requireElementObservation(args)
+                ?: return AgentModelClient.ToolResult(observationError(args))
+            if ((snapshot.accessibilitySnapshot?.displayId ?: Display.DEFAULT_DISPLAY) != displayId) {
+                return AgentModelClient.ToolResult(errorResult("STALE_OBSERVATION", "目标屏幕已切换，请重新观察"))
+            }
+            return AgentModelClient.ToolResult(deviceController.readNode(snapshot, options.index, options.textWindow))
+        }
+        clearObservation()
+        val startedAt = SystemClock.elapsedRealtime()
         val observation = screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(options)
             ?: deviceController.observe(
                 includeScreenshot = options.includeScreenshot,
@@ -66,6 +84,7 @@ internal class GuiInteractionTools(
                 maxNodes = options.maxNodes,
                 displayId = displayId,
                 allowAutoScreenshotFallback = true,
+                textWindow = options.textWindow,
             )
         publishObservation(
             PublishedObservation(
@@ -81,9 +100,16 @@ internal class GuiInteractionTools(
                 "image=${observation.image?.bytes ?: 0} elapsed_ms=${SystemClock.elapsedRealtime() - startedAt} " +
                 "coordinate=${observation.coordinateSpace?.summary()}"
         }
+        val enhanced = if (forModel && supplement != null) {
+            val enhanceStart = SystemClock.elapsedRealtime()
+            supplement.enhance(observation, options, args.opt("target_label") as? String).also {
+                logger.debug { "MapleDive artseek_ms=${SystemClock.elapsedRealtime() - enhanceStart} supplemented=${it !== observation}" }
+            }
+        } else observation
         return AgentModelClient.ToolResult(
-            content = observation.content,
+            content = if (mapleDive && forModel) AgentScreenObservationProjection.compact(enhanced.content) else enhanced.content,
             images = listOfNotNull(observation.image),
+            sensitive = enhanced !== observation,
         )
     }
 
@@ -92,18 +118,21 @@ internal class GuiInteractionTools(
      * 模型据此确认动作生效并直接用新的 observation_id 继续操作，不必再单独 observe_screen；
      * 失败或结果未知的动作不附带，保持"先重新观察"的既有约束。
      */
-    fun afterAction(raw: String): AgentModelClient.ToolResult {
+    fun afterAction(raw: String, forPlan: Boolean = false): AgentModelClient.ToolResult {
         checkCancellation()
         val result = runCatching { JSONObject(raw) }.getOrNull()
         if (result == null || !result.optBoolean("ok")) return AgentModelClient.ToolResult(raw)
         val before = publishedObservation.get().elements
+        // 本地计划按全树核对唯一性，使用和首次观察一样的上限，避免轻量回读在第 31 个节点截断。
+        val options = if (forPlan) PLAN_ACTION_OPTIONS else AFTER_ACTION_OPTIONS
+        val startedAt = SystemClock.elapsedRealtime()
         val after = runCatching {
             val displayId = currentActiveDisplayId()
-            screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(AFTER_ACTION_OPTIONS)
+            screenObservationProvider?.takeIf { displayId == Display.DEFAULT_DISPLAY }?.invoke(options)
                 ?: deviceController.observe(
                     includeScreenshot = false,
                     includeUiTree = true,
-                    maxNodes = AFTER_ACTION_OPTIONS.maxNodes,
+                    maxNodes = options.maxNodes,
                     displayId = displayId,
                 )
         }.getOrElse { throwable ->
@@ -124,11 +153,14 @@ internal class GuiInteractionTools(
             )
         }
         // 新快照取代动作前的快照：旧 index 在界面变化后本就不可靠，继续保留只会让模型误用。
+        if (mapleDive) logger.debug { "MapleDive after_ms=${SystemClock.elapsedRealtime() - startedAt} plan=$forPlan" }
         publishObservation(
             if (after.elementObservation == null) PublishedObservation()
             else publishedObservation.get().copy(elements = after.elementObservation, coordinateSpace = after.coordinateSpace),
         )
-        result.put("after", AgentAfterActionSummary.build(before, after))
+        // 计划只在本机读取原始节点（包括跨包信息），不生成给模型的压缩副本。
+        result.put("after", if (forPlan && after.elementObservation != null) JSONObject(after.content)
+            else AgentAfterActionSummary.build(before, after))
         return AgentModelClient.ToolResult(result.toString())
     }
 
@@ -433,6 +465,7 @@ internal class GuiInteractionTools(
             includeDesc = args.optBoolean("include_desc", true),
             matchMode = args.optString("match", "contains"),
             displayId = currentActiveDisplayId(),
+            textWindow = AgentScreenObservationContract.textWindow(args, single = true),
         )
 
     fun waitForPackage(args: JSONObject): String =
@@ -652,6 +685,7 @@ private val AFTER_ACTION_OPTIONS = AgentScreenObservationContract.Options(
     includeUiTree = true,
     maxNodes = 30,
 )
+private val PLAN_ACTION_OPTIONS = AFTER_ACTION_OPTIONS.copy(maxNodes = AgentScreenObservationContract.MAX_MAX_NODES)
 
 /** append 超过该长度改走粘贴路径；逐字键入的增量重建对长文本既慢又容易被输入法打断。 */
 private const val TYPE_TEXT_INCREMENTAL_CHARS = 200

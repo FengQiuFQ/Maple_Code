@@ -3,12 +3,16 @@ package io.github.mangi.eta.agent.model
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
 import io.github.mangi.eta.agent.model.provider.EndpointKind
 import io.github.mangi.eta.agent.model.provider.ProviderCapabilities
 import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
+import io.github.mangi.eta.agent.plugin.PluginEntry
+import io.github.mangi.eta.agent.plugin.PluginModelRoute
+import io.github.mangi.eta.agent.plugin.PluginRunContext
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.skill.SkillIndexEntry
@@ -19,15 +23,158 @@ import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ProviderTypes
+import io.github.mangi.eta.data.model.ReasoningEffort
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentPromptProjectionTest {
+    @Test
+    fun pluginModelSelectionUsesTheActualConfigAndRecordsResponsesWithoutUsageEvents() {
+        for (effort in listOf(null, ReasoningEffort.XHIGH)) {
+            val plugin = PluginEntry("route-prompt", "1", "Route", enabled = true, generation = 4, registeredPrompts = 1)
+            val selected = config.copy(providerId = "selected-provider", providerName = "PRIVATE-PROVIDER-NAME",
+                model = "selected-model", reasoningEffort = effort, thinkingEnabled = true,
+                baseUrl = "https://private-endpoint.invalid/v1", apiKey = "PRIVATE-API-KEY", systemPrompt = "PRIVATE-HOST-PROMPT",
+                extraBodyJson = """{"private":"PRIVATE-EXTRA-BODY"}""")
+            val route = PluginModelRoute(selected.providerId, selected.model, effort?.wireValue)
+            val records = mutableListOf<Triple<PluginEntry, String, PluginModelRoute>>()
+            val events = mutableListOf<String>()
+            val context = PluginRunContext("session-route", { listOf(plugin) }, { _, op, params ->
+                events += "prompts"
+                assertEquals("prompts", op)
+                assertEquals(setOf("scope", "toolStep", "modelSelection"), params.keys().asSequence().toSet())
+                val selection = params.getJSONObject("modelSelection")
+                assertEquals(setOf("provider", "model") + if (effort == null) emptySet() else setOf("reasoningEffort"),
+                    selection.keys().asSequence().toSet())
+                assertEquals(selected.providerId, selection.getString("provider"))
+                assertEquals(selected.model, selection.getString("model"))
+                if (effort != null) assertEquals(effort.wireValue, selection.getString("reasoningEffort"))
+                assertEquals("session-route", params.getJSONObject("scope").getString("sessionId"))
+                assertEquals("run-route", params.getJSONObject("scope").getString("turnId"))
+                assertFalse(params.toString().contains("PRIVATE-"))
+                assertFalse(params.toString().contains("private-endpoint"))
+                JSONObject("""{"sections":[{"name":"route","order":0,"text":"ROUTE-GUIDANCE"}]}""")
+            }, { _, op -> error(op) }, runId = "run-route", recordResponse = { owner, session, actual ->
+                events += "record"
+                records += Triple(owner, session, actual)
+            })
+            val provider = CapturingProvider {
+                assertTrue(records.isEmpty())
+                events += "provider"
+            }
+
+            AgentModelClient.complete(selected, "PRIVATE-USER-PROMPT", { error("No tool call") },
+                provider = provider, pluginContext = context, sessionId = "session-route")
+
+            assertEquals(listOf("prompts", "provider", "record"), events)
+            assertEquals(listOf(Triple(plugin, "session-route", route)), records)
+            assertTrue(provider.requests.single().messages.toString().contains("ROUTE-GUIDANCE"))
+        }
+    }
+
+    @Test
+    fun pluginResponseIsNotRecordedWhenTheProviderRequestFails() {
+        val plugin = PluginEntry("route-prompt", "1", "Route", enabled = true, generation = 4, registeredPrompts = 1)
+        var queries = 0
+        val records = mutableListOf<PluginModelRoute>()
+        val context = PluginRunContext("session-failed", { listOf(plugin) }, { _, _, _ ->
+            queries++
+            JSONObject()
+        }, { _, op -> error(op) }, recordResponse = { _, _, route -> records += route })
+        val provider = CapturingProvider { error("provider-failure") }
+
+        assertThrows(AgentModelExecutionException::class.java) {
+            AgentModelClient.complete(config.copy(providerId = "selected-provider"), "fixture", { error("No tool call") },
+                provider = provider, pluginContext = context)
+        }
+
+        assertEquals(1, queries)
+        assertEquals(1, provider.requests.size)
+        assertTrue(records.isEmpty())
+    }
+
+    @Test
+    fun missingProviderOrModelNeverSharesOrRecordsARoute() {
+        val plugin = PluginEntry("route-prompt", "1", "Route", enabled = true, generation = 4, registeredPrompts = 1)
+        for (selected in listOf(config, config.copy(providerId = " \t "), config.copy(providerId = "selected-provider", model = " "))) {
+            var queries = 0
+            val records = mutableListOf<PluginModelRoute>()
+            val context = PluginRunContext("session-empty", { listOf(plugin) }, { _, _, params ->
+                queries++
+                assertEquals(setOf("scope", "toolStep"), params.keys().asSequence().toSet())
+                JSONObject()
+            }, { _, op -> error(op) }, recordResponse = { _, _, route -> records += route })
+            val provider = CapturingProvider()
+            val complete = {
+                AgentModelClient.complete(selected, "fixture", { error("No tool call") }, provider = provider, pluginContext = context)
+            }
+
+            if (selected.model.isBlank()) {
+                assertThrows(IllegalArgumentException::class.java) { complete() }
+                assertEquals(0, queries)
+                assertTrue(provider.requests.isEmpty())
+            } else {
+                complete()
+                assertEquals(1, queries)
+                assertEquals(1, provider.requests.size)
+            }
+            assertTrue(records.isEmpty())
+        }
+    }
+
+    @Test
+    fun pluginGuidanceReachesProviderRequestsOnlyAndIsRevokedBeforeToolContinuation() {
+        val plugin = io.github.mangi.eta.agent.plugin.PluginEntry("session-prompt", "1", "Session",
+            enabled = true, generation = 4, registeredPrompts = 1)
+        var live = plugin
+        var queries = 0
+        val context = io.github.mangi.eta.agent.plugin.PluginRunContext("session-A", { listOf(live) }, { _, op, input ->
+            queries++
+            assertEquals("prompts", op)
+            assertEquals(setOf("scope", "toolStep"), input.keys().asSequence().toSet())
+            assertEquals("session-A", input.getJSONObject("scope").getString("sessionId"))
+            assertEquals("run-A", input.getJSONObject("scope").getString("turnId"))
+            assertEquals(0, input.getInt("toolStep"))
+            JSONObject("""{"sections":[{"name":"custom","order":1,"text":"PLUGIN-GUIDANCE"}],
+                "context":[{"name":"runtime","order":100,"text":"PLUGIN-CONTEXT"}],
+                "user":[{"name":"style","order":1,"text":"PLUGIN-STYLE"}]}""")
+        }, { _, op -> error(op) }, runId = "run-A")
+        val provider = CapturingProvider(firstCall = "get_current_context") {
+            if (it == 1) live = plugin.copy(disabledSurfaces = setOf("systemPrompt"))
+        }
+        val result = AgentModelClient.complete(config.copy(systemPrompt = "HOST-INSTRUCTIONS"), "Plain input",
+            { AgentModelClient.ToolResult("{}") }, provider = provider, pluginContext = context)
+        assertEquals(2, provider.requests.size)
+        assertEquals(1, queries)
+        provider.requests.forEachIndexed { i, request ->
+            val chat = io.github.mangi.eta.agent.model.provider.openai.OpenAiRequestMessages.forChatCompletions(request.messages)
+            val responses = io.github.mangi.eta.agent.model.provider.openai.ResponsesRequestBuilder.build(
+                request.config, request.messages, request.tools,
+            )
+            for (instructions in listOf(chat.getJSONObject(0).getString("content"), responses.getString("instructions"))) {
+                assertTrue(instructions.contains("HOST-INSTRUCTIONS"))
+                assertEquals(i == 0, instructions.contains("PLUGIN-GUIDANCE"))
+                assertEquals(i == 0, instructions.contains("PLUGIN-CONTEXT"))
+                assertFalse(instructions.contains("PLUGIN-STYLE"))
+            }
+            if (i == 0) {
+                assertEquals("user", chat.getJSONObject(1).getString("role"))
+                assertTrue(chat.getJSONObject(1).getString("content").contains("PLUGIN-STYLE"))
+            }
+            assertEquals("Plain input", chat.getJSONObject(if (i == 0) 2 else 1).getString("content"))
+            assertEquals(i == 0, responses.getJSONArray("input").toString().contains("PLUGIN-STYLE"))
+            assertFalse(responses.getJSONArray("input").toString().contains("PLUGIN-GUIDANCE"))
+        }
+        assertFalse(result.transcript.toString().contains("PLUGIN-GUIDANCE"))
+        assertFalse(result.transcript.toString().contains("PLUGIN-STYLE"))
+    }
+
     @Test
     fun typedSlashSkillUsesTheExactInstalledSkillBodyWithoutASettingsVisit() {
         val entry = SkillIndexEntry(id = "exact-id", name = "PrettySkill", description = "", rootPath = "", skillFilePath = "",

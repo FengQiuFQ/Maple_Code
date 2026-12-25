@@ -6,6 +6,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import io.github.mangi.eta.ui.model.AgentToolsUiState
+import io.github.mangi.eta.ui.components.plugin.PluginTarget
 
 internal class SlashHost(
     val tools: AgentToolsUiState,
@@ -69,6 +70,7 @@ internal sealed interface SlashAction {
         Compact, Phone, Model, Reasoning, Goal, Access, Status, New, Branch, Stop, CopyId,
     }
     enum class Attach : Command { Photo, File, Folder, Path, App }
+    data class Plugin(val target: PluginTarget) : Command
     data class Browse(val section: SlashSection) : SlashAction
     data class Insert(val text: String, val word: Boolean = true) : SlashAction
     data class Reference(val id: String) : SlashAction

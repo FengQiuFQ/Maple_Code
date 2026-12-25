@@ -27,6 +27,7 @@ import io.github.mangi.eta.ui.layout.WidePageContent
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
 import io.github.mangi.eta.ui.theme.LocalThemePageWallpaper
+import io.github.mangi.eta.ui.theme.LocalPluginThemeBackdrop
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -50,6 +51,7 @@ fun ScaffoldPage(
     listState: LazyListState = rememberLazyListState(),
     scrollBehavior: ScrollBehavior = MiuixScrollBehavior(),
     compactTitle: Boolean = false,
+    containerColor: Color = pageContainerColor(),
     content: LazyListScope.() -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
@@ -74,7 +76,7 @@ fun ScaffoldPage(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = pageContainerColor(surfaceColor),
+        containerColor = containerColor,
         topBar = {
             AdaptiveTopAppBar(
                 title = title,
@@ -188,7 +190,7 @@ fun PageScaffold(
 /** 页面底色：这一页画着主题壁纸时透明，让壁纸露出来；否则是 [surfaceColor]（与 MIUIX Scaffold 默认相同）。 */
 @Composable
 internal fun pageContainerColor(surfaceColor: Color = MiuixTheme.colorScheme.surface): Color =
-    if (LocalThemePageWallpaper.current != null) Color.Transparent else surfaceColor
+    if (LocalThemePageWallpaper.current != null || LocalPluginThemeBackdrop.current) Color.Transparent else surfaceColor
 
 @Composable
 fun PageBottomSpacer(modifier: Modifier = Modifier) {

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -215,7 +216,7 @@ internal object AgentTextSystemToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "wait_for_text",
-                    description = "等待当前屏幕出现指定文本或描述，适合点击后确认页面已到达、列表加载完成、弹窗出现。",
+                    description = "等待当前屏幕出现指定文本或描述。先按完整脱敏文本匹配，再分页返回 matched_node。text_length 为全文长度，text_truncated 表示有后续正文，desc 同理。续读保留相同条件，重新匹配当前屏幕。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -241,6 +242,8 @@ internal object AgentTextSystemToolCatalog {
                                         .put("enum", JSONArray().put("contains").put("exact").put("prefix").put("regex"))
                                         .put("description", "匹配方式，默认 contains。")
                                 )
+                                .put("max_text_length", AgentScreenObservationContract.maxTextLengthSchema())
+                                .put("offset", AgentScreenObservationContract.offsetSchema())
                         )
                         .put("required", JSONArray().put("text"))
                 )

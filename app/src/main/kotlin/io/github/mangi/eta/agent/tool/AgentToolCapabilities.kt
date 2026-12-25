@@ -11,6 +11,9 @@ import io.github.mangi.eta.agent.device.AgentNotificationHistoryService
 import io.github.mangi.eta.agent.device.RootAccessState
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.artseek.ArtseekRuntime
+import io.github.mangi.eta.agent.artseek.ArtseekStatus
+import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
 import java.util.Locale
 import org.json.JSONArray
 import io.github.mangi.eta.agent.tool.device.SystemStateControls
@@ -34,12 +37,16 @@ internal data class AgentToolCapabilities(
     val nfcAvailable: Boolean = true,
     val nightLightAvailable: Boolean = true,
     val phoneControlEnabled: Boolean = true,
+    val mapleDive: Boolean = false,
+    /** null 表示关闭；只在 Dive 中按轮读取自检状态，不把错误原文写入提示词。 */
+    val artseek: ArtseekStatus? = null,
     val runtimeInspectionEnabled: Boolean = false,
 ) {
     fun unavailableCode(name: String): String? {
         if (name == "runtime_inspect" && !runtimeInspectionEnabled) return "RUNTIME_INSPECTION_OFF"
-        if (!phoneControlEnabled && (AgentToolRequirements.requiresGuiControl(name) || name == "android_shell")) {
-            return "PHONE_CONTROL_OFF"
+        if (AgentToolRequirements.requiresGuiControl(name) || name == "android_shell") {
+            if (mapleDive && !accessibilityAvailable) return "ACCESSIBILITY_UNAVAILABLE"
+            if (!mapleDive && !phoneControlEnabled) return "PHONE_CONTROL_OFF"
         }
         if (name in setOf("get_flashlight", "set_flashlight") && !flashlightAvailable) return "DEVICE_UNSUPPORTED"
         if (name in setOf("get_hotspot", "set_hotspot") && !hotspotAvailable) return "DEVICE_UNSUPPORTED"
@@ -86,7 +93,7 @@ internal data class AgentToolCapabilities(
         fun isColorOsDevice(): Boolean = Build.MANUFACTURER.lowercase(Locale.ROOT) in
             setOf("oppo", "oneplus", "realme")
 
-        fun capture(context: Context): AgentToolCapabilities {
+        fun capture(context: Context, mapleDive: Boolean = false): AgentToolCapabilities {
             val root = RootAccess.state.value
             return AgentToolCapabilities(
                 rootAvailable = root.isGranted,
@@ -108,7 +115,12 @@ internal data class AgentToolCapabilities(
                 hotspotAvailable = Build.VERSION.SDK_INT >= 36,
                 nfcAvailable = context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC),
                 nightLightAvailable = context.resources.getIdentifier("config_nightDisplayAvailable", "bool", "android").let { it != 0 && context.resources.getBoolean(it) },
-                phoneControlEnabled = PhoneControlSettingsStore.current(context).enabled,
+                phoneControlEnabled = mapleDive || PhoneControlSettingsStore.current(context).enabled,
+                mapleDive = mapleDive,
+                artseek = if (mapleDive && MapleDiveSettingsStore.current(context).artseekEnabled) {
+                    ArtseekRuntime.prepare(context)
+                    ArtseekRuntime.status.value
+                } else null,
                 runtimeInspectionEnabled = PhoneControlSettingsStore.current(context).runtimeInspectionEnabled,
             )
         }

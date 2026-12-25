@@ -250,7 +250,13 @@ internal fun FileWriteToolRow(
             ) {
                 if (file != null) {
                     if (change != null && change.lines.isNotEmpty()) FileChangePreview(change = change)
-                    AgentFileOpenRow(file = file)
+                    AgentFileOpenRow(
+                        file = file,
+                        messageId = message.id,
+                        diffPreview = change?.lines?.takeIf { it.isNotEmpty() }?.joinToString("\n") {
+                            "${it.kind.mark}${it.text}"
+                        },
+                    )
                     // 早于改动摘要的旧记录没有预览，保留原来的结果说明。
                     if (change == null && resultDetail != null) {
                         ToolResultText(id = message.id, result = resultDetail, monospace = false)

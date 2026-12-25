@@ -62,6 +62,14 @@ internal object SettingsDataStore {
         dataStore.edit { it[SPEECH_SETTINGS] = speechJson.encodeToString(settings) }
     }
 
+    suspend fun setSpeechSettingsIfUnchanged(expected: SpeechSettings, next: SpeechSettings) {
+        ensureInitialized()
+        dataStore.edit { prefs ->
+            val current = prefs[SPEECH_SETTINGS]?.let { speechJson.decodeFromString<SpeechSettings>(it) } ?: SpeechSettings()
+            if (current == expected) prefs[SPEECH_SETTINGS] = speechJson.encodeToString(next)
+        }
+    }
+
     fun webToolsSettingsFlow(): Flow<WebToolsSettings> {
         ensureInitialized()
         return preferencesFlow()
@@ -179,6 +187,7 @@ internal object SettingsDataStore {
     private val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
     private val LINUX_DISTRIBUTION = stringPreferencesKey("linux_distribution")
     private val APPEARANCE_THEME_MODE = stringPreferencesKey("appearance_theme_mode")
+    private val APPEARANCE_PLUGIN_THEME_ID = stringPreferencesKey("appearance_plugin_theme_id")
     private val APPEARANCE_MONET_ENABLED = booleanPreferencesKey("appearance_monet_enabled")
     private val APPEARANCE_PALETTE_STYLE = stringPreferencesKey("appearance_palette_style")
     private val APPEARANCE_ACCENT_COLOR = stringPreferencesKey("appearance_accent_color")
@@ -382,6 +391,7 @@ internal object SettingsDataStore {
 
     private fun Preferences.toAppearanceSettings(): AppearanceSettings = AppearanceSettings(
             themeMode = AppearanceThemeMode.fromPersistedValue(this[APPEARANCE_THEME_MODE]),
+            pluginThemeId = this[APPEARANCE_PLUGIN_THEME_ID],
             monetEnabled = this[APPEARANCE_MONET_ENABLED] ?: false,
             paletteStyle = AppearancePaletteStyle.fromPersistedValue(this[APPEARANCE_PALETTE_STYLE]),
             accentColor = AppearanceAccentColor.fromPersistedValue(this[APPEARANCE_ACCENT_COLOR]),
@@ -399,6 +409,7 @@ internal object SettingsDataStore {
 
     private fun MutablePreferences.putAppearance(settings: AppearanceSettings) {
         this[APPEARANCE_THEME_MODE] = settings.themeMode.persistedValue
+        putOrRemove(APPEARANCE_PLUGIN_THEME_ID, settings.pluginThemeId)
         this[APPEARANCE_MONET_ENABLED] = settings.monetEnabled
         this[APPEARANCE_PALETTE_STYLE] = settings.paletteStyle.persistedValue
         this[APPEARANCE_ACCENT_COLOR] = settings.accentColor.persistedValue

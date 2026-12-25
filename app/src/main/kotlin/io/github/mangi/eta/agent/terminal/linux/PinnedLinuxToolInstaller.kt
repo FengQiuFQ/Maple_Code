@@ -5,7 +5,13 @@ import android.os.Build
 import io.github.mangi.eta.core.AndroidAgentLogger
 import java.io.File
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.agent.terminal.TerminalEnvironment
@@ -18,11 +24,28 @@ internal enum class ManagedLinuxTool {
 
 internal class PinnedLinuxToolInstaller(
     private val context: Context,
+    httpClient: OkHttpClient = VerifiedArtifactDownloader.defaultHttpClient(context),
+    private val artifactFor: (ManagedLinuxTool, LinuxDistribution, List<String>) -> VerifiedArtifact? =
+        PinnedLinuxToolArtifacts::artifactFor,
 ) {
-    private val downloader = VerifiedArtifactDownloader(VerifiedArtifactDownloader.defaultHttpClient(context))
+    private val downloader = VerifiedArtifactDownloader(httpClient)
 
     private companion object {
         const val ACTIVATE_TIMEOUT_SECONDS = 180L
+        val nodeArchiveMutex = Mutex()
+    }
+
+    /** 只下载 Node 归档；正式安装消费同一份校验缓存，队列取消后清理尚未消费的文件。 */
+    suspend fun prefetchNode(log: InstallLogSink = InstallLogSink.None) {
+        val artifact = artifactFor(ManagedLinuxTool.NODE, LinuxDistribution.DEBIAN, Build.SUPPORTED_ABIS.toList()) ?: return
+        val archive = archiveFile(artifact)
+        try {
+            val result = nodeArchiveMutex.withLock { downloader.fetch(artifact, archive, log) }
+            if (result is ArtifactDownloadResult.Failed) return
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable) { nodeArchiveMutex.withLock { archive.delete() } }
+        }
     }
 
     /** 成功返回 null；失败返回真实原因（下载源的 HTTP 状态或网络错误、解包退出码与输出尾部）。 */
@@ -33,14 +56,11 @@ internal class PinnedLinuxToolInstaller(
         log: InstallLogSink = InstallLogSink.None,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): InstallFailure? {
-        val artifact = PinnedLinuxToolArtifacts.artifactFor(
-            tool = tool,
-            distribution = distribution,
-            abis = Build.SUPPORTED_ABIS.toList(),
-        ) ?: return InstallFailure.Error(
+        val artifact = artifactFor(tool, distribution, Build.SUPPORTED_ABIS.toList()) ?: return InstallFailure.Error(
             "no ${tool.name.lowercase()} build for ${distribution.wireName} on ${Build.SUPPORTED_ABIS.joinToString()}",
         )
-        val archive = File(context.cacheDir, "linux-installer/profiles/${artifact.fileName}.download")
+        val archive = archiveFile(artifact)
+        if (tool == ManagedLinuxTool.NODE) nodeArchiveMutex.lock()
         return try {
             onProgress(0, artifact.sizeBytes)
             val downloaded = downloader.fetch(artifact, archive, log, onProgress)
@@ -55,8 +75,12 @@ internal class PinnedLinuxToolInstaller(
             failure.asInstallFailure().also { log.line(it.message) }
         } finally {
             archive.delete()
+            if (tool == ManagedLinuxTool.NODE) nodeArchiveMutex.unlock()
         }
     }
+
+    private fun archiveFile(artifact: VerifiedArtifact): File =
+        File(context.cacheDir, "linux-installer/profiles/${artifact.fileName}.download")
 
     private suspend fun activate(
         tool: ManagedLinuxTool,

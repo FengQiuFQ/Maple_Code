@@ -24,7 +24,8 @@ class UserTerminalControllerTest {
     fun sessionKeepsCwdAndEnvironmentAcrossExec() {
         val controller = UserTerminalController(NoopLogger)
         try {
-            val subdir = File(temporaryFolder.root, "subdir").apply { mkdirs() }
+            val subdir = temporaryFolder.newFolder("subdir")
+            File(subdir, "cwd-marker").writeText("ok")
             val open = controller.openSession(
                 TerminalEnvironment.ANDROID,
                 cwd = temporaryFolder.root.absolutePath, identity = "user",
@@ -40,9 +41,10 @@ class UserTerminalControllerTest {
             assertEquals(0, echo.exitCode)
             assertEquals("streaming", echoOutput.toString())
 
-            val cd = controller.exec(sessionId, "cd subdir") { _, _ -> }
+            val cd = controller.exec(sessionId, "cd subdir && test -f cwd-marker") { _, _ -> }
             assertEquals(0, cd.exitCode)
-            assertEquals(subdir.absolutePath, cd.cwd)
+            // The shell may map the Windows temp directory to /tmp.
+            assertEquals("${open.cwd.trimEnd('/')}/subdir", cd.cwd)
 
             val pwdOutput = StringBuilder()
             controller.exec(sessionId, "pwd") { text, _ -> pwdOutput.append(text) }

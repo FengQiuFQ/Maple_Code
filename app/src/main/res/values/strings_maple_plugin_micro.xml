@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_micro_loading">Waiting for plugin status…</string>
+    <string name="maple_plugin_micro_empty">The plugin has not published a status.</string>
+    <string name="maple_plugin_micro_ended">The status channel stopped. Retry to reconnect.</string>
+</resources>

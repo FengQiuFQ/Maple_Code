@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_dive_launcher_settings">Full settings</string>
+    <string name="maple_dive_launcher_action_failed">Action failed: %1$s</string>
+    <string name="maple_dive_overlay_permission">Allow display over other apps</string>
+    <string name="maple_dive_overlay_action">Open system settings to allow display over other apps</string>
+    <string name="maple_dive_hidden_input_summary">Send instructions in chat; replies float on screen.</string>
+</resources>

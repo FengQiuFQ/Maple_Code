@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_project_source">The selected workspace is not an accessible folder: %1$s</string>
+    <string name="maple_plugin_project_blocked">The selected workspace is excluded from plugin access: %1$s</string>
+    <string name="maple_plugin_project_destination">The project staging folder is invalid or is not empty.</string>
+    <string name="maple_plugin_project_read">The workspace item could not be read: %1$s</string>
+    <string name="maple_plugin_project_link">The workspace item is a symbolic link: %1$s</string>
+    <string name="maple_plugin_project_type">The workspace item is not a regular file or folder: %1$s</string>
+    <string name="maple_plugin_project_limit">The project exceeds the snapshot depth, file count, or size limit: %1$s</string>
+    <string name="maple_plugin_project_json">The project JSON is invalid: %1$s</string>
+    <string name="maple_plugin_project_image">The preview image format does not match its file extension: %1$s</string>
+    <string name="maple_plugin_project_changed">The workspace item changed during the snapshot. Refresh to try again: %1$s</string>
+    <string name="maple_plugin_project_space">There is not enough available storage for the project snapshot.</string>
+    <string name="maple_plugin_project_write">The project snapshot could not be written: %1$s</string>
+</resources>

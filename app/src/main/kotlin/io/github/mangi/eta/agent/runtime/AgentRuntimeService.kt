@@ -330,12 +330,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 run.session.controller.throwIfCancelled()
                 run.awaitPredecessors()
                 val request = AgentRuntimeImageTransfer.materialize(incoming)
-                if (!AgentRuntimeRequestConfigResolver.requiresRuntimeConfig(request)) {
+                val resolved = if (!AgentRuntimeRequestConfigResolver.requiresRuntimeConfig(request)) {
                     request
                 } else {
                     val runtimeConfig = runBlocking {
                         if (AgentRuntimeRequestConfigResolver.usesDefaultRuntimeConfig(request)) {
-                            RuntimeConfigRepository.assistantOverlayRuntimeConfig()
+                            if (request.isMapleDive) {
+                                RuntimeConfigRepository.currentRuntimeConfig()?.takeUnless { it.isImageGeneration }
+                            } else RuntimeConfigRepository.assistantOverlayRuntimeConfig()
                         } else {
                             RuntimeConfigRepository.oauthRuntimeConfigFor(
                                 providerId = request.config.providerId,
@@ -346,6 +348,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     } ?: throw RuntimeConfigUnavailableException()
                     AgentRuntimeRequestConfigResolver.applyRuntimeConfig(request, runtimeConfig)
                 }
+                if (resolved.isMapleDive) AgentRuntimeRequestConfigResolver.applyDiveSettings(
+                    resolved, io.github.mangi.eta.agent.phone.MapleDiveSettingsStore.current(applicationContext),
+                ) else resolved
             }
             mainHandler.post {
                 run.releaseIncoming()
@@ -1233,7 +1238,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         overlayHost.overlayState = finalState
 
         val run = displayedRun
-        if (AgentOverlayVisibilityPolicy.shouldShowResultCard(
+        if (run?.request?.isMapleDiveChat != true && AgentOverlayVisibilityPolicy.shouldShowResultCard(
                 hasExecutedForegroundTool = run?.hasExecutedForegroundTool == true,
                 handoffSource = run?.request?.handoff?.source,
                 etaUiInForeground = MainActivity.isInForeground,

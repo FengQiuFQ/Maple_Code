@@ -98,8 +98,8 @@
   <string name="maple_phone_ui_confirm_files_summary">写入或编辑文件前先显示路径</string>
   <string name="maple_phone_ui_confirm_terminal">确认终端命令</string>
   <string name="maple_phone_ui_confirm_terminal_summary">执行命令前先显示完整命令</string>
-  <string name="maple_phone_ui_confirm_mcp">确认 MCP 调用</string>
-  <string name="maple_phone_ui_confirm_mcp_summary">调用 MCP 工具前先显示工具名</string>
+  <string name="maple_phone_ui_confirm_mcp">确认 MCP 与插件调用</string>
+  <string name="maple_phone_ui_confirm_mcp_summary">调用 MCP 或插件工具前先显示工具名</string>
   <string name="maple_phone_ui_app_rules">应用规则与始终允许</string>
   <string name="maple_phone_ui_app_rules_summary">支付和银行类应用：不碰；聊天类应用：每一步都确认</string>
   <string name="maple_phone_ui_restrictions">解除限制</string>

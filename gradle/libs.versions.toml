@@ -32,11 +32,13 @@ junit = "4.13.2"
 json = "20260814"
 robolectric = "4.18.1"
 commonsCompress = "1.28.0"
+androidSvg = "1.4"
 xz = "1.12"
 zxing = "3.5.4"
 
 [libraries]
 kotlin-gradle-plugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }
+android-svg = { group = "com.caverock", name = "androidsvg", version.ref = "androidSvg" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }

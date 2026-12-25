@@ -7,6 +7,7 @@ internal data class AgentUiHandoffPayload(
     val conversationId: String,
     val promptSupplement: Supplement? = null,
     val supplements: List<Supplement> = emptyList(),
+    val mapleDive: Boolean = false,
 ) {
     val lastSupplementIndex: Int
         get() = (listOfNotNull(promptSupplement?.index) + supplements.map { it.index }).maxOrNull() ?: 0
@@ -27,6 +28,7 @@ internal data class AgentUiHandoffPayload(
             .put("version", VERSION)
             .put("conversationId", conversationId)
             .also { json ->
+                if (mapleDive) json.put("mapleDive", true)
                 promptSupplement?.let { json.put("promptSupplement", it.toJson()) }
             }
             .put(
@@ -56,6 +58,7 @@ internal data class AgentUiHandoffPayload(
                 val supplementsJson = json.optJSONArray("supplements") ?: JSONArray()
                 AgentUiHandoffPayload(
                     conversationId = json.optString("conversationId"),
+                    mapleDive = json.opt("mapleDive") == true,
                     promptSupplement = json.optJSONObject("promptSupplement")
                         ?.toSupplement(defaultIndex = 1),
                     supplements = (0 until supplementsJson.length()).mapNotNull { index ->

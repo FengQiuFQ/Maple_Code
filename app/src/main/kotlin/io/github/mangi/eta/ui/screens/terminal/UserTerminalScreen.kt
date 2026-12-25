@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -81,6 +82,7 @@ import io.github.mangi.eta.ui.components.maple.MapleCrossfade
 import io.github.mangi.eta.ui.components.maple.MapleInlineButton
 import io.github.mangi.eta.ui.components.maple.mapleAnimateItem
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.plugin.PluginTerminalActions
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,7 @@ internal fun UserTerminalScreen(
     store: UserTerminalStore,
     onOpenEnvironment: () -> Unit,
     onOpenConsole: (() -> Unit)? = null,
+    initialInput: String? = null,
 ) {
     val liveState = store.uiState.collectAsStateWithLifecycle()
     // 命令输出只刷新块列表，工具栏、输入与弹层只读取会话状态。
@@ -115,7 +118,7 @@ internal fun UserTerminalScreen(
     val hasBlocks by remember(liveState) {
         derivedStateOf { liveState.value.blocks.isNotEmpty() }
     }
-    val input = remember { TextFieldState() }
+    val input = rememberTextFieldState(initialText = initialInput.orEmpty())
     var showTasks by remember { mutableStateOf(false) }
     var showSessions by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -126,6 +129,17 @@ internal fun UserTerminalScreen(
         onStopOrDispose { refresh.cancel() }
     }
     val showLinuxGuide = state.environment.isLinux && !state.linuxReady
+    val terminalChanged = stringResource(R.string.maple_plugin_seams_terminal_changed)
+    val pluginInsert: (String) -> Unit = remember(store, input, state.activeSessionId, state.cwd, terminalChanged) {
+        val sessionId = state.activeSessionId
+        val cwd = state.cwd
+        val insert: (String) -> Unit = { text ->
+            val current = store.uiState.value
+            check(sessionId != null && current.activeSessionId == sessionId && current.cwd == cwd) { terminalChanged }
+            input.setTextAndPlaceCursorAtEnd(text)
+        }
+        insert
+    }
 
     fun submit() {
         val command = input.text.toString().trim()
@@ -160,6 +174,12 @@ internal fun UserTerminalScreen(
             },
             modeTarget = if (onOpenConsole != null) TerminalModeTarget.CONSOLE else null,
             onSwitchMode = { onOpenConsole?.invoke() },
+        )
+        PluginTerminalActions(
+            terminalId = state.activeSessionId.orEmpty(),
+            cwd = state.cwd,
+            enabled = !showLinuxGuide && state.activeSessionId != null,
+            onInsert = pluginInsert,
         )
         Box(
             modifier = Modifier

@@ -122,6 +122,7 @@ internal object ProviderRepository {
             provider.withSortOrder(nextOrder).also { replaceProvider(it) }
         }
         repairSelection()
+        SpeechSettingsRepository.configureDeepSeekInput(applicationContext, added)
         return added
     }
 
@@ -140,6 +141,7 @@ internal object ProviderRepository {
             }
         }
         repairSelection()
+        SpeechSettingsRepository.configureDeepSeekInput(applicationContext, provider)
     }
 
     internal suspend fun clearMatchingApiKey(id: String, matches: (String) -> Boolean): Boolean = mutationMutex.withLock {

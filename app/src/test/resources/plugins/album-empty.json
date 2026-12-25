@@ -1,0 +1,51 @@
+{
+  "view": {
+    "v": 2,
+    "accent": "app",
+    "type": "stack",
+    "style": {
+      "gap": "L"
+    },
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "progress",
+            "shape": "ring",
+            "value": 0,
+            "max": 12,
+            "label": "已用空间"
+          },
+          {
+            "type": "metric",
+            "label": "本周新贴纸",
+            "value": 13,
+            "tone": "good",
+            "trend": [
+              1,
+              2,
+              1,
+              null,
+              3,
+              4,
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "type": "emptyState",
+        "icon": "gallery",
+        "title": "还没有贴纸",
+        "message": "放回示例贴纸，或从别处导入",
+        "action": {
+          "label": "放回",
+          "action": "restore",
+          "icon": "refresh"
+        }
+      }
+    ]
+  },
+  "data": null
+}

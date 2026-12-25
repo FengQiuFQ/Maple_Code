@@ -323,7 +323,7 @@ internal fun LinuxEnvironmentScreen(
             MapleArrowPreference(
                 title = stringResource(R.string.capability_workspace),
                 summary = stringResource(R.string.capability_workspace_summary),
-                onClick = { onNavigate(AppRoute.Workspace) },
+                onClick = { onNavigate(AppRoute.Workspace()) },
             )
             MapleExpand(visible = baseReady) {
                 Column {
@@ -385,7 +385,7 @@ internal fun LinuxEnvironmentScreen(
                     onExtraAction = {
                         coroutineScope.launch {
                             kimiLaunchFailed = !KimiCliLauncher.launch(appContext, selectedDistribution)
-                            if (!kimiLaunchFailed) onNavigate(AppRoute.Terminal)
+                            if (!kimiLaunchFailed) onNavigate(AppRoute.Terminal())
                         }
                     },
                 )

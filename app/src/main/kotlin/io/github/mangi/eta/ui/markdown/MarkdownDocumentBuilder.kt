@@ -153,7 +153,11 @@ private class BlockConverter(
             }
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
-        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()))
+        val closed = node.child(MarkdownTokenTypes.CODE_FENCE_END)?.let { end ->
+            end.endOffset <= originalSource.length &&
+                source.substring(end.startOffset, end.endOffset) == originalSource.substring(end.startOffset, end.endOffset)
+        } == true
+        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()), closed = closed)
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {

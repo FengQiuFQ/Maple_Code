@@ -708,9 +708,7 @@ internal class DefaultThemeStoreService(
             val adjustments = previous?.takeIf { it.themeId == themeId }?.adjustments ?: ThemeAdjustments()
             val record = ActiveThemeRecord(themeId, chosen, adjustments, snapshot, schema = ActiveThemeRecord.SCHEMA)
             writeActiveRecord(record)
-            if (ThemePart.COLORS in chosen || ThemePart.DARK_MODE in chosen) {
-                AppearanceSettingsRepository.update { ThemeApplyRules.applyToSettings(it, manifest, chosen) }
-            }
+            AppearanceSettingsRepository.update { ThemeApplyRules.applyToSettings(it, manifest, chosen) }
             _active.value = ThemeRuntime(manifest, directory, chosen, adjustments)
         }
     }

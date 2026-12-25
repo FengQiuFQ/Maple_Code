@@ -7,6 +7,9 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Point
@@ -77,7 +80,8 @@ class AgentAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         serviceToken = SERVICE_TOKENS.incrementAndGet()
-        instance = this
+        uiSettleGate.clear()
+        service.value = this
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -93,10 +97,11 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     private fun clearCurrentInstance() {
-        if (instance === this) instance = null
+        service.compareAndSet(this, null)
         serviceToken = SERVICE_TOKENS.incrementAndGet()
         scrollEventObservationGate.clear()
         windowContentGenerations.clear()
+        uiSettleGate.clear()
         signalWindowChanged()
     }
 
@@ -112,19 +117,19 @@ class AgentAccessibilityService : AccessibilityService() {
                 } else {
                     bumpWindowContentGeneration(event.windowId)
                 }
-                uiSettleGate.recordActivity()
+                uiSettleGate.recordActivity(event.displayId)
                 signalWindowChanged()
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                 bumpWindowContentGeneration(event.windowId)
-                uiSettleGate.recordActivity()
+                uiSettleGate.recordActivity(event.displayId)
                 observeScrollEvent(event)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 bumpWindowContentGeneration(event.windowId)
-                uiSettleGate.recordActivity()
+                uiSettleGate.recordActivity(event.displayId)
             }
         }
     }
@@ -363,11 +368,31 @@ class AgentAccessibilityService : AccessibilityService() {
         return false
     }
 
-    internal fun currentUiActivitySequence(): Long = uiSettleGate.currentSequence()
+    internal fun currentUiActivitySequence(displayId: Int = android.view.Display.DEFAULT_DISPLAY): Long =
+        uiSettleGate.currentSequence(displayId)
 
-    internal fun awaitUiSettle(sinceSequence: Long, tool: String): Long {
-        if (Looper.myLooper() == Looper.getMainLooper()) return 0L
-        return uiSettleGate.awaitSettled(sinceSequence, UiSettleProfile.forTool(tool))
+    internal fun awaitUiSettle(
+        sinceSequence: Long,
+        tool: String,
+        displayId: Int = android.view.Display.DEFAULT_DISPLAY,
+    ): Long {
+        val connectionToken = serviceToken
+        if (instance !== this || Looper.myLooper() == Looper.getMainLooper()) return 0L
+        return uiSettleGate.awaitSettled(sinceSequence, UiSettleProfile.forTool(tool), displayId) {
+            instance === this && connectionToken == serviceToken
+        }
+    }
+
+    internal fun awaitUiActivity(
+        sinceSequence: Long,
+        timeoutMillis: Long,
+        displayId: Int = android.view.Display.DEFAULT_DISPLAY,
+    ): Boolean {
+        val connectionToken = serviceToken
+        if (instance !== this || Looper.myLooper() == Looper.getMainLooper()) return false
+        return uiSettleGate.awaitActivity(sinceSequence, timeoutMillis, displayId) {
+            instance === this && connectionToken == serviceToken
+        }
     }
 
     private fun signalWindowChanged() {
@@ -1846,8 +1871,8 @@ class AgentAccessibilityService : AccessibilityService() {
                 packageName = packageName?.toString().orEmpty(),
                 className = className?.toString().orEmpty(),
                 viewId = viewIdResourceName.orEmpty(),
-                text = (if (isShowingHintText) "" else text?.toString().orEmpty()).take(120),
-                description = contentDescription?.toString().orEmpty().take(120),
+                text = if (isPassword) "" else realText(),
+                description = contentDescription?.toString().orEmpty(),
                 password = isPassword,
             )
 
@@ -1886,8 +1911,8 @@ class AgentAccessibilityService : AccessibilityService() {
                 packageName = node.packageName?.toString().orEmpty(),
                 className = node.className?.toString().orEmpty(),
                 viewId = node.viewIdResourceName.orEmpty(),
-                text = node.text?.toString().orEmpty().take(120),
-                description = node.contentDescription?.toString().orEmpty().take(120),
+                text = if (node.isPassword) "" else node.realText(),
+                description = node.contentDescription?.toString().orEmpty(),
                 password = node.isPassword,
             )
             if (!identity.matches(refreshedIdentity)) return null
@@ -1910,8 +1935,8 @@ class AgentAccessibilityService : AccessibilityService() {
                     packageName = node.packageName?.toString().orEmpty(),
                     className = node.className?.toString().orEmpty(),
                     viewId = node.viewIdResourceName.orEmpty(),
-                    text = node.text?.toString().orEmpty().take(120),
-                    description = node.contentDescription?.toString().orEmpty().take(120),
+                    text = if (node.isPassword) "" else node.realText(),
+                    description = node.contentDescription?.toString().orEmpty(),
                     password = node.isPassword,
                 ),
             )
@@ -1958,8 +1983,9 @@ class AgentAccessibilityService : AccessibilityService() {
         private val SNAPSHOT_IDS = AtomicLong(0)
         private val CLIP_IDS = AtomicLong(0)
 
-        @Volatile
-        private var instance: AgentAccessibilityService? = null
+        private val service = MutableStateFlow<AgentAccessibilityService?>(null)
+        private val instance get() = service.value
+        val connected = service.map { it != null }.distinctUntilChanged()
 
         fun current(): AgentAccessibilityService? = instance
 

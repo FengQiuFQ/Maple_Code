@@ -180,6 +180,46 @@ class AgentMessageQueueReducerTest {
         assertFalse(enqueuedHead.queuedMessages.first().immediateInterrupt)
     }
 
+    @Test
+    fun mapleDiveQueueItemConsumesDraftModeAndKeepsItForDispatch() {
+        val item = QueuedMessageUi("dive", "plain prompt", mapleDive = true)
+        val queued = AgentMessageQueueReducer.enqueue(baseState(isStreaming = true).copy(mapleDiveArmed = true), item)
+        assertFalse(queued.mapleDiveArmed)
+        assertTrue(queued.queuedMessages.single().mapleDive)
+        assertFalse(queued.queuedMessages.single().canSteer)
+        assertEquals("plain prompt", queued.queuedMessages.single().content)
+        val (next, pending) = AgentMessageQueueReducer.pollNextToSendAfterRun(queued, stoppedByUser = false)
+        assertTrue(pending!!.mapleDive)
+        assertTrue(next.queuedMessages.isEmpty())
+    }
+
+    @Test
+    fun mapleDiveQueueItemCanBeRecalledAndDoesNotSteerIntoAnExistingRun() {
+        val initial = baseState(isStreaming = true).copy(queuedMessages = listOf(
+            QueuedMessageUi("ordinary", "first"), QueuedMessageUi("dive", "plain prompt", mapleDive = true),
+        ))
+        val (promoted, steering) = AgentMessageQueueReducer.promoteToInterrupt(initial, "dive")
+        assertNull(steering)
+        assertEquals("dive", promoted.queuedMessages.first().id)
+        assertFalse(promoted.queuedMessages.first().immediateInterrupt)
+        assertTrue(promoted.queuedMessages.first().mapleDive)
+        val recalled = AgentMessageQueueReducer.recallToDraft(promoted, "existing", "dive")!!
+        assertTrue(recalled.mapleDiveArmed)
+        assertEquals("existing\nplain prompt", recalled.input)
+        assertEquals("ordinary", recalled.queuedMessages.single().id)
+    }
+
+    @Test
+    fun userStopKeepsMapleDiveQueuedAndRecallKeepsAnAlreadyArmedDraft() {
+        val queued = baseState(isStreaming = true).copy(mapleDiveArmed = true, queuedMessages = listOf(
+            QueuedMessageUi("dive", "prompt", mapleDive = true), QueuedMessageUi("ordinary", "other"),
+        ))
+        val (stopped, next) = AgentMessageQueueReducer.pollNextToSendAfterRun(queued, stoppedByUser = true)
+        assertNull(next)
+        assertTrue(stopped.queuedMessages.first().mapleDive)
+        assertTrue(AgentMessageQueueReducer.recallToDraft(stopped, "draft", "ordinary")!!.mapleDiveArmed)
+    }
+
     private fun baseState(
         isStreaming: Boolean,
         input: String = "",

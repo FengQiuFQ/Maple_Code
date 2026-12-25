@@ -28,6 +28,7 @@ import org.json.JSONObject
  */
 internal class AgentSkillTools(
     private val skillIndexService: SkillIndexService?,
+    private val pluginContext: io.github.mangi.eta.agent.plugin.PluginRunContext? = null,
     private val skillLoader: SkillLoader?,
     private val skillResourceReader: SkillResourceReader?,
     private val githubSkillSource: PublicGitHubSkillSource?,
@@ -58,7 +59,7 @@ internal class AgentSkillTools(
         val limit = args.optInt("limit", 50).coerceIn(1, 200)
         val offset = args.optInt("offset", 0).coerceAtLeast(0)
         val group = args.optString("group").trim()
-        val available = indexService.listInstalledSkills()
+        val available = (indexService.listInstalledSkills() + pluginContext?.available().orEmpty())
             .filter { entry -> SkillCompatibilityChecker.evaluate(entry).available }
             .filter { entry -> isVisibleInCurrentRun(entry.id) }
         val page = SkillDiscovery.search(available, runSkillGroups, query, group, offset, limit)
@@ -106,11 +107,13 @@ internal class AgentSkillTools(
         if (skillId.isBlank()) return errorResult("MISSING_PARAM", "缺少 skillId")
         val maxChars = args.optInt("maxChars", 16_000).coerceIn(512, 64_000)
         val entry = indexService.findInstalledSkill(skillId)
+            ?: pluginContext?.available()?.firstOrNull { it.id == skillId }
             ?: return errorResult("NOT_FOUND", "未找到 skill：$skillId")
         if (!isVisibleInCurrentRun(entry.id)) return nextTurnRequired(entry.id)
         val compat = SkillCompatibilityChecker.evaluate(entry)
         if (!compat.available) return errorResult("INCOMPATIBLE", compat.reason ?: "当前环境不可用")
-        val resolved = loader.load(entry, "agent 主动读取 skill")
+        val resolved = (if (entry.source.startsWith("plugin:")) pluginContext?.load(entry, user = false)
+            else loader.load(entry, "agent 主动读取 skill"))
             ?: return errorResult("READ_FAILED", "读取 SKILL.md 失败：${entry.skillFilePath}")
         val body = if (resolved.bodyMarkdown.length <= maxChars) {
             resolved.bodyMarkdown
@@ -146,6 +149,7 @@ internal class AgentSkillTools(
         val relativePath = args.getString("relativePath").trim()
         val maxChars = args.optInt("maxChars", 16_000).coerceIn(512, 64_000)
         val entry = indexService.findInstalledSkill(skillId)
+            ?: pluginContext?.available()?.firstOrNull { it.id == skillId }
             ?: return errorResult("NOT_FOUND", "未找到已启用 Skill：$skillId")
         if (!isVisibleInCurrentRun(entry.id)) return nextTurnRequired(entry.id)
         val compatibility = SkillCompatibilityChecker.evaluate(entry)
@@ -155,7 +159,10 @@ internal class AgentSkillTools(
                 compatibility.reason ?: "当前环境不可用",
             )
         }
-        return when (val result = reader.readText(entry, relativePath)) {
+        val result = if (entry.source.startsWith("plugin:") && pluginContext != null) {
+            pluginContext.resource(entry, relativePath)
+        } else reader.readText(entry, relativePath)
+        return when (result) {
             is SkillResourceReadResult.Success -> {
                 val truncated = result.text.length > maxChars
                 val visibleText = if (truncated) {

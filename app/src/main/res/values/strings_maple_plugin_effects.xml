@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_effects_loading">Loading plugin view…</string>
+    <string name="maple_plugin_effects_running">Running plugin action…</string>
+    <string name="maple_plugin_effects_refresh">Refresh</string>
+    <string name="maple_plugin_effects_copy">Copy result</string>
+    <string name="maple_plugin_effects_insert">Insert into message</string>
+    <string name="maple_plugin_effects_command_result">Command result</string>
+    <string name="maple_plugin_effects_failed">Plugin action failed</string>
+    <string name="maple_plugin_effects_context_title">Share action context</string>
+    <string name="maple_plugin_effects_context_body">Allow %1$s to use these fields for actions in this conversation: %2$s.</string>
+    <string name="maple_plugin_effects_context_draft">current message draft</string>
+    <string name="maple_plugin_effects_context_clipboard">clipboard text</string>
+    <string name="maple_plugin_effects_context_message">selected message</string>
+    <string name="maple_plugin_effects_context_diff">selected changes</string>
+    <string name="maple_plugin_effects_allow">Allow and continue</string>
+    <string name="maple_plugin_effects_open_link">Open link</string>
+    <string name="maple_plugin_effects_link_body">Open %1$s in the browser?\n\n%2$s</string>
+    <string name="maple_plugin_effects_open">Open</string>
+    <string name="maple_plugin_effects_stale">The plugin or conversation changed. Open the action again.</string>
+    <string name="maple_plugin_effects_no_session">Open a conversation to insert this text.</string>
+    <string name="maple_plugin_effects_needs_gesture">Use the action button to apply this operation.</string>
+    <string name="maple_plugin_effects_expired">The result arrived after this action expired. Tap again to run it.</string>
+    <string name="maple_plugin_effects_timeout">The plugin did not return a result before the request timed out.</string>
+    <string name="maple_plugin_effects_unknown_panel">The plugin has no available panel named %1$s.</string>
+    <string name="maple_plugin_effects_unsupported_page">This page is not connected yet: %1$s.</string>
+    <string name="maple_plugin_effects_unsupported">This plugin effect is not connected yet: %1$s.</string>
+    <string name="maple_plugin_effects_invalid">The plugin returned an invalid action: %1$s.</string>
+    <string name="maple_plugin_effects_invalid_view">The plugin did not return a valid view.</string>
+    <string name="maple_plugin_effects_terminal_input">A terminal insertion must contain one command of at most 512 characters, without control characters.</string>
+    <string name="maple_plugin_effects_terminal_missing">Open the terminal input to insert this command.</string>
+    <string name="maple_plugin_effects_clipboard_failed">The system clipboard is unavailable.</string>
+    <string name="maple_plugin_effects_pending">The plugin returned a pending operation without a result channel.</string>
+    <string name="maple_plugin_effects_command_depth">The plugin command returned too many nested actions.</string>
+    <string name="maple_plugin_effects_too_many">The plugin returned more than four actions.</string>
+    <string name="maple_plugin_effects_change_queue_full">The plugin has 120 pending field changes. Wait for the current action to finish.</string>
+    <string name="maple_plugin_effects_history_import">History import is unavailable. No conversations were imported.</string>
+    <string name="maple_plugin_effects_session_continue">Resuming a conversation is unavailable. No message was sent.</string>
+    <string name="maple_plugin_effects_session_migrate">Conversation migration is unavailable. No conversations were written.</string>
+    <string name="maple_plugin_history_title">Import chat history</string>
+    <string name="maple_plugin_history_confirm">Create %1$d new conversations from user and assistant text in this ZIP? Existing chats stay unchanged.</string>
+    <string name="maple_plugin_history_action">Import</string>
+    <string name="maple_plugin_history_done">Created %1$d conversations.</string>
+    <string name="maple_plugin_history_partial">Imported %1$d of %2$d conversations. Select only the remaining chats. %3$s</string>
+</resources>

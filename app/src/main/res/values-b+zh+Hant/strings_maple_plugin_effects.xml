@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_effects_loading">正在載入外掛程式檢視…</string>
+    <string name="maple_plugin_effects_running">正在執行外掛程式操作…</string>
+    <string name="maple_plugin_effects_refresh">重新整理</string>
+    <string name="maple_plugin_effects_copy">複製結果</string>
+    <string name="maple_plugin_effects_insert">填入訊息</string>
+    <string name="maple_plugin_effects_command_result">指令結果</string>
+    <string name="maple_plugin_effects_failed">外掛程式操作失敗</string>
+    <string name="maple_plugin_effects_context_title">共用操作內容</string>
+    <string name="maple_plugin_effects_context_body">允許 %1$s 在此對話的操作中使用以下內容：%2$s。</string>
+    <string name="maple_plugin_effects_context_draft">目前訊息草稿</string>
+    <string name="maple_plugin_effects_context_clipboard">剪貼簿文字</string>
+    <string name="maple_plugin_effects_context_message">所選訊息</string>
+    <string name="maple_plugin_effects_context_diff">所選差異</string>
+    <string name="maple_plugin_effects_allow">允許並繼續</string>
+    <string name="maple_plugin_effects_open_link">開啟連結</string>
+    <string name="maple_plugin_effects_link_body">在瀏覽器中開啟 %1$s？\n\n%2$s</string>
+    <string name="maple_plugin_effects_open">開啟</string>
+    <string name="maple_plugin_effects_stale">外掛程式或對話已變更，請重新開啟此操作。</string>
+    <string name="maple_plugin_effects_no_session">請先開啟對話，再填入此文字。</string>
+    <string name="maple_plugin_effects_needs_gesture">請點選操作按鈕執行此動作。</string>
+    <string name="maple_plugin_effects_expired">結果回傳時操作已過期，請再次點選執行。</string>
+    <string name="maple_plugin_effects_timeout">請求已逾時，外掛程式仍未回傳結果。</string>
+    <string name="maple_plugin_effects_unknown_panel">外掛程式沒有名為 %1$s 的可用面板。</string>
+    <string name="maple_plugin_effects_unsupported_page">此頁面尚未接入：%1$s。</string>
+    <string name="maple_plugin_effects_unsupported">此外掛程式效果尚未接入：%1$s。</string>
+    <string name="maple_plugin_effects_invalid">外掛程式回傳了無效操作：%1$s。</string>
+    <string name="maple_plugin_effects_invalid_view">外掛程式未回傳有效檢視。</string>
+    <string name="maple_plugin_effects_terminal_input">終端機回填須為一條不超過 512 字的命令，且不含控制字元。</string>
+    <string name="maple_plugin_effects_terminal_missing">請先開啟終端機輸入區，再填入此命令。</string>
+    <string name="maple_plugin_effects_clipboard_failed">系統剪貼簿目前不可用。</string>
+    <string name="maple_plugin_effects_pending">外掛程式回傳了等待中的操作，但沒有結果通道。</string>
+    <string name="maple_plugin_effects_command_depth">外掛程式指令回傳了過多巢狀操作。</string>
+    <string name="maple_plugin_effects_too_many">外掛程式回傳的操作超過四項。</string>
+    <string name="maple_plugin_effects_change_queue_full">外掛程式已有 120 項欄位變更等待處理，請等待目前操作完成。</string>
+    <string name="maple_plugin_effects_history_import">目前未接入舊聊天寫入，未匯入任何聊天。</string>
+    <string name="maple_plugin_effects_session_continue">目前未接入會話繼續，未傳送任何訊息。</string>
+    <string name="maple_plugin_effects_session_migrate">目前未接入會話遷移，未寫入任何會話。</string>
+    <string name="maple_plugin_history_title">匯入聊天記錄</string>
+    <string name="maple_plugin_history_confirm">將 ZIP 中選取的 %1$d 段問答文字分別匯入為新對話？已有對話維持不變。</string>
+    <string name="maple_plugin_history_action">匯入</string>
+    <string name="maple_plugin_history_done">已新增 %1$d 個對話。</string>
+    <string name="maple_plugin_history_partial">已匯入 %1$d/%2$d 個對話。請只選取其餘對話。%3$s</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="maple_dive_composer_expand">Expand input</string>
+    <string name="maple_dive_composer_collapse">Collapse input</string>
+    <string name="maple_dive_composer_close">End session</string>
+    <string name="maple_dive_composer_input_hint">What would you like to do?</string>
+    <string name="maple_dive_composer_edit">Enter a request</string>
+    <string name="maple_dive_composer_send">Send</string>
+    <string name="maple_dive_composer_stop">Stop</string>
+    <string name="maple_dive_composer_speech_start">Start voice input</string>
+    <string name="maple_dive_composer_speech_finish">Finish voice input</string>
+    <string name="maple_dive_composer_speech_starting">Starting microphone…</string>
+    <string name="maple_dive_composer_speech_listening">Listening · Pause to run</string>
+    <string name="maple_dive_composer_speech_recognizing">Recognizing speech…</string>
+</resources>

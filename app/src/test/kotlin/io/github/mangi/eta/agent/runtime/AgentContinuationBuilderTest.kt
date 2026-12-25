@@ -114,6 +114,20 @@ class AgentContinuationBuilderTest {
         assertEquals("user-run-old-supplement-7", continuation.history.single().messageId)
     }
 
+    @Test
+    fun mapleDiveContinuationPreservesUiRoutingWithoutAddingPromptMarkers() {
+        val request = AgentRuntimeWire.RunRequest(
+            runId = "dive-run", prompt = "original", config = modelConfig(), images = emptyList(),
+            handoff = AgentRuntimeWire.EntryHandoff("dive-run", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
+                AgentUiHandoffPayload("conversation", mapleDive = true).toJson()),
+        )
+        val next = AgentContinuationBuilder.build(request, AgentModelClient.ModelResponse.Text("done"), "continue")
+        assertEquals("continue", next.prompt)
+        assertEquals(AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, next.handoff?.source)
+        assertTrue(AgentUiHandoffPayload.from(next.handoff!!.payload).mapleDive)
+        assertEquals("conversation", next.effectiveModelSessionId)
+    }
+
     private fun modelConfig(): AgentModelClient.ModelConfig =
         AgentModelClient.ModelConfig(
             baseUrl = "https://example.invalid/v1",

@@ -3,7 +3,16 @@ package io.github.mangi.eta.agent.model.provider
 import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.data.model.CustomBody
+import io.github.mangi.eta.data.model.GeminiEndpointMode
+import io.github.mangi.eta.data.model.OpenAiEndpointMode
+import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.ProviderSourceTypes
+import io.github.mangi.eta.data.model.ProviderTypes
 import io.github.mangi.eta.data.provider.ProviderConnectionProfile
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -37,7 +46,7 @@ internal enum class EndpointKind {
 }
 
 internal enum class ProviderRequestPurpose {
-    CHAT, COMPACTION, REPLY_REWRITE, TRANSCRIPT_REFINE, TITLE_GENERATION;
+    CHAT, COMPACTION, REPLY_REWRITE, TRANSCRIPT_REFINE, TITLE_GENERATION, PLUGIN_TEXT;
 
     val allowsTools: Boolean get() = this == CHAT
 }
@@ -49,7 +58,17 @@ internal data class ProviderRequest(
     val sessionId: String = java.util.UUID.randomUUID().toString(),
     val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     val toolResultImages: Map<String, List<AgentModelClient.ModelImage>> = emptyMap(),
+    val maxOutputTokens: Int? = null,
 ) {
+    init {
+        require(maxOutputTokens == null || purpose == ProviderRequestPurpose.PLUGIN_TEXT) {
+            "plugin_text_token_limit_purpose"
+        }
+        if (purpose == ProviderRequestPurpose.PLUGIN_TEXT) {
+            require(maxOutputTokens != null && maxOutputTokens in 1..8192) { "plugin_text_token_limit" }
+        }
+    }
+
     val effectiveConfig: AgentModelClient.ModelConfig get() {
         val connected = ProviderConnectionProfile.forAuthMode(config.authMode)?.let { profile ->
             config.copy(
@@ -60,7 +79,34 @@ internal data class ProviderRequest(
                 apiKey = "",
             )
         } ?: config
-        return if (!purpose.allowsTools && purpose != ProviderRequestPurpose.COMPACTION) {
+        return if (purpose == ProviderRequestPurpose.PLUGIN_TEXT) {
+            require(connected.authMode != ProviderAuthModes.OPENAI_CHATGPT &&
+                connected.reasoningCapabilities?.supportsMaxTokens != false) { "plugin_text_token_limit_unsupported" }
+            val limit = requireNotNull(maxOutputTokens)
+            val tokenBody = when (connected.providerType) {
+                ProviderTypes.OPENAI_COMPATIBLE -> CustomBody(
+                    when {
+                        connected.openAiEndpointMode == OpenAiEndpointMode.RESPONSES -> "max_output_tokens"
+                        connected.providerSourceType == ProviderSourceTypes.OPENAI -> "max_completion_tokens"
+                        else -> "max_tokens"
+                    },
+                    JsonPrimitive(limit),
+                )
+                ProviderTypes.ANTHROPIC -> CustomBody("max_tokens", JsonPrimitive(limit))
+                ProviderTypes.GEMINI -> if (GeminiEndpointMode.normalize(connected.geminiEndpointMode) == GeminiEndpointMode.VERTEX_AI) {
+                    CustomBody("generationConfig", buildJsonObject { put("maxOutputTokens", limit) })
+                } else {
+                    CustomBody("generation_config", buildJsonObject { put("max_output_tokens", limit) })
+                }
+                else -> error("plugin_text_provider_unsupported")
+            }
+            connected.copy(
+                systemPrompt = "",
+                hostedWebSearchEnabled = false,
+                extraBodyJson = "",
+                customBody = listOf(tokenBody),
+            )
+        } else if (!purpose.allowsTools && purpose != ProviderRequestPurpose.COMPACTION) {
             connected.copy(hostedWebSearchEnabled = false, extraBodyJson = "", customBody = emptyList())
         } else connected
     }

@@ -56,6 +56,8 @@ import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import io.github.mangi.eta.ui.model.pluginToolCard
+import io.github.mangi.eta.ui.components.plugin.PluginToolCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -75,6 +77,7 @@ import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.maple.MapleCrossfade
+import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.mapleAnimateContentSize
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import androidx.compose.runtime.getValue
@@ -205,6 +208,7 @@ private fun ToolActivityRowContent(
     // 结果只有一行且已作为结论显示时，展开不会带来新信息，不提供展开入口。
     val resultDetail = message.resultSummary?.trim()?.takeIf { it.isNotEmpty() && it != outcome }
     val hasDetail = (!message.command.isNullOrBlank() && message.toolName != io.github.mangi.eta.agent.widget.InlineWidget.TOOL_NAME) ||
+        !message.presentationJson.isNullOrBlank() ||
         resultDetail != null ||
         showBrowserShortcut
 
@@ -422,13 +426,26 @@ private fun ToolActivityDetail(
         } else if (!message.command.isNullOrBlank() && message.toolName != io.github.mangi.eta.agent.widget.InlineWidget.TOOL_NAME) {
             ToolCommandBlock(command = message.command, context = message.argumentsSummary)
         }
-        val result = message.resultSummary?.takeIf(String::isNotBlank)
+        val pluginCard = remember(message.presentationJson, message.toolName) { message.pluginToolCard() }
+        MapleExpand(visible = pluginCard != null) {
+            pluginCard?.let { PluginToolCard(id = message.id, card = it) }
+        }
+        val result = (pluginCard?.text ?: message.resultSummary)?.takeIf(String::isNotBlank)
         if (result != null) {
             ToolResultText(
                 id = message.id,
                 result = result,
                 monospace = message.isTerminalTool(),
             )
+        }
+        MapleExpand(visible = pluginCard?.textTruncated == true) {
+            pluginCard?.let { card ->
+                Text(
+                    text = stringResource(R.string.maple_plugin_toolcard_text_truncated, card.text.length),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
         if (showBrowserShortcut) {
             val session = LocalAgentBrowserSession.current

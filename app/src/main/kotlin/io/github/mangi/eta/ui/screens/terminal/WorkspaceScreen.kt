@@ -99,7 +99,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 点按文件在 Linux 文件页的文件检查器里打开（/workspace 下同一个文件）；Linux 环境未安装时说明状态并给出安装入口。
  */
 @Composable
-internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit = {}) {
+internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit = {}, openPath: String? = null) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val store = remember(context.applicationContext) { WorkspaceFileStore(context) }
@@ -118,6 +118,7 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
     var accessError by remember { mutableStateOf<String?>(null) }
     /** Linux 环境未安装时，点按的文件名；非空时弹出说明与安装入口。 */
     var linuxMissingFor by remember { mutableStateOf<String?>(null) }
+    var initialPathHandled by rememberSaveable { mutableStateOf(openPath == null) }
     val busy = progress != null
 
     val refreshAccess: () -> Unit = { accessRequest++ }
@@ -278,6 +279,24 @@ internal fun WorkspaceScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit 
                 )
                 else -> startExport(entry)
             }
+        }
+    }
+
+    LaunchedEffect(openPath, revision) {
+        val requested = openPath ?: return@LaunchedEffect
+        if (initialPathHandled) return@LaunchedEffect
+        try {
+            val parent = requested.substringBeforeLast('/', "")
+            // Use the same resolved-path and symlink checks as a user opening a listed entry.
+            val entry = store.list(parent).firstOrNull { it.path == requested }
+                ?: throw NoSuchFileException(requested)
+            path = if (entry.directory) entry.path else parent
+            initialPathHandled = true
+            if (!entry.directory) openInInspector(entry)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            listError = listFailureReason(context, failure)
         }
     }
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_fence_title">%1$s · %2$s</string>
+    <string name="maple_plugin_fence_expand">Render with %1$s</string>
+    <string name="maple_plugin_fence_view">Show plugin view</string>
+    <string name="maple_plugin_fence_source">Show source code</string>
+    <string name="maple_plugin_fence_loading">Rendering code block…</string>
+    <string name="maple_plugin_fence_timeout">The renderer timed out. The source code is shown.</string>
+    <string name="maple_plugin_fence_busy">Other code blocks are rendering. Retry to render this block.</string>
+    <string name="maple_plugin_fence_invalid">The plugin returned an invalid view. The source code is shown.</string>
+    <string name="maple_plugin_fence_failed">Rendering failed. The source code is shown.</string>
+</resources>

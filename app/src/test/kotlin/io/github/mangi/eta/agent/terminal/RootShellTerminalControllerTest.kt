@@ -17,6 +17,24 @@ class RootShellTerminalControllerTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun fileGuardTargetsRespectEnvironmentAndDoNotResolveGuestLinksOnTheHost() {
+        val execution = TerminalExecutionContext(TerminalEnvironment.ALPINE, null,
+            userWorkspacePath = "/private", projectWorkspacePath = "/project")
+        RootShellTerminalController(NoopLogger, rootAvailable = { true }, executionContext = execution).use { tools ->
+            val args = JSONObject().put("path", "file.txt")
+            assertEquals("/project/file.txt", tools.fileToolTarget(args))
+            assertEquals("/project/docs/file.txt", tools.fileToolTarget(args.put("cwd", "docs")))
+            assertEquals("/storage/emulated/0/file.txt", tools.fileToolTarget(args.put("path", "~/file.txt")))
+            assertEquals("/private/file.txt", tools.fileToolTarget(args.put("identity", "user")))
+            assertEquals("/root/file.txt", tools.fileToolTarget(args.put("environment", "linux")))
+            assertEquals("/workspace/docs/link/../file.txt", tools.fileToolTarget(args.put("path", "link/../file.txt")))
+            assertEquals("/elsewhere", tools.fileToolTarget(args.put("path", "/elsewhere")))
+            args.remove("path")
+            assertEquals("/workspace/docs", tools.fileToolTarget(args))
+        }
+    }
+
+    @Test
     fun sessionExecKeepsShellEnvironment() {
         val controller = RootShellTerminalController(NoopLogger)
         try {

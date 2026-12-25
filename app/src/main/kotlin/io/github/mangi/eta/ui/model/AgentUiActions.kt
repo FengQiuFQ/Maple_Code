@@ -10,6 +10,7 @@ sealed interface AgentHomeAction {
     data class ReasoningEffortChanged(val effort: ReasoningEffort) : AgentHomeAction
     data class UltraModeChanged(val enabled: Boolean) : AgentHomeAction
     data class GoalModeArmedChanged(val armed: Boolean) : AgentHomeAction
+    data class MapleDiveArmedChanged(val armed: Boolean) : AgentHomeAction
     data class DraftGoalMaxContinuationsChanged(val limit: Int) : AgentHomeAction
     /** 把子代理工具行 [messageId] 对应的前台子代理转到后台。 */
     data class MoveSubagentToBackground(val messageId: String) : AgentHomeAction

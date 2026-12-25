@@ -1,0 +1,98 @@
+{
+  "view": {
+    "v": 2,
+    "accent": "app",
+    "type": "stack",
+    "style": {
+      "gap": "L"
+    },
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "progress",
+            "shape": "ring",
+            "value": 4,
+            "max": 12,
+            "label": "已用空间"
+          },
+          {
+            "type": "metric",
+            "label": "本周新贴纸",
+            "value": 13,
+            "tone": "good",
+            "trend": [
+              1,
+              2,
+              1,
+              null,
+              3,
+              4,
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "type": "gallery",
+        "items": [
+          {
+            "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAEd0lEQVR42u3aaztVWxTA8fHt6qR0U6GQy3YLkaQkFbkUJaUL3aOESLZ7ZLvfEqFQKNXJqdPFOV9gnjHX8aI3c/S0tr3WtJ/xPP9P8HuxnjXHGHBj6N/rg/9g1waw5dL+5dK+5ZK+HyW9P65iPd+vYN3fL3d9wy65vhW7vhZ3fr34FPv7QoesqP1L0ZMv57G2z4VY6+dzLX9hZ5uxpYKmpYLGpfzGT/kNn85gzj9P18vyHn/Ecus+5j76kIPVfsiufZ9d8/7UQ2wxq3oxq2oxs+pdZuW7k9iDtycqZMfvL2AZ9xYyyuePYWXz6WVz6Xfnjt7B3qTdNrr1+shN2eEbs1jq9dnUazOHsNKZlNLplJLpg1exV8lXjC6/PHBJllQ8hSVenEq8MLkfK5pMKJpIOD8BrEPoxBcaQKyj0okvfAGsQ+jEn5NArKPUiUMg1iF04s6OA+sQOvsKxoF1CB0DiHXUOrH5Y8A6hI4BxDpqnZgzY8A6hE7M6efAOoSOBGIdQic6zwBiHZVOdN4osA6hE5U7CqxD6ETlIBDrqHUic54B6xA6kdkSaA3oNM8JrOmN0WvROCtrmJE5p4XzlfCQjiN7BHTWaVkQLfPilzr12EvxeEq2ujqOUwaQ1+jUTcpWUceRNQIa6rQijVmdugnx6IVsVXQisobBK3Vqx2Xu60RkDoO36tSMiZrnwk2dcAnkvToPsVHhjk74ySHwgq8yoVM9KtzRCTuBQF6tU/1MVI8I0zoSyOt1qrBhYU4n7Pgg6PCv7GmdSgQypROKQGviJeGmTuWQMKcTmiGBvF/nwaDMhM7eYwNg+xvdGp2KAWFCxwCye4JhjY4E+n2dkPQBsH2+Y41ORb8woROS3g+2T7+s0bnfJ0zohBztB9tng9boYCZ0gtMQyO7JqTU693qFCZ3gtD6wfa5sjY4E+n2doCMGkL1Td2t0ynuECR0JZPtOwhqd8m5hQifocC/YvrGxRgczobMntRd02Gdpq2MAabDt87ROWZcwp7P7UA/osAv1tA5mTscA0mNTrKdOYEoP6LNH11An8GA36HNl4Amduy7hjo4E0uoGQzedgGQJpNeFilY6AcldoOH9jj46/gcQSNfrJru+yj/r+Cd1gc63X7br+Ce5YE1cxnnuJUHr7Ep0wVq8GzQ3GzShYwCxjlpn5/5OYB1CZwWIdVQ6OxM6gXUInR3xT4F1CB0JxDqEjl8cArGOWscvrgNYh9Dx24dArKPW2R7bAaxD6GyPbQfWIXS2xbQD6xA6/wOxjlJnW/QTYB1CZ+sKEOsodLZGIRDrqHW2RLYB6xA6K0Cso9LZ4mgD1iF0NjtagXUInc0RrcA6hI5vOAKxjlrHN7wFWIfQ8Q1DINZR62xCINYhdDaFNgPrEDoSiHUInY17JRDrKHU2hjQB6xA6PitArKPQ8QlGINZR6/gENwLrEDobggwg1lHpSCDWIXQ27GkA1iF0/tjdAKxD6BhArKPWWR/oBNYhdAwg1lHrrA9wAusQOusC6oF1CJ11/vX/Afik/lkoo6XgAAAAAElFTkSuQmCC",
+            "alt": "海",
+            "caption": "海边",
+            "action": {
+              "id": "pick",
+              "args": {
+                "id": "sea"
+              }
+            }
+          },
+          {
+            "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAEEklEQVR42u3aV3cTVxDA8fl2IQECCYSeQkkIhA4ppNGTAIFAQi8PWLZsWe6WZcm9Y0gopiTU0JJQbEu28ftl5krL4cF3OFpZu1fKnPP/BL+HPXtnBsb6To/2ntKdHMF6TmDJnuPJbuxYgjqa6Do63HVEd3io85Dut0Gs41fsWcdBqv3AU+oX7Enbft2+x1jrz9h/rXuplj3/Uruxf5p/0v34CGv6AXvYtEu380Ec24Hdj2+/H8O23aO2Yn83btF9fxeLfofdiX6r++Z2A/Y1dovafCuy+WbkK92XN7D6L7C/6j/XbfqzDtuIXac2XK/dcK12vW7dVaxmLXalZg0GosPoXKlZDaLD6AxoINEx6gxUrwbRYXQGqleB6DA6l1NAomPSuVz9GYgOo6OBRMesc6lqJYgOo0NAosPoXKpaAaLD6FwkINEx6xCQ6DA6F6s+BdFhdC5UEpDoGHUuVC4H0WF0XgKJzsQ6f1R+AqLD6BBQXuio8UbqedSpgRqL6OqxHOn8XvEx2KyjxmO61+iosTo1itVik6uTBioYHTVag02iDgFZqKPG46511AhWjU2KzvmKZVCQOmqkCsteRwMVqI5KVmJZ6pyvWAoFrKOSFVg2OufCBJT3X2VGRyXD2eicCy+BwtahEmHXOgRU8DoqUY650+l3gHz+V861jkqE3On0hxdDXrwkstRxgDLWIaD/g44aLsNc6Jwt/wh8f6N7o6OGS13opIH8nWB4o5MCylTnbPmH4Pt8xxsdzIVOXxrI1+mXNzpqOOhCRwP5PRv0RkcNBV3o9JV/AL5PTr3RUUMlLnR6QwTk81zZG50UUKY6vaH3wfepuzc6aqjYhQ4B+b6T8EbHAcpMp8cB8nNj442OBspYpye0CGzYZ1mrQ0A2bPtyraMGA+50ukMLwYZdaK51NJAbne4yDWTDpthOne6yBWDPHt1CnS4HyIorg1zoqMGibHRSQBbdYNim01U2H2y7ULFKp1MDWXe/Y49OZ+k8sPa6ya+v8qs6BGTz7ZfvOh0ElA+Xcbl7SfA6HaVzIR/vBt3NBl3oEJDoMDrtpXNAdBid9qAGEh2TDgGJDqPTFnwPRIfRSQGJjlGnLTgbRIfRaSUg0THrpIFEx6TTWjILRIfRaXGARGdinZaSd0F0GB0CEh1Gp1kDiY5Rp7nkHRAdRoeARIfRaSqeCaLD6Ggg0THrEJDoMDrx4hkgOoxOCkh0jDrx4rdBdBidGAGJjlknFtBAomPSiQWmg+gwOo0OkOhMrJMCEh2jTmNgGogOoxPVQKJj1IkGpoLoMDrRoqkgOoxOgwYSHaNOQ9FbIDqMDgGJDqMTcYBEZ2KdSNGbIDqMDgGJDqNTf2YKiA6jkwYSHZMOAYkOo1N35g0QHUYHewHfpI2vNJ5OFwAAAABJRU5ErkJggg==",
+            "alt": "日落",
+            "caption": "黄昏前",
+            "action": {
+              "id": "pick",
+              "args": {
+                "id": "sunset"
+              }
+            }
+          },
+          {
+            "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAEBElEQVR42u3a11IUURCA4X47FMWIiChiFsScFXNWcg4KKjlIWpKYc84ZAQVzAsMLjH161ipvTls7y84c1q76n+C7mJrT3VD6q+PIz3bsMPajrYQq/u7DirBhX+FwK1YwhLXkD7XkfcOac7GvzTmqpuwvqqwvjVmfGzOpjE8nsHTsY0MalfoBqz+Eva8/qKo78E61/13t/re1+6i9b2qwPdhgze7BamzXgGrnQNXO11U7qO2vKrFtWH/l1v4KbEufKqWvPKW3fLPdy+ObqI09qg09xza8OLaeWvf8KLYWe3Z0zbMy1dOy1dSqJ6XYSuxx6QrVkeWPVCA6jM4yG0h0dDrLHh4G0WF0CEh09DpLEUh0GJ2lDwhIdHQ6yQgkOoxO8oMSEB1GZ8n9EhAdRoeAREevk4RAosPoJN0jINHR6STdKwbRYXQSCUh0tDqJd4tBdBidxQgkOoyODSQ6Wp1Fd4pAdBgdAhoNOl3WANbp73UH1a561UaFSGfh7SIwWeekNYj9U8dHtVr92Mjq2EDho9NCjaCOAjJQp5tonOlgzVYfNiI6C24RUPjpNFHB6yy4VQjhqtNo9WJB6sxXQOGrc4IKRmf+zUIIg68yo9Ng9QajM88GCmOdBusl5lhHAYW9Tj3lTGfejQIw4V851Dp1CORIZy4CjYqXRJA6dVaPMx0C+g90aikHOnOuF4Dnb3R3dGqsHgc6fiBvJxju6NhAgeokXM8Hz+c77ujUWC8c6CRcU0AeT7/c0akmoEB1FJDns0F3dDAHOrMVkNeTU3d0qv4ABaQz+2o+eD5XdkfHBgpUJ56APJ66u6NTaT13oBN/NQ8830m4o0NAAevEXyEgbzc27uhgDnRmIZAJ+yxjdQjIgG1fqHUqEMiRzszLeWDCLjTUOpgzHT+QCZtiM3XiLueCOXt0A3XiLhGQIVcGodApt4Gc6iggo24wTNOZoYAMu1AxSmfGxVww8H7HHJ3Yizlg7HWTV1/lv3UUkMm3X57rxF4gIPMv40L3kuB1piPQaLwbdDYbdKBDQKKj14k5nwOiw+jEnM8G0WF0FJDoMDrTzhGQ6Oh0FJDoMDrRCkh09DrRZ7NBdBid6LNZIDqMzlQEEh1GZ+oZAhIdnc4UBBIdRoeAREevM+V0FogOozPZDyQ6Gp3JpzNBdBidSacyQXQYHT+Q6Oh0FJDoMDoTuwlIdHQ6Ckh0GJ0J3RkgOozOhJMZIDqMjh9IdHQ6UQgkOoxOVBcBiY5ORwGJDqMzXgGJjl5nfGc6iA6jM84PJDoaHQISHb3OuI50EB1GJ9IGEh2djgISHUYnsj0NRIfRGYtAosPoEJDo6HXGtKWB6DA6NpDoaHUUkOgwOhE+AhIdnU6EL/U3TtnCtuJSuscAAAAASUVORK5CYII=",
+            "alt": "苔",
+            "action": {
+              "id": "pick",
+              "args": {
+                "id": "moss"
+              }
+            }
+          },
+          {
+            "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAEJElEQVR42u3aWVcUVxDA8fp2xjXuigoazSLuRqMmmsQlxhiXuMY1LzL7PsPAsCgICERNBE3cECXuS9gGlde26nbPOXnwXs/0MN2XSZ3z/wS/hz59qwo6fxvpPJulzmQ7zgx3nKbaTw1RJ7HBSydEvw5gbccH2o71U0f7W4/+23pEdPhVC3YIe9nyy8uL2MEX1IEXzQeeN+8X7XvWhP2MPW3a+/QC9tMTag/2+PyPot2PsMYfsIeNu0Q7/2nAdmB9Ddv76rHvH1DfYffrvhVt66W29ma23st8Y9aT+bqnFttyl9qM3anZJPrqNrXxdnrjrfQGs5vpL29WY+v/ptZhf6XWitbcwIB1FDqp1SYQ60h0UquvA+sodJIIxDoKneQqBGIduU5yVTewjkInubIbWEehkwNiHYlOYkUXsI5CxwRiHalOorILWEehk6i8Bqyj0BFArCPXSSwXQKwj04kv/xNYR6ET/wKBWEeukwNiHYlO/PM/gHUUOgQ0LnRGM8ZbrDZXjfEGS4uqqSLpxD+7CjrrjNYZ1Id03qSM11iSGludmAVUKjqvE9QY6ggg/XRG6w3bOiNYnBoTndinV6AkdUZiVOE6AqhEdbJRqkCd2DICKlmdbIQqRCe27DKUwFdZoZMNG4XoRJdehtLWwYbDhm0dAVTqOsMhyp5OdOnvoMO/crF1hoOGPZ3oJwg0Hl4SBepYQPnrEND/QWcoQNnQiS7pBNff6M7oDPkNGzoRC8jVCYYzOhZQnjqRxQjk9nzHGR0Cyl8nsrgDXJ9+OaMz5DNs6Aggt2eDzugMIlD+OpEKAnJ5cuqMzqDXsKETqWgH1+fKzuhYQHnqhMvbwfWpuzM6gx7Dho4Acnsn4YyOBZSnTrj8Eri+sXFGh4Dy1wkvQiAN9lna6phA7m/7iq0zUGXY0wkvbAMddqHF1sHs6YQsIA02xXrqhBYgkDZ7dA11QgtaQZ8rg2LoDJwzCtEhIK1uMHTTCZURkF4XKlrphMpaQMP7HX10QvNNIC2vm9z6Kv9XJ0hAGt9+ua4TnH8RxsVlXPFeEmqd4DwEGod3g/ZmgzZ0TCDWkeoE5zYD6yh0CIh1FDoBAmIduU5gThOwjkJHALGOXCcwm4BYR6oTmH0BWEehkwNiHYlOYBYCsY5cxz/rPLCOQsc/E4FYR65DQKyj0PHPbATWUej4Z1hArPN+HROIdaQ6/ukNwDoKHR8CsY5CRwCxjlzH93E9sI5CRwCxjlzHN42AWEeq45tWB6yj0MkBsY5ExzsVgVhHruOdmgHWUegIINaR63inZIB1FDreKbXAOgod72QLiHXer2MCsY5UxzO5BlhHoeOZVAOso9ARQKwj1/FMSgPrKHQ8ExGIdeQ6JhDrSHU8H1UD6yh0qiwg1pHoCCDWketUTUgB6yh0sHdnTdXw1psyNAAAAABJRU5ErkJggg==",
+            "alt": "暮色",
+            "caption": "回家路上",
+            "action": {
+              "id": "pick",
+              "args": {
+                "id": "dusk"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "actions",
+        "items": [
+          {
+            "label": "清空",
+            "icon": "clear",
+            "action": "clear"
+          }
+        ]
+      }
+    ]
+  },
+  "data": null
+}

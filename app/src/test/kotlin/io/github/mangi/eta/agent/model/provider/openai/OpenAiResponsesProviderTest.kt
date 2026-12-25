@@ -2,6 +2,8 @@ package io.github.mangi.eta.agent.model.provider.openai
 
 import com.sun.net.httpserver.HttpServer
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.phone.MapleDivePlan
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
@@ -31,6 +33,59 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 
 class OpenAiResponsesProviderTest {
+    @Test
+    fun mapleDiveWaitsForCompletedAndDispatchesOnlyTheCorrectedValueOnce() {
+        fun item(text: String) = JSONObject().put("type", "function_call").put("id", "fc_plan")
+            .put("call_id", "call_plan").put("name", "phone_plan").put("arguments",
+                """{"package_name":"fixture.app","finish_on_success":true,"steps":[{"action":"type_text","text":"$text","wait_ms":500}]}""")
+        val blockEnded = CountDownLatch(1)
+        val terminalSent = AtomicBoolean(false)
+        val writes = mutableListOf<String>()
+        var observations = 0
+        var waits = 0
+        val device = AgentModelClient.ToolExecutor { call ->
+            assertTrue("early device access", terminalSent.get())
+            fun screen(id: String, text: String) = """{"ok":true,"package":"fixture.app","display_id":0,"observation_id":"$id",
+                "ui_tree_status":"available","ui_tree_truncated":false,"ui_nodes":[{"index":1,"text":"$text","editable":true}]}"""
+            val output = when (call.name) {
+                "observe_screen" -> if (++observations == 1) screen("before", "") else screen("verified", "corrected")
+                "type_text" -> {
+                    val args = JSONObject(call.argumentsJson)
+                    assertFalse(args.getBoolean("submit"))
+                    writes += args.getString("text")
+                    """{"ok":true,"after":${screen("pending", "")}}"""
+                }
+                else -> error(call.name)
+            }
+            AgentModelClient.ToolResult(output)
+        }
+        withSseServer("", writeBody = { output ->
+            val streamed = JSONObject().put("output_index", 0).put("item", item("obsolete"))
+            output.write((event("response.output_item.added", streamed) + event("response.output_item.done", streamed)).toByteArray())
+            output.flush()
+            terminalSent.set(blockEnded.await(5, TimeUnit.SECONDS))
+            val terminal = JSONObject().put("status", "completed").put("output", JSONArray().put(item("corrected")))
+            output.write(event("response.completed", JSONObject().put("response", terminal)).toByteArray())
+        }) { base ->
+            val result = AgentModelClient.complete(config(base), "填写", mapleDive = true, provider = OpenAiResponsesProvider,
+                onEvent = { event ->
+                    if (event is AgentEvent.AssistantBlockEnd && event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL) {
+                        blockEnded.countDown()
+                    }
+                    if (event is AgentEvent.RoundStarted) assertEquals(1, event.round)
+                },
+                toolExecutor = AgentModelClient.ToolExecutor { call ->
+                    assertNull(call.preparedPlan)
+                    MapleDivePlan.execute(call, device, prepareWait = { MapleDivePlan.UiWait { _, _ -> waits++; 8L } }) {}
+                })
+            assertTrue(result.content.isNotBlank())
+            assertFalse(result.transcript.toString().contains("corrected"))
+        }
+        assertEquals(listOf("corrected"), writes)
+        assertEquals(2, observations)
+        assertEquals(1, waits)
+    }
+
     @Test
     fun toolArgumentsStreamWithInitialContentAndCompatibleCallIdentities() {
         val firstArguments = java.util.concurrent.CountDownLatch(1)

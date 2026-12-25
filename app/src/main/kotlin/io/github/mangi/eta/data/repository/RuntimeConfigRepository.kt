@@ -2,6 +2,8 @@ package io.github.mangi.eta.data.repository
 
 import android.content.SharedPreferences
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.plugin.PluginModelCatalog
+import io.github.mangi.eta.agent.plugin.PluginStore
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.GeminiEndpointMode
@@ -243,6 +245,7 @@ internal object RuntimeConfigRepository {
     }
 
     suspend fun setSelectedModelId(id: String?) {
+        if (PluginModelCatalog.isModelId(id)) return
         val provider = id?.let { ProviderRepository.providerByModelId(it) }
             ?.takeIf { it.isEnabled }
         val model = provider?.models?.firstOrNull { it.id == id && it.isEnabled }
@@ -263,14 +266,24 @@ internal object RuntimeConfigRepository {
         return buildRuntimeConfig(provider, model)
     }
 
-    /** 会话绑定的模型仍可用时使用它，否则回落到默认模型。 */
-    suspend fun runtimeConfigFor(modelId: String?): AgentModelClient.ModelConfig? =
-        runtimeConfigFor(modelId, ProviderRepository.ensureBuiltInsMerged())
+    /** 插件路由仅在聊天中显式启用，失效时保留绑定，不将会话内容发到其他服务商。 */
+    suspend fun runtimeConfigFor(
+        modelId: String?,
+        allowPluginModels: Boolean = false,
+    ): AgentModelClient.ModelConfig? {
+        if (allowPluginModels && PluginModelCatalog.isModelId(modelId)) {
+            val (provider, model) = PluginModelCatalog.providers(PluginStore.installed.value)
+                .enabledModel(modelId) ?: return null
+            return buildRuntimeConfig(provider, model)
+        }
+        return runtimeConfigFor(modelId, ProviderRepository.ensureBuiltInsMerged())
+    }
 
     private suspend fun runtimeConfigFor(
         modelId: String?,
         providers: List<ProviderSetting>,
     ): AgentModelClient.ModelConfig? {
+        if (PluginModelCatalog.isModelId(modelId)) return null
         providers.enabledModel(modelId)?.let { (provider, model) ->
             return buildRuntimeConfig(provider, model)
         }
@@ -313,8 +326,9 @@ internal object RuntimeConfigRepository {
         globalSystemPrompt: String = Prefs.globalSystemPrompt(),
     ): AgentModelClient.ModelConfig {
         val systemPrompt = combineSystemPrompts(globalSystemPrompt, provider.systemPrompt)
-        val sourceType = ProviderSourceRegistry.resolve(provider)
-        val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
+        val pluginModel = provider.authMode == PluginModelCatalog.AUTH_MODE
+        val sourceType = if (pluginModel) provider.sourceType else ProviderSourceRegistry.resolve(provider)
+        val profile = if (pluginModel) null else ProviderConnectionProfile.forAuthMode(provider.authMode)
         val endpointMode = profile?.endpointMode ?: provider.endpointMode()
         val imageGeneration = ImageGenModelCatalog.isImageCapable(model)
         val reasoningCapabilities = if (imageGeneration) null else reasoningCapabilities(provider, model)
@@ -364,6 +378,7 @@ internal object RuntimeConfigRepository {
             .joinToString(separator = "\n\n")
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
+        if (provider.authMode == PluginModelCatalog.AUTH_MODE) return model.effectiveReasoningCapabilities
         if (ImageGenModelCatalog.isImageCapable(model)) return null
         if (provider is GeminiProviderSetting) {
             if (provider.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)

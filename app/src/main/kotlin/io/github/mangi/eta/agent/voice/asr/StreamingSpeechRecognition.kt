@@ -16,6 +16,7 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
 import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.agent.voice.audio.SpeechRecorder
+import io.github.mangi.eta.agent.voice.audio.SpeechPcmSegmenter
 import io.github.mangi.eta.agent.voice.audio.SpeechSocket
 import io.github.mangi.eta.agent.voice.audio.doubaoHeaders
 import io.github.mangi.eta.agent.voice.audio.speechBaseUrl
@@ -40,10 +41,29 @@ internal suspend fun recognizeSpeechStream(
 
 private const val DEFAULT_SENTENCE_SILENCE_MS = 800
 
+/** 保持同一条音频流；完成事件逐句交付，累计预览始终仅用于显示。 */
+internal suspend fun recognizeSpeechSegmentsStream(
+    settings: SpeechSettings,
+    credentials: SpeechCredentials,
+    frames: ReceiveChannel<ByteArray>,
+    onReady: () -> Unit,
+    onPreview: (String) -> Unit,
+    onSegment: (String) -> Unit,
+): Unit = withTimeout<Unit>(90_000) {
+    if (settings.asr == AsrProvider.DOUBAO) {
+        recognizeDoubao(settings, credentials, frames, onReady, onPreview, {}, false,
+            SpeechPcmSegmenter.ENDPOINT_SILENCE_MS, onSegment)
+    } else {
+        recognizeQwen(settings, credentials, frames, onReady, onPreview, {}, false,
+            SpeechPcmSegmenter.ENDPOINT_SILENCE_MS, onSegment)
+    }
+}
+
 private suspend fun recognizeQwen(
     settings: SpeechSettings, credentials: SpeechCredentials, frames: ReceiveChannel<ByteArray>,
     onReady: () -> Unit, onPreview: (String) -> Unit, onEndpoint: () -> Unit, automaticEndpoint: Boolean,
     sentenceSilenceMs: Int,
+    onSegment: ((String) -> Unit)? = null,
 ): String = coroutineScope {
     val request = Request.Builder().url(speechBaseUrl(settings.qwenAsr.endpoint())
         .replaceFirst("https://", "wss://") + "/api-ws/v1/realtime?model=qwen3-asr-flash-realtime")
@@ -75,7 +95,7 @@ private suspend fun recognizeQwen(
                     }
                     "conversation.item.input_audio_transcription.text",
                     "conversation.item.input_audio_transcription.completed" -> {
-                        onPreview(transcript.accept(message))
+                        onPreview(transcript.accept(message, onSegment))
                         if (automaticEndpoint && !endpointSent &&
                             message.optString("type").endsWith(".completed") && transcript.result().isNotBlank()) {
                             endpointSent = true
@@ -102,6 +122,7 @@ private suspend fun recognizeDoubao(
     settings: SpeechSettings, credentials: SpeechCredentials, frames: ReceiveChannel<ByteArray>,
     onReady: () -> Unit, onPreview: (String) -> Unit, onEndpoint: () -> Unit, automaticEndpoint: Boolean,
     sentenceSilenceMs: Int,
+    onSegment: ((String) -> Unit)? = null,
 ): String = coroutineScope {
     val request = Request.Builder().url(speechBaseUrl(settings.doubaoAsr.baseUrl)
         .replaceFirst("https://", "wss://") + "/api/v3/sauc/bigmodel_async")
@@ -125,12 +146,16 @@ private suspend fun recognizeDoubao(
             socket.binary(DoubaoAsrCodec.audio(pending ?: byteArrayOf(), true))
         }
         var text = ""
+        val transcript = DoubaoTranscript()
+        var lastResult: JSONObject? = null
         var endpointSent = false
         try {
             for (bytes in socket.messages) {
                 val message = DoubaoAsrCodec.decode(bytes)
                 val result = message.body.optJSONObject("result")
+                if (result != null) lastResult = result
                 result?.optString("text")?.let { text = it; onPreview(it) }
+                if (onSegment != null) transcript.accept(result ?: lastResult, message.final, onSegment)
                 val utterances = result?.optJSONArray("utterances")
                 if (automaticEndpoint && !endpointSent && utterances != null &&
                     (0 until utterances.length()).any { utterances.optJSONObject(it)?.optBoolean("definite") == true }) {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_fence_title">%1$s · %2$s</string>
+    <string name="maple_plugin_fence_expand">用 %1$s 算繪</string>
+    <string name="maple_plugin_fence_view">顯示外掛檢視</string>
+    <string name="maple_plugin_fence_source">顯示原始碼</string>
+    <string name="maple_plugin_fence_loading">正在算繪程式碼區塊…</string>
+    <string name="maple_plugin_fence_timeout">算繪已逾時，已顯示原始碼。</string>
+    <string name="maple_plugin_fence_busy">其他程式碼區塊正在算繪，重試以算繪此區塊。</string>
+    <string name="maple_plugin_fence_invalid">外掛傳回的檢視無效，已顯示原始碼。</string>
+    <string name="maple_plugin_fence_failed">算繪失敗，已顯示原始碼。</string>
+</resources>

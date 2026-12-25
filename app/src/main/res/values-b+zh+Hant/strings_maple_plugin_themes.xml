@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_themes_title">外掛主題</string>
+    <string name="maple_plugin_themes_applying">正在套用主題…</string>
+    <string name="maple_plugin_themes_restore">還原先前的主題</string>
+    <string name="maple_plugin_themes_unavailable">主題暫不可用，已還原先前的外觀</string>
+    <string name="maple_plugin_themes_save_failed">主題設定未儲存：%1$s</string>
+</resources>

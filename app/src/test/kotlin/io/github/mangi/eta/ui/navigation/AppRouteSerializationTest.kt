@@ -8,6 +8,16 @@ import org.junit.Test
 
 class AppRouteSerializationTest {
     @Test
+    fun legacyTerminalAndWorkspaceRoutesRestoreWithoutNavigationParameters() {
+        assertEquals(AppRoute.Terminal(), Json.decodeFromString<AppRoute>(
+            """{"type":"io.github.mangi.eta.ui.navigation.AppRoute.Terminal"}""",
+        ))
+        assertEquals(AppRoute.Workspace(), Json.decodeFromString<AppRoute>(
+            """{"type":"io.github.mangi.eta.ui.navigation.AppRoute.Workspace"}""",
+        ))
+    }
+
+    @Test
     fun legacyBrowserRouteRestoresTheManualPage() {
         val restored = Json.decodeFromString<AppRoute>(
             """{"type":"io.github.mangi.eta.ui.navigation.AppRoute.Browser"}""",
@@ -22,13 +32,18 @@ class AppRouteSerializationTest {
             AppRoute.Browser(),
             AppRoute.Browser("conversation-a"),
             AppRoute.Browser("conversation-b"),
-            AppRoute.Terminal,
+            AppRoute.Terminal(),
+            AppRoute.Terminal(cwd = "/workspace/repo", initialInput = "git status"),
             AppRoute.Tools,
             AppRoute.WebToolsSettings,
             AppRoute.ImageGenSettings,
             AppRoute.ImageGenGallery,
             AppRoute.Skills,
             AppRoute.SkillLibrary,
+            AppRoute.Plugins,
+            AppRoute.PluginDetail("@example/plugin"),
+            AppRoute.PluginConfig("@example/plugin"),
+            AppRoute.PluginLogs(":import"),
             AppRoute.Prompts,
             AppRoute.ScheduledTasks,
             AppRoute.ScheduledTaskDetail("task-1"),
@@ -46,6 +61,7 @@ class AppRouteSerializationTest {
             AppRoute.CharacterMemory("character"),
             AppRoute.Permissions,
             AppRoute.SystemEnhance,
+            AppRoute.MapleDive,
             AppRoute.Settings,
             AppRoute.SettingsCategoryPage(SettingsCategory.Conversation),
             AppRoute.SettingsCategoryPage(SettingsCategory.Roleplay),
@@ -65,7 +81,8 @@ class AppRouteSerializationTest {
             AppRoute.ConversationGroupMemory("grp-0123456789abcdef"),
             AppRoute.LinuxEnvironment,
             AppRoute.SharedFolders,
-            AppRoute.Workspace,
+            AppRoute.Workspace(),
+            AppRoute.Workspace(openPath = "reports/result.md"),
             AppRoute.BlockedPaths,
             AppRoute.LinuxFiles("alpine"),
             AppRoute.ModelProviders,

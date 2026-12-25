@@ -137,6 +137,7 @@ internal fun ThemePageHost(
     content: @Composable () -> Unit,
 ) {
     val spec = LocalThemeWallpaper.current
+    val pluginBackdrop = spec == null && LocalPluginTheme.current != null
     val slot = themePageSlotFor(route)
     val pageDark = spec?.darkNeutralsFor(slot)
     val holder = if (spec != null && pageDark != null) {
@@ -176,7 +177,11 @@ internal fun ThemePageHost(
             if (spec != null && holder != null && pageDark != null) {
                 ThemePageBackground(spec = spec, slot = slot, darkNeutrals = pageDark, holder = holder)
             }
-            CompositionLocalProvider(LocalThemePageWallpaper provides holder) {
+            if (pluginBackdrop) PluginThemeBackground()
+            CompositionLocalProvider(
+                LocalThemePageWallpaper provides holder,
+                LocalPluginThemeBackdrop provides pluginBackdrop,
+            ) {
                 content()
             }
         }
@@ -187,6 +192,7 @@ internal fun ThemePageHost(
             CompositionLocalProvider(
                 LocalContentColor provides pageColors.onBackground,
                 LocalMapleDarkTheme provides (pageDark == true),
+                LocalPluginTheme provides LocalPluginTheme.current?.copy(dark = pageDark == true),
             ) {
                 movablePage(page)
             }

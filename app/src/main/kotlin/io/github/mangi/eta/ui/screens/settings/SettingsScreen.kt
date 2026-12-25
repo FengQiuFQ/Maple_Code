@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -84,10 +85,14 @@ import io.github.mangi.eta.ui.components.maple.StatusText
 import io.github.mangi.eta.ui.components.maple.SteppedSliderPreference
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.settingsGroupItems
+import io.github.mangi.eta.ui.components.maple.settingsGroup
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.navigation.SettingsCategory
 import io.github.mangi.eta.ui.screens.account.mapleAccountSummary
 import io.github.mangi.eta.ui.screens.permissions.attentionCountOrNull
+import io.github.mangi.eta.ui.screens.plugins.PluginSettingsContributions
+import io.github.mangi.eta.ui.components.plugin.PluginActionHost
+import io.github.mangi.eta.ui.screens.plugins.rememberPluginSettingsTargets
 import io.github.mangi.eta.ui.screens.terminal.linuxEnvironmentSummary
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import kotlinx.coroutines.CancellationException
@@ -172,7 +177,17 @@ internal fun SettingsScreen(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
 ) {
+    PluginActionHost { SettingsHomeContent(context, onNavigate, onBack) }
+}
+
+@Composable
+private fun SettingsHomeContent(
+    context: Context,
+    onNavigate: (AppRoute) -> Unit,
+    onBack: () -> Unit,
+) {
     val host = rememberSettingsPageHost(context)
+    val pluginSettings = rememberPluginSettingsTargets(setOf("ai", "appearance", "general"))
     val coroutineScope = host.scope
     val haptics = rememberMapleHaptics()
 
@@ -443,6 +458,11 @@ internal fun SettingsScreen(
                 )
             }
         }
+        if (pluginSettings.isNotEmpty()) {
+            settingsGroup(key = "plugin_settings", titleRes = R.string.maple_plugin_settings_contributions) {
+                PluginSettingsContributions(pluginSettings)
+            }
+        }
     }
 }
 
@@ -481,7 +501,25 @@ internal fun SettingsCategoryScreen(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
 ) {
+    PluginActionHost { SettingsCategoryContent(category, context, onNavigate, onBack) }
+}
+
+@Composable
+private fun SettingsCategoryContent(
+    category: SettingsCategory,
+    context: Context,
+    onNavigate: (AppRoute) -> Unit,
+    onBack: () -> Unit,
+) {
     val host = rememberSettingsPageHost(context)
+    val pluginSettings = rememberPluginSettingsTargets(
+        when (category) {
+            SettingsCategory.Extensions -> setOf("plugins")
+            SettingsCategory.Tools -> setOf("host")
+            SettingsCategory.PhoneSystem -> setOf("phone")
+            else -> emptySet()
+        },
+    )
     // 权限待处理数只有“手机与系统”分类用得到。
     val permissionSummary = if (category == SettingsCategory.PhoneSystem) {
         permissionAttentionCount(context)?.let { count ->
@@ -510,6 +548,11 @@ internal fun SettingsCategoryScreen(
                     permissionSummary = permissionSummary,
                     onNavigate = onNavigate,
                 )
+            }
+        }
+        if (pluginSettings.isNotEmpty()) {
+            settingsGroup(key = "plugin_settings", titleRes = R.string.maple_plugin_settings_contributions) {
+                PluginSettingsContributions(pluginSettings)
             }
         }
     }
@@ -620,6 +663,14 @@ private fun SettingsCategoryRow(
                 onClick = { onNavigate(AppRoute.McpServers) },
             )
         }
+        "plugins" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_plugin_settings_title),
+                summary = stringResource(R.string.maple_plugin_settings_entry_summary),
+                icon = Icons.Rounded.Extension,
+                onClick = { onNavigate(AppRoute.Plugins) },
+            )
+        }
         "subagents" -> {
             MapleArrowPreference(
                 title = stringResource(R.string.ui_misc_route_subagents),
@@ -682,7 +733,7 @@ private fun SettingsCategoryRow(
             MapleArrowPreference(
                 title = stringResource(R.string.route_terminal),
                 icon = Icons.Rounded.Terminal,
-                onClick = { onNavigate(AppRoute.Terminal) },
+                onClick = { onNavigate(AppRoute.Terminal()) },
             )
         }
         "linux_environment" -> {
@@ -704,6 +755,14 @@ private fun SettingsCategoryRow(
                 summary = stringResource(R.string.maple_phone_ui_settings_summary),
                 icon = Icons.Rounded.PhoneAndroid,
                 onClick = { onNavigate(AppRoute.PhoneControl()) },
+            )
+        }
+        "maple_dive" -> {
+            MapleArrowPreference(
+                title = stringResource(R.string.maple_dive_title),
+                summary = stringResource(R.string.maple_dive_settings_summary),
+                icon = Icons.Rounded.Layers,
+                onClick = { onNavigate(AppRoute.MapleDive) },
             )
         }
         "virtual_display" -> {

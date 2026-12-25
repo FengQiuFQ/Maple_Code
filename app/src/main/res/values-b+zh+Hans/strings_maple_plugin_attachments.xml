@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_attachment_no_composer">打开对话后添加此附件。</string>
+    <string name="maple_plugin_attachment_invalid">附件数据不完整或格式有误，请重新运行动作。</string>
+</resources>

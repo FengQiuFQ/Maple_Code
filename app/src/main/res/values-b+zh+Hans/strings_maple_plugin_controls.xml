@@ -1,0 +1,31 @@
+<resources>
+    <string name="maple_plugin_controls_invalid_definition">字段定义有误。</string>
+    <string name="maple_plugin_controls_required">请填写此项。</string>
+    <string name="maple_plugin_controls_invalid_value">请选择有效的值。</string>
+    <string name="maple_plugin_controls_number_error">请输入有限数值。</string>
+    <string name="maple_plugin_controls_bounds">请输入 %1$s 到 %2$s 之间的值。</string>
+    <string name="maple_plugin_controls_length">请输入 %1$d–%2$d 个字符。</string>
+    <string name="maple_plugin_controls_pattern">内容与要求的格式不符。</string>
+    <string name="maple_plugin_controls_date_error">请选择允许范围内的有效日期。</string>
+    <string name="maple_plugin_controls_time_error">请输入 00:00 到 23:59 之间的时间。</string>
+    <string name="maple_plugin_controls_counter">%1$d / %2$d</string>
+    <string name="maple_plugin_controls_select_prompt">选择值</string>
+    <string name="maple_plugin_controls_select_title">插件选项</string>
+    <string name="maple_plugin_controls_date_title">插件日期</string>
+    <string name="maple_plugin_controls_time_title">插件时间</string>
+    <string name="maple_plugin_controls_range_value">%1$s–%2$s</string>
+    <string name="maple_plugin_controls_decrease">减少</string>
+    <string name="maple_plugin_controls_increase">增加</string>
+    <string name="maple_plugin_controls_decrease_field">减少%1$s</string>
+    <string name="maple_plugin_controls_increase_field">增加%1$s</string>
+    <string name="maple_plugin_controls_rating_value">%1$d / %2$d</string>
+    <string name="maple_plugin_controls_submit">保存</string>
+    <string name="maple_plugin_controls_form_invalid">请检查标出的字段后再保存。</string>
+    <string name="maple_plugin_controls_nested_form">表单中存在嵌套表单。</string>
+    <string name="maple_plugin_controls_payload_too_large">提交内容超过 4 KiB，请缩短输入后重试。</string>
+    <string name="maple_plugin_controls_year">年</string>
+    <string name="maple_plugin_controls_month">月</string>
+    <string name="maple_plugin_controls_day">日</string>
+    <string name="maple_plugin_controls_hour">时</string>
+    <string name="maple_plugin_controls_minute">分</string>
+</resources>

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.terminal.linux
 
+import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -79,6 +80,53 @@ class DebianAptRecoveryTest {
         assertTrue(fixture.file("sources.list").readText().contains("https://deb.debian.org/debian"))
     }
 
+    @Test
+    fun nodeDependenciesReuseTheCurrentPackageIndex() {
+        val fixture = fixture()
+        fixture.install(node = true).assertSuccess()
+        assertEquals(0, fixture.calls.count { it.endsWith(" update") })
+        assertEquals(1, fixture.calls.count { it.endsWith(" libatomic1") })
+    }
+
+    @Test
+    fun staleNodePackageIndexFallsBackToTheExistingUpdater() {
+        val fixture = fixture()
+        fixture.flag("current-index-stale")
+        fixture.install(node = true).assertSuccess()
+        assertEquals(1, fixture.calls.count { it.endsWith(" update") })
+        assertEquals(2, fixture.calls.count { it.endsWith(" libatomic1") })
+    }
+
+    @Test
+    fun brokenPackageDatabaseBypassesTheNodeFastPathAndIsRepaired() {
+        val fixture = fixture()
+        fixture.flag("broken")
+        fixture.install(node = true).assertSuccess()
+        assertEquals(1, fixture.calls.count { it.endsWith(" update") })
+        assertTrue(fixture.calls.any { it.contains("--fix-broken --no-remove") })
+        assertFalse(fixture.file("broken").exists())
+    }
+
+    @Test
+    fun inconsistentNodeInstallStillFailsVerificationWithoutUpdating() {
+        val fixture = fixture()
+        fixture.flag("post-install-unconfigured")
+        assertEquals(DebianEnvironmentInstaller.APT_REPAIR_FAILED_EXIT_CODE, fixture.install(node = true).exitCode)
+        assertEquals(0, fixture.calls.count { it.endsWith(" update") })
+    }
+
+    @Test
+    fun otherProfilesKeepTheirOriginalPackageCommands() {
+        assertEquals(
+            "/usr/local/bin/eta-apk install nodejs-current npm",
+            LinuxPackageProfileInstaller.packageInstallCommand(LinuxDistribution.ALPINE, LinuxPackageProfiles.NODE),
+        )
+        assertEquals(
+            "/usr/local/bin/eta-apt install openssh-client openssh-server",
+            LinuxPackageProfileInstaller.packageInstallCommand(LinuxDistribution.DEBIAN, LinuxPackageProfiles.SSH),
+        )
+    }
+
     private fun fixture() = AptFixture(temporaryFolder.newFolder())
     private fun InstallerCommandResult.assertSuccess() = assertEquals(output, 0, exitCode)
 
@@ -103,7 +151,7 @@ class DebianAptRecoveryTest {
             executable("apt-get", """
                 printf 'apt %s\n' "${'$'}*" >> "${'$'}ETA_FIXTURE/calls"
                 case " ${'$'}* " in
-                  *' update '*) ;;
+                  *' update '*) rm -f "${'$'}ETA_FIXTURE/current-index-stale" ;;
                   *' check '*)
                     if [ -e "${'$'}ETA_FIXTURE/broken" ]; then echo 'E: Unmet dependencies' >&2; exit 100; fi ;;
                   *' --fix-broken '*)
@@ -112,6 +160,7 @@ class DebianAptRecoveryTest {
                     rm -f "${'$'}ETA_FIXTURE/broken" ;;
                   *' install '*)
                     [ ! -e "${'$'}ETA_FIXTURE/broken" ] || exit 100
+                    [ ! -e "${'$'}ETA_FIXTURE/current-index-stale" ] || exit 100
                     if [ -e "${'$'}ETA_FIXTURE/interrupt-once" ]; then
                       rm -f "${'$'}ETA_FIXTURE/interrupt-once"
                       touch "${'$'}ETA_FIXTURE/broken" "${'$'}ETA_FIXTURE/unconfigured"
@@ -129,17 +178,27 @@ class DebianAptRecoveryTest {
         fun file(path: String): File = File(root, path)
         fun flag(path: String) = file(path).writeText("")
 
-        fun install(): InstallerCommandResult {
+        fun install(node: Boolean = false): InstallerCommandResult {
+            // 在 shell 内拼 PATH，Git sh 才能先把 Windows 的继承环境转换成 POSIX 路径。
+            val environment = "export ETA_FIXTURE=.\nexport PATH=\"${'$'}PWD/bin:${'$'}PATH\"\n"
             val script = file("eta-apt").apply {
-                writeText(DebianEnvironmentInstaller.aptMirrorScript().replace("/etc/apt/sources.list", file("sources.list").absolutePath))
+                writeText(
+                    "#!/bin/sh\n" + environment + DebianEnvironmentInstaller.aptMirrorScript()
+                        .removePrefix("#!/bin/sh\n").replace("/etc/apt/sources.list", "./sources.list"),
+                )
+                check(setExecutable(true))
             }
+            val entrypoint = if (node) file("install-node").apply {
+                writeText(
+                    environment + LinuxPackageProfileInstaller.packageInstallCommand(LinuxDistribution.DEBIAN, LinuxPackageProfiles.NODE)
+                        .replace("/usr/local/bin/eta-apt", "./eta-apt"),
+                )
+            } else script
             val output = file("output")
-            val process = ProcessBuilder("sh", script.absolutePath, "install", "curl")
+            val process = ProcessBuilder(listOf("sh", entrypoint.name) + if (node) emptyList() else listOf("install", "curl"))
+                .directory(root)
                 .redirectErrorStream(true).redirectOutput(output)
-                .apply {
-                    environment()["PATH"] = "${file("bin").absolutePath}:${System.getenv("PATH")}"
-                    environment()["ETA_FIXTURE"] = root.absolutePath
-                }.start()
+                .start()
             try {
                 assertTrue("package script did not finish", process.waitFor(10, TimeUnit.SECONDS))
                 return InstallerCommandResult(process.exitValue(), output.readText())

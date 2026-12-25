@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_chat_message_actions">外掛操作</string>
+    <string name="maple_plugin_chat_loading">正在載入外掛內容…</string>
+    <string name="maple_plugin_chat_retry">重試</string>
+    <string name="maple_plugin_chat_header_actions">外掛操作</string>
+    <string name="maple_plugin_chat_action_label">%1$s · %2$s</string>
+    <string name="maple_plugin_chat_entry">外掛</string>
+    <string name="maple_plugin_chat_header_more">更多外掛操作</string>
+    <string name="maple_plugin_chat_expanded">已展開</string>
+    <string name="maple_plugin_chat_collapsed">已收起</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_tools_confirm_title">Call this plugin tool?</string>
+    <string name="maple_plugin_tools_unavailable">This plugin tool is not enabled in this run.</string>
+    <string name="maple_plugin_tools_changed">The plugin instance changed. Start a new request to use its current tools.</string>
+    <string name="maple_plugin_tools_arguments">Plugin tool arguments must be a JSON object.</string>
+    <string name="maple_plugin_tools_stopped">The plugin tool call has stopped.</string>
+    <string name="maple_plugin_tools_result_invalid">The plugin tool returned an invalid result.</string>
+    <string name="maple_plugin_tools_failed">Plugin tool failed: %1$s</string>
+    <string name="maple_plugin_guard_denied">%1$s blocked this file operation: %2$s</string>
+    <string name="maple_plugin_guard_failed">The file check failed. The operation did not run: %1$s</string>
+</resources>

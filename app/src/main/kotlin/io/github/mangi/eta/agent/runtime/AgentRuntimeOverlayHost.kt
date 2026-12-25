@@ -4,12 +4,9 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.Rect
-import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.provider.Settings
-import android.view.Display
 import android.view.Gravity
-import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -37,7 +34,7 @@ import io.github.mangi.eta.agent.overlay.ui.AgentOverlayCapsule
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
 import io.github.mangi.eta.agent.overlay.ui.AgentGestureOverlayLayer
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
-import io.github.mangi.eta.agent.overlay.ui.ScreenCornerRadii
+import io.github.mangi.eta.agent.overlay.ui.screenCornerRadii
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -70,6 +67,7 @@ import io.github.mangi.eta.agent.phone.OverlayDock
 import io.github.mangi.eta.agent.phone.PhoneApps
 import io.github.mangi.eta.agent.phone.PhoneControlSettings
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
 import io.github.mangi.eta.agent.phone.PhoneTaskEnd
 import io.github.mangi.eta.agent.phone.PhoneTaskHost
 import io.github.mangi.eta.agent.phone.PhoneTaskMonitor
@@ -108,6 +106,7 @@ internal class AgentRuntimeOverlayHost(
 
     private var windowManager: WindowManager? = null
     private var glowView: ComposeView? = null
+    private var diveAmbient = false
     internal var capsuleView: ComposeView? = null
     private var resultCardView: ComposeView? = null
     private var glowParams: WindowManager.LayoutParams? = null
@@ -242,6 +241,9 @@ internal class AgentRuntimeOverlayHost(
         val wasActive = virtualDisplayState.value.active
         virtualDisplayState.value = snapshot
         if (wasActive != snapshot.active) {
+            if (diveAmbient) {
+                if (snapshot.active) windowManager?.let(::addGlowWindow) else removeGlowWindow()
+            }
             if (!snapshot.active) VirtualDisplayController.setStageExpanded(false)
             updateCapsuleWindowBounds()
             return true
@@ -260,7 +262,7 @@ internal class AgentRuntimeOverlayHost(
     fun showAmbient() {
         if (capsuleView != null || ballView != null) return
         val liveUpdate = phoneInfo.value?.ended == false && PhoneTaskNotifier.liveUpdateAvailable(serviceContext)
-        if (glowView != null) {
+        if (glowView != null || diveAmbient) {
             if (!liveUpdate) windowManager?.let(::addCapsuleWindow)
             return
         }
@@ -269,19 +271,27 @@ internal class AgentRuntimeOverlayHost(
         val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         windowManager = wm
 
+        // MapleDive 的字幕和流光共用一个穿透窗口，避免两个应用悬浮窗叠加后阻断触摸。
+        val request = currentDisplayedRun()?.request
+        diveAmbient = request?.handoff?.source == AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE || request?.isMapleDiveChat == true
+        if (!diveAmbient || virtualDisplayActive) addGlowWindow(wm)
+        if (!liveUpdate) addCapsuleWindow(wm)
+    }
+
+    private fun addGlowWindow(wm: WindowManager) {
         // ── 氛围光窗口：全屏触摸穿透，彩虹光圈（后台虚拟屏运行时隐藏流光，仅承载全屏破壁动画） ─
         val glow = createOverlayComposeView {
             Box(modifier = Modifier.fillMaxSize()) {
                 AgentOverlayGlow(
                     state = state.value,
-                    corners = screenCornerRadii(),
+                    corners = overlayContext().screenCornerRadii(),
                     virtualDisplay = virtualDisplayState.value,
-                    edgeBeam = phoneSettings.value.edgeGlow,
+                    edgeBeam = !diveAmbient && phoneSettings.value.edgeGlow,
                 )
                 AgentGestureOverlayLayer()
             }
         }
-        val glowLp = glowLayoutParams()
+        val glowLp = wm.glowLayoutParams(overlayType())
         runCatching { wm.addView(AgentScreenshotOverlays.register(glow), glowLp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
                 "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
@@ -289,7 +299,12 @@ internal class AgentRuntimeOverlayHost(
         }
         glowView = glow
         glowParams = glowLp
-        if (!liveUpdate) addCapsuleWindow(wm)
+    }
+
+    private fun removeGlowWindow() {
+        glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        glowView = null
+        glowParams = null
     }
 
     private fun addCapsuleWindow(wm: WindowManager, fromBall: Boolean = false) {
@@ -298,9 +313,18 @@ internal class AgentRuntimeOverlayHost(
         val enterOrigin = if (fromBall) capsuleEnterOrigin() else null
         var self: ComposeView? = null
         val capsule = createOverlayComposeView {
-            val controlRunId = currentDisplayedRun()?.runId
+            val controlRun = currentDisplayedRun()
+            val controlRunId = controlRun?.runId
+            val request = controlRun?.request
+            val diveEntry = request?.handoff?.source == AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE
+            val diveInput = if (diveEntry) {
+                if (MapleDiveSettingsStore.settings.collectAsStateWithLifecycle().value.showInput) {
+                    request.prompt.take(160).replace('\n', ' ').replace('\r', ' ')
+                } else null
+            } else null
             AgentOverlayCapsule(
-                state = state.value,
+                state = if (diveEntry || request?.isMapleDiveChat == true) state.value.copy(thought = "") else state.value,
+                diveInput = diveInput,
                 expanded = capsuleExpanded.value,
                 yielded = capsuleYielded.value,
                 onToggleExpanded = ::toggleCapsule,
@@ -415,20 +439,20 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun removeAmbientWindows() {
+        diveAmbient = false
         removeBallWindow()
         finishCapsuleDissolve(dissolvingCapsuleView)
         mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = false
         capsuleView?.keepScreenOn = false
         capsuleView?.let { view -> runCatching { windowManager?.removeView(view) } }
-        glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        removeGlowWindow()
         capsuleView = null
-        glowView = null
         capsuleParams = null
-        glowParams = null
     }
 
     fun removeAllWindows() {
+        diveAmbient = false
         removeBallWindow()
         finishCapsuleDissolve(dissolvingCapsuleView)
         mainHandler.removeCallbacks(restoreCapsule)
@@ -437,13 +461,11 @@ internal class AgentRuntimeOverlayHost(
         unregisterResultCardBack()
         resultCardView?.let { view -> runCatching { windowManager?.removeView(view) } }
         capsuleView?.let { view -> runCatching { windowManager?.removeView(view) } }
-        glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        removeGlowWindow()
         resultCardView = null
         capsuleView = null
-        glowView = null
         resultCardParams = null
         capsuleParams = null
-        glowParams = null
         windowManager = null
     }
 
@@ -594,12 +616,14 @@ internal class AgentRuntimeOverlayHost(
         } else {
             PhoneTaskNotifier.cancelLive(serviceContext)
             // 只在当前已显示氛围光时恢复胶囊；前台隐藏的浮窗不由模式切换重新创建。
-            if (task.ended == null && glowView != null) showAmbient()
+            if (task.ended == null && (glowView != null || diveAmbient)) showAmbient()
         }
         val end = task.ended ?: return
         if (lastEndedRunId == task.runId) return
         lastEndedRunId = task.runId
         removeBallWindow()
+        // 屏上会话直接在当前应用中展示结果，避免普通手机任务的延迟跳转打断下一轮。
+        if (task.mapleDive) return
         PhoneTaskNotifier.postFinished(serviceContext, conversationIdOf(currentDisplayedRun()), end)
         if (phoneSettings.value.returnWhenDone && (end == PhoneTaskEnd.FINISHED || end == PhoneTaskEnd.FAILED)) {
             // 先让结果卡出现，再回到 Maple_Code 的对话。
@@ -1050,56 +1074,6 @@ internal class AgentRuntimeOverlayHost(
     private fun overlayContext(): Context =
         AgentAccessibilityService.current() ?: serviceContext
 
-    @Suppress("DEPRECATION")
-    private fun glowLayoutParams(): WindowManager.LayoutParams {
-        // 真实屏幕高度（含状态栏 + 导航栏），MATCH_PARENT 在部分设备不含系统栏
-        val realHeight = runCatching {
-            val point = Point()
-            @Suppress("DEPRECATION")
-            windowManager?.defaultDisplay?.getRealSize(point)
-            point.y
-        }.getOrDefault(WindowManager.LayoutParams.MATCH_PARENT)
-        return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            realHeight,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            // 全屏覆盖（含状态栏/导航栏），触摸穿透不拦截页面操作；
-            // TYPE_ACCESSIBILITY_OVERLAY 让 takeScreenshotOfWindow 过滤掉，对 Agent 透明
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = 0
-            // 非应用窗口默认按系统栏与挖孔收缩窗口框，光带画出的圆角就会整体下移，和物理屏幕角错位。
-            // 显式不避让任何 inset，窗口原点才与屏幕原点重合，Display 上报的圆角半径才对得上。
-            setFitInsetsTypes(0)
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-    }
-
-    /**
-     * 屏幕四角的物理圆角半径。光效窗口覆盖整屏，直接取 Display 上报的值；
-     * 部分 ROM 不上报时用 0，兜底按常见大圆角机型估一个保守值，宁可略小也不让光带越出屏幕。
-     */
-    private fun screenCornerRadii(): ScreenCornerRadii {
-        val display = (overlayContext().getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
-            ?.getDisplay(Display.DEFAULT_DISPLAY)
-        val fallback = dpToPx(FALLBACK_SCREEN_CORNER_DP).toFloat()
-        fun radius(position: Int): Float =
-            display?.getRoundedCorner(position)?.radius?.takeIf { it > 0 }?.toFloat() ?: fallback
-        return ScreenCornerRadii(
-            topLeft = radius(RoundedCorner.POSITION_TOP_LEFT),
-            topRight = radius(RoundedCorner.POSITION_TOP_RIGHT),
-            bottomRight = radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
-            bottomLeft = radius(RoundedCorner.POSITION_BOTTOM_LEFT),
-        )
-    }
-
     private fun resultCardWindowHeightPx(): Int =
         (serviceContext.resources.displayMetrics.heightPixels * RESULT_CARD_HEIGHT_RATIO).toInt()
 
@@ -1120,7 +1094,6 @@ internal class AgentRuntimeOverlayHost(
         const val AUTO_COLLAPSE_MS = 3_500L
         /** 注入点击只是一个点，目标控件常贴着胶囊边缘，判定范围向外多留一点。 */
         const val CAPSULE_CLEARANCE_SLOP_DP = 8
-        const val FALLBACK_SCREEN_CORNER_DP = 28
         const val RETURN_DELAY_MS = 800L
         /** 胶囊收拢动画没回调时的兜底移除时间（弹簧通常在 400ms 内停下）。 */
         const val TRANSITION_FALLBACK_MS = 900L
@@ -1129,3 +1102,24 @@ internal class AgentRuntimeOverlayHost(
 
 /** 浮窗应用图标的位图边长（显示 26–30dp，按高密度屏留足像素）。 */
 private const val OVERLAY_ICON_PX = 96
+
+/** 使用整个显示屏，不让系统栏、刘海或输入法缩短光带。 */
+@Suppress("DEPRECATION")
+internal fun WindowManager.glowLayoutParams(type: Int): WindowManager.LayoutParams {
+    val real = Point()
+    defaultDisplay.getRealSize(real)
+    return WindowManager.LayoutParams(
+        real.x, real.y, type,
+        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        setFitInsetsTypes(0)
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
+}

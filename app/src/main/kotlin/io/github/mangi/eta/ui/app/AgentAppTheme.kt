@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -48,6 +49,8 @@ import io.github.mangi.eta.ui.theme.LocalThemeNeutralPalettes
 import io.github.mangi.eta.ui.theme.LocalThemePagePolarity
 import io.github.mangi.eta.ui.theme.LocalThemeRuntime
 import io.github.mangi.eta.ui.theme.LocalThemeWallpaper
+import io.github.mangi.eta.ui.theme.LocalPluginTheme
+import io.github.mangi.eta.ui.theme.PluginThemeStyle
 import io.github.mangi.eta.ui.theme.ThemeLumaStats
 import io.github.mangi.eta.ui.theme.ThemeLuminance
 import io.github.mangi.eta.ui.theme.ThemeNeutralPalettes
@@ -56,10 +59,12 @@ import io.github.mangi.eta.ui.theme.ThemeWallpaperMath
 import io.github.mangi.eta.ui.theme.ThemeWallpaperSources
 import io.github.mangi.eta.ui.theme.ThemeWallpaperSpec
 import io.github.mangi.eta.ui.theme.rememberThemeFontFamily
+import io.github.mangi.eta.ui.theme.rememberPluginTheme
 import io.github.mangi.eta.ui.theme.withFontFamily
 import io.github.mangi.eta.ui.theme.withNeutralRolesFrom
 import io.github.mangi.eta.ui.theme.withThemeTokens
 import io.github.mangi.eta.ui.theme.withWallpaperAlpha
+import io.github.mangi.eta.ui.theme.withPluginTheme
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -103,8 +108,6 @@ fun AgentAppTheme(
         }
     }
     val themeRuntime = themeStore?.active?.collectAsState()?.value
-    val resources = rememberPreparedThemeResources(themeRuntime)
-    val runtime = resources?.runtime
 
     val systemDark = isSystemInDarkTheme()
     val isDark = when (appearance.themeMode) {
@@ -112,7 +115,13 @@ fun AgentAppTheme(
         AppearanceThemeMode.LIGHT -> false
         AppearanceThemeMode.DARK -> true
     }
+    val pluginTheme = rememberPluginTheme(appearance.pluginThemeId, isDark)
+    // A declarative plugin only overlays colors and components; existing wallpaper/font settings stay active.
+    val resources = rememberPreparedThemeResources(themeRuntime)
+    val runtime = resources?.runtime
+    val pluginSeed = pluginTheme?.spec?.keyColor(isDark)?.let(::Color)
     val colorSchemeMode = when {
+        pluginSeed != null -> if (isDark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight
         !appearance.monetEnabled && appearance.themeMode == AppearanceThemeMode.LIGHT -> ColorSchemeMode.Light
         !appearance.monetEnabled && appearance.themeMode == AppearanceThemeMode.DARK -> ColorSchemeMode.Dark
         !appearance.monetEnabled -> ColorSchemeMode.System
@@ -120,7 +129,7 @@ fun AgentAppTheme(
         appearance.themeMode == AppearanceThemeMode.DARK -> ColorSchemeMode.MonetDark
         else -> ColorSchemeMode.MonetSystem
     }
-    val keyColor = appearance.resolveKeyColor(runtime, dark = isDark)
+    val keyColor = pluginSeed ?: appearance.resolveKeyColor(runtime, dark = isDark)
     val colorSpec = appearance.colorSpec.toMiuixColorSpec()
     val controller = remember(appearance, colorSchemeMode, keyColor, isDark) {
         ThemeController(
@@ -152,6 +161,7 @@ fun AgentAppTheme(
     }
     val neutralColors = if (flipNeutrals) darkNeutralColors else null
     val effectiveDark = isDark || flipNeutrals
+    val resolvedPluginTheme = pluginTheme?.copy(dark = effectiveDark)
 
     val fontFile = resources?.fontFile
     val fontFamily = if (fontFile != null) {
@@ -173,7 +183,7 @@ fun AgentAppTheme(
         val pureBlack = appearance.monetEnabled && appearance.pureBlackEnabled && isDark
         val wallpaperOpacity = wallpaper?.opacity
         // baseColors 是 MIUIX 持有的可变副本，字段变化不换实例；derivedStateOf 读取字段，变化时重算。
-        val themedColors by remember(baseColors, pureBlack, colorTokens, neutralColors, wallpaperOpacity, effectiveDark) {
+        val themedColors by remember(baseColors, pureBlack, colorTokens, neutralColors, wallpaperOpacity, effectiveDark, pluginTheme) {
             derivedStateOf {
                 composeThemeColors(
                     base = baseColors,
@@ -182,13 +192,14 @@ fun AgentAppTheme(
                     neutral = neutralColors,
                     wallpaperOpacity = wallpaperOpacity,
                     darkNeutrals = effectiveDark,
+                    plugin = resolvedPluginTheme,
                 )
             }
         }
         // 另一种极性的整套配色，供明暗与主页不同的页面取用。
         val otherDark = !flipNeutrals
         val otherColors = if (darkNeutralColors != null && wallpaperOpacity != null) {
-            val colors by remember(baseColors, pureBlack, colorTokens, darkNeutralColors, wallpaperOpacity, otherDark) {
+            val colors by remember(baseColors, pureBlack, colorTokens, darkNeutralColors, wallpaperOpacity, otherDark, pluginTheme) {
                 derivedStateOf {
                     composeThemeColors(
                         base = baseColors,
@@ -197,6 +208,7 @@ fun AgentAppTheme(
                         neutral = if (otherDark) darkNeutralColors else null,
                         wallpaperOpacity = wallpaperOpacity,
                         darkNeutrals = otherDark,
+                        plugin = pluginTheme?.copy(dark = otherDark),
                     )
                 }
             }
@@ -233,6 +245,7 @@ fun AgentAppTheme(
                 LocalDensity provides density,
                 LocalContentColor provides themedColors.onBackground,
                 LocalAppearanceSettings provides appearance,
+                LocalPluginTheme provides resolvedPluginTheme,
                 LocalHapticFeedback provides haptics,
                 LocalMapleDarkTheme provides effectiveDark,
                 LocalThemeRuntime provides runtime,
@@ -346,6 +359,7 @@ private fun composeThemeColors(
     neutral: Colors?,
     wallpaperOpacity: Float?,
     darkNeutrals: Boolean,
+    plugin: PluginThemeStyle? = null,
 ): Colors {
     var colors = base
     if (pureBlack) {
@@ -356,6 +370,7 @@ private fun composeThemeColors(
     }
     if (tokens != null && !tokens.isEmpty) colors = colors.withThemeTokens(tokens)
     if (neutral != null) colors = colors.withNeutralRolesFrom(neutral)
+    colors = colors.withPluginTheme(plugin)
     if (wallpaperOpacity != null) colors = colors.withWallpaperAlpha(wallpaperOpacity, darkNeutrals)
     return colors
 }
@@ -371,7 +386,6 @@ private fun rememberWallpaperSpec(
     sources: ThemeWallpaperSources,
     isDark: Boolean,
 ): ThemeWallpaperSpec? {
-    val context = LocalContext.current.applicationContext
     val variant = remember(runtime, isDark) { runtime.manifest.resolve(isDark) }
     val values = ThemeWallpaperMath.effectiveValues(runtime.adjustments, variant)
     val effects = variant.imageEffects?.takeUnless { it.isIdentity }
@@ -380,10 +394,8 @@ private fun rememberWallpaperSpec(
     val statsReady = pageStats.isFor(sources, effects, contentVersion)
     val pending = !isDark && !statsReady
     val darkNeutrals = ThemeWallpaperMath.useDarkNeutrals(isDark, pageStats.stats[ThemePageSlot.HOME]?.mean)
-    val screenEdge = remember(context) {
-        val metrics = context.resources.displayMetrics
-        maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
-    }
+    val metrics = LocalResources.current.displayMetrics
+    val screenEdge = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
     // 模糊较重时细节看不出来，按半边长解码，省一半以上内存与解码时间。
     val maxDimension = if (values.blurDp >= HALF_RES_BLUR_DP) (screenEdge / 2).coerceAtLeast(1) else screenEdge
     val readyStats = if (statsReady) pageStats.stats else emptyMap()

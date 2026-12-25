@@ -39,8 +39,14 @@ import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.AdaptiveTopAppBar
 import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
-import io.github.mangi.eta.ui.components.FloatingGlassIconButton
 import io.github.mangi.eta.ui.components.pane.ConversationSidePaneScaffold
+import io.github.mangi.eta.ui.components.plugin.LocalPluginComposerAvailable
+import io.github.mangi.eta.ui.components.plugin.LocalPluginChatCommands
+import io.github.mangi.eta.ui.components.plugin.LocalPluginCommand
+import io.github.mangi.eta.ui.components.plugin.LocalPluginSession
+import io.github.mangi.eta.ui.components.plugin.PluginActionHost
+import io.github.mangi.eta.ui.components.plugin.PluginChatCommandDispatcher
+import io.github.mangi.eta.ui.components.plugin.PluginChatHeaderActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.RoleplayChatUi
 import io.github.mangi.eta.ui.components.TopBarBackButton
@@ -61,6 +67,7 @@ import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.screens.settings.titleRes
+import io.github.mangi.eta.ui.theme.ChatHeaderButton
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -212,7 +219,14 @@ internal fun AgentAppShell(
                 hasPermissionAttention = hasPermissionAttention,
                 onOpenConversationGroups = onOpenConversationGroups,
             ) {
-                CompositionLocalProvider(LocalChatGlassWallpaper provides wallpaper, content = pageContent)
+                val pluginCommands = remember { PluginChatCommandDispatcher() }
+                CompositionLocalProvider(
+                    LocalChatGlassWallpaper provides wallpaper,
+                    LocalPluginSession provides conversationPaneState.selectedConversationId.orEmpty(),
+                    LocalPluginChatCommands provides pluginCommands,
+                    LocalPluginCommand provides pluginCommands::dispatch,
+                    content = pageContent,
+                )
             }
         } else {
             pageContent()
@@ -334,7 +348,7 @@ private fun HomeTopBar(
                 .padding(horizontal = GlassTopAppBarDefaults.HorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FloatingGlassIconButton(
+            ChatHeaderButton(
                 onClick = rememberHapticClick(onOpenConversationPane),
                 backdrop = buttonBackdrop,
             ) {
@@ -352,6 +366,12 @@ private fun HomeTopBar(
                 contentAlignment = Alignment.Center,
             ) {
                 centerContent()
+            }
+            CompositionLocalProvider(
+                LocalGlassPageBackdrop provides backdrop,
+                LocalPluginComposerAvailable provides true,
+            ) {
+                PluginActionHost { PluginChatHeaderActions(backdrop = buttonBackdrop) }
             }
             TopBarOverflowMenu(
                 backdrop = buttonBackdrop,
@@ -390,7 +410,7 @@ private fun TopBarOverflowMenu(
     val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
     val openMenu = rememberHapticClick { showMenu = true }
 
-    FloatingGlassIconButton(
+    ChatHeaderButton(
         onClick = openMenu,
         backdrop = backdrop,
         modifier = Modifier.glassPopupAnchor(
@@ -478,6 +498,10 @@ internal fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.ImageGenGallery -> stringResource(R.string.image_gen_gallery_title)
     is AppRoute.Skills -> stringResource(R.string.route_skills)
     is AppRoute.SkillLibrary -> stringResource(R.string.maple_library_skill_title)
+    is AppRoute.Plugins -> stringResource(R.string.maple_plugin_settings_title)
+    is AppRoute.PluginDetail -> stringResource(R.string.maple_plugin_settings_details)
+    is AppRoute.PluginConfig -> stringResource(R.string.maple_plugin_settings_config)
+    is AppRoute.PluginLogs -> stringResource(R.string.maple_plugin_settings_logs)
     is AppRoute.ScheduledTasks -> stringResource(R.string.route_scheduled_tasks)
     is AppRoute.ScheduledTaskDetail -> stringResource(R.string.route_scheduled_task_detail)
     is AppRoute.ScheduledTaskEditor -> stringResource(
@@ -528,6 +552,7 @@ internal fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.SystemEntrySettings -> stringResource(R.string.maple_route_system_entry)
     is AppRoute.BackgroundRunSettings -> stringResource(R.string.maple_route_background_run)
     is AppRoute.PhoneControl -> stringResource(R.string.maple_phone_ui_title)
+    is AppRoute.MapleDive -> stringResource(R.string.maple_dive_title)
     is AppRoute.About -> stringResource(R.string.maple_route_about)
     is AppRoute.OpenSourceLicenses -> stringResource(R.string.maple_route_licenses)
     is AppRoute.InstallLog -> stringResource(R.string.maple_route_install_log)

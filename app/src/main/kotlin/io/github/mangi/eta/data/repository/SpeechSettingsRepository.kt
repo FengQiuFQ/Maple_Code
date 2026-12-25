@@ -8,10 +8,13 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.DeepSeekAsrConfig
-import io.github.mangi.eta.data.model.DeepSeekTtsConfig
+import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.model.TtsProvider
+import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.Cipher
@@ -30,20 +33,52 @@ internal object SpeechSettingsRepository {
     suspend fun settings(): SpeechSettings = SettingsDataStore.speechSettings()
     suspend fun save(settings: SpeechSettings) = SettingsDataStore.setSpeechSettings(settings)
 
-    suspend fun deepSeekProviderCredentials(): Pair<String, String>? =
-        WebToolsSettingsRepository.deepSeekProviderCredentials()
+    private fun ProviderSetting.hasDeepSeekKey(): Boolean =
+        isEnabled && authMode == ProviderAuthModes.API_KEY && apiKey.isNotBlank() &&
+            ProviderSourceRegistry.resolve(this) == ProviderSourceTypes.DEEPSEEK
+
+    suspend fun deepSeekProviderCredentials(): Pair<String, String>? {
+        val selected = SettingsDataStore.settings().selectedProviderId?.let { ProviderRepository.providerById(it) }
+        val provider = selected?.takeIf { it.hasDeepSeekKey() }
+            ?: ProviderRepository.allProviders().firstOrNull { it.hasDeepSeekKey() } ?: return null
+        return provider.apiKey.trim() to provider.baseUrl.trim().trimEnd('/').removeSuffix("/v1")
+    }
+
+    internal fun unconfiguredInput(settings: SpeechSettings, credentials: SpeechCredentials): Boolean =
+        settings.recognitionEnabled && settings.asr == AsrProvider.QWEN_REALTIME &&
+            settings.qwenAsr == SpeechSettings().qwenAsr && settings.deepseekAsr == DeepSeekAsrConfig() &&
+            credentials.qwenAsr.isBlank() && credentials.doubaoAsr.isBlank() &&
+            credentials.mimoAsr.isBlank() && credentials.deepseekAsr.isBlank()
+
+    /** 仅设置识别服务；密钥随模型服务商读取，不复制到语音设置，也不启用自动朗读。 */
+    suspend fun configureDeepSeekInput(context: Context, provider: ProviderSetting) {
+        if (!provider.hasDeepSeekKey()) return
+        val current = settings()
+        if (current.asr != AsrProvider.QWEN_REALTIME || !current.recognitionEnabled) return
+        val secrets = try {
+            credentials(context)
+        } catch (_: SpeechCredentialsUnavailable) {
+            return
+        }
+        if (unconfiguredInput(current, secrets)) {
+            SettingsDataStore.setSpeechSettingsIfUnchanged(current, current.copy(asr = AsrProvider.DEEPSEEK))
+        }
+    }
 
     /** 若 DeepSeek 语音未单独填写凭据，自动复用模型提供商中已配置的 DeepSeek Key 与地址。 */
     suspend fun resolveDeepSeekFallback(
         settings: SpeechSettings,
         credentials: SpeechCredentials,
+        autoInput: Boolean = false,
     ): Pair<SpeechSettings, SpeechCredentials> {
-        val needAsrKey = settings.asr == AsrProvider.DEEPSEEK && credentials.deepseekAsr.isBlank()
+        val useDefault = autoInput && unconfiguredInput(settings, credentials)
+        val needAsrKey = useDefault || settings.asr == AsrProvider.DEEPSEEK && credentials.deepseekAsr.isBlank()
         val needTtsKey = settings.tts == TtsProvider.DEEPSEEK && credentials.deepseekTts.isBlank()
         if (!needAsrKey && !needTtsKey) return settings to credentials
         val provider = deepSeekProviderCredentials() ?: return settings to credentials
         val defaultUrl = DeepSeekAsrConfig().baseUrl
         val resolvedSettings = settings.copy(
+            asr = if (useDefault) AsrProvider.DEEPSEEK else settings.asr,
             deepseekAsr = if (needAsrKey &&
                 settings.deepseekAsr.baseUrl.trim().trimEnd('/') == defaultUrl &&
                 provider.second.isNotBlank()

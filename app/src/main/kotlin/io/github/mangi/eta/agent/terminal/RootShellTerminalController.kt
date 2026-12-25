@@ -578,6 +578,21 @@ internal class RootShellTerminalController(
             .toString()
     }
 
+    /** Resolve the requested name for policy checks without executing shell commands or reading the target. */
+    fun fileToolTarget(args: JSONObject): String {
+        val path = if (args.has("path")) args.requiredText("path") else ""
+        require("://" !in path && '\u0000' !in path && path.length <= 4096)
+        if (path.startsWith('/')) return path
+        val environment = normalizeEnvironment(args.optString("environment", "android"))
+        val identity = normalizeIdentity(args.optString("identity").ifBlank { defaultIdentity(environment) })
+        if (path == "~" || path.startsWith("~/")) {
+            val home = if (environment.isLinux) "/root" else if (identity == "root") USER_STORAGE else executionContext.userWorkspacePath
+            return home + path.substring(1)
+        }
+        val cwd = normalizeCwd(if (args.has("cwd")) args.requiredText("cwd") else null, environment, identity)
+        return if (path.isEmpty()) cwd else "$cwd/$path"
+    }
+
     fun fileTool(name: String, args: JSONObject): String {
         return try {
             val environment = normalizeEnvironment(args.optString("environment", "android"))

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_seams_action_label">%1$s · %2$s</string>
+    <string name="maple_plugin_seams_badges_loading">正在读取会话徽标…</string>
+    <string name="maple_plugin_seams_terminal_changed">终端会话已切换，请在当前会话重新打开此操作。</string>
+</resources>

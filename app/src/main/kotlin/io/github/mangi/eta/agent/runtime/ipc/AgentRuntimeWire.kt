@@ -13,6 +13,7 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.plugin.PluginToolPresentation
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.config.Prefs
@@ -55,6 +56,7 @@ internal object AgentRuntimeWire {
 
     const val AGENT_UI_HANDOFF_SOURCE = "agent_ui"
     const val ETA_VOICE_HANDOFF_SOURCE = "eta_voice"
+    const val MAPLE_DIVE_HANDOFF_SOURCE = "maple_dive"
     const val SCHEDULED_TASK_HANDOFF_SOURCE = "scheduled_task"
 
     internal class PayloadTooLargeException(sizeBytes: Int) : IllegalArgumentException(
@@ -220,6 +222,13 @@ internal object AgentRuntimeWire {
         val rewriteTargetMessageId: String? = null,
         val assistantScreenContext: String = "",
     ) {
+        val isMapleDiveChat: Boolean
+            get() = operation == OP_CHAT && handoff?.source == AGENT_UI_HANDOFF_SOURCE &&
+                AgentUiHandoffPayload.from(handoff.payload).mapleDive
+
+        val isMapleDive: Boolean
+            get() = operation == OP_CHAT && (handoff?.source == MAPLE_DIVE_HANDOFF_SOURCE || isMapleDiveChat)
+
         // 旧入口沿用会话 handoff；无持久会话的入口以首个 run 为会话起点。
         val effectiveModelSessionId: String
             get() = modelSessionId.ifBlank {
@@ -338,6 +347,7 @@ internal object AgentRuntimeWire {
         val operation: String = OP_CHAT,
         val rewriteTargetMessageId: String? = null,
         val isImageGeneration: Boolean = transcript.any { it.directImageGeneration },
+        val showCaption: Boolean = true,
     )
 
     data class EntryHandoff(
@@ -345,7 +355,10 @@ internal object AgentRuntimeWire {
         val source: String,
         val payload: String,
         val dismissEntrySurfaceOnForegroundOperation: Boolean = false
-    )
+    ) {
+        val isAssistantOverlay: Boolean
+            get() = source == ETA_VOICE_HANDOFF_SOURCE || source == MAPLE_DIVE_HANDOFF_SOURCE
+    }
 
     data class CompletedRun(
         val handoff: EntryHandoff,
@@ -669,6 +682,7 @@ internal object AgentRuntimeWire {
         if (!compactForDrain) AgentWireText.put(this, "complete_result_json", json.encodeToString(this@toBundle), payloadDirectory)
         putString("operation", operation)
         putBoolean(KEY_IS_IMAGE_GENERATION, isImageGeneration)
+        putBoolean("show_caption", showCaption)
         rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         if (compactForDrain && runId.isNotBlank()) {
             putString("context_snapshot_ref", runId)
@@ -710,6 +724,7 @@ internal object AgentRuntimeWire {
             operation = bundle.getString("operation") ?: OP_CHAT,
             rewriteTargetMessageId = bundle.getString("rewrite_target_message_id"),
             isImageGeneration = bundle.getBoolean(KEY_IS_IMAGE_GENERATION, transcript.any { it.directImageGeneration }),
+            showCaption = bundle.getBoolean("show_caption", true),
             runId = bundle.getString(KEY_RUN_ID).orEmpty(),
             ok = bundle.getBoolean(KEY_OK),
             content = bundle.getString(KEY_CONTENT).orEmpty(),
@@ -995,6 +1010,10 @@ internal object AgentRuntimeWire {
                 putString(KEY_TYPE, "usage_received")
                 putInt("round", event.round)
                 putTokenUsage(event.usage)
+                event.requestUsage?.let { putTokenUsage(it, "request_usage_") }
+                event.requestModel?.let { putString("request_model", it) }
+                event.requestProvider?.let { putString("request_provider", it) }
+                event.requestInputIncludesCache?.let { putBoolean("request_input_includes_cache", it) }
             }
 
             is AgentEvent.UserSupplementReceived -> {
@@ -1046,6 +1065,12 @@ internal object AgentRuntimeWire {
                 putInt("image_count", event.imageCount)
                 putInt("image_bytes", event.imageBytes)
                 event.success?.let { putBoolean("success", it) }
+                event.presentationJson?.let { raw ->
+                    val snapshot = PluginToolPresentation.decode(raw)
+                    if (snapshot != null && snapshot.optString("callId") == event.toolCallId &&
+                        PluginToolPresentation.matchesToolName(snapshot, event.name)
+                    ) putString("presentation_json", raw)
+                }
                 event.command?.let { raw ->
                     val safeCommand = if (event.name == AgentSubagentToolCatalog.TOOL_NAME) {
                         SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
@@ -1205,6 +1230,12 @@ internal object AgentRuntimeWire {
         "usage_received" -> AgentEvent.UsageReceived(
             round = bundle.getInt("round"),
             usage = bundle.getTokenUsage(),
+            requestUsage = bundle.getTokenUsage("request_usage_").takeUnless { it.isEmpty },
+            requestModel = bundle.getString("request_model"),
+            requestProvider = bundle.getString("request_provider"),
+            requestInputIncludesCache = if (bundle.containsKey("request_input_includes_cache")) {
+                bundle.getBoolean("request_input_includes_cache")
+            } else null,
         )
 
         "user_supplement_received" -> AgentEvent.UserSupplementReceived(
@@ -1247,6 +1278,11 @@ internal object AgentRuntimeWire {
             // 旧版本 Runtime 不发送 success，缺省为 null 由消费端回退判断
             success = if (bundle.containsKey("success")) bundle.getBoolean("success") else null,
             command = bundle.getString("command"),
+            presentationJson = bundle.getString("presentation_json")?.takeIf { raw ->
+                val snapshot = PluginToolPresentation.decode(raw)
+                snapshot != null && snapshot.optString("callId") == bundle.getString("tool_call_id") &&
+                    PluginToolPresentation.matchesToolName(snapshot, bundle.getString("name").orEmpty())
+            },
         )
 
         "subagent_progress" -> AgentEvent.SubagentProgress(

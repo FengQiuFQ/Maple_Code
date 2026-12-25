@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_picker_busy">Finish the current file selection or form first.</string>
+    <string name="maple_plugin_picker_expired">This request has expired. Run the plugin action again.</string>
+    <string name="maple_plugin_picker_invalid_prompt">The plugin returned an invalid form.</string>
+    <string name="maple_plugin_picker_invalid_selection">The plugin returned an invalid file selection request.</string>
+    <string name="maple_plugin_picker_too_many">Select up to %1$d files.</string>
+    <string name="maple_plugin_picker_too_large">Select files up to 8 MiB each and 16 MiB in total.</string>
+    <string name="maple_plugin_picker_not_image">The selected file is not an image. Select an image again.</string>
+    <string name="maple_plugin_picker_open_failed">The selected file could not be opened. Select it again.</string>
+    <string name="maple_plugin_picker_permission_expired">Access to the selected file has expired. Select it again.</string>
+    <string name="maple_plugin_picker_incomplete">The file transfer was incomplete. Select the file again.</string>
+    <string name="maple_plugin_picker_file_name">Selected file</string>
+    <string name="maple_plugin_picker_sending_title">Sending selected files</string>
+    <string name="maple_plugin_picker_sending">%1$s · %2$d / %3$d B</string>
+    <string name="maple_plugin_picker_sending_unknown">%1$s · %2$d B sent</string>
+    <string name="maple_plugin_picker_required_label">%1$s *</string>
+    <string name="maple_plugin_picker_select">Select an option</string>
+    <string name="maple_plugin_picker_submit">Submit</string>
+    <string name="maple_plugin_picker_field_required">Enter a value for %1$s.</string>
+    <string name="maple_plugin_picker_field_length">%1$s exceeds its character limit.</string>
+    <string name="maple_plugin_picker_field_number">Enter a finite number for %1$s.</string>
+    <string name="maple_plugin_picker_field_bounds">%1$s is outside the allowed range.</string>
+    <string name="maple_plugin_picker_field_option">Select a valid value for %1$s.</string>
+</resources>

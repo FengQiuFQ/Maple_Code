@@ -28,6 +28,7 @@ internal object AgentMessageQueueReducer {
             pendingImages = emptyList(),
             pendingFileReferences = emptyList(),
             messageEdit = null,
+            mapleDiveArmed = false,
             queuedMessages = nextQueue,
         )
     }
@@ -58,6 +59,7 @@ internal object AgentMessageQueueReducer {
             pendingImages = emptyList(),
             pendingFileReferences = emptyList(),
             messageEdit = null,
+            mapleDiveArmed = false,
             queuedMessages = listOf(normalized) + rest,
         )
     }
@@ -73,6 +75,7 @@ internal object AgentMessageQueueReducer {
         id: String,
     ): Pair<AgentChatUiState, QueuedMessageUi?> {
         val target = state.queuedMessages.firstOrNull { it.id == id } ?: return state to null
+        if (state.isStreaming && !target.canSteer) return promoteToQueueHead(state, id) to null
         val rest = state.queuedMessages
             .filterNot { it.id == id }
             .map { it.copy(immediateInterrupt = false) }
@@ -105,6 +108,7 @@ internal object AgentMessageQueueReducer {
             input = mergedInput,
             pendingImages = mergedImages,
             pendingFileReferences = mergedFiles,
+            mapleDiveArmed = state.mapleDiveArmed || target.mapleDive,
             queuedMessages = rest,
             inputSyncVersion = state.inputSyncVersion + 1,
             focusInputOnSync = true,

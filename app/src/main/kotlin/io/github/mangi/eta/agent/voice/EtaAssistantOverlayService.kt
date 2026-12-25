@@ -12,10 +12,14 @@ import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Region
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -24,21 +28,33 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.Toast
 import android.view.inputmethod.InputMethodManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -49,11 +65,14 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
+import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
+import io.github.mangi.eta.agent.runtime.GuiControlStatus
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.model.AppearanceSettings
@@ -63,6 +82,7 @@ import io.github.mangi.eta.ui.conversationHandoffStartMode
 import io.github.mangi.eta.ui.conversationHandoffOptions
 import io.github.mangi.eta.agent.overlay.AgentScreenshotOverlays
 import io.github.mangi.eta.ui.app.AgentAppTheme
+import io.github.mangi.eta.ui.components.maple.MapleDimens
 import io.github.mangi.eta.ui.state.AgentRunEventCoalescer
 import io.github.mangi.eta.ui.state.AgentRunMessageProjector
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
@@ -80,6 +100,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
@@ -88,6 +109,7 @@ import io.github.mangi.eta.agent.voice.ui.EtaSpeechState
 import io.github.mangi.eta.agent.voice.ui.EtaVoicePanel
 import io.github.mangi.eta.agent.voice.ui.EtaVoicePhase
 import io.github.mangi.eta.agent.voice.ui.EtaVoiceUiState
+import io.github.mangi.eta.agent.voice.ui.MapleDiveComposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.agent.voice.asr.SpeechInputController
@@ -96,8 +118,8 @@ import io.github.mangi.eta.agent.voice.tts.SpeechPlaybackController
 /**
  * Maple_Code 数字助理的用户界面窗口。
  *
- * 系统助理会话承接电源键入口并采集上下文；这里固定使用全屏 TYPE_APPLICATION_OVERLAY，
- * 让输入法、动画和厂商助手式浮窗拥有同一个窗口生命周期。
+ * 系统助理使用全屏窗口，MapleDive 只占输入栏的区域。两者共享语音和 Runtime，
+ * 切换入口时重新建立会话，不混用历史或助理采集的屏幕上下文。
  */
 internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -114,6 +136,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var speechState by mutableStateOf(EtaSpeechState())
     private var speechSettings by mutableStateOf<SpeechSettings?>(null)
     private var speechHeld = false
+    private var diveSpeechDraft = ""
+    private var diveListening = false
+    private var diveRunReady = false
+    private val diveSegments = ArrayDeque<String>()
     private val speechForeground by lazy { AssistantSpeechForeground(this) }
     private val playback by lazy {
         SpeechPlaybackController(this, scope, beforePlayback = speechForeground::playback, afterPlayback = speechForeground::stop)
@@ -123,7 +149,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             context = this,
             scope = scope,
             automaticEndpoint = true,
-            beforeCapture = speechForeground::recording,
+            beforeCapture = { speechForeground.recording(continuous = mapleDive) },
             afterCapture = speechForeground::stop,
             onResult = { text ->
                 speechState = EtaSpeechState()
@@ -131,8 +157,32 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             },
         )
     }
-    private val conversationKey = "eta_assistant_${UUID.randomUUID()}"
+    private var conversationKey = "eta_assistant_${UUID.randomUUID()}"
     private var conversationHistory = emptyList<AgentModelClient.ConversationMessage>()
+    private var mapleDive = false
+    private var diveExpanded by mutableStateOf(true)
+    private var diveFocus by mutableStateOf(false)
+    private var pendingDiveSupplement: String? = null
+    private var mirrorJob: Job? = null
+    private var mirrorRunId: String? = null
+    private val captions by lazy {
+        MapleDiveCaptionHost(this, ::createComposeView) { runId ->
+            if (runId == mirrorRunId) {
+                endMirror()
+                stopSelf()
+            } else if (mapleDive && activeRunId == null && windowView == null) stopSelf()
+        }
+    }
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) return
+            if (mapleDive) dismissAndStop()
+            else if (mirrorRunId != null) {
+                endMirror()
+                stopSelf()
+            }
+        }
+    }
 
     private var windowManager: WindowManager? = null
     private var windowView: ComposeView? = null
@@ -170,6 +220,32 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+        scope.launch(Dispatchers.Main.immediate) {
+            AgentAccessibilityService.connected.collect { connected ->
+                if (!connected && (mapleDive || mirrorRunId != null)) {
+                    if (mapleDive) dismissAndStop() else {
+                        endMirror()
+                        stopSelf()
+                    }
+                }
+            }
+        }
+        scope.launch(Dispatchers.Main.immediate) {
+            MapleDiveSettingsStore.settings.distinctUntilChangedBy { it.showInput to it.topInput }.collect {
+                if (!mapleDive) return@collect
+                if (it.showInput) {
+                    updateDiveLayout()
+                } else {
+                    MapleDiveEntry.setActive(false)
+                    removeWindow()
+                    if (activeRunId == null && !captions.visible) {
+                        captions.clear()
+                        stopSelf()
+                    }
+                }
+            }
+        }
         scope.launch(Dispatchers.Main.immediate) {
             SpeechSettingsRepository.settingsFlow().collect { settings ->
                 val wasEnabled = speechSettings?.recognitionEnabled == true
@@ -184,8 +260,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         scope.launch(Dispatchers.Main.immediate) {
             speechInput.state.collect { state ->
                 speechLevel = state.level
-                if (state.preview.isNotBlank() && state.preview != inputText.text.toString()) {
-                    inputText.setTextAndPlaceCursorAtEnd(state.preview)
+                if (diveListening && !state.active) endDiveListening()
+                if (mapleDive) captions.listening = windowView == null && state.phase == EtaSpeechPhase.LISTENING
+                if (state.preview.isNotBlank()) {
+                    val preview = if (mapleDive) diveSpeechDraft + state.preview else state.preview
+                    if (preview != inputText.text.toString()) inputText.setTextAndPlaceCursorAtEnd(preview)
                 }
                 speechState = EtaSpeechState(
                     phase = state.phase,
@@ -196,14 +275,20 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     feedbackIsError = state.error != null,
                     holdToTalk = speechHeld && state.active,
                 )
+                if (mapleDive && !state.error.isNullOrBlank()) {
+                    if (activeRunId == null) captions.show(MapleDiveEntry.Caption("speech", state.error, complete = true))
+                    else Toast.makeText(this@EtaAssistantOverlayService, state.error, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            AssistantSpeechForeground.ACTION_STOP -> { speechInput.cancel(); playback.stop() }
+            AssistantSpeechForeground.ACTION_STOP -> { cancelSpeech(); playback.stop() }
             ACTION_SHOW -> showEntry(intent.getStringExtra(EXTRA_SCREEN_CONTEXT_ID))
+            ACTION_MAPLE_DIVE -> showEntry(null, dive = true)
+            ACTION_DIVE_MIRROR -> startMirror()
             ACTION_HANDOFF_READY -> finishHandoff()
             else -> Unit
         }
@@ -212,7 +297,16 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (mapleDive || mirrorRunId != null) captions.resize()
+    }
+
     override fun onDestroy() {
+        unregisterReceiver(screenOff)
+        endMirror()
+        if (mapleDive) captions.clear()
+        if (mapleDive) MapleDiveEntry.setActive(false)
         entryGeneration++
         entryShownUptimeMs = 0L
         EtaAssistantScreenContexts.release(entryScreenContext?.id)
@@ -226,7 +320,44 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         super.onDestroy()
     }
 
-    private fun showEntry(screenContextId: String?) {
+    private fun startMirror() {
+        val runId = MapleDiveEntry.mirror.value?.runId
+        if (runId == null || MapleDiveEntry.missingPermission(this) != null) {
+            if (runId != null) MapleDiveEntry.clearMirror(runId)
+            if (activeRunId == null && windowView == null) stopSelf()
+            return
+        }
+        if (runId == mirrorRunId) return
+        if (activeRunId != null || windowView != null) {
+            MapleDiveEntry.clearMirror(runId)
+            return
+        }
+        endMirror()
+        MapleDiveSettingsStore.init(this)
+        mirrorRunId = runId
+        mirrorJob = scope.launch(Dispatchers.Main.immediate) {
+            MapleDiveEntry.mirror.collect { next ->
+                if (next?.runId == runId) captions.show(next)
+            }
+        }
+    }
+
+    private fun endMirror() {
+        val runId = mirrorRunId ?: return
+        mirrorRunId = null
+        mirrorJob?.cancel()
+        mirrorJob = null
+        MapleDiveEntry.clearMirror(runId)
+        captions.clear()
+    }
+
+    private fun showEntry(screenContextId: String?, dive: Boolean = false) {
+        if (dive) MapleDiveEntry.missingPermission(this)?.let {
+            Toast.makeText(this, it, Toast.LENGTH_LONG).show()
+            if (windowView == null && activeRunId == null && mirrorRunId == null) stopSelf()
+            return
+        }
+        endMirror()
         if (!Settings.canDrawOverlays(this)) {
             EtaAssistantScreenContexts.release(screenContextId)
             AndroidAgentLogger.warnThrottled("eta_assistant_overlay_permission_missing") {
@@ -235,9 +366,13 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             stopSelf()
             return
         }
+        if (dive && mapleDive && MapleDiveEntry.active.value) {
+            if (activeRunId == null) setDiveExpanded(true, focus = false)
+            return
+        }
         // 长按电源键的按下/松开或双路派发可能跨越 1s 去重窗后再次到达，
         // 浮窗仍处于刚唤起的初始空闲态时直接合并，避免重建窗口重播入场光效。
-        if (isFreshVisibleEntry()) {
+        if (!dive && isFreshVisibleEntry()) {
             if (entryScreenContext == null && screenContextId != null) {
                 entryScreenContext = EtaAssistantScreenContexts.find(screenContextId)
             } else if (entryScreenContext?.id != screenContextId) {
@@ -253,9 +388,19 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             entryScreenContext = EtaAssistantScreenContexts.find(screenContextId)
         }
         removeWindow()
+        if (mapleDive != dive || dive) {
+            conversationKey = (if (dive) "maple_dive_" else "eta_assistant_") + UUID.randomUUID()
+            conversationHistory = emptyList()
+            captions.clear()
+            diveExpanded = true
+            diveFocus = false
+            mapleDive = dive
+            MapleDiveEntry.setActive(false)
+            if (dive) MapleDiveSettingsStore.init(this)
+        }
         val generation = ++entryGeneration
         presentedEntryGeneration = -1L
-        entryInputPending = true
+        entryInputPending = !dive
         entryEntranceComplete = false
         entryContentReady = false
         inputFocusRequestKey = -1
@@ -277,11 +422,16 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             return
         }
         entryShownUptimeMs = SystemClock.uptimeMillis()
+        if (mapleDive) {
+            MapleDiveEntry.setActive(true)
+            MapleDiveEntry.prepareObservation(this)
+            captions.show()
+        }
         presentEntryInput()
     }
 
     private fun isFreshVisibleEntry(nowUptimeMs: Long = SystemClock.uptimeMillis()): Boolean =
-        shouldCoalesceFreshEntry(
+        !mapleDive && shouldCoalesceFreshEntry(
             hasWindow = windowView != null,
             isDetaching = detachingWindowView != null,
             isDismissing = dismissalJob != null,
@@ -295,7 +445,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         )
 
     private fun presentEntryInput() {
-        if (!entryInputPending || windowView == null || activeRunId != null) return
+        if (mapleDive || !entryInputPending || windowView == null || activeRunId != null) return
         val settings = speechSettings ?: return
         val canRecord = settings.recognitionEnabled &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -313,7 +463,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     }
 
     private fun startSpeech(holdToTalk: Boolean = false) {
-        if (activeRunId != null || speechSettings?.recognitionEnabled != true) return
+        if ((!mapleDive && activeRunId != null) || pendingDiveSupplement != null || speechSettings?.recognitionEnabled != true) return
         entryInputPending = false
         playback.stop()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -327,7 +477,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             return
         }
         inputFocusRequestKey = -1
-        inputText.clearText()
+        if (mapleDive) {
+            diveSpeechDraft = inputText.text.toString()
+            diveListening = true
+            setDiveExpanded(true, focus = false)
+        } else inputText.clearText()
         updateSoftInput(visible = false)
         windowView?.let { view ->
             (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
@@ -337,10 +491,38 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         speechLevel = 0f
         speechHeld = holdToTalk
         speechState = EtaSpeechState(phase = EtaSpeechPhase.STARTING, holdToTalk = holdToTalk)
-        speechInput.start(holdToTalk = holdToTalk)
+        speechInput.start(holdToTalk = holdToTalk, onSegment = if (mapleDive) ::submitDiveSegment else null)
+    }
+
+    /** 只接收 ASR 确认的句子。草稿只拼到第一句，预览文本永远不作为下一次输入。 */
+    private fun submitDiveSegment(text: String) {
+        if (!mapleDive || !diveListening || text.isBlank()) return
+        diveSegments.addLast((diveSpeechDraft + text).trim())
+        diveSpeechDraft = ""
+        drainDiveSegments()
+    }
+
+    private fun drainDiveSegments() {
+        if (diveSegments.isEmpty() || pendingDiveSupplement != null) return
+        val runId = activeRunId
+        if (runId != null && !diveRunReady) return
+        val prompt = diveSegments.joinToString("\n")
+        diveSegments.clear()
+        if (runId == null) submitPromptInternal(prompt, fromSpeech = true)
+        else supplement(runId, prompt, spoken = true)
+    }
+
+    private fun endDiveListening() {
+        diveListening = false
+        captions.listening = false
+        inputText.setTextAndPlaceCursorAtEnd(diveSpeechDraft)
+        diveSpeechDraft = ""
+        if (!diveFocus && inputText.text.isBlank() && activeRunId != null) diveExpanded = false
     }
 
     private fun cancelSpeech() {
+        diveSegments.clear()
+        if (diveListening) endDiveListening()
         speechInput.cancel()
         speechHeld = false
         speechState = EtaSpeechState()
@@ -355,6 +537,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private fun showWindow() {
         if (windowView != null) return
         val generation = entryGeneration
+        if (mapleDive) {
+            AgentAccessibilityService.current()?.let { showDiveWindow(it) }
+            return
+        }
         val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         val view = createComposeView {
             val appearance by AppearanceSettingsRepository.settingsFlow()
@@ -446,7 +632,124 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             title = "EtaAssistantOverlay"
         }
+        attachWindow(wm, view, params)
+    }
+
+    private fun showDiveWindow(accessibility: AgentAccessibilityService) {
+        val wm = accessibility.getSystemService(WindowManager::class.java)
+        val view = createComposeView(accessibility) {
+            val appearance by AppearanceSettingsRepository.settingsFlow()
+                .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
+            val settings by MapleDiveSettingsStore.settings.collectAsStateWithLifecycle()
+            // 浮窗只使用用户最后一句和运行状态。推理、工具进度和正文不需要重组输入栏。
+            val lastInput by remember {
+                derivedStateOf { (uiState.messages.lastOrNull { it is UserMessageUi } as? UserMessageUi)?.content.orEmpty() }
+            }
+            val running by remember { derivedStateOf { uiState.phase == EtaVoicePhase.PROCESSING } }
+            AgentAppTheme(appearance = appearance) {
+                CompositionLocalProvider(LocalSquircleEnabled provides false) {
+                    val root = LocalView.current
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        MapleDiveComposer(
+                            // 窗口尺寸不随动画变化，透明两侧仍交给下方应用。
+                            modifier = Modifier.onGloballyPositioned {
+                                val bounds = it.boundsInRoot()
+                                root.rootSurfaceControl?.setTouchableRegion(Region(
+                                    bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt(),
+                                ))
+                            },
+                            input = inputText,
+                            expanded = diveExpanded,
+                            lastInput = if (settings.showInput) lastInput else "",
+                            speech = speechState,
+                            speechLevel = speechLevel,
+                            running = running,
+                            recognitionEnabled = speechSettings?.recognitionEnabled == true,
+                            focusInput = diveFocus,
+                            onExpand = { focus -> setDiveExpanded(true, focus) },
+                            onCollapse = { setDiveExpanded(false) },
+                            onSubmit = ::submitInput,
+                            onMic = {
+                                if (speechState.active) speechInput.finish()
+                                else {
+                                    if (activeRunId == null) captions.show()
+                                    startSpeech()
+                                }
+                            },
+                            onStop = ::stopCurrentRun,
+                            onClose = ::dismissAndStop,
+                        )
+                    }
+                }
+            }
+        }
+        view.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_OUTSIDE && diveExpanded && !speechState.active) {
+                setDiveExpanded(false)
+            }
+            false
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            title = getString(R.string.maple_dive_title)
+            y = (MapleDimens.PageTopSpacing.value * resources.displayMetrics.density).toInt()
+            setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            applyDiveLayout(this)
+        }
+        attachWindow(wm, view, params)
+    }
+
+    private fun setDiveExpanded(expanded: Boolean, focus: Boolean = expanded) {
+        if (!mapleDive) return
+        if (!expanded && speechState.active) cancelSpeech()
+        if (diveExpanded == expanded && diveFocus == (expanded && focus)) return
+        diveExpanded = expanded
+        diveFocus = expanded && focus
+        updateDiveLayout()
+    }
+
+    private fun applyDiveLayout(params: WindowManager.LayoutParams) {
+        val top = MapleDiveSettingsStore.settings.value.topInput
+        params.gravity = Gravity.CENTER_HORIZONTAL or if (top) Gravity.TOP else Gravity.BOTTOM
+        params.flags = if (diveFocus) params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        @Suppress("DEPRECATION")
+        val adjust = if (top) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            else WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        params.softInputMode = adjust or if (diveFocus) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            else WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
+    }
+
+    private fun updateDiveLayout() {
+        val view = windowView ?: return
+        val params = windowParams ?: return
+        if (!diveFocus && params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0) {
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+            view.clearFocus()
+        }
+        val flags = params.flags
+        val gravity = params.gravity
+        val softInputMode = params.softInputMode
+        applyDiveLayout(params)
+        if (flags != params.flags || gravity != params.gravity || softInputMode != params.softInputMode) {
+            windowManager?.updateViewLayout(view, params)
+        }
+        if (diveFocus && !view.hasFocus()) view.requestFocus()
+    }
+
+    private fun attachWindow(wm: WindowManager, view: ComposeView, params: WindowManager.LayoutParams) {
         runCatching { wm.addView(AgentScreenshotOverlays.register(view), params) }.onFailure { throwable ->
+            if (mapleDive) {
+                Toast.makeText(this, getString(R.string.maple_dive_launcher_action_failed,
+                    throwable.localizedMessage ?: throwable.javaClass.simpleName), Toast.LENGTH_LONG).show()
+            }
             AndroidAgentLogger.warnThrottled("eta_assistant_overlay_add_failed") {
                 "Maple_Code assistant overlay addView failed: type=${throwable.javaClass.simpleName}"
             }
@@ -456,12 +759,12 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         windowView = view
         windowParams = params
         registerSystemBackCallback(view)
-        view.requestFocus()
+        if (!mapleDive || diveFocus) view.requestFocus()
     }
 
-    private fun createComposeView(content: @Composable () -> Unit): ComposeView =
-        ComposeView(this).apply {
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+    private fun createComposeView(viewContext: Context = this, content: @Composable () -> Unit): ComposeView =
+        ComposeView(viewContext).apply {
+            if (viewContext === this@EtaAssistantOverlayService) setLayerType(View.LAYER_TYPE_HARDWARE, null)
             isFocusableInTouchMode = true
             setViewTreeLifecycleOwner(this@EtaAssistantOverlayService)
             setViewTreeSavedStateRegistryOwner(this@EtaAssistantOverlayService)
@@ -476,7 +779,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             AndroidAgentLogger.warn("Maple_Code assistant overlay back dispatcher unavailable")
             return
         }
-        val callback = OnBackInvokedCallback(::dismissAndStop)
+        val callback = OnBackInvokedCallback {
+            if (mapleDive) setDiveExpanded(false) else dismissAndStop()
+        }
         dispatcher.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_OVERLAY,
             callback,
@@ -504,8 +809,35 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
     private fun submitInput() {
         val prompt = inputText.text.toString().trim()
-        if (prompt.isBlank() || activeRunId != null) return
-        submitPrompt(prompt)
+        if (prompt.isBlank() || pendingDiveSupplement != null) return
+        val runId = activeRunId ?: return submitPrompt(prompt)
+        if (!mapleDive) return
+        supplement(runId, prompt, spoken = false)
+    }
+
+    private fun supplement(runId: String, prompt: String, spoken: Boolean) {
+        // 在模型返回前也能改口。仅追加到原任务；回执不明时保留草稿，不自动重发。
+        pendingDiveSupplement = runId
+        if (!spoken) setDiveExpanded(false)
+        scope.launch {
+            val outcome = runtimeClient.steerRun(runId, prompt)
+            withContext(Dispatchers.Main.immediate) {
+                if (pendingDiveSupplement != runId) return@withContext
+                pendingDiveSupplement = null
+                if (outcome is AgentRuntimeClient.SteerOutcome.Accepted) {
+                    if (!spoken && inputText.text.toString().trim() == prompt) inputText.clearText()
+                    drainDiveSegments()
+                } else {
+                    if (spoken) {
+                        val unconfirmed = (listOf(prompt) + diveSegments).joinToString("\n")
+                        cancelSpeech()
+                        inputText.setTextAndPlaceCursorAtEnd(unconfirmed)
+                    }
+                    Toast.makeText(this@EtaAssistantOverlayService, R.string.maple_dive_supplement_unconfirmed,
+                        Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private fun submitPrompt(prompt: String) = submitPromptInternal(prompt, fromSpeech = false)
@@ -513,13 +845,21 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private fun submitPromptInternal(prompt: String, fromSpeech: Boolean) {
         val normalized = prompt.trim()
         if (normalized.isBlank() || activeRunId != null) return
+        if (mapleDive) MapleDiveEntry.missingPermission(this)?.let {
+            Toast.makeText(this, it, Toast.LENGTH_LONG).show()
+            return
+        }
         entryInputPending = false
         inputFocusRequestKey = -1
-        speechInput.cancel()
-        speechState = EtaSpeechState()
+        val continuous = mapleDive && fromSpeech && diveListening
+        if (!continuous) cancelSpeech()
         playback.stop()
         val capture = entryScreenContext
-        inputText.clearText()
+        val sessionKey = conversationKey
+        val history = conversationHistory
+        val isDiveRun = mapleDive
+        if (!continuous) inputText.clearText()
+        diveRunReady = false
         activeRunId = UUID.randomUUID().toString()
         val runId = activeRunId ?: return
         val sentAtMillis = System.currentTimeMillis()
@@ -531,7 +871,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 sentAtMillis = sentAtMillis,
             ),
         )
-        updateSoftInput(visible = false)
+        if (isDiveRun) {
+            captions.show(MapleDiveEntry.Caption(runId))
+            if (!continuous) setDiveExpanded(false)
+        } else updateSoftInput(visible = false)
         runJob = scope.launch {
             val speechConfig = if (fromSpeech) SpeechSettingsRepository.settings() else null
             val screen = capture?.snapshot() ?: EtaAssistantScreenContext.Snapshot()
@@ -539,7 +882,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             val config = AgentModelClient.loadConfig()
             val payload = AgentExternalArchivePayload(
                 userText = normalized,
-                conversationKey = conversationKey,
+                conversationKey = sessionKey,
                 title = normalized.take(40),
                 sentAtMillis = sentAtMillis,
             )
@@ -550,11 +893,12 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     assistantScreenContext = screen.text,
                     config = config,
                     images = runImages,
-                    history = conversationHistory,
-                    modelSessionId = conversationKey,
+                    history = history,
+                    modelSessionId = sessionKey,
                     handoff = AgentRuntimeWire.EntryHandoff(
-                        id = "$conversationKey:$runId",
-                        source = AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE,
+                        id = "$sessionKey:$runId",
+                        source = if (isDiveRun) AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE
+                            else AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE,
                         payload = payload.toJson(),
                         dismissEntrySurfaceOnForegroundOperation = true,
                     ),
@@ -583,13 +927,29 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                         messages = finishRunMessages(runId, result),
                     )
                 }
+                if (isDiveRun) {
+                    hiddenForForegroundOperation = false
+                    diveRunReady = false
+                    if (!result.ok) cancelSpeech()
+                    // 回答恰好在补充输入期间完成时，不打断键盘、听写或覆盖草稿。
+                    if (!diveFocus && !speechState.active) setDiveExpanded(false)
+                    if (windowView == null && MapleDiveSettingsStore.settings.value.showInput) {
+                        diveExpanded = diveListening
+                        showWindow()
+                        MapleDiveEntry.setActive(windowView != null)
+                        captions.listening = false
+                        if (windowView == null) cancelSpeech()
+                    }
+                    val text = MapleDiveEntry.answer(this@EtaAssistantOverlayService, result)
+                    captions.show(MapleDiveEntry.Caption(runId, text, complete = true))
+                }
                 if (!hiddenForForegroundOperation && windowView?.isShown == true && result.ok &&
                     getSystemService(PowerManager::class.java).isInteractive &&
-                    speechConfig?.autoSpeak == true && speechConfig.tts != TtsProvider.NONE) {
+                    !diveListening && speechConfig?.autoSpeak == true && speechConfig.tts != TtsProvider.NONE) {
                     val messageId = uiState.messages.filterIsInstance<AgentMessageUi>().lastOrNull()?.id ?: runId
                     playback.speak(messageId, result.content, settings = speechConfig)
                 }
-                if (!hiddenForForegroundOperation) {
+                if (!isDiveRun && !hiddenForForegroundOperation) {
                     updateSoftInput(visible = false)
                 }
                 hiddenForForegroundOperation
@@ -597,7 +957,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             runtimeClient.ackResult(runId)
             if (shouldStopAfterResult) {
                 withContext(Dispatchers.Main.immediate) {
-                    if (activeRunId == null) {
+                    if (activeRunId == null && sessionKey == conversationKey && hiddenForForegroundOperation) {
                         removeWindow()
                         stopSelf()
                     }
@@ -609,23 +969,35 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private fun handleRuntimeEvent(runId: String, event: AgentEvent) {
         scope.launch(Dispatchers.Main.immediate) {
             if (activeRunId != runId) return@launch
+            if (mapleDive && event is AgentEvent.RunStarted) {
+                diveRunReady = true
+                drainDiveSegments()
+            }
             if (AgentOverlayVisibilityPolicy.shouldDismissEntrySurfaceFor(event)) {
                 hideForForegroundOperation()
+            } else if (mapleDive && event is AgentEvent.GuiControlChanged && event.status == GuiControlStatus.Released) {
+                hiddenForForegroundOperation = false
             }
             if (event is AgentEvent.AssistantBlockDelta) {
                 if (event.kind == AgentEvent.AssistantBlockKind.TOOL_CALL || event.delta.isEmpty()) return@launch
                 eventCoalescer.append(runId, event)?.let { ready ->
                     uiState = projectRuntimeEvent(runId, ready, uiState)
                 }
+                if (mapleDive &&
+                    event.kind == AgentEvent.AssistantBlockKind.TEXT && captions.needsFirstText(event.round)) {
+                    flushPendingDelta(runId)
+                    return@launch
+                }
                 if (deltaFlushJob?.isActive != true) {
                     deltaFlushJob = scope.launch(Dispatchers.Main.immediate) {
-                        delay(50)
+                        delay(if (mapleDive) MapleDiveEntry.CAPTION_INTERVAL_MS else 50L)
                         deltaFlushJob = null
                         if (activeRunId == runId) flushPendingDelta(runId)
                     }
                 }
             } else {
                 flushPendingDelta(runId)
+                if (mapleDive && MapleDiveEntry.clearsCaption(event)) captions.show(MapleDiveEntry.Caption(runId))
                 uiState = projectRuntimeEvent(runId, event, uiState)
             }
         }
@@ -645,6 +1017,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         state: EtaVoiceUiState,
     ): EtaVoiceUiState {
         var messages = runMessageProjector.applyEvent(runId, event, state.messages)
+        if (mapleDive) MapleDiveEntry.textRound(event)?.let { round ->
+            captions.show(MapleDiveEntry.Caption(runId, runMessageProjector.captionText(runId, round, messages), round = round))
+        }
         var phase = state.phase
         when (event) {
             is AgentEvent.UserSupplementReceived -> {
@@ -693,6 +1068,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     }
 
     private fun stopCurrentRun() {
+        if (mapleDive) {
+            pendingDiveSupplement = null
+            cancelSpeech()
+        }
         val runId = activeRunId
         if (runId != null) {
             flushPendingDelta(runId)
@@ -711,17 +1090,22 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 ),
             )
             runMessageProjector.clearRun(runId)
-            updateSoftInput(visible = true)
-            inputFocusRequestKey++
+            if (mapleDive) {
+                captions.show(MapleDiveEntry.Caption(runId, getString(R.string.runtime_err_stopped), complete = true))
+                setDiveExpanded(false)
+            } else {
+                updateSoftInput(visible = true)
+                inputFocusRequestKey++
+            }
         } else {
             dismissAndStop()
         }
     }
 
     private fun cancelCurrentRun() {
+        pendingDiveSupplement = null
         playback.stop()
-        speechInput.cancel()
-        speechState = EtaSpeechState()
+        cancelSpeech()
         val runId = activeRunId ?: return
         flushPendingDelta(runId)
         activeRunId = null
@@ -737,6 +1121,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     }
 
     private fun updateSoftInput(visible: Boolean) {
+        if (mapleDive) {
+            updateDiveLayout()
+            return
+        }
         val wm = windowManager ?: return
         val view = windowView ?: return
         val params = windowParams ?: return
@@ -751,16 +1139,21 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
     private fun hideForForegroundOperation(onComplete: ((Boolean) -> Unit)? = null) {
         hiddenForForegroundOperation = true
-        EtaVoiceInteractionSession.requestHideForForegroundOperation(this)
-        removeWindow(onComplete)
+        if (mapleDive) {
+            diveExpanded = false
+            diveFocus = false
+        }
+        if (!mapleDive) EtaVoiceInteractionSession.requestHideForForegroundOperation(this)
+        // 让出屏幕不等于取消用户的口述；停麦后也可能还有已确认的短句等待插话回执。
+        removeWindow(onComplete, keepSpeech = mapleDive)
     }
 
-    private fun removeWindow(onComplete: ((Boolean) -> Unit)? = null) {
+    private fun removeWindow(onComplete: ((Boolean) -> Unit)? = null, keepSpeech: Boolean = false) {
         entryShownUptimeMs = 0L
         entryInputPending = false
         playback.stop()
-        speechInput.cancel()
-        speechState = EtaSpeechState()
+        if (keepSpeech) captions.listening = diveListening && speechState.phase == EtaSpeechPhase.LISTENING
+        else cancelSpeech()
         unregisterSystemBackCallback()
         detachingWindowView?.let { detachingView ->
             onComplete?.let(windowDetachCallbacks::add)
@@ -772,7 +1165,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
         val view = windowView
         val wm = windowManager
-        if (view == null || wm == null || !view.isAttachedToWindow) {
+        if (view == null || wm == null) {
             windowView = null
             windowParams = null
             windowManager = null
@@ -793,9 +1186,15 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         view.addOnAttachStateChangeListener(attachListener)
 
         val removed = runCatching {
-            (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
-                ?.hideSoftInputFromWindow(view.windowToken, 0)
-            wm.removeView(view)
+            // addView 到首次 traversal 之间也必须撤回窗口，否则切换入口后旧 View 仍会挂载。
+            if (view.isAttachedToWindow) {
+                if (view.hasWindowFocus()) {
+                    getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+                }
+                wm.removeView(view)
+            } else {
+                wm.removeViewImmediate(view)
+            }
             view.disposeComposition()
             true
         }.getOrElse { throwable ->
@@ -832,6 +1231,13 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         EtaAssistantScreenContexts.release(entryScreenContext?.id)
         entryScreenContext = null
         cancelCurrentRun()
+        if (mapleDive) {
+            MapleDiveEntry.setActive(false)
+            captions.clear()
+            removeWindow()
+            stopSelf()
+            return
+        }
         handoffExitRequested = true
         dismissalJob = scope.launch(Dispatchers.Main.immediate) {
             delay(HANDOFF_EXIT_DURATION_MS)
@@ -895,6 +1301,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     }
 
     internal companion object {
+        const val ACTION_MAPLE_DIVE = "io.github.mangi.eta.agent.voice.MAPLE_DIVE"
+        const val ACTION_DIVE_MIRROR = "io.github.mangi.eta.agent.voice.DIVE_MIRROR"
         const val ACTION_SHOW = "io.github.mangi.eta.agent.voice.SHOW"
         const val ACTION_OPEN_CONVERSATION = "io.github.mangi.eta.agent.voice.OPEN_CONVERSATION"
         const val EXTRA_CONVERSATION_KEY = "io.github.mangi.eta.agent.voice.extra.CONVERSATION_KEY"
@@ -940,13 +1348,14 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
          * Maple_Code 自己拥有入口浮层，直接关闭并等待具体 View detach；不能按包名猜测，
          * 因为入口、Runtime 与结果浮层都属于同一个包。
          */
-        fun dismissForForegroundOperation(context: Context): Boolean {
+        fun dismissForForegroundOperation(context: Context, runId: String): Boolean {
             val service = activeService
             if (service == null) {
                 EtaVoiceInteractionSession.requestHideForForegroundOperation(context)
                 return true
             }
             if (Looper.myLooper() == Looper.getMainLooper()) {
+                if (service.activeRunId != runId) return false
                 service.hideForForegroundOperation()
                 return service.windowView == null && service.detachingWindowView == null
             }
@@ -959,7 +1368,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                     EtaVoiceInteractionSession.requestHideForForegroundOperation(context)
                     dismissed.set(true)
                     completed.countDown()
-                } else if (current !== service) {
+                } else if (current !== service || current.activeRunId != runId) {
                     completed.countDown()
                 } else {
                     current.hideForForegroundOperation { success ->

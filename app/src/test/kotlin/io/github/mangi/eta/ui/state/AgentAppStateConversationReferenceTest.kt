@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient.ConversationMes
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentMessageUi
+import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -22,10 +23,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSettings
+import io.github.mangi.eta.agent.phone.connectMapleDiveAccessibility
+import io.github.mangi.eta.agent.voice.MapleDiveEntry
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "zh-rCN")
 class AgentAppStateConversationReferenceTest {
+    private val accessibility = lazy { connectMapleDiveAccessibility() }
     private lateinit var context: Context
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.Main.immediate)
@@ -38,6 +43,9 @@ class AgentAppStateConversationReferenceTest {
     }
 
     @After fun close() {
+        if (accessibility.isInitialized()) accessibility.value.destroy()
+        MapleDiveEntry.mirror.value?.let { MapleDiveEntry.clearMirror(it.runId) }
+        ShadowSettings.setCanDrawOverlays(false)
         scope.cancel()
         try {
             configureUnboundRuntimeForStateTest(context)
@@ -86,6 +94,57 @@ class AgentAppStateConversationReferenceTest {
         val dao = EtaDatabase.get(context).conversationDao()
         assertEquals(5, runBlocking { dao.messageCount("conv-second") })
         assertEquals(4, runBlocking { dao.messageCount(branchId) })
+    }
+
+    @Test fun mapleDiveSubmissionQueuesItsModeWithoutChangingPromptAndRecallRestoresIt() {
+        ShadowSettings.setCanDrawOverlays(true)
+        accessibility.value
+        seed()
+        val initial = AgentConversationStore.load(context)
+        val state = AgentAppState(context, scope, initial.copy(conversationsById = initial.conversationsById +
+            ("conv-first" to initial.conversationsById.getValue("conv-first").copy(isStreaming = true))))
+        state.updateMapleDiveArmed(true)
+        assertTrue(state.homeState.mapleDiveArmed)
+        state.interruptAndSendCurrentMessage("plain task")
+        val queued = state.homeState.queuedMessages.single()
+        assertEquals("plain task", queued.content)
+        assertTrue(queued.mapleDive)
+        assertFalse(queued.immediateInterrupt)
+        assertFalse(state.homeState.mapleDiveArmed)
+        state.recallQueuedMessage(queued.id, "")
+        assertEquals("plain task", state.homeState.input)
+        assertTrue(state.homeState.mapleDiveArmed)
+        state.updateMapleDiveArmed(false)
+        assertFalse(state.homeState.mapleDiveArmed)
+    }
+
+    @Test fun mapleDiveDirectSubmissionKeepsAttachmentsAndHistoryAndConsumesOnlyAnAcceptedDraft() {
+        ShadowSettings.setCanDrawOverlays(true)
+        seed()
+        val initial = AgentConversationStore.load(context)
+        val earlier = ConversationMessage("user", "earlier", messageId = "earlier-user")
+        val image = PendingImageUi("image", "content://fixture/image", "data:image/png;base64,AA==", "image/png")
+        val state = AgentAppState(context, scope, initial.copy(conversationsById = initial.conversationsById +
+            ("conv-first" to initial.conversationsById.getValue("conv-first").copy(
+                history = listOf(earlier), journal = listOf(earlier), pendingImages = listOf(image),
+            ))))
+        state.updateMapleDiveArmed(true)
+        state.sendCurrentMessage("plain task")
+        assertTrue(state.homeState.mapleDiveArmed)
+        assertTrue(state.homeState.messages.none { it is UserMessageUi })
+        assertEquals(listOf(image), state.homeState.pendingImages)
+        accessibility.value
+        state.sendCurrentMessage("plain task")
+        val user = state.homeState.messages.filterIsInstance<UserMessageUi>().last()
+        assertEquals("plain task", user.content)
+        assertEquals(listOf(image.dataUrl), user.images)
+        assertEquals(earlier, state.homeState.history.first())
+        assertFalse(state.homeState.mapleDiveArmed)
+
+        val blank = AgentAppState(context, scope, initial)
+        blank.updateMapleDiveArmed(true)
+        blank.sendCurrentMessage("")
+        assertTrue(blank.homeState.mapleDiveArmed)
     }
 
     private fun seed() = runBlocking {

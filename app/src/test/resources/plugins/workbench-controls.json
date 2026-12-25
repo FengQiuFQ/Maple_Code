@@ -1,0 +1,141 @@
+{
+  "source": "dsh-go v2.3.3 examples/plugins/dsh-go-example-workbench/lib/view.js",
+  "controls": [
+    {
+      "type": "textField",
+      "label": "Name",
+      "bind": "data.form.name",
+      "required": true,
+      "minLength": 2,
+      "maxLength": 80,
+      "placeholder": "Name your workspace"
+    },
+    {
+      "type": "textField",
+      "label": "Notes",
+      "bind": "data.form.notes",
+      "multiline": true,
+      "maxLines": 4,
+      "maxLength": 500
+    },
+    {
+      "type": "number",
+      "label": "Unit price",
+      "bind": "data.form.amount",
+      "min": 0,
+      "max": 10000,
+      "required": true
+    },
+    {
+      "type": "stepper",
+      "label": "Count",
+      "bind": "data.form.count",
+      "min": 1,
+      "max": 20
+    },
+    {
+      "type": "toggle",
+      "label": "Enable reminders",
+      "bind": "data.form.enabled",
+      "onChange": "change"
+    },
+    {
+      "type": "slider",
+      "label": "Intensity",
+      "bind": "data.form.level",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "onChange": "change"
+    },
+    {
+      "type": "slider",
+      "label": "Range",
+      "bind": "data.form.range",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "range": true
+    },
+    {
+      "type": "select",
+      "label": "Category",
+      "bind": "data.form.category",
+      "options": [
+        {
+          "label": "Personal",
+          "value": "personal"
+        },
+        {
+          "label": "Team",
+          "value": "team"
+        }
+      ]
+    },
+    {
+      "type": "segmented",
+      "label": "Mode",
+      "bind": "data.form.mode",
+      "options": [
+        {
+          "label": "Focused",
+          "value": "focused"
+        },
+        {
+          "label": "Relaxed",
+          "value": "relaxed"
+        }
+      ]
+    },
+    {
+      "type": "chips",
+      "label": "Tags",
+      "bind": "data.form.tags",
+      "multi": true,
+      "options": [
+        "design",
+        "writing",
+        "code"
+      ]
+    },
+    {
+      "type": "date",
+      "label": "Date",
+      "bind": "data.form.date"
+    },
+    {
+      "type": "time",
+      "label": "Time",
+      "bind": "data.form.time"
+    },
+    {
+      "type": "rating",
+      "label": "Rating",
+      "bind": "data.form.rating",
+      "max": 5
+    }
+  ],
+  "data": {
+    "form": {
+      "name": "Ada",
+      "notes": "",
+      "amount": 12.5,
+      "count": 2,
+      "enabled": true,
+      "level": 40,
+      "range": [
+        20,
+        80
+      ],
+      "category": "personal",
+      "mode": "focused",
+      "tags": [
+        "design"
+      ],
+      "date": "2026-10-27",
+      "time": "09:30",
+      "rating": 3
+    },
+    "saves": 0
+  }
+}

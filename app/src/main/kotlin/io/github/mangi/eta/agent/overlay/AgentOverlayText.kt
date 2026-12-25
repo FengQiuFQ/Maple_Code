@@ -64,6 +64,7 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "present_to_user" -> R.string.tool_present_to_user
     "tap" -> R.string.tool_tap
     "tap_element" -> R.string.tool_tap_element
+    "phone_plan" -> R.string.maple_dive_plan_action
     "tap_area" -> R.string.tool_tap_area
     "long_press" -> R.string.tool_long_press
     "long_press_element" -> R.string.tool_long_press_element

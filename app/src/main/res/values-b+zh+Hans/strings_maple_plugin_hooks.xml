@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_hooks_confirm_title">%1$s · 发送前确认</string>
+    <string name="maple_plugin_hooks_send">发送消息</string>
+    <string name="maple_plugin_hooks_blocked">%1$s 已停止发送，正文已还原到草稿。</string>
+</resources>

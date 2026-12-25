@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -147,6 +148,13 @@ import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleMotion
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
 import io.github.mangi.eta.ui.components.maple.rememberMaplePulse
+import io.github.mangi.eta.ui.components.plugin.PluginChatMessageAction
+import io.github.mangi.eta.ui.components.plugin.PluginFenceMessageScope
+import io.github.mangi.eta.ui.components.plugin.rememberPluginChatMessageMenu
+import io.github.mangi.eta.ui.theme.pluginUserBubbleSurface
+import io.github.mangi.eta.ui.theme.pluginUserBubbleText
+import io.github.mangi.eta.ui.theme.pluginAssistantSurface
+import io.github.mangi.eta.ui.theme.pluginAssistantText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -431,6 +439,9 @@ private fun UserMessageBubble(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val tooltipState = rememberTooltipState(isPersistent = true)
+    val pluginActions = if (assistantOverlay) null else rememberPluginChatMessageMenu(
+        messageId = message.id, message = message.content, role = "user", enabled = actionsEnabled,
+    )
     val haptic = LocalHapticFeedback.current
     var showSentTime by rememberSaveable(message.id) { mutableStateOf(false) }
     val timeAction = stringResource(
@@ -468,6 +479,8 @@ private fun UserMessageBubble(
     val displayRequest = rememberConversationReferenceLinks(appPrompt.request)
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
+    val pluginBubble = if (assistantOverlay) null else pluginUserBubbleSurface(isEditing)
+    val pluginText = if (assistantOverlay) null else pluginUserBubbleText()
     val imagePreviewer = LocalChatImagePreviewer.current
     val hasTextBubble = visiblePrompt.references.isNotEmpty() || appPrompt.request.isNotBlank() ||
         appPrompt.apps.isNotEmpty() || appPrompt.phoneControl
@@ -504,7 +517,7 @@ private fun UserMessageBubble(
                         lineHeight = 23.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
                     ),
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = pluginText ?: MiuixTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -574,6 +587,13 @@ private fun UserMessageBubble(
                                 },
                             )
                         }
+                        if (pluginActions != null) {
+                            MessageTooltipAction(
+                                icon = Icons.Rounded.Extension,
+                                label = stringResource(R.string.maple_plugin_chat_message_actions),
+                                onClick = { tooltipState.dismiss(); pluginActions() },
+                            )
+                        }
                     }
                 }
             },
@@ -613,7 +633,7 @@ private fun UserMessageBubble(
                             )
                     } else {
                         // 液态玻璃气泡：壁纸下实时模糊与边缘折射（见 chatGlassSurface）；编辑中外沿加主色描边。
-                        Modifier.chatGlassSurface(
+                        pluginBubble ?: Modifier.chatGlassSurface(
                             tint = chatBubbleColor(MiuixTheme.colorScheme.surfaceContainerHigh, raised = true),
                             topStart = UserBubbleCorner,
                             topEnd = UserBubbleCorner,
@@ -1073,11 +1093,15 @@ private fun AgentMessageBlock(
     // 主题壁纸下，回答放进与用户气泡同族的液态玻璃卡片（分组卡片色，透明度见 chatBubbleColor，
     // 光效见 chatGlassSurface），正文不直接压在图片上。卡片贴页边距，内边距与用户气泡一致，首尾行不压在圆角里。
     val onWallpaper = !assistantOverlay && LocalThemeWallpaper.current != null
+    val pluginAnswer = if (assistantOverlay) null else pluginAssistantSurface()
+    val pluginAnswerText = if (assistantOverlay) null else pluginAssistantText()
     Column(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (onWallpaper) {
+                if (pluginAnswer != null) {
+                    pluginAnswer
+                } else if (onWallpaper) {
                     Modifier
                         .padding(horizontal = MapleDimens.PageHorizontal)
                         .padding(top = 4.dp, bottom = 6.dp)
@@ -1096,42 +1120,44 @@ private fun AgentMessageBlock(
                 },
             ),
     ) {
-        when {
-            message.content.isBlank() && message.isStreaming -> {
-                AITypingIndicator(
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            streamingState != null && !revealComplete && !displayTransformed -> {
-                StreamingMarkdown(
-                    state = streamingState,
-                    content = message.content,
-                    isStreaming = message.isStreaming,
-                    tone = MarkdownTone.Answer,
-                    onRevealCompleteChange = { streamingRevealComplete = it },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            message.renderMarkdown -> {
-                SelectionContainer {
-                    StaticMarkdown(
-                        content = displayContent,
+        PluginFenceMessageScope(messageId = message.id, streaming = message.isStreaming) {
+            when {
+                message.content.isBlank() && message.isStreaming -> {
+                    AITypingIndicator(
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                streamingState != null && !revealComplete && !displayTransformed -> {
+                    StreamingMarkdown(
+                        state = streamingState,
+                        content = message.content,
+                        isStreaming = message.isStreaming,
                         tone = MarkdownTone.Answer,
-                        parsed = completedDocument.takeIf { !displayTransformed },
+                        onRevealCompleteChange = { streamingRevealComplete = it },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-            displayContent.isNotBlank() -> {
-                SelectionContainer {
-                    Text(
-                        text = displayContent,
-                        style = MiuixTheme.textStyles.body1.copy(
-                            lineHeight = 25.sp,
-                            lineHeightStyle = EditorialLineHeightStyle,
-                        ),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
+                message.renderMarkdown -> {
+                    SelectionContainer {
+                        StaticMarkdown(
+                            content = displayContent,
+                            tone = MarkdownTone.Answer,
+                            parsed = completedDocument.takeIf { !displayTransformed },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                displayContent.isNotBlank() -> {
+                    SelectionContainer {
+                        Text(
+                            text = displayContent,
+                            style = MiuixTheme.textStyles.body1.copy(
+                                lineHeight = 25.sp,
+                                lineHeightStyle = EditorialLineHeightStyle,
+                            ),
+                            color = pluginAnswerText ?: MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }
@@ -1183,6 +1209,14 @@ private fun AgentMessageBlock(
                 )
                 if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
                 if (showMessageActions) {
+                    if (!assistantOverlay) {
+                        PluginChatMessageAction(
+                            messageId = message.id,
+                            message = message.content,
+                            role = "assistant",
+                            enabled = messageActionsEnabled,
+                        )
+                    }
                     if (message.characterEditable) {
                         TooltipBox(
                             text = stringResource(R.string.chat_edit_character_reply),

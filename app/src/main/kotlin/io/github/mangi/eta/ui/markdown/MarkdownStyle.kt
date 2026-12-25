@@ -5,12 +5,16 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.theme.LocalPluginTheme
+import io.github.mangi.eta.ui.theme.pluginAssistantText
+import io.github.mangi.eta.ui.theme.pluginReadableColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 正文与思考共用同一套渲染器，只在字号、墨色浓度与留白节奏上区分层级。 */
@@ -44,6 +48,8 @@ internal class MarkdownStyle(
     val quoteBarColor: Color,
     val codeBackground: Color,
     val codeHeaderBackground: Color,
+    val codeBorderColor: Color,
+    val codeHeaderColor: Color,
     val tableHeaderBackground: Color,
     val inline: MarkdownInlineStyle,
 ) {
@@ -54,7 +60,7 @@ internal class MarkdownStyle(
         tone = tone,
         isDark = isDark,
         body = body.copy(color = quoteTextColor),
-        headings = headings.map { it.copy(color = strongColor) },
+        headings = headings,
         code = code,
         table = table.copy(color = quoteTextColor),
         textColor = quoteTextColor,
@@ -68,6 +74,8 @@ internal class MarkdownStyle(
         quoteBarColor = quoteBarColor,
         codeBackground = codeBackground,
         codeHeaderBackground = codeHeaderBackground,
+        codeBorderColor = codeBorderColor,
+        codeHeaderColor = codeHeaderColor,
         tableHeaderBackground = tableHeaderBackground,
         inline = inline,
     )
@@ -86,17 +94,21 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
     val primary = colors.primary
     val surface = colors.surface
     val surfaceContainer = colors.surfaceContainer
-    return remember(tone, body1, body2, onSurface, primary, surface, surfaceContainer) {
+    val plugin = LocalPluginTheme.current
+    val pluginText = pluginAssistantText()
+    return remember(tone, body1, body2, onSurface, primary, surface, surfaceContainer, plugin, pluginText) {
         val answer = tone == MarkdownTone.Answer
         val isDark = colors.surface.luminance() < 0.5f
         // 统一将 onSurface 归一为纯墨色基色后再按层级分配浓度，确保细线、引用与正文视觉重量稳定。
-        val ink = colors.onSurface.copy(alpha = 1f)
+        val ink = (pluginText ?: colors.onSurface).copy(alpha = 1f)
         val strongColor = if (answer) {
             ink.copy(alpha = if (isDark) 0.96f else 0.95f)
         } else {
             ink.copy(alpha = if (isDark) 0.78f else 0.74f)
         }
-        val textColor = if (answer) {
+        val textColor = if (answer && plugin != null && (plugin.color("onAssistantBubble") != null || plugin.color("onSurface") != null)) {
+            pluginText ?: ink
+        } else if (answer) {
             ink.copy(alpha = if (isDark) 0.88f else 0.86f)
         } else {
             ink.copy(alpha = if (isDark) 0.60f else 0.56f)
@@ -173,16 +185,21 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
         } else {
             strongColor
         }
+        val codeBackground = plugin?.color("codeWellBg") ?: if (plugin?.bubble("codeBlockStyle") == "outlined") colors.background else codeSurface
+        val codeHeader = plugin?.color("codeWellHeader") ?: ink.copy(alpha = if (isDark) 0.04f else 0.025f)
+        val inlineBackground = plugin?.color("inlineCodeBg") ?: ink.copy(alpha = if (isDark) 0.11f else 0.06f)
+        val messageBackground = (plugin?.color("assistantBubble") ?: colors.surface).compositeOver(colors.background.copy(alpha = 1f))
+        fun readable(color: Color, background: Color): Color = if (plugin == null) color else pluginReadableColor(color, background.copy(alpha = 1f))
         MarkdownStyle(
             tone = tone,
             isDark = isDark,
             body = body,
-            headings = headings,
+            headings = plugin?.color("heading")?.let { color -> headings.map { it.copy(color = readable(color, messageBackground)) } } ?: headings,
             code = TextStyle(
                 fontFamily = EtaMonospace,
                 fontSize = if (answer) 13.sp else 12.sp,
                 lineHeight = if (answer) 20.sp else 18.sp,
-                color = inlineCodeColor,
+                color = readable(plugin?.color("codeWellFg") ?: inlineCodeColor, codeBackground),
                 lineHeightStyle = EditorialLineHeightStyle,
             ),
             table = body.copy(
@@ -195,17 +212,19 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
             secondaryColor = secondaryColor,
             markerColor = markerColor,
             subtleBorderColor = ink.copy(alpha = if (isDark) 0.11f else 0.075f),
-            ruleColor = ink.copy(alpha = if (isDark) 0.09f else 0.065f),
+            ruleColor = plugin?.color("rule") ?: ink.copy(alpha = if (isDark) 0.09f else 0.065f),
             quoteBackground = ink.copy(alpha = if (isDark) 0.055f else 0.034f),
             quoteBarColor = ink.copy(alpha = if (isDark) 0.24f else 0.18f),
-            codeBackground = codeSurface,
-            codeHeaderBackground = ink.copy(alpha = if (isDark) 0.04f else 0.025f),
+            codeBackground = codeBackground,
+            codeHeaderBackground = codeHeader,
+            codeBorderColor = plugin?.color("codeWellBorder") ?: ink.copy(alpha = if (isDark) 0.11f else 0.075f),
+            codeHeaderColor = readable(plugin?.color("codeWellFg") ?: secondaryColor, codeHeader.compositeOver(codeBackground)),
             tableHeaderBackground = ink.copy(alpha = if (isDark) 0.065f else 0.038f),
             inline = MarkdownInlineStyle(
-                linkColor = colors.primary,
-                codeBackground = ink.copy(alpha = if (isDark) 0.11f else 0.06f),
+                linkColor = readable(plugin?.color("link") ?: colors.primary, messageBackground),
+                codeBackground = inlineBackground,
                 strongColor = strongColor,
-                codeColor = inlineCodeColor,
+                codeColor = readable(plugin?.color("inlineCodeFg") ?: inlineCodeColor, inlineBackground.compositeOver(messageBackground)),
             ),
         )
     }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_fence_title">%1$s · %2$s</string>
+    <string name="maple_plugin_fence_expand">用 %1$s 渲染</string>
+    <string name="maple_plugin_fence_view">显示插件视图</string>
+    <string name="maple_plugin_fence_source">显示源代码</string>
+    <string name="maple_plugin_fence_loading">正在渲染代码块…</string>
+    <string name="maple_plugin_fence_timeout">渲染已超时，已显示源代码。</string>
+    <string name="maple_plugin_fence_busy">其他代码块正在渲染，重试以渲染此代码块。</string>
+    <string name="maple_plugin_fence_invalid">插件返回的视图无效，已显示源代码。</string>
+    <string name="maple_plugin_fence_failed">渲染失败，已显示源代码。</string>
+</resources>

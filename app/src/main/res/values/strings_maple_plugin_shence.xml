@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_shence_title">Shence: Another Day</string>
+    <string name="maple_plugin_shence_previous">Previous page</string>
+    <string name="maple_plugin_shence_next">Next page</string>
+</resources>

@@ -41,7 +41,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
@@ -95,6 +97,10 @@ import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.plugin.LocalPluginOpen
+import io.github.mangi.eta.ui.components.plugin.pluginChatAttachmentTargets
+import io.github.mangi.eta.ui.components.plugin.pluginLabel
+import io.github.mangi.eta.ui.components.plugin.pluginTargetIcon
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -203,6 +209,8 @@ internal fun AgentAttachmentPickerButton(
     modifier: Modifier = Modifier,
     onAttachApp: ((AttachedApp) -> Unit)? = null,
     onPhoneControl: (() -> Unit)? = null,
+    onMapleDive: (() -> Unit)? = null,
+    pluginDraft: () -> String = { "" },
 ) {
     val context = LocalContext.current
     var showPopup by remember { mutableStateOf(false) }
@@ -237,7 +245,9 @@ internal fun AgentAttachmentPickerButton(
         if (uri != null) onAttachFolder(uri.toString())
     }
 
-    // 可选项（附加应用、手机操控）按需出现；每项自带图标与动作，不依赖固定下标。
+    // 可选项按需出现；每项自带图标与动作，不依赖固定下标。
+    val pluginTargets = pluginChatAttachmentTargets()
+    val pluginOpen = LocalPluginOpen.current
     val options = listOfNotNull(
         AttachmentPickerOption(SlashAction.Attach.Photo, stringResource(R.string.attachment_image), MapleIcons.ImageOutline) {
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -260,7 +270,15 @@ internal fun AgentAttachmentPickerButton(
         onPhoneControl?.let { action ->
             AttachmentPickerOption(null, stringResource(R.string.maple_phone_ui_title), Icons.Rounded.TouchApp, action)
         },
-    )
+        onMapleDive?.let { action ->
+            AttachmentPickerOption(null, stringResource(R.string.maple_dive_title), Icons.Rounded.Layers, action)
+        },
+    ) + pluginTargets.map { target ->
+        AttachmentPickerOption(null, stringResource(R.string.maple_plugin_chat_action_label,
+            pluginLabel(target.item), target.entry.title), pluginTargetIcon(target) ?: Icons.Rounded.Extension) {
+            pluginOpen(target.copy(draft = pluginDraft()))
+        }
+    }
 
     LaunchedEffect(requested) {
         if (requested != null) {

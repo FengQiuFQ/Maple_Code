@@ -36,6 +36,7 @@ internal object AgentContinuationBuilder {
                 id = newRunId,
                 payload = AgentUiHandoffPayload(
                     conversationId = payload.conversationId,
+                    mapleDive = payload.mapleDive,
                     promptSupplement = nextSupplement,
                 ).toJson(),
             )

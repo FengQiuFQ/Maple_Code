@@ -296,20 +296,16 @@ internal class LinuxPackageProfileInstaller(
             }
         }
 
-        val packageHelper = when (distribution) {
-            LinuxDistribution.ALPINE -> "/usr/local/bin/eta-apk"
-            LinuxDistribution.DEBIAN -> "/usr/local/bin/eta-apt"
-        }
         onProgress(PackageProfileInstallProgress(PackageProfileInstallStage.INSTALLING))
         if (spec.packages.isNotEmpty()) {
-            val packageCommand = "$packageHelper install ${spec.packages.joinToString(" ")}"
+            val packageCommand = packageInstallCommand(distribution, profile)
             val installResult = InstallerShellRunner.run(
                 command = packageCommand,
                 timeoutSeconds = profile.timeoutSeconds,
                 environment = distribution.terminalEnvironment,
                 linuxRootfsPath = rootfs.absolutePath,
                 log = log,
-                logLabel = packageCommand.removePrefix("/usr/local/bin/"),
+                logLabel = "${if (distribution == LinuxDistribution.DEBIAN) "eta-apt" else "eta-apk"} install ${spec.packages.joinToString(" ")}",
             )
             if (installResult.exitCode != 0) {
                 val launchFailure = LinuxLaunchDiagnostics.extractFailureTag(installResult.exitCode, installResult.output)
@@ -362,5 +358,33 @@ internal class LinuxPackageProfileInstaller(
 
     companion object {
         private val installMutex = Mutex()
+
+        internal fun packageInstallCommand(distribution: LinuxDistribution, profile: LinuxPackageProfile): String {
+            val packages = profile.spec(distribution).packages.joinToString(" ")
+            val helper = if (distribution == LinuxDistribution.DEBIAN) "/usr/local/bin/eta-apt" else "/usr/local/bin/eta-apk"
+            if (distribution != LinuxDistribution.DEBIAN || profile != LinuxPackageProfiles.NODE) {
+                return "$helper install $packages"
+            }
+            // 基础工具刚更新过索引，Node 的小型系统依赖先复用它；索引缺失或过期时仍走原镜像与修复流程。
+            return """
+                export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+                eta_node_packages_healthy() {
+                  eta_node_audit=${'$'}(dpkg --audit) || return 1
+                  if [ -n "${'$'}eta_node_audit" ]; then
+                    printf '%s\n' "${'$'}eta_node_audit" >&2
+                    return 1
+                  fi
+                  apt-get check
+                }
+                if eta_node_packages_healthy; then
+                  if apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+                    install -y --no-install-recommends $packages; then
+                    eta_node_packages_healthy || exit ${DebianEnvironmentInstaller.APT_REPAIR_FAILED_EXIT_CODE}
+                    exit 0
+                  fi
+                fi
+                exec $helper install $packages
+            """.trimIndent()
+        }
     }
 }

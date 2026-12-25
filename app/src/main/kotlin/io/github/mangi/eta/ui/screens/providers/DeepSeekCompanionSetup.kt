@@ -70,7 +70,7 @@ internal object DeepSeekCompanionSetup {
 }
 
 /**
- * 询问是否一并改用 DeepSeek：列出还没用 DeepSeek 的服务，默认全选，可逐项取消。
+ * 已配置或主动关闭的语音只有明确勾选才替换。
  * [onConfirm] 收到最终勾选结果；“暂不”与点弹窗外都不改任何设置。
  */
 @Composable
@@ -81,11 +81,11 @@ internal fun DeepSeekCompanionDialog(
     onConfirm: (search: Boolean, speech: Boolean) -> Unit,
 ) {
     var search by remember { mutableStateOf(true) }
-    var speech by remember { mutableStateOf(true) }
+    var speech by remember { mutableStateOf(false) }
     LaunchedEffect(offer) {
         if (offer != null) {
             search = offer.search
-            speech = offer.speech
+            speech = false
         }
     }
     GlassDialog(

@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +73,9 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.StatusWarning
+import io.github.mangi.eta.ui.components.plugin.PluginFenceCodeBlock
+import io.github.mangi.eta.ui.theme.LocalPluginTheme
+import io.github.mangi.eta.ui.theme.pluginReadableColor
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -289,12 +293,48 @@ private fun MarkdownText(
 
 @Composable
 private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
+    PluginFenceCodeBlock(block.language, block.text.text, block.offset, block.closed) {
+        RawMarkdownCodeBlock(block, scope)
+    }
+}
+
+/** Plain source from an embedded view must never re-enter plugin fence dispatch. */
+@Composable
+internal fun LiteralCodeBlock(code: String, language: String?) {
+    val style = rememberMarkdownStyle(MarkdownTone.Answer)
+    val block = remember(code, language) { MarkdownCode(0, language, AnnotatedString(code), closed = true) }
+    RawMarkdownCodeBlock(block, remember(style) { MarkdownRenderScope(style, reveal = null) })
+}
+
+@Composable
+private fun RawMarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
     val style = scope.style
+    val pluginTheme = LocalPluginTheme.current
+    val syntaxColors = remember(pluginTheme, style.codeBackground) {
+        buildMap {
+            for (kind in MarkdownSyntaxKind.entries) {
+                val declared = pluginTheme?.color(kind.token) ?: continue
+                put(kind, pluginReadableColor(declared, style.codeBackground))
+            }
+        }
+    }
+    val syntax = remember(block.text, block.language, syntaxColors.isNotEmpty()) {
+        if (syntaxColors.isEmpty()) emptyList() else markdownSyntaxTokens(block.text.text, block.language)
+    }
+    // A display-only copy keeps the exact source, selection contents, fence handling and reveal identity.
+    val displayBlock = remember(block, syntax, syntaxColors) {
+        if (syntax.isEmpty()) block else block.copy(text = AnnotatedString.Builder(block.text).apply {
+            for (token in syntax) {
+                val color = syntaxColors[token.kind] ?: continue
+                addStyle(SpanStyle(color = color), token.start, token.end)
+            }
+        }.toAnnotatedString())
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .squircleSurface(color = style.codeBackground, cornerRadius = 12.dp)
-            .squircleBorder(width = 0.5.dp, color = style.subtleBorderColor, cornerRadius = 12.dp),
+            .squircleBorder(width = 0.5.dp, color = style.codeBorderColor, cornerRadius = 12.dp),
     ) {
         Row(
             modifier = Modifier
@@ -311,18 +351,18 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                 ),
-                color = style.secondaryColor,
+                color = style.codeHeaderColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            CopyButton(text = block.text.text, tint = style.secondaryColor)
+            CopyButton(text = block.text.text, tint = style.codeHeaderColor)
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(0.5.dp)
-                .background(style.subtleBorderColor),
+                .background(style.codeBorderColor),
         )
         // 代码不折行，长行横向滚动，保留缩进与对齐。
         Box(
@@ -332,7 +372,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
             // 横滑和复制按钮反馈只移动或重画外层，不重新录制整段代码。
-            MarkdownText(block, style.code, scope, modifier = Modifier.graphicsLayer(), softWrap = false)
+            MarkdownText(displayBlock, style.code, scope, modifier = Modifier.graphicsLayer(), softWrap = false)
         }
     }
 }

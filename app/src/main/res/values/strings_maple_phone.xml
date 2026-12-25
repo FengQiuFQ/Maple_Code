@@ -98,8 +98,8 @@
   <string name="maple_phone_ui_confirm_files_summary">Writing or editing a file shows its path first</string>
   <string name="maple_phone_ui_confirm_terminal">Confirm terminal commands</string>
   <string name="maple_phone_ui_confirm_terminal_summary">Running a command shows the full command first</string>
-  <string name="maple_phone_ui_confirm_mcp">Confirm MCP calls</string>
-  <string name="maple_phone_ui_confirm_mcp_summary">Calling an MCP tool shows the tool first</string>
+  <string name="maple_phone_ui_confirm_mcp">Confirm MCP and plugin calls</string>
+  <string name="maple_phone_ui_confirm_mcp_summary">Show the tool name before calling MCP or plugin tools</string>
   <string name="maple_phone_ui_app_rules">App rules and always allow</string>
   <string name="maple_phone_ui_app_rules_summary">Payment and banking apps: don\'t touch. Messaging apps: confirm every step.</string>
   <string name="maple_phone_ui_restrictions">Lift restrictions</string>

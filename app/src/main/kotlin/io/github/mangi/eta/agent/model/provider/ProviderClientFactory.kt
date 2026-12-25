@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.provider
 
+import io.github.mangi.eta.agent.plugin.PluginModelCatalog
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.ProviderTypes
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
@@ -12,6 +13,7 @@ import io.github.mangi.eta.agent.model.provider.openai.OpenAiResponsesProvider
 internal object ProviderClientFactory {
 
     fun getClient(config: AgentModelClient.ModelConfig): AgentProviderClient {
+        if (config.authMode == PluginModelCatalog.AUTH_MODE) return PluginProviderClient
         // Ultra 模式下带原生 `ultra` 档的模型包一层降级重发（服务端不接受时改发最高档）；其余请求原样返回。
         ProviderConnectionProfile.forAuthMode(config.authMode)?.let { profile ->
             val connected = when (profile.endpointMode) {

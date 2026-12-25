@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_mentions_title">Mention suggestions</string>
+    <string name="maple_plugin_mentions_loading">Searching mentions…</string>
+    <string name="maple_plugin_mentions_empty">No matching mentions</string>
+    <string name="maple_plugin_mentions_source">%1$s · %2$s</string>
+    <string name="maple_plugin_mentions_failure">%1$s: %2$s</string>
+    <string name="maple_plugin_mentions_timeout">Mention query timed out</string>
+    <string name="maple_plugin_mentions_invalid_response">The mention source returned an invalid response</string>
+    <string name="maple_plugin_mentions_retry">Search again</string>
+</resources>

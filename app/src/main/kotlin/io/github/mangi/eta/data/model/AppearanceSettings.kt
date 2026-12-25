@@ -19,6 +19,8 @@ data class AppearanceSettings(
     val hapticFeedbackEnabled: Boolean = true,
     /** 界面缩放百分比，作用于整个应用的密度与字号；读写时都限制在 [MIN_INTERFACE_SCALE]..[MAX_INTERFACE_SCALE]。 */
     val interfaceScalePercent: Int = DEFAULT_INTERFACE_SCALE,
+    /** 用户在现有主题列表明确选择的声明式插件主题；停用时保留原外观设置。 */
+    val pluginThemeId: String? = null,
 ) {
     companion object {
         const val MIN_INTERFACE_SCALE = 80

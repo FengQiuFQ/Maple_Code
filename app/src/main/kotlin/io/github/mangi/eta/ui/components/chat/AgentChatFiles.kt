@@ -46,6 +46,7 @@ import io.github.mangi.eta.ui.components.maple.MapleExpand
 import io.github.mangi.eta.ui.components.maple.MapleInlineError
 import io.github.mangi.eta.ui.components.maple.SettingsIcon
 import io.github.mangi.eta.ui.components.maple.rememberMapleHaptics
+import io.github.mangi.eta.ui.components.plugin.PluginFileActions
 import io.github.mangi.eta.ui.navigation.AppRoute
 import java.io.File
 import java.nio.file.NoSuchFileException
@@ -199,6 +200,7 @@ internal object ChatFileOpener {
 internal fun AgentTurnFilesCard(
     files: List<AgentFileReference>,
     modifier: Modifier = Modifier,
+    artifactOwnerId: String = "",
 ) {
     val collapsible = files.size > MaxListedFiles
     var expanded by rememberSaveable(files.firstOrNull()?.path) { mutableStateOf(false) }
@@ -219,7 +221,13 @@ internal fun AgentTurnFilesCard(
                 color = titleColor,
                 modifier = Modifier.padding(horizontal = MapleDimens.CardContentPadding, vertical = 6.dp),
             )
-            files.forEach { file -> AgentFileOpenRow(file = file) }
+            files.forEach { file ->
+                AgentFileOpenRow(
+                    file = file,
+                    messageId = artifactOwnerId,
+                    artifactId = if (artifactOwnerId.isBlank()) "" else "$artifactOwnerId:${file.path}",
+                )
+            }
         } else {
             Row(
                 modifier = Modifier
@@ -253,7 +261,13 @@ internal fun AgentTurnFilesCard(
             }
             MapleExpand(visible = expanded) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    files.forEach { file -> AgentFileOpenRow(file = file) }
+                    files.forEach { file ->
+                        AgentFileOpenRow(
+                            file = file,
+                            messageId = artifactOwnerId,
+                            artifactId = if (artifactOwnerId.isBlank()) "" else "$artifactOwnerId:${file.path}",
+                        )
+                    }
                 }
             }
         }
@@ -265,6 +279,9 @@ internal fun AgentTurnFilesCard(
 internal fun AgentFileOpenRow(
     file: AgentFileReference,
     modifier: Modifier = Modifier,
+    artifactId: String = "",
+    messageId: String = "",
+    diffPreview: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -322,6 +339,12 @@ internal fun AgentFileOpenRow(
         )
         // 打不开时原因留在这一行下面（自带展开/收起过渡）。
         MapleInlineError(message = error)
+        PluginFileActions(
+            path = file.path,
+            artifactId = artifactId,
+            messageId = messageId,
+            diffPreview = diffPreview,
+        )
     }
 }
 

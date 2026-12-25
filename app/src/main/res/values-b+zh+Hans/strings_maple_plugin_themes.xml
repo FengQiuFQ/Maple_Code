@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_themes_title">插件主题</string>
+    <string name="maple_plugin_themes_applying">正在应用主题…</string>
+    <string name="maple_plugin_themes_restore">恢复之前的主题</string>
+    <string name="maple_plugin_themes_unavailable">主题暂不可用，已恢复之前的外观</string>
+    <string name="maple_plugin_themes_save_failed">主题设置未保存：%1$s</string>
+</resources>

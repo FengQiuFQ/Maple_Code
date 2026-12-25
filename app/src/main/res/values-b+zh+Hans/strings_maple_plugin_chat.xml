@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_chat_message_actions">插件操作</string>
+    <string name="maple_plugin_chat_loading">正在加载插件内容…</string>
+    <string name="maple_plugin_chat_retry">重试</string>
+    <string name="maple_plugin_chat_header_actions">插件操作</string>
+    <string name="maple_plugin_chat_action_label">%1$s · %2$s</string>
+    <string name="maple_plugin_chat_entry">插件</string>
+    <string name="maple_plugin_chat_header_more">更多插件操作</string>
+    <string name="maple_plugin_chat_expanded">已展开</string>
+    <string name="maple_plugin_chat_collapsed">已收起</string>
+</resources>

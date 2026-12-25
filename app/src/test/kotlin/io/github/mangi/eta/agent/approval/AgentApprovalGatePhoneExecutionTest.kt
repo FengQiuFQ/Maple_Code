@@ -8,6 +8,8 @@ import android.os.Looper
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.phone.PhoneControlSettings
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
+import io.github.mangi.eta.agent.phone.connectMapleDiveAccessibility
+import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.phone.PhoneStepOutcome
 import io.github.mangi.eta.agent.phone.PhoneTaskEnd
 import io.github.mangi.eta.agent.phone.PhoneTaskMonitor
@@ -33,7 +35,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [33, 34, 36])
 class AgentApprovalGatePhoneExecutionTest {
     private lateinit var context: Application
-    private val runId = "phone-execution-test"
+    private val runId = "phone-execution-test-" + java.util.UUID.randomUUID()
     private val controller = AgentRunController()
     private val calls = mutableListOf<AgentModelClient.ToolCall>()
     private var result = AgentModelClient.ToolResult("""{"ok":true}""")
@@ -213,6 +215,54 @@ class AgentApprovalGatePhoneExecutionTest {
     }
 
     @Test
+    fun diveIgnoresTheOtherSwitchButRequiresLiveAccessibilityAndSeparateShellConsent() {
+        val call = AgentModelClient.ToolCall("launch", "launch_app", """{"package_name":"fixture.target"}""")
+        val dive = gate(mapleDive = true)
+        assertEquals("ACCESSIBILITY_UNAVAILABLE", JSONObject(dive.execute(call).content).getString("code"))
+        val service = connectMapleDiveAccessibility()
+        try {
+            assertEquals("PHONE_CONTROL_OFF", AgentToolCapabilities.capture(context).unavailableCode(call.name))
+            assertNull(AgentToolCapabilities.capture(context, mapleDive = true).unavailableCode(call.name))
+            assertSame(result, dive.execute(call))
+            assertFalse(PhoneControlSettingsStore.current(context).enabled)
+            val shell = AgentModelClient.ToolCall("shell", "android_shell", """{"command":"id"}""")
+            assertEquals("ANDROID_SHELL_OFF", JSONObject(dive.execute(shell).content).getString("code"))
+            PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
+            PhoneControlSettingsStore.update(context) { it.copy(enabled = false) }
+            assertFalse(controller.isCancelled)
+            assertNull(PhoneTaskMonitor.pendingEnd(runId))
+        } finally {
+            service.destroy()
+        }
+        assertEquals("ACCESSIBILITY_UNAVAILABLE", JSONObject(dive.execute(call).content).getString("code"))
+        assertEquals(listOf(call), calls)
+    }
+
+    @Test
+    fun mapleDiveNewInstructionsSupersedeEvenAnApprovalAlreadyBeingAnswered() {
+        val service = connectMapleDiveAccessibility()
+        ApprovalSettingsStore.setMode(context, ApprovalMode.ASK_EACH_TIME)
+        val listener: (ApprovalCenter.State) -> Unit = { state ->
+            state.approvals.firstOrNull { it.runId == runId }?.let { approval ->
+                controller.steer("stop this step")
+                ApprovalCenter.resolve(approval.id, ApprovalChoice.ALLOW_ONCE)
+            }
+        }
+        ApprovalCenter.addListener(listener)
+        val actual = try {
+            gate(mapleDive = true).execute(AgentModelClient.ToolCall("launch", "launch_app", """{"package_name":"fixture.target"}"""))
+        } finally {
+            service.destroy()
+            ApprovalCenter.removeListener(listener)
+        }
+        assertEquals("PLAN_INTERRUPTED", JSONObject(actual.content).getString("code"))
+        assertTrue(calls.isEmpty())
+        assertFalse(controller.isCancelled)
+        assertFalse(ApprovalCenter.hasPendingFor(runId))
+        assertEquals(AgentRunController.SteeringMessage("stop this step"), controller.pollSteeringMessage())
+    }
+
+    @Test
     fun closingTheSwitchStopsEveryExistingPhoneTask() {
         PhoneControlSettingsStore.update(context) { it.copy(enabled = true) }
         val otherRun = "$runId-other"
@@ -242,8 +292,9 @@ class AgentApprovalGatePhoneExecutionTest {
         assertNull(PhoneTaskMonitor.task(runId))
     }
 
-    private fun gate(scheduled: Boolean = false) = AgentApprovalGate(
+    private fun gate(scheduled: Boolean = false, mapleDive: Boolean = false) = AgentApprovalGate(
         context = context,
+        mapleDive = mapleDive,
         runId = runId,
         controller = controller,
         scheduled = scheduled,

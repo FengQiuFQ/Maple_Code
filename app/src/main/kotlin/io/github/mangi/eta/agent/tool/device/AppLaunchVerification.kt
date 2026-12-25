@@ -35,6 +35,7 @@ internal object AppLaunchVerification {
         checkCancellation: () -> Unit,
         elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
         sleep: (Long) -> Unit = Thread::sleep,
+        requireFocus: Boolean = false,
     ): Result {
         val deadline = elapsedRealtime() + TIMEOUT_MILLIS
         var last = Result(false, NodeSnapshotStatus.NO_WINDOW, null)
@@ -46,6 +47,7 @@ internal object AppLaunchVerification {
             checkCancellation()
             val window = observation.window
             val confirmed = window?.displayId == displayId && window.packageName == packageName &&
+                (!requireFocus || window.focused) &&
                 observation.status == NodeSnapshotStatus.AVAILABLE
             last = Result(confirmed, observation.status, window)
             if (confirmed || observation.status !in RETRYABLE_STATUSES) return last

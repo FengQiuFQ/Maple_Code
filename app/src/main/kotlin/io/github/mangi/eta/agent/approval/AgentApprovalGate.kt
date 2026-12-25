@@ -9,6 +9,9 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.privileged.PrivilegedConnections
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.plugin.PluginEntry
+import io.github.mangi.eta.agent.plugin.PluginScreenConfirmation
+import io.github.mangi.eta.agent.plugin.isPluginToolName
 import io.github.mangi.eta.agent.phone.PhoneApps
 import io.github.mangi.eta.agent.phone.PhoneControlSettingsStore
 import io.github.mangi.eta.agent.phone.PhoneStepOutcome
@@ -20,6 +23,7 @@ import io.github.mangi.eta.agent.terminal.linux.CustomLinuxTools
 import io.github.mangi.eta.agent.tool.device.AndroidShellTool
 import io.github.mangi.eta.agent.tool.device.PhoneObservationRegistry
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.MainActivity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +42,9 @@ internal class AgentApprovalGate(
     private val conversationId: String?,
     private val taskPrompt: String,
     private val delegate: AgentModelClient.ToolExecutor,
+    private val mapleDive: Boolean = false,
+    private val pluginToolLabel: (String) -> String? = { null },
+    private val screenConfirm: PluginEntry? = null,
 ) : AgentModelClient.ToolExecutor {
     private val appContext = context.applicationContext
     private val grants = RoundGrants()
@@ -68,20 +75,24 @@ internal class AgentApprovalGate(
         val action = ApprovalAction(category = category, toolName = call.name, scheduled = scheduled)
         val verdict = ApprovalPolicy.evaluate(action, ApprovalSettingsStore.current(appContext), grants, appContext.packageName)
         if (verdict is ApprovalVerdict.Ask) {
-            val detail = ApprovalClassifier.detailFor(category, call.name, args)
-            val choice = ask(verdict, category, titleFor(verdict.reason, null), detail, null, null)
+            val detail = if (isPluginToolName(call.name)) pluginToolLabel(call.name)
+                ?: ApprovalClassifier.detailFor(category, call.name, args)
+                else ApprovalClassifier.detailFor(category, call.name, args)
+            val title = if (isPluginToolName(call.name)) appContext.getString(R.string.maple_plugin_tools_confirm_title)
+                else titleFor(verdict.reason, null)
+            val choice = ask(verdict, category, title, detail, null, null)
             if (choice == null || choice == ApprovalChoice.CANCEL) return declined(choice == null)
         }
         return delegate.execute(call)
     }
 
     private fun executeShell(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
-        phoneControlOff()?.let { return it }
+        screenAccessError()?.let { return it }
         val parsed = AndroidShellTool.parse(call.argumentsJson)
         if (parsed is AndroidShellTool.Parsed.Invalid) return failure(parsed.code, parsed.message)
         val request = (parsed as AndroidShellTool.Parsed.Ok).request
         if (!PhoneControlSettingsStore.current(appContext).androidShellEnabled) {
-            return failure("ANDROID_SHELL_OFF", "Android Shell 已在 手机操控 › 连接方式 中关闭，本次未执行")
+            return failure("ANDROID_SHELL_OFF", appContext.getString(R.string.maple_dive_shell_off))
         }
         PrivilegedConnections.init(appContext)
         val backend = PrivilegedConnections.activeBackend()
@@ -89,8 +100,8 @@ internal class AgentApprovalGate(
         if (backend == null || identity == null) {
             return failure("NO_PRIVILEGED_CONNECTION", "没有可用的连接方式（Shizuku 或 Root），本次未执行")
         }
-        PhoneTaskMonitor.ensureStarted(runId, controller)
-        phoneControlOff()?.let { return it }
+        PhoneTaskMonitor.ensureStarted(runId, controller, mapleDive)
+        screenAccessError()?.let { return it }
         val action = ApprovalAction(category = ApprovalCategory.ANDROID_SHELL, toolName = call.name)
         val verdict = ApprovalPolicy.evaluate(action, ApprovalSettingsStore.current(appContext), grants, appContext.packageName)
         if (verdict is ApprovalVerdict.Ask) {
@@ -107,12 +118,12 @@ internal class AgentApprovalGate(
                 null,
                 identityText,
             )
-            phoneControlOff()?.let { return it }
+            screenAccessError()?.let { return it }
             if (choice == null || choice == ApprovalChoice.CANCEL) return declined(choice == null)
         }
-        phoneControlOff()?.let { return it }
+        screenAccessError()?.let { return it }
         if (!PhoneControlSettingsStore.current(appContext).androidShellEnabled) {
-            return failure("ANDROID_SHELL_OFF", "Android Shell 已在 手机操控 › 连接方式 中关闭，本次未执行")
+            return failure("ANDROID_SHELL_OFF", appContext.getString(R.string.maple_dive_shell_off))
         }
         val json = AndroidShellTool.execute(backend, identity, request, controller)
         return AgentModelClient.ToolResult(json.toString(), command = request.command)
@@ -123,9 +134,9 @@ internal class AgentApprovalGate(
         args: JSONObject,
         kind: PhoneActionKind,
     ): AgentModelClient.ToolResult {
-        phoneControlOff()?.let { return it }
-        PhoneTaskMonitor.ensureStarted(runId, controller)
-        phoneControlOff()?.let { return it }
+        screenAccessError()?.let { return it }
+        PhoneTaskMonitor.ensureStarted(runId, controller, mapleDive)
+        screenAccessError()?.let { return it }
         usedPhoneSkill?.let { PhoneTaskMonitor.noteSkillUsed(runId, it) }
         val onVirtualDisplay = VirtualDisplayController.snapshots.value.active
         val targetPackage = targetPackage(call.name, args, kind, onVirtualDisplay)
@@ -152,13 +163,27 @@ internal class AgentApprovalGate(
             scheduled = scheduled,
         )
         val settings = ApprovalSettingsStore.current(appContext)
-        when (val verdict = ApprovalPolicy.evaluate(action, settings, grants, appContext.packageName)) {
-            is ApprovalVerdict.HandBack -> return handBack(verdict.reason, kind, targetPackage)
-            is ApprovalVerdict.Ask -> {
+        val policy = ApprovalPolicy.evaluate(action, settings, grants, appContext.packageName)
+        if (policy is ApprovalVerdict.HandBack) return handBack(policy.reason, kind, targetPackage)
+        val confirmation = if (screenConfirm != null && !conversationId.isNullOrBlank() &&
+            call.name !in setOf("get_clipboard", "set_clipboard", "wait", "present_to_user")
+        ) PluginScreenConfirmation(screenConfirm, conversationId) else null
+        // A missing or stale decision can only add a prompt, never grant permission.
+        val pluginAsk = confirmation != null && runCatching {
+            confirmation.requiresApproval(call.name, sensitive || secretField, args.optString("button"))
+        }.getOrDefault(true)
+        val verdict = policy as? ApprovalVerdict.Ask ?: if (pluginAsk) {
+            ApprovalVerdict.Ask(ApprovalReason.EVERY_STEP_APP, roundKey = "plugin:screen-confirm")
+        } else null
+        var approved = false
+        var success = false
+        try {
+            if (verdict != null) {
                 val appLabel = targetPackage?.let { PhoneApps.label(appContext, it) }
                 val detail = phoneDetail(kind, appLabel, label.takeIf { sensitive })
                 val choice = ask(verdict, ApprovalCategory.PHONE, titleFor(verdict.reason, appLabel), detail, targetPackage, null)
-                phoneControlOff()?.let { return it }
+                screenAccessError()?.let { return it }
+                if (mapleDive && controller.hasPendingSteering) return interrupted()
                 if (choice == null || choice == ApprovalChoice.CANCEL) {
                     PhoneTaskMonitor.recordStep(
                         appContext, runId, kind, targetPackage,
@@ -166,17 +191,22 @@ internal class AgentApprovalGate(
                     )
                     return declined(choice == null)
                 }
+                approved = true
             }
-            ApprovalVerdict.Allow -> Unit
+            screenAccessError()?.let { return it }
+            if (mapleDive && controller.hasPendingSteering) return interrupted()
+            val result = delegate.execute(call)
+            val ok = runCatching { JSONObject(result.content).optBoolean("ok", true) }.getOrDefault(true)
+            success = !result.isError && runCatching { JSONObject(result.content).opt("ok") == true }.getOrDefault(false)
+            PhoneTaskMonitor.recordStep(
+                appContext, runId, kind, targetPackage,
+                if (ok) PhoneStepOutcome.DONE else PhoneStepOutcome.FAILED, role, sensitive,
+            )
+            return result
+        } finally {
+            // Losing a receipt must not repeat a phone action or open a confirmation window.
+            if (confirmation != null) runCatching { confirmation.finish(approved, success) }
         }
-        phoneControlOff()?.let { return it }
-        val result = delegate.execute(call)
-        val ok = runCatching { JSONObject(result.content).optBoolean("ok", true) }.getOrDefault(true)
-        PhoneTaskMonitor.recordStep(
-            appContext, runId, kind, targetPackage,
-            if (ok) PhoneStepOutcome.DONE else PhoneStepOutcome.FAILED, role, sensitive,
-        )
-        return result
     }
 
     private fun handBack(reason: HandbackReason, kind: PhoneActionKind, pkg: String?): AgentModelClient.ToolResult {
@@ -244,12 +274,15 @@ internal class AgentApprovalGate(
         )
         val notified = !MainActivity.isInForeground && !ApprovalCenter.overlayCanRender() &&
             ApprovalNotifier.postApproval(appContext, pending)
+        val divePhone = mapleDive && category == ApprovalCategory.PHONE
         val choice = try {
-            ApprovalCenter.ask(pending) { controller.isCancelled }
+            ApprovalCenter.ask(pending) { controller.isCancelled || (divePhone && controller.hasPendingSteering) }
         } finally {
             if (notified) ApprovalNotifier.cancel(appContext, pending.id)
             PhoneTaskMonitor.touch(runId)
+            if (divePhone) AndroidAgentLogger.debug { "MapleDive approval_ms=${SystemClock.elapsedRealtime() - now}" }
         }
+        if (divePhone && controller.hasPendingSteering) return ApprovalChoice.CANCEL
         if (choice != null) grants.apply(verdict, choice)
         return choice
     }
@@ -337,6 +370,8 @@ internal class AgentApprovalGate(
         else -> appContext.getString(R.string.maple_phone_conn_root)
     }
 
+    private fun interrupted() = failure("PLAN_INTERRUPTED", appContext.getString(R.string.maple_dive_step_interrupted))
+
     private fun declined(timedOut: Boolean): AgentModelClient.ToolResult = if (timedOut) {
         failure("CONFIRMATION_TIMED_OUT", "用户 30 秒内没有确认，这一步已取消、没有执行；任务没有结束，可以换一种做法或询问用户")
     } else {
@@ -346,17 +381,21 @@ internal class AgentApprovalGate(
     private fun failure(code: String, message: String): AgentModelClient.ToolResult =
         AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", code).put("message", message).toString())
 
-    private fun phoneControlOff(): AgentModelClient.ToolResult? =
-        if (PhoneControlSettingsStore.current(appContext).enabled) null
-        else failure("PHONE_CONTROL_OFF", appContext.getString(R.string.maple_phone_mode_need_switch))
+    private fun screenAccessError(): AgentModelClient.ToolResult? = when {
+        mapleDive -> if (AgentAccessibilityService.isAvailable()) null
+            else failure("ACCESSIBILITY_UNAVAILABLE", appContext.getString(R.string.maple_dive_accessibility_required))
+        PhoneControlSettingsStore.current(appContext).enabled -> null
+        else -> failure("PHONE_CONTROL_OFF", appContext.getString(R.string.maple_phone_mode_need_switch))
+    }
 
     private fun JSONObject.optIntOrNull(key: String): Int? = if (has(key) && !isNull(key)) optInt(key) else null
 
     companion object {
-        /** 手机操控与 Android Shell 都已打开且连接就绪时，将其加入本轮工具列表。 */
-        fun extendTools(context: Context, tools: JSONArray): JSONArray {
+        /** 入口独立；Shell 开关、连接身份与逐条确认共用。 */
+        fun extendTools(context: Context, tools: JSONArray, mapleDive: Boolean = false): JSONArray {
             val settings = PhoneControlSettingsStore.current(context)
-            if (!settings.enabled || !settings.androidShellEnabled) return tools
+            if (!settings.androidShellEnabled) return tools
+            if (mapleDive && !AgentAccessibilityService.isAvailable() || !mapleDive && !settings.enabled) return tools
             PrivilegedConnections.init(context)
             val identity = runCatching { PrivilegedConnections.activeBackend()?.identity() }.getOrNull() ?: return tools
             return tools.put(AndroidShellTool.schema(identity))

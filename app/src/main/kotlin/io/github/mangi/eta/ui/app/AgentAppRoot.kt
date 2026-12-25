@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
@@ -55,6 +56,21 @@ import io.github.mangi.eta.ui.screens.settings.theme.ThemeStoreScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.screens.settings.SettingsCategoryScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginsScreen
+import io.github.mangi.eta.ui.components.plugin.LocalPluginNavigate
+import io.github.mangi.eta.ui.components.plugin.LocalPluginAttach
+import io.github.mangi.eta.ui.components.plugin.LocalPluginActiveComposerSession
+import io.github.mangi.eta.ui.components.plugin.LocalPluginOverlaySlot
+import io.github.mangi.eta.ui.components.plugin.LocalPluginPageSlot
+import io.github.mangi.eta.ui.components.plugin.LocalPluginFeedbackSlot
+import io.github.mangi.eta.ui.components.plugin.PluginPanelPageHost
+import io.github.mangi.eta.ui.components.plugin.PluginEffectHostState
+import io.github.mangi.eta.ui.components.plugin.PluginMicroOverlay
+import io.github.mangi.eta.ui.components.maple.MapleDimens
+import io.github.mangi.eta.ui.components.plugin.pluginPageRoute
+import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginConfigScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginLogsScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountOAuthScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountOrdersScreen
 import io.github.mangi.eta.ui.screens.account.MapleAccountPaymentScreen
@@ -72,6 +88,7 @@ import io.github.mangi.eta.ui.screens.settings.AboutScreen
 import io.github.mangi.eta.ui.screens.settings.BackgroundRunSettingsScreen
 import io.github.mangi.eta.ui.screens.phone.PhoneApprovalDialogHost
 import io.github.mangi.eta.ui.screens.phone.PhoneControlScreen
+import io.github.mangi.eta.ui.screens.phone.MapleDiveScreen
 import io.github.mangi.eta.ui.screens.phone.PhonePages
 import io.github.mangi.eta.ui.screens.settings.OpenSourceLicensesScreen
 import io.github.mangi.eta.ui.screens.settings.SystemEntrySettingsScreen
@@ -204,7 +221,7 @@ fun AgentAppRoot(
     }
     LaunchedEffect(openTerminal) {
         if (openTerminal) {
-            if (backStack.lastOrNull() != AppRoute.Terminal) backStack.add(AppRoute.Terminal)
+            if (backStack.lastOrNull() !is AppRoute.Terminal) backStack.add(AppRoute.Terminal())
             onTerminalOpened()
         }
     }
@@ -223,6 +240,9 @@ fun AgentAppRoot(
     val memory = appViewModel.memory
     val permissionHealth = appViewModel.permissionHealth
     val configuration = LocalConfiguration.current
+    LaunchedEffect(configuration.locales) {
+        io.github.mangi.eta.agent.plugin.PluginStore.updateLocale(configuration.locales[0].toLanguageTag())
+    }
     val toolsState = remember(configuration) { buildToolsState(context) }
     LaunchedEffect(agentState, configuration.locales.toLanguageTags()) {
         agentState.refreshConversationSummaries()
@@ -519,7 +539,7 @@ fun AgentAppRoot(
             onDismissConversationPane = { conversationPaneOpen = false },
             onSearchConversations = { query -> agentState.updateSearchQuery(query) },
             onNewConversation = { createConversation() },
-            onOpenTerminal = { pushRoute(AppRoute.Terminal) },
+            onOpenTerminal = { pushRoute(AppRoute.Terminal()) },
             onOpenBrowser = { openConversationBrowser() },
             onSelectConversation = { conversationId -> selectConversation(conversationId) },
             onConversationTogglePin = { conversation ->
@@ -612,10 +632,39 @@ fun AgentAppRoot(
             }
         }
         key(navigationResetKey) {
+            val overlaySlot = remember { mutableStateOf<PluginEffectHostState?>(null) }
+            val pageSlot = remember { mutableStateOf<PluginEffectHostState?>(null) }
+            val feedbackSlot = remember { mutableStateOf<PluginEffectHostState?>(null) }
+            DisposableEffect(backStack.lastOrNull()) {
+                onDispose { pageSlot.value?.dismissPanel() }
+            }
             val activeSwipeDismiss = LocalAppearanceSettings.current.swipeDismissEnabled
                 .let { enabled -> swipeBackDirection.takeIf { enabled } }
             CompositionLocalProvider(
                 LocalNavAccessibleRoute provides backStack.lastOrNull(),
+                LocalPluginOverlaySlot provides overlaySlot,
+                LocalPluginPageSlot provides pageSlot,
+                LocalPluginFeedbackSlot provides feedbackSlot,
+                LocalPluginAttach provides agentState::attachPluginAttachment,
+                LocalPluginActiveComposerSession provides {
+                    agentState.conversationPaneState.selectedConversationId?.takeIf {
+                        backStack.lastOrNull() == AppRoute.Home && agentState.homeState.isConversationLoaded &&
+                            agentState.homeState.messageEdit == null
+                    }
+                },
+                LocalPluginNavigate provides navigate@{ page, params ->
+                    val pane = agentState.conversationPaneState
+                    val id = params.optString("sessionId")
+                    if (page == "session") {
+                        if (params.has("messageId") || pane.conversations.none { it.id == id }) return@navigate false
+                        selectConversation(id)
+                    } else {
+                        if (id.isNotEmpty() && id != pane.selectedConversationId) return@navigate false
+                        val destination = pluginPageRoute(page, params) ?: return@navigate false
+                        if (destination != backStack.lastOrNull()) pushRoute(destination)
+                    }
+                    true
+                },
                 io.github.mangi.eta.ui.components.chat.LocalConversationReferenceTitles provides agentState.conversationReferenceTitles,
                 io.github.mangi.eta.ui.components.chat.LocalConversationReferenceOpener provides openReferencePreview,
             ) {
@@ -660,7 +709,12 @@ fun AgentAppRoot(
                                 openVirtualDisplaySettings = { pushRoute(AppRoute.PhoneControl(PhonePages.VIRTUAL_DISPLAY)) },
                             )
                         }
-                        CompositionLocalProvider(LocalSlashHost provides slashHost) {
+                        CompositionLocalProvider(
+                            LocalSlashHost provides slashHost,
+                            io.github.mangi.eta.ui.components.chat.LocalMapleDiveSettingsOpen provides {
+                                pushRoute(AppRoute.MapleDive)
+                            },
+                        ) {
                         RoutedShell(route = AppRoute.Home, applyShellPadding = false, home = home) { shellPadding ->
                             AgentHomeScreen(
                                 state = home.chat,
@@ -695,6 +749,7 @@ fun AgentAppRoot(
                                         AgentHomeAction.RetryConversationLoad -> agentState.retryConversationLoad()
                                         is AgentHomeAction.ModelSelected -> agentState.selectModel(action.modelId)
                                         is AgentHomeAction.SubmitMessage -> { requestExecutionNotifications(); agentState.sendCurrentMessage(action.text) }
+                                        is AgentHomeAction.MapleDiveArmedChanged -> agentState.updateMapleDiveArmed(action.armed)
                                         is AgentHomeAction.InterruptAndSubmitMessage -> { requestExecutionNotifications(); agentState.interruptAndSendCurrentMessage(action.text) }
                                         is AgentHomeAction.SteerQueuedMessage -> { requestExecutionNotifications(); agentState.steerQueuedMessage(action.id) }
                                         is AgentHomeAction.RecallQueuedMessage -> agentState.recallQueuedMessage(action.id, action.currentDraftText)
@@ -760,13 +815,15 @@ fun AgentAppRoot(
                             if (backStack.isEmpty()) backStack.add(AppRoute.Home)
                         }
                     }
-                    glassEntry<AppRoute.Terminal>(swipeDismiss = activeSwipeDismiss) {
+                    glassEntry<AppRoute.Terminal>(swipeDismiss = activeSwipeDismiss) { route ->
                         LaunchedEffect(Unit) { requestExecutionNotifications() }
-                        RoutedShell(route = AppRoute.Terminal) {
+                        RoutedShell(route = route) {
                             TerminalEntryScreen(
                                 terminalStore = appViewModel.terminalStore,
                                 consoleStore = appViewModel.consoleStore,
                                 onOpenEnvironment = { pushRoute(AppRoute.LinuxEnvironment) },
+                                initialCwd = route.cwd,
+                                initialInput = route.initialInput,
                             )
                         }
                     }
@@ -920,8 +977,8 @@ fun AgentAppRoot(
                             onNavigate = { route -> pushRoute(route) },
                         )
                     }
-                    glassEntry<AppRoute.Workspace>(swipeDismiss = activeSwipeDismiss) {
-                        WorkspaceScreen(onBack = ::popRoute, onNavigate = { route -> pushRoute(route) })
+                    glassEntry<AppRoute.Workspace>(swipeDismiss = activeSwipeDismiss) { route ->
+                        WorkspaceScreen(onBack = ::popRoute, onNavigate = { destination -> pushRoute(destination) }, openPath = route.openPath)
                     }
                     glassEntry<AppRoute.BlockedPaths>(swipeDismiss = activeSwipeDismiss) {
                         io.github.mangi.eta.ui.screens.root.BlockedPathsScreen(onBack = ::popRoute)
@@ -940,6 +997,18 @@ fun AgentAppRoot(
                             onNavigate = { target -> pushRoute(target) },
                             onBack = ::popRoute,
                         )
+                    }
+                    glassEntry<AppRoute.Plugins>(swipeDismiss = activeSwipeDismiss) {
+                        PluginsScreen(onBack = ::popRoute, onNavigate = { route -> pushRoute(route) })
+                    }
+                    glassEntry<AppRoute.PluginDetail>(swipeDismiss = activeSwipeDismiss) { route ->
+                        PluginDetailScreen(name = route.name, onBack = ::popRoute, onNavigate = { target -> pushRoute(target) })
+                    }
+                    glassEntry<AppRoute.PluginConfig>(swipeDismiss = activeSwipeDismiss) { route ->
+                        PluginConfigScreen(name = route.name, onBack = ::popRoute)
+                    }
+                    glassEntry<AppRoute.PluginLogs>(swipeDismiss = activeSwipeDismiss) { route ->
+                        PluginLogsScreen(name = route.name, onBack = ::popRoute)
                     }
                     glassEntry<AppRoute.MapleAccount>(swipeDismiss = activeSwipeDismiss) {
                         MapleAccountScreen(
@@ -994,6 +1063,13 @@ fun AgentAppRoot(
                             onOpenPermission = ::openPermissionItem,
                             onOpenPage = { page -> pushRoute(AppRoute.PhoneControl(page)) },
                             onBack = ::popRoute,
+                        )
+                    }
+                    glassEntry<AppRoute.MapleDive>(swipeDismiss = activeSwipeDismiss) {
+                        MapleDiveScreen(
+                            context = context,
+                            onBack = ::popRoute,
+                            onOpenConnection = { pushRoute(AppRoute.PhoneControl(PhonePages.CONNECTION)) },
                         )
                     }
                     glassEntry<AppRoute.BackgroundRunSettings>(swipeDismiss = activeSwipeDismiss) {
@@ -1264,6 +1340,13 @@ fun AgentAppRoot(
                             onBack = ::popRoute
                         )
                     }
+                }
+                PluginPanelPageHost()
+                if (backStack.lastOrNull() != AppRoute.Home) {
+                    PluginMicroOverlay(
+                        Modifier.statusBarsPadding().padding(top = MapleDimens.ButtonHeight).padding(MapleDimens.PageHorizontal),
+                        allowed = referencePreviewId == null,
+                    )
                 }
                 io.github.mangi.eta.ui.components.chat.ConversationReferencePreviewSheet(
                     conversationId = referencePreviewId,

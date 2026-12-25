@@ -13,7 +13,7 @@ sealed interface AppRoute : NavKey {
     data class Browser(val sessionKey: String = BrowserSessionRegistry.MANUAL_SESSION_KEY) : AppRoute
 
     @Serializable
-    data object Terminal : AppRoute
+    data class Terminal(val cwd: String? = null, val initialInput: String? = null) : AppRoute
 
     @Serializable
     data object Tools : AppRoute
@@ -33,6 +33,18 @@ sealed interface AppRoute : NavKey {
     /** Skill 库：浏览安装、投稿与审核，从 Skills 页进入。 */
     @Serializable
     data object SkillLibrary : AppRoute
+
+    @Serializable
+    data object Plugins : AppRoute
+
+    @Serializable
+    data class PluginDetail(val name: String) : AppRoute
+
+    @Serializable
+    data class PluginConfig(val name: String) : AppRoute
+
+    @Serializable
+    data class PluginLogs(val name: String) : AppRoute
 
     @Serializable
     data object ScheduledTasks : AppRoute
@@ -127,7 +139,7 @@ sealed interface AppRoute : NavKey {
     data object SharedFolders : AppRoute
 
     @Serializable
-    data object Workspace : AppRoute
+    data class Workspace(val openPath: String? = null) : AppRoute
 
     /** AI 禁止访问的路径：文件工具的路径黑名单编辑页。 */
     @Serializable
@@ -197,6 +209,10 @@ sealed interface AppRoute : NavKey {
     /** 手机操控：总开关、确认规则、悬浮条、连接方式、手机技能、操作记录与自检；[page] 为空是主页。 */
     @Serializable
     data class PhoneControl(val page: String = "") : AppRoute
+
+    /** 屏上会话：输入位置、提交回显与运行时观察。 */
+    @Serializable
+    data object MapleDive : AppRoute
 
     @Serializable
     data object About : AppRoute

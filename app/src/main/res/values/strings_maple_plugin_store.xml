@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maple_plugin_store_needs_config">Configuration needed</string>
+    <string name="maple_plugin_store_save_enable">Save and enable</string>
+    <string name="maple_plugin_store_queued">Queued</string>
+    <string name="maple_plugin_store_environment">Preparing the plugin environment</string>
+    <string name="maple_plugin_store_starting">Loading plugin and registering actions</string>
+    <string name="maple_plugin_store_started">Plugin started</string>
+    <string name="maple_plugin_store_saving">Saving plugin settings</string>
+    <string name="maple_plugin_store_stopping">Stopping plugin</string>
+    <string name="maple_plugin_store_removing">Removing plugin, settings and data</string>
+    <string name="maple_plugin_store_done">Completed</string>
+    <string name="maple_plugin_store_cancelled">Cancelled</string>
+    <string name="maple_plugin_store_duplicate">%1$s is already installed from a different source. Remove it before importing a replacement.</string>
+    <string name="maple_plugin_store_no_entry">No supported panels, actions, tools, commands or hooks were registered.</string>
+    <string name="maple_plugin_store_stale">The plugin has stopped or restarted. Open the action again.</string>
+</resources>

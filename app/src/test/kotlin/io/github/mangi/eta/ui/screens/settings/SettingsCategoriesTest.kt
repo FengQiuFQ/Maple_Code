@@ -27,7 +27,7 @@ class SettingsCategoriesTest {
     fun everyPreviousEntryIsReachableExactlyOnce() {
         val rows = reachableRows()
         assertEquals(rows.size, rows.toSet().size)
-        assertEquals(previousRows.toSet() + "conversation_groups", rows.toSet())
+        assertEquals(previousRows.toSet() + setOf("conversation_groups", "plugins", "maple_dive"), rows.toSet())
     }
 
     @Test
@@ -35,6 +35,12 @@ class SettingsCategoriesTest {
         val linked = SettingsAgentCategories + SettingsAppCategories
         assertEquals(linked.size, linked.toSet().size)
         assertEquals(SettingsCategory.entries.toSet(), linked.toSet())
+    }
+
+    @Test
+    fun mapleDiveIsAlongsidePhoneControl() {
+        val phoneRows = SettingsCategory.PhoneSystem.groups.single { it.key == "phone" }.rows
+        assertEquals(listOf("phone", "maple_dive", "virtual_display"), phoneRows)
     }
 
     @Test
