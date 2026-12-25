@@ -28,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -81,6 +82,7 @@ internal data class UserQuestionActions(
     val drafts: Map<String, UserQuestionDraftUi>,
     val interactive: Boolean,
     val onToggle: (String, String, String) -> Unit,
+    val onCustomFocus: (String, String) -> Unit,
     val onCustomText: (String, String, String) -> Unit,
     val onNavigate: (String, String) -> Unit,
     val onConfirm: (String, String, String) -> Unit,
@@ -194,7 +196,10 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
                             QuestionOption(
                                 option = option, selected = option.id in selected, multiSelect = question.multiSelect,
                                 enabled = editable,
-                                onClick = { actions?.onToggle?.invoke(message.id, question.id, option.id) },
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    actions?.onToggle?.invoke(message.id, question.id, option.id)
+                                },
                             )
                         }
                     }
@@ -207,7 +212,11 @@ internal fun UserQuestionCard(message: ToolActivityMessageUi, modifier: Modifier
                                 state = input, colors = colors, enabled = editable,
                                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                                 inputTransformation = InputTransformation.maxLength(UserQuestion.MAX_CUSTOM_CHARS),
-                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
+                                    if (editable && focus.isFocused && selected.isNotEmpty()) {
+                                        actions?.onCustomFocus?.invoke(message.id, question.id)
+                                    }
+                                }.semantics { contentDescription = hint },
                             )
                             // MIUIX 内置 label 固定字号；只对空白提示自适应，不缩小真正输入的文字。
                             Box(

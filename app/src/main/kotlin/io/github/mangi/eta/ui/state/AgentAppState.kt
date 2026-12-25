@@ -1331,6 +1331,10 @@ internal class AgentAppState(
         }
     }
 
+    fun focusQuestionCustomAnswer(messageId: String, questionId: String) {
+        changeQuestionDraft(messageId) { request, draft -> draft.focusCustomAnswer(request, questionId) }
+    }
+
     fun updateQuestionCustomText(messageId: String, questionId: String, text: String) {
         changeQuestionDraft(messageId) { request, draft ->
             draft.withCustomText(request, questionId, text)

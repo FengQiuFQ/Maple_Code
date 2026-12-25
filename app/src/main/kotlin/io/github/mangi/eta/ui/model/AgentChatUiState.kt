@@ -290,6 +290,14 @@ internal data class UserQuestionDraftUi(
         )), error = null)
     }
 
+    fun focusCustomAnswer(request: UserQuestionnaire, questionId: String): UserQuestionDraftUi {
+        if (submitting || (activeQuestionId ?: request.questions.first().id) != questionId) return this
+        if (request.questions.none { it.id == questionId && it.allowCustomAnswer }) return this
+        val answer = forQuestion(questionId)
+        if (answer.selectedOptionIds.isEmpty()) return this
+        return copy(answers = answers + (questionId to answer.copy(selectedOptionIds = emptyList())), error = null)
+    }
+
     fun withCustomText(request: UserQuestionnaire, questionId: String, text: String): UserQuestionDraftUi {
         if (submitting || request.questions.none { it.id == questionId && it.allowCustomAnswer }) return this
         return copy(answers = answers + (questionId to forQuestion(questionId).copy(

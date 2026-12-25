@@ -15,6 +15,7 @@ sealed interface AgentHomeAction {
     /** 把子代理工具行 [messageId] 对应的前台子代理转到后台。 */
     data class MoveSubagentToBackground(val messageId: String) : AgentHomeAction
     data class QuestionOptionToggled(val messageId: String, val questionId: String, val optionId: String) : AgentHomeAction
+    data class QuestionCustomAnswerFocused(val messageId: String, val questionId: String) : AgentHomeAction
     data class QuestionCustomTextChanged(val messageId: String, val questionId: String, val text: String) : AgentHomeAction
     data class QuestionPageChanged(val messageId: String, val questionId: String) : AgentHomeAction
     data class SubmitQuestionAnswer(val messageId: String, val questionId: String, val customText: String) : AgentHomeAction

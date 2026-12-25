@@ -123,6 +123,7 @@ class UserQuestionCardTest {
                         LocalUserQuestionActions provides UserQuestionActions(
                             drafts = mapOf(message.id to draft), interactive = true,
                             onToggle = { _, questionId, optionId -> draft = draft.toggleOption(request, questionId, optionId) },
+                            onCustomFocus = { _, questionId -> draft = draft.focusCustomAnswer(request, questionId) },
                             onCustomText = { _, questionId, text -> draft = draft.withCustomText(request, questionId, text) },
                             onNavigate = { _, questionId -> draft = draft.navigate(request, questionId) },
                             onConfirm = { _, _, _ -> confirmations++; draft = draft.copy(submitting = true) },
@@ -211,6 +212,14 @@ class UserQuestionCardTest {
             }
             assertEquals("First tab starts at the full title edge", withText(title).boundsInRoot.left, tabs.first().boundsInRoot.left, 1f)
             assertEquals("Last tab ends at the full title edge", withText(title).boundsInRoot.right, tabs.last().boundsInRoot.right, 1f)
+            fun focusInput() {
+                val field = nodes(decor).single { it.config.contains(SemanticsActions.SetText) }
+                assertTrue(field.config[SemanticsActions.RequestFocus].action!!.invoke())
+                settle()
+            }
+            click("网页应用 / PWA")
+            focusInput()
+            assertTrue(draft.forQuestion("platform").selectedOptionIds.isEmpty())
             val input = nodes(decor).single { it.config.contains(SemanticsActions.SetText) }
             assertTrue(input.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Manual details")))
             settle()
@@ -227,6 +236,13 @@ class UserQuestionCardTest {
             click("内容检索")
             click("数据导出")
             assertEquals(listOf("search", "export"), draft.forQuestion("features").selectedOptionIds)
+            focusInput()
+            assertTrue(draft.forQuestion("features").selectedOptionIds.isEmpty())
+            assertEquals(listOf("web"), draft.forQuestion("platform").selectedOptionIds)
+            assertEquals("Manual details", draft.forQuestion("platform").customText)
+            assertTrue(withText(activity.getString(R.string.maple_question_confirm_send)).config.contains(SemanticsProperties.Disabled))
+            click("内容检索")
+            click("数据导出")
             capture("multiple")
             val next = withText(activity.getString(R.string.maple_question_next))
             val confirm = withText(activity.getString(R.string.maple_question_confirm_send))

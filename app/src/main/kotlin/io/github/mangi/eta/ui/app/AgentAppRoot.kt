@@ -736,6 +736,8 @@ fun AgentAppRoot(
                                             agentState.moveSubagentToBackground(action.messageId)
                                         is AgentHomeAction.QuestionOptionToggled ->
                                             agentState.toggleQuestionOption(action.messageId, action.questionId, action.optionId)
+                                        is AgentHomeAction.QuestionCustomAnswerFocused ->
+                                            agentState.focusQuestionCustomAnswer(action.messageId, action.questionId)
                                         is AgentHomeAction.QuestionCustomTextChanged ->
                                             agentState.updateQuestionCustomText(action.messageId, action.questionId, action.text)
                                         is AgentHomeAction.QuestionPageChanged ->

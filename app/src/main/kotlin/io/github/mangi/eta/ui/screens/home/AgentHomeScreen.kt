@@ -107,6 +107,7 @@ internal fun AgentHomeScreen(
                     drafts = state.questionDrafts,
                     interactive = state.isStreaming && state.messageEdit == null,
                     onToggle = { id, question, option -> currentOnAction(AgentHomeAction.QuestionOptionToggled(id, question, option)) },
+                    onCustomFocus = { id, question -> currentOnAction(AgentHomeAction.QuestionCustomAnswerFocused(id, question)) },
                     onCustomText = { id, question, text -> currentOnAction(AgentHomeAction.QuestionCustomTextChanged(id, question, text)) },
                     onNavigate = { id, question -> currentOnAction(AgentHomeAction.QuestionPageChanged(id, question)) },
                     onConfirm = { id, question, text -> currentOnAction(AgentHomeAction.SubmitQuestionAnswer(id, question, text)) },
