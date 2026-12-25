@@ -21,6 +21,7 @@ import io.github.mangi.eta.agent.phone.PhoneTaskMonitor
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
+import io.github.mangi.eta.agent.voice.MapleDiveEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -129,6 +130,45 @@ class AgentRuntimePhonePauseProjectionTest {
         assertFalse(host.isCapsuleVisible)
         assertSame(task, PhoneTaskMonitor.active.value)
         assertEquals(log, PhoneTaskMonitor.log.value)
+    }
+
+    @Test
+    fun diveComposerReplacesTheSecondCapsuleOnlyOnThePhysicalScreen() {
+        var current: RuntimeRunRegistry.Run? = null
+        fixture(displayed = { current }) { host, _, runId ->
+            ShadowSettings.setCanDrawOverlays(true)
+            PhoneControlSettingsStore.update(RuntimeEnvironment.getApplication()) { it.copy(useLiveUpdate = false) }
+            drainUi()
+            val request = AgentRuntimeWire.RunRequest(
+                runId = runId, prompt = "等待", images = emptyList(),
+                config = AgentModelClient.ModelConfig(baseUrl = "", apiKey = "", model = "test", systemPrompt = ""),
+                handoff = AgentRuntimeWire.EntryHandoff(runId, AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE, "{}"),
+            )
+            current = RuntimeRunRegistry.Run(request, AgentRuntimeSession(runId))
+            MapleDiveEntry.setActive(true)
+            try {
+                host.showAmbient()
+                assertFalse(host.isCapsuleVisible)
+                host.updateVirtualDisplay(VirtualDisplaySnapshot(active = true))
+                host.showAmbient()
+                assertTrue(host.isCapsuleVisible)
+                host.updateVirtualDisplay(VirtualDisplaySnapshot.Inactive)
+                host.showAmbient()
+                assertFalse(host.isCapsuleVisible)
+                host.overlayState = host.overlayState.copy(phase = AgentOverlayPhase.PAUSED)
+                host.showAmbient()
+                assertTrue(host.isCapsuleVisible)
+                host.overlayState = host.overlayState.copy(phase = AgentOverlayPhase.RUNNING)
+                host.showAmbient()
+                assertFalse(host.isCapsuleVisible)
+                MapleDiveEntry.setActive(false)
+                host.showAmbient()
+                assertTrue(host.isCapsuleVisible)
+            } finally {
+                MapleDiveEntry.setActive(false)
+                host.removeAmbientWindows()
+            }
+        }
     }
 
     @Test

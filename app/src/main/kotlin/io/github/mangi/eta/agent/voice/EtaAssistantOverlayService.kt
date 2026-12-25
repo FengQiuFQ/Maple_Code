@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,6 +72,7 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.phone.MapleDiveSettingsStore
+import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
@@ -678,6 +680,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             AgentAppTheme(appearance = appearance) {
                 CompositionLocalProvider(LocalSquircleEnabled provides false) {
                     val root = LocalView.current
+                    val keepScreenOn by AgentRuntimeService.keepScreenOn.collectAsStateWithLifecycle()
+                    SideEffect { root.keepScreenOn = keepScreenOn }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         MapleDiveComposer(
                             // 窗口尺寸不随动画变化，透明两侧仍交给下方应用。

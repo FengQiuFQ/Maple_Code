@@ -37,6 +37,7 @@ import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
 import io.github.mangi.eta.agent.overlay.ui.screenCornerRadii
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
+import io.github.mangi.eta.agent.voice.MapleDiveEntry
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.model.AppearanceSettings
@@ -260,6 +261,13 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun showAmbient() {
+        val request = currentDisplayedRun()?.request
+        // 主屏已有输入栏和停止键。仅在暂停接管或使用虚拟屏时恢复额外的控制面板。
+        if (request?.handoff?.source == AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE &&
+            MapleDiveEntry.active.value && !virtualDisplayActive && state.value.phase != AgentOverlayPhase.PAUSED) {
+            if (diveAmbient || capsuleView != null || ballView != null) removeAmbientWindows()
+            return
+        }
         if (capsuleView != null || ballView != null) return
         val liveUpdate = phoneInfo.value?.ended == false && PhoneTaskNotifier.liveUpdateAvailable(serviceContext)
         if (glowView != null || diveAmbient) {
@@ -272,7 +280,6 @@ internal class AgentRuntimeOverlayHost(
         windowManager = wm
 
         // MapleDive 的字幕和流光共用一个穿透窗口，避免两个应用悬浮窗叠加后阻断触摸。
-        val request = currentDisplayedRun()?.request
         diveAmbient = request?.handoff?.source == AgentRuntimeWire.MAPLE_DIVE_HANDOFF_SOURCE || request?.isMapleDiveChat == true
         if (!diveAmbient || virtualDisplayActive) addGlowWindow(wm)
         if (!liveUpdate) addCapsuleWindow(wm)
