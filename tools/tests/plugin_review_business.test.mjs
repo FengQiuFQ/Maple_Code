@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { reviewLoadHook } from '../../app/src/main/assets/plugin_host/compat-review.mjs';
 import { available, open, originalHashes, sha256 } from './plugin_business_helpers.mjs';
+
+// Direct loading here needs the same bundled peers that host.mjs resolves in the child.
+const hostBase = new URL('../../app/src/main/assets/plugin_host/', import.meta.url);
+const peers = registerHooks({ resolve(specifier, context, next) {
+  if (!specifier.startsWith('@deepseek-ai/')) return next(specifier, context);
+  return { url: new URL('vendor/' + specifier.slice('@deepseek-ai/'.length) + '.mjs', hostBase).href, shortCircuit: true };
+} });
+const { reviewLoadHook } = await import(new URL('compat-review.mjs', hostBase));
+peers.deregister();
 
 const science = ['dsh-science-review-0.4.1.tgz',
   'sha512-+quG2QFK1OA0jac/UIJl3GgZBpkG3AhXb8dUfUzCmgcVgVKP4Mw1OuqTSV1Z+M67jlOlvDVe7pa4CxkhTS79bg=='];
@@ -21,7 +30,8 @@ async function pinning(dir) {
   const result = { source, format: 'module' };
   const transformed = hook(url, {}, () => result);
   assert.notEqual(transformed, result);
-  assert.doesNotMatch(transformed.source, /ctx\.on\(|ctx\.provide\(|ctx\.llm|runReviewInline|runPhocinaeReview/);
+  const code = transformed.source.replaceAll('{@link runPhocinaeReview}', '');
+  assert.doesNotMatch(code, /ctx\.on\(|ctx\.provide\(|ctx\.llm|runReviewInline|runPhocinaeReview/);
   assert.equal(hook(url + '?other', {}, () => result), result);
   const modified = { ...result, source: Buffer.concat([source, Buffer.from('\n')]) };
   assert.equal(hook(url, {}, () => modified), modified);
@@ -106,7 +116,10 @@ test('auto-review retains original prompt redaction and supplied verdict parser 
     const events = [
       { seq: 0, type: 'turn/start', data: { turn: 1 } },
       { seq: 1, type: 'user/message', data: { content: [{ type: 'text', text: 'Inspect fixture status.' }] } },
-      { seq: 2, type: 'tool/call', data: { callId: 'fixture-call', name: 'read',
+      { seq: 2, type: 'tool/call', data: { callId: 'partial', name: 'read', arguments: '{"token":"PARTIAL_SECRET' } },
+      { seq: 3, type: 'tool/call', data: { callId: 'earlier', name: 'read',
+        arguments: JSON.stringify({ path: 'earlier.txt', options: [{ token: 'EARLIER_SECRET' }] }) } },
+      { seq: 4, type: 'tool/call', data: { callId: 'fixture-call', name: 'read',
         arguments: JSON.stringify({ path: 'fixture.txt', token: 'PRIVATE_TOKEN' }) } },
     ];
     const args = { events, toolName: 'read', callId: 'fixture-call', cwd: '/fixture' };
@@ -118,7 +131,8 @@ test('auto-review retains original prompt redaction and supplied verdict parser 
     assert.match(ready.prompt, /Inspect fixture status/);
     assert.match(ready.prompt, /fixture\.txt/);
     assert.match(ready.prompt, /REDACTED/);
-    assert.doesNotMatch(ready.prompt, /PRIVATE_TOKEN/);
+    assert.match(ready.prompt, /earlier\.txt/);
+    assert.doesNotMatch(ready.prompt, /PRIVATE_TOKEN|PARTIAL_SECRET|EARLIER_SECRET/);
     const valid = await call({ ...args, response: { decision: 'deny', reason: 'Need the full file record.', riskLevel: 'high' } });
     assert.equal(valid.kind, 'supplied-response-validation');
     assert.equal(valid.valid, true);

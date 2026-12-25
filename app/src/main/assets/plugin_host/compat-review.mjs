@@ -71,7 +71,11 @@ export async function reviewLoadHook(dir, manifest) {
     'import { registerAutoReview } from ' + JSON.stringify(import.meta.url) + ';',
     section('function isVolatile(value) {', '//#region src/phocinae.ts')
       .replace('const Config = z.object({', 'const OriginalConfig = z.object({'),
-    section('function isReviewFailure(resolution) {', 'function buildPhocinaeEvidence('),
+    // The transcript repeats tool arguments. Apply the same key-aware redaction as
+    // the pending call, and never fall back to raw text for malformed JSON.
+    section('function isReviewFailure(resolution) {', 'function buildPhocinaeEvidence(')
+      .replace('const args = redactReviewerText(event.data.arguments);',
+        'const args = sanitizedCallArguments(event.data.arguments)?.replace(/\\n\\s*/g, "") ?? REDACTED;'),
     "export const name = 'auto-review';", ...common,
     'export function apply(ctx, config = {}) {',
     '  if (config.enabled !== false) registerAutoReview(ctx, { resolveConfig, buildReviewPrompt, parseVerdict, VERDICT_SCHEMA });',
