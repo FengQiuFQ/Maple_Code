@@ -193,7 +193,17 @@ test('original better-github exposes twenty schemas, its exact static prompt and
     assert.equal(prompts.sections[0].order, 112);
     assert.equal(sha256(Buffer.from(prompts.sections[0].text)), 'a631d0d6c1c6fd7439bc6f4c1ef11a9ff7c89abdfa489244aa33691ac0885f76');
     assert.deepEqual(prompts.context, []);
+    // Guarded mutations are rejected before plugin execution. Keep the two error contracts distinct.
+    const guarded = new Set(['bgh_pr_create', 'bgh_pr_update', 'bgh_pr_review', 'bgh_pr_comment',
+      'bgh_pr_merge', 'bgh_issue_create', 'bgh_issue_update', 'bgh_push_files', 'bgh_git_push']);
     for (const name of names) {
+      if (guarded.has(name)) {
+        const field = p.init.tools.find(tool => tool.function.name === name).function.parameters.required[0];
+        const message = field ? field + ' is required.' : 'arguments contains an unsupported argument.';
+        assert.deepEqual(await p.tool(name, { fixtureUnsupported: true }),
+          { isError: true, text: 'Error: ' + message, error: { message } }, name);
+        continue;
+      }
       const malformed = await call(name, { fixtureUnsupported: true });
       assert.equal(malformed.status, 'error', name);
       assert.equal(malformed.code, 'bad-args', name);
@@ -203,9 +213,9 @@ test('original better-github exposes twenty schemas, its exact static prompt and
     assert.deepEqual(await call('bgh_file', { path: '../fixture' }), { status: 'error', code: 'bad-args', message: 'Use a repository-relative file path.' });
     assert.deepEqual(await call('bgh_file', { startLine: 4, endLine: 1 }), { status: 'error', code: 'bad-args', message: 'endLine must be greater than or equal to startLine.' });
     assert.deepEqual(await call('bgh_api', { path: 'fixture-unsupported-route' }), { status: 'error', code: 'invalid-path', message: 'Use a supported relative GET endpoint, or a dedicated GitHub tool.' });
-    const nested = await call('bgh_push_files', { branch: 'fixture-branch', message: 'fixture message', files: [{ path: 'fixture.txt', fixtureUnsupported: true }] });
-    assert.equal(nested.code, 'bad-args');
-    assert.equal(nested.message, 'files entry contains an unsupported argument.');
+    const nested = await p.tool('bgh_push_files', { branch: 'fixture-branch', message: 'fixture message', files: [{ path: 'fixture.txt', fixtureUnsupported: true }] });
+    assert.equal(nested.isError, true);
+    assert.equal(nested.error.message, 'files entry contains an unsupported argument.');
     await p.close();
     p = await p.restart();
     assert.deepEqual(p.init.tools.map(tool => tool.function.name), names);

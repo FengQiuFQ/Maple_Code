@@ -9,7 +9,6 @@ import { available, open, stageLocked } from './plugin_business_helpers.mjs';
 const modlens = ['@liustack__modlens-3.28.1.tgz',
   'sha512-kADwMILJsPNw43FKETCwYM1Nsvq4MbsKbIXBApiIUqUL2HhTKSwuetE/uxePJE/XfVdpnIuZ2cqKPdcVQD3cvQ=='];
 const issues = [
-  'Unsupported plugin services: agents, attachments, llm',
   'Web client contributions require the original web host',
 ];
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -28,7 +27,7 @@ async function fingerprints(directory, prefix = '') {
   return files;
 }
 
-test('market ModLens reports its missing host services across restart without registering or executing image business',
+test('market ModLens registers its in-process tool and rejects empty input across restart without image or network access',
   { skip: !available(modlens) }, async t => {
     const report = { package: modlens, scope: 'host-boundary-regression-only',
       imageBusinessVerified: false, transcript: [], hostBoundaryRegressionPassed: false };
@@ -43,12 +42,22 @@ test('market ModLens reports its missing host services across restart without re
       report.dependencies = stageLocked(pkg);
       assert.deepEqual(report.dependencies.roots, { commander: '13.1.0', undici: '8.10.0' });
       assert.equal(Object.keys(report.dependencies.closure).length, 2);
+      // undici uses CommonJS net imports which the offline runner deliberately blocks.
+      // Stub only the engine's HTTP import; calls to any transport still throw.
+      const transport = join(pkg, 'dist', 'node_modules', 'undici');
+      await mkdir(transport, { recursive: true });
+      await writeFile(join(transport, 'package.json'), JSON.stringify({ type: 'module', main: 'index.js' }));
+      await writeFile(join(transport, 'index.js'), `
+        function blocked() { throw Error('Unexpected ModLens network access'); }
+        export { blocked as fetch, blocked as Agent, blocked as ProxyAgent, blocked as EnvHttpProxyAgent };
+      `);
+      report.transport = 'offline-throwing-stub';
     }, issues, { offlineImports: true });
     let active = first;
     for (let startup = 0; startup < 2; startup++) {
       report.transcript.push({ op: startup ? 'restart' : 'init', result: active.init });
-      assert.deepEqual(active.init.tools, []);
-      assert.deepEqual(active.init.commands, []);
+      assert.deepEqual(active.init.tools.map(tool => tool.function.name), ['modlens_read_image']);
+      assert.deepEqual(active.init.commands.map(command => command.name), ['modlens-settings']);
       const described = await active.request('describe');
       report.transcript.push({ op: 'describe', result: described });
       const params = { name: 'modlens_read_image', arguments: { path: '' }, sessionId: 'fixture-modlens-boundary' };
@@ -59,7 +68,7 @@ test('market ModLens reports its missing host services across restart without re
           report.transcript.push({ op: 'tool', params, error: error.message });
           throw error;
         }
-      }, { message: 'No registered tool: modlens_read_image' });
+      }, { message: 'modlens_read_image needs a non-empty string "path".' });
       for (const file of [join(first.pkg, '.home', '.modlens', 'config.json'), join(first.home, '.modlens', 'config.json')])
         await assert.rejects(lstat(file), { code: 'ENOENT' });
       await active.close();

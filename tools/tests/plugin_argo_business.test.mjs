@@ -11,8 +11,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const argo = ['@taxueseek__argo-dsh-2.29.0.tgz',
   'sha512-/joefKtz66mxF3NxAIbyak7Y9Zmq/owNOTNq/o8Nk0Q0hqK9FnPr8SiKMUxTqEqPA2WIUvJ9GUYpfw8nihD0bw=='];
-const expectedIssues = ['Unsupported plugin services: subagents, web',
+const expectedIssues = ['Unsupported host service: credentials',
   'Web client contributions require the original web host'];
+const expectedTools = ['argo_search', 'argo_fetch', 'argo_code', 'argo_evidence', 'argo_clarify',
+  'argo_crawl', 'argo_intel_state', 'web_search', 'web_fetch'];
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function inspectAndStage(pkg) {
@@ -64,9 +66,8 @@ print(json.dumps({'manifest':manifest,'archiveSha256':a.digest(archive),'expande
   return JSON.parse(result.stdout);
 }
 
-// This is an eligibility regression, not a passing search or persistence test.
-// The original apply() is gated by missing services before any business action.
-test('market Argo records its original service gate on restart without executing business routes',
+// The pinned adapter makes subagents optional. Registration does not prove online search.
+test('market Argo restores its guarded tools and local overview without starting a web or research worker',
   { skip: !available(argo) }, async t => {
     let inspection, originalPackageFilesUnchanged = false;
     const transcript = [];
@@ -74,34 +75,40 @@ test('market Argo records its original service gate on restart without executing
       if (!process.env.MAPLE_ARGO_EVIDENCE_DIR) return;
       await mkdir(process.env.MAPLE_ARGO_EVIDENCE_DIR, { recursive: true });
       await writeFile(join(process.env.MAPLE_ARGO_EVIDENCE_DIR, 'eligibility.json'), JSON.stringify({
-        package: argo, businessBehaviorVerified: false, executionLevel: 'initialization-gate-only',
+        package: argo, businessBehaviorVerified: false, executionLevel: 'registration-and-offline-overview',
         originalPackageFilesUnchanged, inspection, transcript,
       }, null, 2) + '\n');
     });
     const first = await open(t, argo, pkg => { inspection = inspectAndStage(pkg); },
       expectedIssues, { offlineImports: true });
-    const assertGate = init => {
+    const assertGate = async host => {
+      const { init } = host;
       assert.deepEqual(init.native, {});
-      assert.deepEqual(init.tools, []);
+      assert.deepEqual(init.tools.map(tool => tool.function.name), expectedTools);
       assert.deepEqual(init.commands, []);
-      assert.deepEqual(init.config, {});
-      assert.deepEqual(init.schema, { type: 'object', properties: {}, required: [] });
-      assert.equal(init.registeredToolGuards, 0);
+      assert.equal(init.schema.type, 'object');
+      assert.deepEqual(init.schema.required, []);
+      assert.deepEqual(Object.keys(init.config).sort(), Object.keys(init.schema.properties).sort());
+      assert.equal(init.registeredToolGuards, 1);
       assert.equal(init.registeredPrompts, 0);
       assert.deepEqual(init.registeredHooks, []);
       assert.equal(init.registeredBeforeSend, false);
       assert.deepEqual(init.issues.toSorted(), expectedIssues.toSorted());
+      const overview = JSON.parse((await host.tool('argo_intel_state', { action: 'overview' })).text);
+      assert.equal(overview.ok, true);
+      assert.equal(overview.baseDir, join(host.pkg, '.maple-data', 'argo', 'intel'));
+      assert.deepEqual(overview.topics, []);
     };
     transcript.push({ op: 'init', result: first.init });
-    assertGate(first.init);
+    await assertGate(first);
     const status = await first.request('status');
     transcript.push({ op: 'status', result: status });
-    assert.deepEqual(status.tools, []);
+    assert.deepEqual(status.tools.map(tool => tool.function.name), expectedTools);
     assert.deepEqual(status.native, {});
     await first.close();
     const restored = await first.restart();
     transcript.push({ op: 'restart', result: restored.init });
-    assertGate(restored.init);
+    await assertGate(restored);
     await restored.close();
     for (const [file, digest] of Object.entries(inspection.originalSha256)) {
       assert.equal(sha(await readFile(join(first.pkg, file))), digest, file);

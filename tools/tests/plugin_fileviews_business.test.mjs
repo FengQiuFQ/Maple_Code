@@ -68,7 +68,8 @@ async function fixture(t, spec, name, prepare) {
   assert.deepEqual(first.init.native.issues, []);
   assert.deepEqual(first.init.commands, []);
   assert.deepEqual(first.init.tools.map(tool => tool.function.name), spec === browse ? ['browser'] : []);
-  assert.deepEqual(first.init.schema.properties, {});
+  assert.deepEqual(first.init.schema.properties, spec === qq
+    ? { url: { type: 'string', default: 'http://127.0.0.1:3210' } } : {});
   transcript.push({ op: 'init', result: first.init });
   const request = async (op, params = {}, expectedRuntimeIssues = []) => {
     try {

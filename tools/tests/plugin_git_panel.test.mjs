@@ -46,7 +46,7 @@ async function until(read, matches) {
   assert.fail('Feed did not update: ' + JSON.stringify(value));
 }
 
-async function open(t) {
+async function open(t, { originalControl = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'maple-git-readonly-'));
   const pkg = join(directory, 'package');
   const workspaces = join(directory, 'workspaces-package');
@@ -82,6 +82,13 @@ print(json.dumps({'roots': roots, 'closure': closure}))
   const staged = JSON.parse(prepared.stdout);
   assert.deepEqual(staged.roots, { fontkit: '3.1.1' });
   assert.equal(Object.keys(staged.closure).length, 10);
+  // Keep an explicit control for the original UI: only the version in this
+  // temporary fixture differs, so the version-specific diff adapter is not used.
+  if (originalControl) {
+    const manifest = join(pkg, 'package.json');
+    const data = JSON.parse(await readFile(manifest, 'utf8'));
+    await writeFile(manifest, JSON.stringify({ ...data, version: '0.3.1-fixture' }));
+  }
   originals = await hashes(pkg);
   const empty = join(pkg, 'empty-project');
   const candidate = join(pkg, 'synthetic-candidate');
@@ -98,7 +105,7 @@ await import(${JSON.stringify(pathToFileURL(join(here, 'plugin_market_audit.offl
 for (const name of ['child', 'worker', 'addons']) assert.equal(process.permission.has(name), false);
 assert.throws(() => childProcess.execFileSync('git', ['--version']), /Audit blocked side effect: child_process.execFileSync/);
 assert.throws(() => fetch('https://invalid.example/'), /Audit blocked side effect: fetch/);
-const actions = new Set(['nav.open', 'repo.use', 'git.refresh']);
+const actions = new Set(${JSON.stringify(originalControl ? ['nav.open', 'repo.use', 'git.refresh'] : ['preview'])});
 Object.defineProperty(NativeAdapter.prototype, 'invoke', { configurable: false, writable: false,
   value(params, signal) {
     assert.equal(params.surface, 'panel');
@@ -144,18 +151,41 @@ Object.defineProperty(NativeAdapter.prototype, 'invoke', { configurable: false, 
     try { await exited; } finally { clearTimeout(timer); }
   })();
   const init = await request('init');
-  assert.deepEqual(init.issues, []);
-  assert.equal(init.native.state, 'ok');
+  if (originalControl) {
+    assert.deepEqual(init.issues, []);
+    assert.equal(init.native.state, 'ok');
+  }
   const view = id => request('view', { id, surface: 'panels' });
   const feed = id => request('feed', { id, surface: id === 'status-strip' ? 'composer.strip' : 'panels' });
   const action = (id, action, value) => request('invoke', { id, surface: 'panel', userGesture: true, action, value });
   const completed = () => request('event', { name: 'turn.completed', data: { ...scope, turnId: 'git-empty-turn' } });
-  return { pkg, empty, candidate, request, view, feed, action, completed, logs: () => stderr };
+  return { pkg, empty, candidate, init, request, view, feed, action, completed, logs: () => stderr };
 }
 
-test('pinned git panel keeps real read-only interactions truthful when every Git process is denied',
+test('pinned git panel previews only submitted diffs without repository access',
   { skip: !cached, timeout: 20000 }, async t => {
     const p = await open(t);
+    assert.deepEqual(p.init.tools.map(tool => tool.function.name), ['git_diff_preview']);
+    assert.deepEqual(p.init.native.contributes.panels.filter(panel => panel.ready).map(panel => panel.id), ['home', 'diff']);
+    assert.deepEqual(p.init.issues.toSorted(), [
+      'branches has no view file and no panel("branches") registration',
+      'changes has no view file and no panel("changes") registration',
+      'token-cmd has no effect and no on("token-cmd") handler',
+    ]);
+    const diff = '--- a/demo.txt\n+++ b/demo.txt\n@@ -1 +1 @@\n-before\n+after';
+    assert.equal((await p.view('home')).data.diffInput, '');
+    await p.action('home', 'preview', { values: { 'data.diffInput': diff } });
+    const preview = await p.view('diff');
+    assert.equal(preview.data.diffInput, diff);
+    assert.match(JSON.stringify(preview.data.diffChunks), /before.*after/);
+    const other = await p.request('view', { id: 'home', surface: 'panels', scope: { sessionId: 'other' } });
+    assert.equal(other.data.diffInput, '');
+    assert.equal(existsSync(join(p.pkg, '.home/.dsh/dsh-go/git-panel.json')), false);
+  });
+
+test('unadapted git panel control keeps real read-only interactions truthful when every Git process is denied',
+  { skip: !cached, timeout: 20000 }, async t => {
+    const p = await open(t, { originalControl: true });
     await t.test('empty workspace renders all panels and opens their original navigation targets', async () => {
       const home = await p.view('home');
       assert.equal(home.live, true);
